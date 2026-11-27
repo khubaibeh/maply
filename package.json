@@ -1,84 +1,26 @@
 {
-	"name": "maply",
-	"version": "0.2.0",
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"dev": "vite dev",
-		"build": "vite build",
-		"preview": "vite preview",
-		"prepare": "husky",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && pnpm check:deps",
-		"check:deps": "depcruise --validate .dependency-cruiser.cjs src editor packages",
-		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"test": "pnpm test:editor && pnpm test:model && pnpm test:io && pnpm test:storage",
-		"test:editor": "vitest run tests/",
-		"test:io": "pnpm --filter @maply/io test",
-		"test:model": "pnpm --filter @maply/model test",
-		"test:storage": "pnpm --filter @maply/storage test",
-		"lint": "eslint --ignore-pattern \"src/lib/components/ui/**\" --fix .",
-		"fmt": "oxfmt && prettier --log-level warn --write ."
-	},
-	"dependencies": {
-		"@maply/io": "workspace:*",
-		"@maply/model": "workspace:*",
-		"@maply/storage": "workspace:*",
-		"effect": "catalog:",
-		"xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
-	},
-	"devDependencies": {
-		"@eslint/js": "catalog:",
-		"@fontsource-variable/geist-mono": "catalog:",
-		"@fontsource-variable/inter": "catalog:",
-		"@internationalized/date": "catalog:",
-		"@sveltejs/adapter-static": "catalog:",
-		"@sveltejs/kit": "catalog:",
-		"@sveltejs/vite-plugin-svelte": "catalog:",
-		"@tailwindcss/typography": "catalog:",
-		"@tailwindcss/vite": "catalog:",
-		"@types/node": "catalog:",
-		"bits-ui": "catalog:",
-		"clsx": "catalog:",
-		"dependency-cruiser": "catalog:",
-		"eslint": "catalog:",
-		"eslint-config-prettier": "catalog:",
-		"eslint-plugin-svelte": "catalog:",
-		"fake-indexeddb": "^6.2.5",
-		"globals": "catalog:",
-		"husky": "catalog:",
-		"lint-staged": "catalog:",
-		"oxfmt": "catalog:",
-		"oxlint": "catalog:",
-		"phosphor-icons": "catalog:",
-		"phosphor-svelte": "catalog:",
-		"prettier": "catalog:",
-		"prettier-plugin-svelte": "catalog:",
-		"prettier-plugin-tailwindcss": "catalog:",
-		"shadcn-svelte": "catalog:",
-		"svelte": "catalog:",
-		"svelte-check": "catalog:",
-		"tailwind-merge": "catalog:",
-		"tailwind-variants": "catalog:",
-		"tailwindcss": "catalog:",
-		"tw-animate-css": "catalog:",
-		"typescript": "catalog:",
-		"typescript-eslint": "catalog:",
-		"vite": "catalog:",
-		"vitest": "catalog:"
-	},
-	"lint-staged": {
-		"*.{js,ts,svelte}": [
-			"oxfmt",
-			"prettier --write",
-			"eslint --ignore-pattern \"src/lib/components/ui/**\" --fix"
-		],
-		"*.{json,css}": [
-			"oxfmt",
-			"prettier --write"
-		]
-	},
-	"engines": {
-		"node": "^24.15.0"
-	},
-	"packageManager": "pnpm@11.9.0"
+  "name": "maply",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "check": "tsc",
+    "test": "vitest"
+  },
+  "devDependencies": {
+    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@22128c6",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
+    "@effect/vitest": "^4.1.6",
+    "happy-dom": "^21.0.4",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6",
+    "effect": "^4.1.6"
+  }
 }
