@@ -169,9 +169,9 @@ describe("history bytes", () => {
 })
 
 describe("path history charges", () => {
-  it("charges only the chunks a point edit replaced", () => {
+  it("charges only the chunks a point edit replaced on a 50k-segment path", () => {
     const builder = new PathBuilder().moveTo(0, 0)
-    for (let i = 1; i < 2000; i++) builder.lineTo(i, i % 7)
+    for (let i = 1; i <= 50_000; i++) builder.lineTo(i, i % 7)
     const engine = loadedEngine([])
     engine.run(addElements([{
       type: "path",
@@ -189,15 +189,16 @@ describe("path history charges", () => {
     }]))
     const element = engine.document.byId.get(engine.session.selection.ids[0]!)!
     if (element.type !== "path") throw new Error("not a path")
-    expect(element.path.chunks.length).toBeGreaterThan(5)
-    const after = { ...element, path: setPoint(element.path, 1000, 0, 5, 5) }
+    expect(element.path.chunks.length).toBeGreaterThan(100)
+    const after = { ...element, path: setPoint(element.path, 25_000, 0, 5, 5) }
     engine.run(() => ({
       kind: "planned",
       plan: { changeSet: { label: "Point", elements: [{ kind: "update", before: element, after }] } }
     }))
     const entry = engine.history.undo.at(-1)!
-    const chunk = element.path.chunks[element.path.locate(1000)]!
+    const chunk = element.path.chunks[element.path.locate(25_000)]!
     expect(entry.beforeBytes).toBe(8 + 64 + 64 + chunk.byteLength)
-    expect(entry.beforeBytes).toBeLessThan(element.path.byteLength / 4)
+    expect(entry.afterBytes).toBe(entry.beforeBytes)
+    expect(entry.beforeBytes).toBeLessThan(element.path.byteLength / 100)
   })
 })

@@ -5,6 +5,7 @@ import { modeName, PathBuilder, type PathData } from "../domain/path.ts"
 import { Topology } from "../domain/pathEdit.ts"
 import { planned } from "./commands.ts"
 import { setFields } from "./edits.ts"
+import { historyLimits } from "./history.ts"
 import type { EngineCore } from "./engine.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -232,6 +233,31 @@ describe("point selection", () => {
 })
 
 describe("anchor drags", () => {
+  it("clears holds and keeps the revision when history admission rejects", () => {
+    const engine = editing([pathEl(0, smoothWave())])
+    engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
+    const before = pathOf(engine)
+    const revision = engine.document.revision
+    const undos = undoCount(engine)
+    const started = engine.startGesture({ kind: "anchors", at: { x: 200, y: 100 }, node: 1, pull: false })
+    if (started.kind !== "started") throw new Error("no start")
+    engine.moveGesture(started.id, sample(230, 140))
+    const limits = historyLimits as { payload: number }
+    const payload = limits.payload
+    limits.payload = 8
+    try {
+      expect(engine.commitGesture(started.id).kind).toBe("rejected")
+    } finally {
+      limits.payload = payload
+    }
+    expect(engine.document.revision).toBe(revision)
+    expect(pathOf(engine)).toBe(before)
+    expect(engine.session.gesture).toBeNull()
+    expect(undoCount(engine)).toBe(undos)
+    expect(points(engine).active).toBe(true)
+    expect(points(engine).anchors).toBe(1)
+  })
+
   it("commits the final evaluated candidate", () => {
     const engine = editing([pathEl(0, smoothWave())])
     engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
