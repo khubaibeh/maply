@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
 import { CameraView, DocView, SaveView, type SaveState, SelectionView } from "../queries/views.ts"
+import { zoomLabel } from "../stage/camera.ts"
 import { ShowCursor } from "../stage/pointer.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon } from "./Icon.ts"
@@ -69,7 +70,7 @@ export const BottomStripNoDeps = BottomStripDef.make({
     const selected = selection._tag === "Success" ? selection.value.size : 0
     const state: SaveState = save._tag === "Success" ? save.value : "none"
     const snap = info?.snap ?? true
-    const percent = zoom >= 10 ? Math.round(zoom * 100) : Math.round(zoom * 1000) / 10
+    const percent = zoomLabel(zoom)
     return h.footer.class("bottom").attr("aria-label", "Status").children(
       h.button
         .class("btn icon-only")
@@ -78,9 +79,9 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .children(Icon(h, "minus")),
       h.button
         .class("btn zoom-value")
-        .attrs({ type: "button", "aria-label": `Zoom ${percent}%, reset to 100%`, "data-tip": "Actual size  ⇧0", "data-tip-side": "up" })
+        .attrs({ type: "button", "aria-label": `Zoom ${percent}, reset to 100%`, "data-tip": "Actual size  ⇧0", "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "actual" }))
-        .children(`${percent}%`),
+        .children(percent),
       h.button
         .class("btn icon-only")
         .attrs({ type: "button", "aria-label": "Zoom in", "data-tip": "Zoom in  +", "data-tip-side": "up" })

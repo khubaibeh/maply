@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
 import { DocView, type FieldValue, SelectionView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
-import { Field, fieldDefaults, type FieldProps } from "./Field.ts"
+import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "./Icon.ts"
 import { combo, modKey } from "./keys.ts"
 import { kindIcons, kindNames } from "./LeftPanel.ts"
@@ -45,6 +45,7 @@ const Alignment = Schema.Literals(["left", "center", "right", "top", "middle", "
 
 export const RightPanelMessage = UiSchema.TaggedEnum({
   CommittedField: { target: Target, value: Schema.String },
+  ScrubbedField: { target: Target, value: Schema.String, session: Schema.Number },
   PickedColor: { target: Schema.Literals(["fill", "stroke", "canvasColor"]), value: Schema.String },
   ClickedSwatch: { color: Schema.String, stroke: Schema.Boolean },
   ClickedAlign: { to: Alignment },
@@ -74,10 +75,7 @@ const orderButtons = [
   { where: "back", label: "Send to back", keys: combo(modKey, "["), icon: "back" }
 ] as const
 
-const parseNumber = (raw: string): number | null => {
-  const value = Number.parseFloat(raw.replace(",", "."))
-  return Number.isFinite(value) ? value : null
-}
+const parseNumber = evalNumber
 
 const shown = (value: number): string => String(Math.round(value * 100) / 100)
 
@@ -87,7 +85,7 @@ const fieldText = (field: FieldValue | undefined): string =>
 const fieldColor = (field: FieldValue | undefined): string | null =>
   field !== undefined && field.kind === "same" && typeof field.value === "string" ? field.value : null
 
-const commit = (target: Target, raw: string): EngineAction | null => {
+const commit = (target: Target, raw: string, coalesce?: string): EngineAction | null => {
   switch (target) {
     case "name": {
       const name = raw.trim()
@@ -110,17 +108,17 @@ const commit = (target: Target, raw: string): EngineAction | null => {
       if (value === null) return null
       switch (target) {
         case "x":
-          return EngineAction.Place({ x: value, y: null })
+          return EngineAction.Place({ x: value, y: null, coalesce: coalesce ?? null })
         case "y":
-          return EngineAction.Place({ x: null, y: value })
+          return EngineAction.Place({ x: null, y: value, coalesce: coalesce ?? null })
         case "width":
-          return value > 0 ? EngineAction.Resize({ width: value, height: null }) : null
+          return value > 0 ? EngineAction.Resize({ width: value, height: null, coalesce: coalesce ?? null }) : null
         case "height":
-          return value > 0 ? EngineAction.Resize({ width: null, height: value }) : null
+          return value > 0 ? EngineAction.Resize({ width: null, height: value, coalesce: coalesce ?? null }) : null
         case "strokeWidth":
-          return EngineAction.Patch({ ids: null, patch: { strokeWidth: Math.max(0, value) }, label: "Stroke width" })
+          return EngineAction.Patch({ ids: null, patch: { strokeWidth: Math.max(0, value) }, label: "Stroke width", ...(coalesce === undefined ? {} : { coalesce }) })
         case "fontSize":
-          return EngineAction.Patch({ ids: null, patch: { fontSize: Math.min(999, Math.max(1, value)) }, label: "Font size" })
+          return EngineAction.Patch({ ids: null, patch: { fontSize: Math.min(999, Math.max(1, value)) }, label: "Font size", ...(coalesce === undefined ? {} : { coalesce }) })
         case "canvasWidth":
           return value > 0 ? EngineAction.Canvas({ width: Math.round(value), height: null, color: null }) : null
         case "canvasHeight":
@@ -155,6 +153,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
   update: {
     CommittedField: ($, { target, value }) => {
       const action = commit(target, value)
+      return action === null || $.props.readOnly ? $.model : $.set($.model).run(run(action))
+    },
+    ScrubbedField: ($, { target, value, session }) => {
+      const action = commit(target, value, `scrub-${target}-${session}`)
       return action === null || $.props.readOnly ? $.model : $.set($.model).run(run(action))
     },
     PickedColor: ($, { target, value }) => {
@@ -198,7 +200,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
       Field(h, {
         key,
         props: { ...fieldDefaults, ...props },
-        onEmit: { Committed: ({ value }) => RightPanelMessage.CommittedField({ target, value }) }
+        onEmit: {
+          Committed: ({ value }) => RightPanelMessage.CommittedField({ target, value }),
+          Scrubbed: ({ value, session }) => RightPanelMessage.ScrubbedField({ target, value, session })
+        }
       })
     const colorRow = (key: string, target: "fill" | "stroke" | "canvasColor", label: string, value: string | null, mixed: boolean, disabled: boolean) =>
       h.div.class("row-line").children(
@@ -379,7 +384,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       h.section.class("section").attr("aria-label", "Align and order").children(
         h.div.class("section-head").children(
           h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Align"),
-          selection.size < 2 && h.span.class("section-note").children("Select two or more")
+          selection.size === 1 && h.span.class("section-note").children("To the canvas")
         ),
         h.div.class("stack").children(
           h.div.class("seg").attr("role", "group").attr("aria-label", "Align").children(
@@ -388,7 +393,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 .key(entry.to)
                 .class("btn")
                 .attrs({ type: "button", "aria-label": entry.label, "data-tip": entry.label })
-                .disabled(frozen || selection.size < 2)
+                .disabled(frozen)
                 .on("click", RightPanelMessage.ClickedAlign({ to: entry.to }))
                 .children(Icon(h, entry.icon))
             )
@@ -406,15 +411,15 @@ export const RightPanelNoDeps = RightPanelDef.make({
           )
         )
       ),
-      (fill !== undefined || stroke !== undefined || text !== undefined) &&
-        h.section.class("section").attr("aria-label", "Appearance").children(
-          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Appearance")),
+      (text !== undefined || fontSize !== undefined) &&
+        h.section.class("section").attr("aria-label", "Text").children(
+          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Text")),
           h.div.class("stack").children(
             text !== undefined &&
               field(`text-${primaryKey}`, "text", {
                 value: fieldText(text),
                 kind: "area",
-                label: "Text",
+                label: "Text content",
                 placeholder: text.kind === "mixed" ? "Mixed" : "Text",
                 disabled: frozen
               }),
@@ -429,7 +434,13 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 label: "Font size",
                 mono: true,
                 disabled: frozen
-              }),
+              })
+          )
+        ),
+      (fill !== undefined || stroke !== undefined) &&
+        h.section.class("section").attr("aria-label", "Appearance").children(
+          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Appearance")),
+          h.div.class("stack").children(
             fill !== undefined && colorRow("fill", "fill", "Fill", fieldColor(fill), fill.kind === "mixed", frozen),
             stroke !== undefined && colorRow("stroke", "stroke", "Stroke", fieldColor(stroke), stroke.kind === "mixed", frozen),
             strokeWidth !== undefined &&

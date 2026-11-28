@@ -3,7 +3,7 @@ import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
-import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize } from "../queries/views.ts"
+import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon, type IconName } from "./Icon.ts"
 
@@ -87,6 +87,10 @@ const LeftPanelDef = Html.component({
   events: LeftPanelEvents,
   queries: {
     doc: { query: DocView, args: () => ({}) },
+    selected: {
+      query: SelectedRowView,
+      args: ({ model }) => ({ search: model.search, types: model.types, issuesOnly: model.issuesOnly })
+    },
     pages: {
       queryMany: ElementRows,
       args: ({ model }) =>
@@ -143,6 +147,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
   view: (h, model) => {
     const doc = h.queries.doc
     const info = doc._tag === "Success" ? doc.value : null
+    const selectedResult = h.queries.selected
+    const selected = selectedResult._tag === "Success" ? selectedResult.value : null
     const pages = new Map<number, RowsPage>()
     let total: number | null = null
     for (const entry of h.queries.pages) {
@@ -290,7 +296,10 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               measure: false,
               overscan: 8,
               initialCount: 40,
-              dataset: `${info?.generation ?? 0}|${model.search}|${model.types.join(",")}|${model.issuesOnly}`
+              dataset: `${info?.generation ?? 0}|${model.search}|${model.types.join(",")}|${model.issuesOnly}`,
+              ...(selected === null || selected.index < 0
+                ? {}
+                : { scrollTo: { target: { _tag: "Index", index: selected.index }, align: "nearest", id: selected.revision } })
             },
             onEmit: {
               Scrolled: ({ first, last }) => LeftPanelMessage.ScrolledList({ first, last })

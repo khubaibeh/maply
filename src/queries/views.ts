@@ -205,6 +205,36 @@ export class ElementRows extends Query.StreamService<ElementRows>()("views/Eleme
   }))
 }
 
+export const SelectedRow = Schema.Struct({ revision: Schema.Number, index: Schema.Number })
+export type SelectedRow = typeof SelectedRow.Type
+
+export const FilterArgs = Schema.Struct({
+  search: Schema.String,
+  types: Schema.Array(ElementKind),
+  issuesOnly: Schema.Boolean
+})
+
+export const readSelectedRow = (core: EngineCore, args: typeof FilterArgs.Type): SelectedRow => {
+  const ref = core.session.selection
+  if (ref.primary === null) return { revision: ref.revision, index: -1 }
+  const order = core.projections.order({ search: args.search, types: args.types, issuesOnly: args.issuesOnly })
+  return { revision: ref.revision, index: order.indexOf(ref.primary) }
+}
+
+export class SelectedRowView extends Query.StreamService<SelectedRowView>()("views/SelectedRowView", {
+  args: FilterArgs,
+  success: SelectedRow,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return (args) =>
+      follow(core, Topic.selection | Topic.rows, () => readSelectedRow(core, args)).pipe(
+        Stream.changesWith((a, b) => a.revision === b.revision && a.index === b.index)
+      )
+  }))
+}
+
 const saveStateOf = (status: PersistenceStatus): SaveState => {
   if (status.project === null) return "none"
   if (status.state !== "owner") return "read-only"
@@ -266,6 +296,7 @@ export const viewLayers = [
   SelectionView.layer,
   CameraView.layer,
   ElementRows.layer,
+  SelectedRowView.layer,
   SaveView.layer,
   ProjectView.layer
 ] as const

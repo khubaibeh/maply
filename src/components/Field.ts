@@ -20,14 +20,68 @@ export const FieldMessage = UiSchema.TaggedEnum({
   FocusedInput: {},
   BlurredInput: {},
   UpdatedDraft: { value: Schema.String },
-  PressedKey: { key: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean }
+  PressedKey: { key: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
+  PressedTag: { x: Schema.Number },
+  MovedTag: { x: Schema.Number, shift: Schema.Boolean },
+  ReleasedTag: {}
 })
 
 export const FieldEvents = UiSchema.TaggedEnum({
-  Committed: { value: Schema.String }
+  Committed: { value: Schema.String },
+  Scrubbed: { value: Schema.String, session: Schema.Number }
 })
 
 const round = (value: number): string => String(Math.round(value * 100) / 100)
+
+export const evalNumber = (raw: string): number | null => {
+  const text = raw.replace(/,/g, ".").replace(/\s+/g, "")
+  if (text === "") return null
+  let at = 0
+  const peek = (): string => text[at] ?? ""
+  const atom = (): number | null => {
+    const c = peek()
+    if (c === "-" || c === "+") {
+      at++
+      const inner = atom()
+      return inner === null ? null : c === "-" ? -inner : inner
+    }
+    if (c === "(") {
+      at++
+      const inner = sum()
+      if (inner === null || peek() !== ")") return null
+      at++
+      return inner
+    }
+    const match = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(text.slice(at))
+    if (match === null) return null
+    at += match[0].length
+    return Number(match[0])
+  }
+  const product = (): number | null => {
+    let left = atom()
+    while (left !== null && (peek() === "*" || peek() === "/")) {
+      const op = text[at++]
+      const right = atom()
+      if (right === null) return null
+      left = op === "*" ? left * right : left / right
+    }
+    return left
+  }
+  const sum = (): number | null => {
+    let left = product()
+    while (left !== null && (peek() === "+" || peek() === "-")) {
+      const op = text[at++]
+      const right = product()
+      if (right === null) return null
+      left = op === "+" ? left + right : left - right
+    }
+    return left
+  }
+  const value = sum()
+  return value !== null && at === text.length && Number.isFinite(value) ? value : null
+}
+
+export const scrubPixels = 2
 
 export const fieldDefaults: FieldProps = {
   value: "",
@@ -42,14 +96,24 @@ export const fieldDefaults: FieldProps = {
   wideTag: false
 }
 
+const settle = (kind: FieldProps["kind"], draft: string): string | null => {
+  if (kind !== "number") return draft
+  const value = evalNumber(draft)
+  return value === null ? null : round(value)
+}
+
 export const Field = Html.component({
   name: "Field",
   props: FieldProps,
-  model: Schema.Struct({ draft: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({
+    draft: Schema.NullOr(Schema.String),
+    scrub: Schema.NullOr(Schema.Struct({ x: Schema.Number, base: Schema.Number, last: Schema.String })),
+    scrubs: Schema.Number
+  }),
   message: FieldMessage,
   events: FieldEvents
 }).make({
-  init: () => ({ draft: null }),
+  init: () => ({ draft: null, scrub: null, scrubs: 0 }),
   update: {
     FocusedInput: ($) => $.model.draft === null ? $.evolve({ draft: $.props.value }) : $.model,
     UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
@@ -57,19 +121,39 @@ export const Field = Html.component({
       const draft = $.model.draft
       if (draft === null || draft === $.props.value) return $.evolve({ draft: null })
       if ($.props.disabled) return $.model
-      return $.evolve({ draft: null }).emit(FieldEvents.Committed({ value: draft }))
+      const value = settle($.props.kind, draft)
+      if (value === null || value === $.props.value) return $.evolve({ draft: null })
+      return $.evolve({ draft: null }).emit(FieldEvents.Committed({ value }))
     },
+    PressedTag: ($, { x }) => {
+      if ($.props.kind !== "number" || $.props.disabled) return $.model
+      const base = evalNumber($.model.draft ?? $.props.value)
+      if (base === null) return $.model
+      return $.evolve({ scrub: { x, base, last: round(base) }, scrubs: (n) => n + 1 })
+    },
+    MovedTag: ($, { x, shift }) => {
+      const scrub = $.model.scrub
+      if (scrub === null) return $.model
+      const steps = Math.trunc((x - scrub.x) / scrubPixels)
+      const next = round(scrub.base + steps * $.props.step * (shift ? 10 : 1))
+      if (next === scrub.last) return $.model
+      return $.evolve({ scrub: { ...scrub, last: next }, draft: next })
+        .emit(FieldEvents.Scrubbed({ value: next, session: $.model.scrubs }))
+    },
+    ReleasedTag: ($) => $.model.scrub === null ? $.model : $.evolve({ scrub: null, draft: null }),
     PressedKey: ($, { key, shift, mod }) => {
       const draft = $.model.draft ?? $.props.value
       if (key === "Escape") return $.evolve({ draft: $.props.value })
       if ($.props.disabled) return $.model
       if (key === "Enter" && ($.props.kind !== "area" || mod)) {
-        if (draft === $.props.value) return $.model
-        return $.evolve({ draft }).emit(FieldEvents.Committed({ value: draft }))
+        if (draft === $.props.value) return $.evolve({ draft: null })
+        const value = settle($.props.kind, draft)
+        if (value === null || value === $.props.value) return $.evolve({ draft: null })
+        return $.evolve({ draft: null }).emit(FieldEvents.Committed({ value }))
       }
       if ($.props.kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
-        const base = Number.parseFloat(draft)
-        if (!Number.isFinite(base)) return $.model
+        const base = evalNumber(draft)
+        if (base === null) return $.model
         const delta = (key === "ArrowUp" ? 1 : -1) * $.props.step * (shift ? 10 : 1)
         const next = round(base + delta)
         return $.evolve({ draft: next }).emit(FieldEvents.Committed({ value: next }))
@@ -114,7 +198,19 @@ export const Field = Html.component({
       .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag")
       .attr("title", props.label)
       .children(
-        props.tag !== "" && h.span.class("field-tag").attr("aria-hidden", "true").children(props.tag),
+        props.tag !== "" && (props.kind === "number" && !props.disabled
+          ? h.span
+            .class("field-tag", "scrub", model.scrub !== null && "scrubbing")
+            .attr("aria-hidden", "true")
+            .on("pointerdown", ({ x, button }) => button === 0 ? FieldMessage.PressedTag({ x }) : undefined, {
+              capturePointer: true,
+              preventDefault: true
+            })
+            .on("pointermove", ({ x, shift }) => model.scrub === null ? undefined : FieldMessage.MovedTag({ x, shift }))
+            .on("pointerup", FieldMessage.ReleasedTag())
+            .on("pointercancel", FieldMessage.ReleasedTag())
+            .children(props.tag)
+          : h.span.class("field-tag").attr("aria-hidden", "true").children(props.tag)),
         input,
         props.unit !== "" && h.span.class("unit").attr("aria-hidden", "true").children(props.unit)
       )
