@@ -799,6 +799,30 @@ const projectGates = async (page: Page) => {
   )
   await page.click("[aria-label='Project menu']")
   await page.getByRole("menuitem", { name: /All projects/ }).click()
+  const titled = (name: string) =>
+    `${dialogOpen} && Array.from(document.querySelectorAll('.projects-dialog .project-title')).some((node) => node.textContent === ${JSON.stringify(name)})`
+  await waitFor(page, titled(ownName), 5000).catch(() => -1)
+  await page.click(`[aria-label='Rename ${ownName}']`)
+  await page.fill(`[aria-label='New name for ${ownName}']`, "live_name")
+  await page.keyboard.press("Enter")
+  const liveMs = await waitFor(page, titled("live_name"), 500).catch(() => -1)
+  const top = await title()
+  if (liveMs < 0) {
+    await page.keyboard.press("Escape")
+    await settle()
+    await page.click("[aria-label='Project menu']")
+    await page.getByRole("menuitem", { name: /All projects/ }).click()
+    await waitFor(page, titled("live_name"), 5000).catch(() => -1)
+  }
+  await page.click("[aria-label='Rename live_name']")
+  await page.fill("[aria-label='New name for live_name']", ownName)
+  await page.keyboard.press("Enter")
+  const restored = await waitFor(page, titled(ownName), 2000).catch(() => -1)
+  gate(
+    "rename the open project in the list",
+    `row in ${liveMs < 0 ? "over 500" : liveMs.toFixed(0)} ms, top "${top}", back ${restored >= 0 ? ownName : "no"}`,
+    liveMs >= 0 && top === "live_name" && restored >= 0
+  )
   await page.fill("[aria-label='Search projects']", other)
   await settle()
 

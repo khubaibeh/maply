@@ -69,7 +69,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/components/projects.ts` picks it.
 - "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
   - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
-  - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine. A closed one renames its stored meta.
+  - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine, and its row shows the engine's live name before the save lands. A closed one renames its stored meta.
   - Delete asks first, in the same dialog.
 - "Delete project…" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
 - "Open" on a row closes the dialog and opens the project.
@@ -224,6 +224,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Shift click without a drag toggles a shape | Off, then on again | Pass |
 | A drag across the shell selects no text | Empty page selection, also after a stage press | Pass |
 | Open from all projects closes the dialog | Dialog closed both ways | Pass |
+| Rename the open project in the list | Row shows the new name within 500 ms, dialog still open | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ago, matchProjects, projectCount, shapeCount, untitledName } from "./projects.ts"
+import { ago, matchProjects, projectCount, shapeCount, untitledName, withLiveName } from "./projects.ts"
 
 describe("new project names", () => {
   it("numbers each new Untitled project", () => {
@@ -31,5 +31,17 @@ describe("project list", () => {
     expect(shapeCount(null)).toBe("Shapes not counted yet")
     expect(ago(0, 30_000)).toBe("just now")
     expect(ago(0, 5 * 60_000)).toBe("5 min ago")
+  })
+})
+
+describe("live name", () => {
+  it("shows the open project under its live name and leaves the rest", () => {
+    const rows = [
+      { project: "a", name: "Untitled", savedAt: 2, count: 1, current: true },
+      { project: "b", name: "Other", savedAt: 1, count: 0, current: false }
+    ]
+    expect(withLiveName(rows, { project: "a", name: "Second" }).map((row) => row.name)).toEqual(["Second", "Other"])
+    expect(withLiveName(rows, null)).toBe(rows)
+    expect(withLiveName(rows, { project: "a", name: "Untitled" })[0]).toBe(rows[0])
   })
 })

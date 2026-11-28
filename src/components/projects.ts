@@ -16,6 +16,14 @@ export interface ProjectRow {
   readonly current: boolean
 }
 
+export const withLiveName = (
+  rows: ReadonlyArray<ProjectRow>,
+  current: { readonly project: string; readonly name: string } | null
+): ReadonlyArray<ProjectRow> =>
+  current === null
+    ? rows
+    : rows.map((row) => row.project === current.project && row.name !== current.name ? { ...row, name: current.name } : row)
+
 export const matchProjects = (rows: ReadonlyArray<ProjectRow>, search: string): ReadonlyArray<ProjectRow> => {
   const needle = search.trim().toLowerCase()
   return needle === "" ? rows : rows.filter((row) => row.name.toLowerCase().includes(needle))

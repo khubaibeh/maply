@@ -7,7 +7,7 @@ import { forgetCamera } from "../stage/cameraStore.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon } from "./Icon.ts"
 import { FocusInput } from "./mounts.ts"
-import { ago, matchProjects, projectCount, type ProjectRow, shapeCount } from "./projects.ts"
+import { ago, matchProjects, projectCount, type ProjectRow, shapeCount, withLiveName } from "./projects.ts"
 
 const ProjectRowSchema = Schema.Struct({
   project: Schema.String,
@@ -130,7 +130,7 @@ const commitRename = ProjectsDialogDef.update(($) => {
   const step = $.evolve({ renaming: null })
   if (project === null || name === "") return step
   const rows = $.queries.projects
-  const before = rows._tag === "Success" ? rows.value.find((row) => row.project === project)?.name : undefined
+  const before = rows._tag === "Success" ? withLiveName(rows.value, $.props.current).find((row) => row.project === project)?.name : undefined
   if (before === name) return step
   return step.run(run(ProjectOp.Rename({ project, name })))
 })
@@ -173,7 +173,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
     const props = h.props
     const target = model.confirm ?? (props.open === "delete" ? props.current : null)
     const rows = h.queries.projects
-    const all = rows._tag === "Success" ? rows.value : []
+    const all = rows._tag === "Success" ? withLiveName(rows.value, props.current) : []
     const shown = matchProjects(all, model.search)
     return h.dialog
       .class("dialog projects-dialog")
