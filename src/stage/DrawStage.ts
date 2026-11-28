@@ -19,7 +19,11 @@ export const ViewRequest = Schema.Struct({
 })
 export type ViewRequest = typeof ViewRequest.Type
 
-export const ReplaceRequest = Schema.Struct({ element: Schema.String, id: Schema.Number })
+export const ReplaceRequest = Schema.Struct({
+  kind: Schema.Literals(["replace", "crop"]),
+  element: Schema.String,
+  id: Schema.Number
+})
 export type ReplaceRequest = typeof ReplaceRequest.Type
 
 export type StageReport =
@@ -266,6 +270,10 @@ export const DrawStage = Mount.makeStream(
           if (replace !== null && replace.id !== replaceId) {
             replaceId = replace.id
             const element = replace.element
+            if (replace.kind === "crop") {
+              stage.editShape(element)
+              return
+            }
             void pickImage().then((file) => {
               if (file === null) return
               store(file).then((asset) => {

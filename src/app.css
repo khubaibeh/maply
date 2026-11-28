@@ -1017,6 +1017,42 @@ button {
   stroke-width: 1;
 }
 
+.stage-crop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.stage-crop img,
+.stage-crop .crop-window,
+.stage-crop .crop-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+
+.stage-crop .crop-ghost {
+  opacity: 0.35;
+}
+
+.stage-crop .crop-window {
+  overflow: hidden;
+  outline: 1px solid var(--sel);
+}
+
+.stage-crop .crop-handle {
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  background: #ffffff;
+  border: 1.25px solid var(--sel);
+  border-radius: 1.5px;
+  box-sizing: border-box;
+}
+
 .stage-pill {
   position: absolute;
   left: 0;

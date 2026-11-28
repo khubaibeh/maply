@@ -40,6 +40,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedView: { kind: ViewKind },
   RequestedFocusSelection: {},
   ClickedReplaceImage: { element: Schema.String },
+  ClickedCropImage: { element: Schema.String },
   ClickedDismissToast: {},
   CompletedWaitBeforeDismissal: { id: Schema.Number },
   PressedShortcut: { action: EngineAction },
@@ -470,7 +471,9 @@ export const AppNoDeps = AppDef.make({
     RequestedFocusSelection: ($) =>
       $.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     ClickedReplaceImage: ($, { element }) =>
-      $.evolve({ replace: { element, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+      $.evolve({ replace: { kind: "replace", element, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    ClickedCropImage: ($, { element }) =>
+      $.evolve({ replace: { kind: "crop", element, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     ClickedDismissToast: ($) => $.evolve({ toast: null }),
     CompletedWaitBeforeDismissal: ($, { id }) => $.model.toast?.id === id ? $.evolve({ toast: null }) : $.model,
     PressedShortcut: ($, { action }) => $.evolve({}).run(run(action)),
@@ -591,6 +594,11 @@ export const AppNoDeps = AppDef.make({
                 .attr("type", "button")
                 .on("click", AppMessage.ClickedReplaceImage({ element: selected!.primary! }))
                 .children(Icon(h, "replace"), "Replace"),
+              h.button
+                .class("btn small")
+                .attr("type", "button")
+                .on("click", AppMessage.ClickedCropImage({ element: selected!.primary! }))
+                .children(Icon(h, "crop"), "Crop"),
               h.button
                 .class("btn small")
                 .attr("type", "button")

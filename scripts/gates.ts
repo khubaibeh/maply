@@ -298,6 +298,56 @@ const interactionGates = async (page: Page) => {
   )
   await page.keyboard.press("Escape")
 
+  const png = Buffer.from(String(await page.evaluate(`(() => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 300
+    canvas.height = 150
+    const ctx = canvas.getContext("2d")
+    ctx.fillStyle = "#3a7"
+    ctx.fillRect(0, 0, 300, 150)
+    ctx.fillStyle = "#a37"
+    ctx.fillRect(150, 0, 150, 150)
+    return canvas.toDataURL("image/png").split(",")[1]
+  })()`)), "base64")
+  const imageStart = await counts(page)
+  const chooser = page.waitForEvent("filechooser")
+  await page.keyboard.press("i")
+  await page.mouse.click(at(420, 140).x, at(420, 140).y)
+  await (await chooser).setFiles({ name: "crop.png", mimeType: "image/png", buffer: png })
+  await waitFor(page, `(${countsText}).startsWith("${imageStart.total + 1}")`)
+  await settle()
+  const image = { x: await field(page, "X position"), w: await field(page, "Width") }
+  const cropOpen = "document.querySelector('.stage-crop')?.hidden === false"
+  const cropWindow = async () => (await page.locator(".stage-crop .crop-window").boundingBox())!
+  await page.mouse.dblclick(at(420, 140).x, at(420, 140).y)
+  await settle()
+  const opened = await page.evaluate(cropOpen)
+  const frame = await cropWindow()
+  await dragTo({ x: frame.x + 1, y: frame.y + frame.height / 2 }, { x: frame.x + 21, y: frame.y + frame.height / 2 })
+  await page.keyboard.press("Enter")
+  await settle()
+  const cropped = { x: await field(page, "X position"), w: await field(page, "Width"), open: await page.evaluate(cropOpen) }
+  await page.keyboard.press("Control+z")
+  await settle()
+  const undone = await field(page, "Width")
+  gate(
+    "crop from an edge in one undo step",
+    `open ${opened}, x ${image.x} to ${cropped.x}, w ${image.w} to ${cropped.w}, closed ${!cropped.open}, undo w ${undone}`,
+    opened === true && cropped.x > image.x && cropped.w < image.w && Math.abs(cropped.x + cropped.w - image.x - image.w) <= 1 &&
+      cropped.open === false && undone === image.w
+  )
+  await page.getByRole("button", { name: "Crop", exact: true }).click()
+  await settle()
+  const viaBar = await page.evaluate(cropOpen)
+  const again = await cropWindow()
+  await dragTo({ x: again.x + again.width - 1, y: again.y + again.height / 2 }, { x: again.x + again.width - 25, y: again.y + again.height / 2 })
+  await page.keyboard.press("Escape")
+  await settle()
+  const kept = { w: await field(page, "Width"), open: await page.evaluate(cropOpen) }
+  gate("crop button opens and Escape cancels", `open ${viaBar}, w ${image.w} to ${kept.w}, closed ${!kept.open}`, viaBar === true && kept.w === image.w && kept.open === false)
+  await page.keyboard.press("Delete")
+  await settle()
+
   await page.mouse.move(at(540, 680).x, at(540, 680).y)
   await settle()
   const left = await cursorAt(page)

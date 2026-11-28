@@ -20,6 +20,7 @@ import { focusQuietly } from "./focus.ts"
 import { Overlay, vertexHandles } from "./overlay.ts"
 import { newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
+import { Cropper } from "./cropper.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
@@ -126,7 +127,7 @@ interface Hold {
 
 interface Pointer {
   readonly id: number
-  readonly kind: "gesture" | "pan" | "tool"
+  readonly kind: "gesture" | "pan" | "tool" | "crop"
   gesture: GestureId | null
   sample: GestureSample | null
   released: boolean
@@ -222,6 +223,7 @@ export class Stage {
   private lastDown: { time: number; x: number; y: number } | null = null
   private deferred: { down: PointerEvent; up: PointerEvent | null } | null = null
   private readonly textEditor: TextEditor
+  private readonly cropper: Cropper
   private vertexTarget: Id | null = null
   private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
   private readonly onEvent: (event: StageEvent) => void
@@ -248,6 +250,7 @@ export class Stage {
     const onEvent = options.onEvent ?? (() => {})
     this.onEvent = onEvent
     this.textEditor = new TextEditor(host, (result) => this.textDone(result))
+    this.cropper = new Cropper(host, (id) => this.assets?.load(id) ?? Promise.resolve(null))
     this.tools = new Tools(host, this.overlay.svg, engine, {
       finished: () => onEvent({ kind: "tool-done" }),
       placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at }),
@@ -445,6 +448,18 @@ export class Stage {
       return
     }
     if (event.button !== 0) return
+    if (this.cropper.open) {
+      const rect = this.host.getBoundingClientRect()
+      const grab = this.cropper.grabAt(engine.camera, event.clientX - rect.left, event.clientY - rect.top)
+      if (grab === null) {
+        this.finishCrop()
+        return
+      }
+      this.cropper.begin(grab, at)
+      this.capture(event.pointerId)
+      this.pointer = pointerOf(event, "crop", null)
+      return
+    }
     if (tools.creating) {
       if (engine.access.mode !== "ready") return
       tools.down(at, event.shiftKey, event.altKey, double, event.metaKey || event.ctrlKey)
@@ -578,7 +593,40 @@ export class Stage {
       this.overlayKey = ""
       return true
     }
+    if (element.type === "image") {
+      if (this.pointer !== null) return false
+      engine.select({ kind: "set", ids: [id] })
+      this.planLayers()
+      this.vertexTarget = null
+      this.cropper.start(element)
+      focusQuietly(this.host)
+      this.host.style.cursor = ""
+      this.overlayKey = ""
+      return true
+    }
     return false
+  }
+
+  private cropKey(event: KeyboardEvent): boolean {
+    if (event.key === "Escape") {
+      if (this.pointer?.kind === "crop") this.pointer = null
+      this.cropper.close()
+      this.overlayKey = ""
+      return true
+    }
+    if (event.key === "Enter") {
+      if (this.pointer?.kind === "crop") this.pointer = null
+      this.finishCrop()
+      return true
+    }
+    return event.key.startsWith("Arrow") || event.key === "Delete" || event.key === "Backspace"
+  }
+
+  private finishCrop(): void {
+    const result = this.cropper.finish()
+    this.overlayKey = ""
+    if (result === null || !this.engine.document.byId.has(result.id)) return
+    this.engine.run(setFields([result.id], { ...result.box, crop: result.crop }, { label: "Crop" }))
   }
 
   private textDone(result: TextResult | null): void {
@@ -667,6 +715,10 @@ export class Stage {
       this.tools.move(at, event.shiftKey, event.altKey, pointer.mod)
       return
     }
+    if (pointer.kind === "crop") {
+      this.cropper.drag(at)
+      return
+    }
     pointer.sample = this.sampleOf(event)
     pointer.viewKey = viewKeyOf(this.engine.camera)
   }
@@ -684,6 +736,12 @@ export class Stage {
       this.pointer = null
       return
     }
+    if (pointer.kind === "crop") {
+      this.pointer = null
+      this.cropper.drag(this.worldAt(event))
+      this.cropper.release()
+      return
+    }
     if (pointer.kind === "tool") {
       this.pointer = null
       this.tools.move(this.worldAt(event), event.shiftKey, event.altKey, event.metaKey || event.ctrlKey)
@@ -699,6 +757,7 @@ export class Stage {
     if (pointer === null) return
     if (pointer.gesture !== null) this.engine.cancelGesture(pointer.gesture)
     if (pointer.kind === "tool") this.tools.cancel()
+    if (pointer.kind === "crop") this.cropper.abortDrag()
     this.host.classList.remove("panning")
     this.pointer = null
   }
@@ -754,6 +813,10 @@ export class Stage {
       event.preventDefault()
       return
     }
+    if (this.cropper.open && this.cropKey(event)) {
+      event.preventDefault()
+      return
+    }
     if (event.key === "Escape" && this.pointer !== null) {
       if (this.pointer.gesture !== null) engine.cancelGesture(this.pointer.gesture)
       if (this.pointer.kind === "tool") this.tools.cancel()
@@ -775,6 +838,10 @@ export class Stage {
   }
 
   setTool(tool: Tool): void {
+    if (tool !== "select" && this.cropper.open) {
+      if (this.pointer?.kind === "crop") this.pointer = null
+      this.finishCrop()
+    }
     if (this.pointer?.kind === "tool") this.pointer = null
     if (tool !== this.tools.tool) this.vertexTarget = null
     this.tools.set(tool)
@@ -782,7 +849,7 @@ export class Stage {
   }
 
   get editing(): boolean {
-    return this.textEditor.open || this.vertexTarget !== null
+    return this.textEditor.open || this.vertexTarget !== null || this.cropper.open
   }
 
   get tool(): Tool {
@@ -903,9 +970,17 @@ export class Stage {
     } else if (this.hoverPoint !== null && pointer === null) {
       const point = this.hoverPoint
       this.hoverPoint = null
-      const handle = this.tools.tool === "select" && this.vertexTarget === null && !this.spaceHeld ? engine.pickHandle(point) : null
-      this.host.style.cursor = handle === null ? "" : handleCursors[handle]
-      engine.hover(handle === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+      if (this.cropper.open) {
+        const view = engine.camera
+        this.host.style.cursor = this.spaceHeld
+          ? ""
+          : this.cropper.cursorAt(view, (point.x - view.x) * view.zoom, (point.y - view.y) * view.zoom)
+        engine.hover(null)
+      } else {
+        const handle = this.tools.tool === "select" && this.vertexTarget === null && !this.spaceHeld ? engine.pickHandle(point) : null
+        this.host.style.cursor = handle === null ? "" : handleCursors[handle]
+        engine.hover(handle === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+      }
       this.stats.lastInputFrameAt = now()
     }
     engine.flush()
@@ -921,6 +996,13 @@ export class Stage {
       this.tools.render()
       this.textEditor.place(view)
     }
+    const cropped = this.cropper.target
+    if (cropped !== null && engine.document.byId.get(cropped.id) !== cropped) {
+      if (this.pointer?.kind === "crop") this.pointer = null
+      this.cropper.close()
+      this.overlayKey = ""
+    }
+    this.cropper.render(view)
     const elapsed = now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
@@ -937,15 +1019,16 @@ export class Stage {
     const engine = this.engine
     const view = engine.camera
     const editing = this.textEditor.target?.id ?? null
+    const cropping = this.cropper.target?.id ?? null
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${engine.session.hovered}|${
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${this.vertexTarget}|${
       this.textEditor.open
-    }|${engine.access.mode}|${this.tools.revision}`
+    }|${engine.access.mode}|${this.tools.revision}|${cropping}`
     if (key === this.overlayKey) return
     this.overlayKey = key
     this.overlay.update(engine, {
-      editing: this.textEditor.open ? editing ?? "new" : null,
+      editing: this.textEditor.open ? editing ?? "new" : cropping,
       vertex: this.vertexTarget,
       draft: this.tools.draft()
     })
@@ -1058,15 +1141,19 @@ export class Stage {
     this.stats.tiles = this.tiles.entries.size
   }
 
+  private editedId(): Id | null {
+    return this.textEditor.target?.id ?? this.cropper.target?.id ?? null
+  }
+
   private editsAlone(): boolean {
-    const id = this.textEditor.target?.id ?? null
+    const id = this.editedId()
     if (id === null || this.plan !== "all") return false
     const selection = this.engine.session.selection
     return selection.size === 1 && selection.primary === id
   }
 
   private hidesEdited(range: VisibleRange): boolean {
-    const id = this.textEditor.target?.id ?? null
+    const id = this.editedId()
     if (id === null || this.plan !== "lift" || this.liftIds === null || !this.liftIds.has(id)) return false
     return this.tilesExact(range, this.liftVariant)
   }
@@ -1394,6 +1481,7 @@ export class Stage {
     this.layer?.bitmap.close()
     this.overview?.bitmap.close()
     this.textEditor.remove()
+    this.cropper.remove()
     this.overlay.remove()
     this.canvas.remove()
   }

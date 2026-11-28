@@ -22,6 +22,7 @@ export type FieldPatch = Partial<{
   r: number
   closed: boolean
   assetId: string | null
+  crop: Rect
 }>
 
 const missing = (ids: ReadonlyArray<Id>, context: CommandContext) =>
