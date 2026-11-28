@@ -1,0 +1,219 @@
+import { shapeRect } from "../domain/geometry.ts"
+import type { Element, Id } from "../domain/model.ts"
+import { buildIndex } from "../engine/indexes.ts"
+import { type Assets, fromPlain } from "./draw.ts"
+import type { FromWorker, TileResult, ToWorker } from "./protocol.ts"
+import { RasterScene, renderRegion, renderTile, tilePx } from "./scene.ts"
+
+export type Post = (message: FromWorker, transfer: Array<Transferable>) => void
+
+interface LoadedAsset {
+  readonly bitmap: ImageBitmap
+  readonly width: number
+  readonly height: number
+}
+
+const maxLayerPx = 4096
+
+export class RasterCore {
+  readonly scene = new RasterScene()
+  private readonly assets = new Map<string, LoadedAsset>()
+  private lift: { readonly variant: number; readonly ids: ReadonlySet<Id> } = { variant: 0, ids: new Set() }
+  private canvas: OffscreenCanvas | null = null
+  private ctx: OffscreenCanvasRenderingContext2D | null = null
+  private readonly scratch: Array<number> = []
+  private broken = false
+  private readonly post: Post
+  readonly assetView: Assets = {
+    image: (id) => this.assets.get(id)?.bitmap ?? null,
+    size: (id) => this.assets.get(id) ?? null
+  }
+
+  constructor(post: Post) {
+    this.post = post
+  }
+
+  private surface(width: number, height: number): OffscreenCanvasRenderingContext2D {
+    if (this.canvas === null) {
+      this.canvas = new OffscreenCanvas(width, height)
+      this.ctx = this.canvas.getContext("2d", { alpha: true })
+      if (this.ctx === null) throw new Error("no 2d context")
+    }
+    if (this.canvas.width !== width) this.canvas.width = width
+    if (this.canvas.height !== height) this.canvas.height = height
+    return this.ctx!
+  }
+
+  private filterFor(variant: number, inside: boolean): ((element: Element) => boolean) | null {
+    if (variant <= 0) return null
+    const ids = this.lift.variant === variant ? this.lift.ids : null
+    if (ids === null || ids.size === 0) return inside ? () => false : null
+    return inside ? (element) => ids.has(element.id) : (element) => !ids.has(element.id)
+  }
+
+  handle(message: ToWorker): void {
+    if (this.broken) return
+    try {
+      this.run(message)
+    } catch (error) {
+      this.broken = true
+      this.post({ kind: "failed", reason: String(error) }, [])
+    }
+  }
+
+  private run(message: ToWorker): void {
+    const scene = this.scene
+    switch (message.kind) {
+      case "reset":
+        scene.reset(message.generation, message.revision)
+        return
+      case "apply": {
+        if (message.generation !== scene.generation) {
+          this.post({ kind: "resync", generation: scene.generation }, [])
+          return
+        }
+        for (const id of message.removed) scene.remove(id)
+        for (const plain of message.put) scene.put(fromPlain(plain))
+        if (message.transform !== null) scene.transform(message.transform.ids, message.transform.matrix)
+        if (message.final) scene.revision = message.target
+        return
+      }
+      case "lift":
+        this.lift = { variant: message.variant, ids: new Set(message.ids ?? []) }
+        return
+      case "tiles": {
+        const filter = this.filterFor(message.variant, false)
+        const tiles: Array<TileResult> = []
+        const transfer: Array<Transferable> = []
+        for (const spec of message.tiles) {
+          const ctx = this.surface(tilePx, tilePx)
+          renderTile(ctx, scene, spec, this.assetView, filter, this.scratch)
+          const bitmap = this.canvas!.transferToImageBitmap()
+          tiles.push({ spec, bitmap })
+          transfer.push(bitmap)
+        }
+        this.post({
+          kind: "tiles",
+          job: message.job,
+          generation: scene.generation,
+          revision: scene.revision,
+          variant: message.variant,
+          tiles
+        }, transfer)
+        return
+      }
+      case "layer": {
+        const width = Math.max(1, Math.min(maxLayerPx, Math.ceil(message.width)))
+        const height = Math.max(1, Math.min(maxLayerPx, Math.ceil(message.height)))
+        const ctx = this.surface(width, height)
+        renderRegion(
+          ctx,
+          scene,
+          message.x,
+          message.y,
+          message.scale,
+          width,
+          height,
+          this.assetView,
+          this.filterFor(message.variant, true),
+          this.scratch
+        )
+        const bitmap = this.canvas!.transferToImageBitmap()
+        this.post({
+          kind: "layer",
+          job: message.job,
+          generation: scene.generation,
+          revision: scene.revision,
+          variant: message.variant,
+          x: message.x,
+          y: message.y,
+          scale: message.scale,
+          bitmap
+        }, [bitmap])
+        return
+      }
+      case "overview": {
+        const bounds = scene.sceneBounds()
+        const w = bounds[2]! - bounds[0]!
+        const h = bounds[3]! - bounds[1]!
+        if (!(w > 0) || !(h > 0)) {
+          this.post({
+            kind: "overview",
+            job: message.job,
+            generation: scene.generation,
+            revision: scene.revision,
+            x: 0,
+            y: 0,
+            scale: 1,
+            bitmap: null
+          }, [])
+          return
+        }
+        const scale = message.px / Math.max(w, h)
+        const width = Math.max(1, Math.ceil(w * scale))
+        const height = Math.max(1, Math.ceil(h * scale))
+        const ctx = this.surface(width, height)
+        renderRegion(ctx, scene, bounds[0]!, bounds[1]!, scale, width, height, this.assetView, null, this.scratch)
+        const bitmap = this.canvas!.transferToImageBitmap()
+        this.post({
+          kind: "overview",
+          job: message.job,
+          generation: scene.generation,
+          revision: scene.revision,
+          x: bounds[0]!,
+          y: bounds[1]!,
+          scale,
+          bitmap
+        }, [bitmap])
+        return
+      }
+      case "index": {
+        const built = buildIndex(message.input)
+        const transfer: Array<Transferable> = [built.tree.boxes.buffer, built.tree.entries.buffer, built.entryOf.buffer]
+        this.post({ kind: "index", job: message.job, built: { ...built, generation: message.input.generation } }, transfer)
+        return
+      }
+      case "snap": {
+        const ids = this.lift.variant === message.selectionRevision ? this.lift.ids : new Set<Id>()
+        const xs: Array<number> = []
+        const ys: Array<number> = []
+        for (const element of scene.byId.values()) {
+          if (!element.visible || ids.has(element.id)) continue
+          const r = shapeRect(element)
+          xs.push(r.x, r.x + r.width / 2, r.x + r.width)
+          ys.push(r.y, r.y + r.height / 2, r.y + r.height)
+        }
+        const sx = Float64Array.from(xs).sort()
+        const sy = Float64Array.from(ys).sort()
+        this.post({
+          kind: "snap",
+          job: message.job,
+          snap: {
+            revision: scene.revision,
+            selectionRevision: message.selectionRevision,
+            xs: sx,
+            ys: sy,
+            owners: new Int32Array(Math.max(sx.length, sy.length))
+          }
+        }, [sx.buffer, sy.buffer])
+        return
+      }
+      case "asset": {
+        const id = message.id
+        createImageBitmap(new Blob([message.bytes], { type: message.type })).then(
+          (bitmap) => {
+            this.assets.get(id)?.bitmap.close()
+            this.assets.set(id, { bitmap, width: bitmap.width, height: bitmap.height })
+            this.post({ kind: "asset", id }, [])
+          },
+          () => {}
+        )
+        return
+      }
+      case "sleep":
+        scene.reset(0, 0)
+        this.post({ kind: "resync", generation: 0 }, [])
+        return
+    }
+  }
+}

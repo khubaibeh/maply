@@ -1,0 +1,255 @@
+import { Effect, Layer, ManagedRuntime } from "effect"
+import type { Id } from "../domain/model.ts"
+import { defaultCanvas, emptyGrid } from "../engine/document.ts"
+import { moveBy } from "../engine/edits.ts"
+import { EngineInstance } from "../engine/service.ts"
+import { makeElements, random } from "../engine/testing.ts"
+import { Database, Persistence } from "../persistence/service.ts"
+import { Stage, type StageStats } from "../stage/stage.ts"
+
+const services = Persistence.layerWith({ tickMs: 3_600_000 }).pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(Database.layerWith({ factory: indexedDB, name: "mappd-gates" }), EngineInstance.layer)
+  )
+)
+
+const runtime = ManagedRuntime.make(services)
+const host = document.getElementById("host")!
+let stage: Stage | null = null
+const lags: Array<number> = []
+const frameGaps: Array<number> = []
+let lastFrame = 0
+let lastInput = 0
+let firstPaint = 0
+let opened = 0
+let longTasks: Array<number> = []
+
+try {
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) longTasks.push(entry.duration)
+  }).observe({ type: "longtask", buffered: false })
+} catch {
+  longTasks = []
+}
+
+const services_ = await runtime.runPromise(Effect.gen(function*() {
+  return { core: yield* EngineInstance, persistence: yield* Persistence }
+}))
+const core = () => services_.core
+const persistence = () => services_.persistence
+
+const mount = () => {
+  stage?.close()
+  stage = new Stage(host, core())
+  stage.probe = (stats: StageStats, now: number) => {
+    if (lastFrame > 0) frameGaps.push(now - lastFrame)
+    lastFrame = now
+    if (stats.lastInputFrameAt > 0 && stats.lastInputAt !== lastInput && stats.lastInputFrameAt >= stats.lastInputAt) {
+      lastInput = stats.lastInputAt
+      lags.push(stats.lastInputFrameAt - stats.lastInputAt)
+    }
+    if (firstPaint === 0 && opened > 0 && stats.exact && core().document.byId.size > 0) firstPaint = now - opened
+  }
+  return stage
+}
+
+const frames = (n: number) =>
+  new Promise<void>((resolve) => {
+    let left = n
+    const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step))
+    requestAnimationFrame(step)
+  })
+
+const until = async (test: () => boolean, timeoutMs: number): Promise<number> => {
+  const start = performance.now()
+  while (!test()) {
+    if (performance.now() - start > timeoutMs) return -1
+    await frames(1)
+  }
+  return performance.now() - start
+}
+
+const fitScene = () => {
+  const engine = core()
+  const rect = host.getBoundingClientRect()
+  const zoom = Math.min(rect.width / 10_000, rect.height / 10_000)
+  engine.moveCamera({ x: 0, y: 0, zoom })
+}
+
+const inView = (x: number, y: number) => {
+  const view = core().camera
+  const rect = host.getBoundingClientRect()
+  const sx = (x - view.x) * view.zoom
+  const sy = (y - view.y) * view.zoom
+  return sx > 40 && sy > 40 && sx < rect.width - 300 && sy < rect.height - 200
+}
+
+const gates = {
+  async create(count: number, seed: number) {
+    const elements = makeElements(count, seed)
+    longTasks.length = 0
+    const start = performance.now()
+    const id = await runtime.runPromise(persistence().create({
+      name: "gates",
+      canvas: { ...defaultCanvas, width: 10_000, height: 10_000 },
+      grid: emptyGrid,
+      elements
+    }))
+    const total = performance.now() - start
+    const status = persistence().status()
+    return { id, total, last: status.last?.kind, longTasks: longTasks.slice() }
+  },
+
+  async install(count: number, seed: number) {
+    const engine = core()
+    const start = performance.now()
+    const prepared = engine.prepare({
+      kind: "load",
+      project: { name: "x", canvas: defaultCanvas, grid: emptyGrid, elements: makeElements(count, seed) }
+    }, "fresh")
+    while (!prepared.step(8)) await new Promise((r) => setTimeout(r, 0))
+    engine.install(prepared)
+    engine.setMode("ready")
+    return performance.now() - start
+  },
+
+  async moveSave() {
+    const engine = core()
+    engine.select({ kind: "all" })
+    engine.run(moveBy(3, 3))
+    engine.select({ kind: "none" })
+    longTasks.length = 0
+    const start = performance.now()
+    const result = await runtime.runPromise(persistence().save)
+    return {
+      ms: performance.now() - start,
+      kind: result?.kind ?? null,
+      records: result?.kind === "saved" ? result.records : 0,
+      longTasks: longTasks.slice()
+    }
+  },
+
+  async open(id: string) {
+    const s = mount()
+    firstPaint = 0
+    opened = performance.now()
+    const outcome = await runtime.runPromise(persistence().open(id))
+    const openMs = performance.now() - opened
+    fitScene()
+    const marks: Record<string, number> = {}
+    const inner = s as unknown as { mirror: { idle: boolean } }
+    const wait = await until(() => {
+      const t = performance.now() - opened
+      if (marks.mirror === undefined && inner.mirror.idle) marks.mirror = t
+      if (marks.tile === undefined && s.stats.tiles > 0) marks.tile = t
+      return firstPaint > 0
+    }, 15_000)
+    return { kind: outcome.kind, openMs, firstPaint, wait, mode: s.stats.mode, marks }
+  },
+
+  async show() {
+    const s = mount()
+    fitScene()
+    const wait = await until(() => s.stats.exact, 20_000)
+    return { wait, mode: s.stats.mode, tiles: s.stats.tiles }
+  },
+
+  async zoomTo(zoom: number, x: number, y: number) {
+    core().moveCamera({ x, y, zoom })
+    return until(() => stage!.stats.exact, 20_000)
+  },
+
+  selectScattered(n: number, seed: number) {
+    const engine = core()
+    const view = engine.camera
+    const rect = host.getBoundingClientRect()
+    const into: Array<Id> = []
+    engine.queryRect({ x: view.x, y: view.y, width: rect.width / view.zoom, height: rect.height / view.zoom }, into)
+    const visible = into.filter((id) => {
+      const element = engine.document.byId.get(id)!
+      return element.type === "rect" && !element.locked
+    })
+    const rand = random(seed)
+    const ids = new Set<Id>()
+    while (ids.size < Math.min(n, visible.length)) ids.add(visible[Math.floor(rand() * visible.length)]!)
+    const list = Array.from(ids)
+    engine.select({ kind: "set", ids: list })
+    const grab = list.map((id) => engine.document.byId.get(id)!).find((element) => {
+      if (element.type !== "rect") return false
+      const cx = element.x + element.width / 2
+      const cy = element.y + element.height / 2
+      return inView(cx, cy) && engine.pickAt({ x: cx, y: cy }, 0) === element.id
+    })
+    if (grab === undefined || grab.type !== "rect") return null
+    return {
+      count: list.length,
+      x: (grab.x + grab.width / 2 - view.x) * view.zoom + rect.left,
+      y: (grab.y + grab.height / 2 - view.y) * view.zoom + rect.top
+    }
+  },
+
+  selectAll() {
+    core().select({ kind: "all" })
+    const rect = host.getBoundingClientRect()
+    const engine = core()
+    const view = engine.camera
+    const into: Array<Id> = []
+    engine.queryRect({ x: view.x, y: view.y, width: rect.width / view.zoom, height: rect.height / view.zoom }, into)
+    for (const id of into) {
+      const element = engine.document.byId.get(id)!
+      if (element.type !== "rect") continue
+      const cx = element.x + element.width / 2
+      const cy = element.y + element.height / 2
+      if (inView(cx, cy) && engine.pickAt({ x: cx, y: cy }, 0) === id) {
+        return { x: (cx - view.x) * view.zoom + rect.left, y: (cy - view.y) * view.zoom + rect.top }
+      }
+    }
+    return null
+  },
+
+  async layersReady(timeoutMs: number) {
+    await frames(2)
+    return until(() => {
+      const s = stage as unknown as { layer: unknown; plan: string }
+      return s.plan !== "lift" || s.layer !== null
+    }, timeoutMs)
+  },
+
+  revision() {
+    return core().document.revision
+  },
+
+  resetProbes() {
+    lags.length = 0
+    frameGaps.length = 0
+    lastFrame = 0
+    longTasks.length = 0
+    stage!.stats.maxComposeMs = 0
+  },
+
+  async afterRelease(timeoutMs: number) {
+    const s = stage!.stats
+    const exact = await until(() => !s.holding && s.exact, timeoutMs)
+    return {
+      releaseToShown: s.releaseShownAt - s.releaseAt,
+      exactAfter: exact,
+      plan: s.plan,
+      lags: lags.slice(),
+      frameGaps: frameGaps.slice(),
+      maxCompose: s.maxComposeMs,
+      longTasks: longTasks.slice(),
+      revision: core().document.revision
+    }
+  },
+
+  async clear() {
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase("mappd-gates")
+      request.onsuccess = () => resolve()
+      request.onerror = () => resolve()
+      request.onblocked = () => resolve()
+    })
+  }
+}
+
+Object.assign(window, { gates, gatesReady: true })

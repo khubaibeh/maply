@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "check": "tsc && tsc -p worker && tsc -p tsconfig.node.json && tsc -p spec",
     "test": "vitest",
+    "gates": "node scripts/gates.ts",
     "deploy": "cf deploy",
     "prepare": "effect-tsgo patch --typescript --no-oxlint"
   },
@@ -23,6 +24,7 @@
     "cf": "1.0.0-rc.6",
     "fake-indexeddb": "^6.2.8",
     "happy-dom": "^21.0.4",
+    "playwright-core": "^1.65.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

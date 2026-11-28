@@ -1,10 +1,11 @@
 import { DevTools } from "@effect/ui-devtools"
 import { BrowserHost } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
-import { Counter } from "./Counter.ts"
+import "./app.css"
+import { App } from "./App.ts"
 import { recordVisit } from "./visit.ts"
 
-const Main = BrowserHost.mount(Counter, {}, document.getElementById("app")!).pipe(
+const Main = BrowserHost.mount(App, {}, document.getElementById("app")!).pipe(
   Layer.provide(
     import.meta.env.DEV
       ? DevTools.layer({ position: "BottomRight" })

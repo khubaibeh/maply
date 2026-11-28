@@ -1,0 +1,202 @@
+import { paintBounds } from "../domain/geometry.ts"
+import { changeAfter, changeBefore, changeId, type Id } from "../domain/model.ts"
+import type { SceneChange } from "../engine/publisher.ts"
+import type { View } from "../engine/session.ts"
+import type { TileSpec } from "./scene.ts"
+import { tilePx, tileWorld } from "./scene.ts"
+
+export interface TileEntry {
+  readonly key: string
+  readonly spec: TileSpec
+  readonly variant: number
+  readonly generation: number
+  revision: number
+  readonly bitmap: ImageBitmap
+  used: number
+}
+
+export const tileLimits = {
+  tilePx,
+  budgetBytes: 134_217_728,
+  inFlight: 2,
+  perJob: 4,
+  zoomWaitMs: 150,
+  exactWithinMs: 1000,
+  boxLimit: 1500
+} as const
+
+const tileBytes = tilePx * tilePx * 4
+
+export const bucketFor = (zoom: number, dpr: number): number => {
+  const s = zoom * dpr
+  return Math.pow(2, Math.ceil(Math.log2(s) * 2 - 1e-9) / 2)
+}
+
+export const tileKey = (variant: number, scale: number, col: number, row: number): string =>
+  `${variant}|${scale}|${col}|${row}`
+
+export interface VisibleRange {
+  readonly scale: number
+  readonly world: number
+  readonly c0: number
+  readonly c1: number
+  readonly r0: number
+  readonly r1: number
+}
+
+export const visibleRange = (view: View, width: number, height: number, dpr: number, scale = bucketFor(view.zoom, dpr)): VisibleRange => {
+  const world = tileWorld(scale)
+  const x1 = view.x + width / view.zoom
+  const y1 = view.y + height / view.zoom
+  return {
+    scale,
+    world,
+    c0: Math.floor(view.x / world),
+    c1: Math.floor(x1 / world),
+    r0: Math.floor(view.y / world),
+    r1: Math.floor(y1 / world)
+  }
+}
+
+interface Pending {
+  readonly change: SceneChange
+}
+
+export class TileCache {
+  readonly entries = new Map<string, TileEntry>()
+  private readonly changes: Array<Pending> = []
+  private readonly box = new Float64Array(4)
+  generation = 0
+  revision = 0
+  frame = 0
+
+  get bytes(): number {
+    return this.entries.size * tileBytes
+  }
+
+  get settled(): boolean {
+    return this.changes.length === 0
+  }
+
+  reset(generation: number, revision: number): void {
+    for (const entry of this.entries.values()) entry.bitmap.close()
+    this.entries.clear()
+    this.changes.length = 0
+    this.generation = generation
+    this.revision = revision
+  }
+
+  invalidate(change: SceneChange): void {
+    this.changes.push({ change })
+  }
+
+  staleAll(): void {
+    for (const entry of this.entries.values()) entry.revision = -1
+  }
+
+  get(variant: number, scale: number, col: number, row: number): TileEntry | undefined {
+    const entry = this.entries.get(tileKey(variant, scale, col, row))
+    if (entry !== undefined) entry.used = this.frame
+    return entry
+  }
+
+  put(variant: number, generation: number, revision: number, spec: TileSpec, bitmap: ImageBitmap): boolean {
+    if (generation !== this.generation) return false
+    const key = tileKey(variant, spec.scale, spec.col, spec.row)
+    const old = this.entries.get(key)
+    if (old !== undefined && old.revision > revision) return false
+    old?.bitmap.close()
+    this.entries.set(key, { key, spec, variant, generation, revision, bitmap, used: this.frame })
+    return true
+  }
+
+  dropVariant(variant: number): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.variant === variant) {
+        entry.bitmap.close()
+        this.entries.delete(key)
+      }
+    }
+  }
+
+  promote(from: number, to: number): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.variant !== from) continue
+      this.entries.delete(key)
+      const target = tileKey(to, entry.spec.scale, entry.spec.col, entry.spec.row)
+      this.entries.get(target)?.bitmap.close()
+      this.entries.set(target, { ...entry, key: target, variant: to })
+    }
+  }
+
+  process(lifted: ReadonlySet<Id> | null, liftVariant: number): void {
+    while (this.changes.length > 0) {
+      const { change } = this.changes.shift()!
+      if (change.kind === "load") {
+        this.reset(change.generation, 0)
+        continue
+      }
+      const changeSet = change.kind === "commit" ? change.commit.changeSet : change.changeSet
+      const target = change.kind === "commit" ? change.commit.revision : change.revision
+      const base = this.revision
+      this.revision = target
+      const elements = changeSet.elements
+      const all = elements.length > tileLimits.boxLimit || changeSet.canvas !== undefined
+      const boxes = all ? null : new Float64Array(elements.length * 8)
+      let liftOnly = lifted !== null
+      if (boxes !== null) {
+        let n = 0
+        for (const element of elements) {
+          const before = changeBefore(element)
+          const after = changeAfter(element)
+          if (before !== null) {
+            paintBounds(before, this.box, 0)
+            boxes.set(this.box, n)
+          } else boxes.fill(NaN, n, n + 4)
+          n += 4
+          if (after !== null) {
+            paintBounds(after, this.box, 0)
+            boxes.set(this.box, n)
+          } else boxes.fill(NaN, n, n + 4)
+          n += 4
+        }
+      }
+      if (liftOnly) for (const element of elements) if (!lifted!.has(changeId(element))) liftOnly = false
+      for (const entry of this.entries.values()) {
+        if (entry.revision !== base) continue
+        if (entry.variant !== 0 && entry.variant === liftVariant && liftOnly) {
+          entry.revision = target
+          continue
+        }
+        if (boxes === null) continue
+        const world = tileWorld(entry.spec.scale)
+        const x0 = entry.spec.col * world
+        const y0 = entry.spec.row * world
+        const x1 = x0 + world
+        const y1 = y0 + world
+        let hit = false
+        for (let i = 0; i < boxes.length && !hit; i += 4) {
+          if (boxes[i]! <= x1 && boxes[i + 2]! >= x0 && boxes[i + 1]! <= y1 && boxes[i + 3]! >= y0) hit = true
+        }
+        if (!hit) entry.revision = target
+      }
+    }
+  }
+
+  trim(keep: ReadonlySet<string>): void {
+    const limit = Math.floor(tileLimits.budgetBytes / tileBytes) - 16
+    if (this.entries.size <= limit) return
+    const sorted = Array.from(this.entries.values()).sort((a, b) => a.used - b.used)
+    for (const entry of sorted) {
+      if (this.entries.size <= limit) break
+      if (keep.has(entry.key)) continue
+      entry.bitmap.close()
+      this.entries.delete(entry.key)
+    }
+  }
+
+  free(): void {
+    for (const entry of this.entries.values()) entry.bitmap.close()
+    this.entries.clear()
+  }
+}
