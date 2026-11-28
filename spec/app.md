@@ -66,7 +66,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
 - A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units.
-- Double click on text edits it in place. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
+- Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
 - A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
 - The wheel pans. Ctrl or ⌘ with the wheel, and a pinch, zoom by at most 1.2× per event. Line and page wheel modes turn into pixels.
@@ -141,6 +141,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Marquee starts on a locked shape | Selects the shape inside | Pass |
 | Double click finishes a path | One more element, Select tool | Pass |
 | Text tool types in place | Tool keys stay quiet | Pass |
+| Double click opens a selected text | Editor has focus, at the centre and at the edge | Pass |
 | Space pans without stage focus, then lets go | Pan matches the drag | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

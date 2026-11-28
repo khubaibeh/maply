@@ -262,6 +262,22 @@ const interactionGates = async (page: Page) => {
     `editor ${editorOpen}, tool keys quiet ${toolKept}, text "${textValue}"`,
     editorOpen === true && toolKept && typed.total === path.total + 1 && textValue === "hover rpt"
   )
+  const editorUp = "(() => { const node = document.querySelector('.stage-text'); return node !== null && !node.hidden && document.activeElement === node })()"
+  const textBox = await page.evaluate<{ x: number; y: number; width: number; height: number }>(
+    "(() => { const n = document.querySelector('.ov-selection'); return { x: Number(n.getAttribute('x')), y: Number(n.getAttribute('y')), width: Number(n.getAttribute('width')), height: Number(n.getAttribute('height')) } })()"
+  )
+  const opens: Array<string> = []
+  for (const dx of [textBox.width / 2, 2]) {
+    await page.keyboard.press("Escape")
+    await page.mouse.click(stage.x + textBox.x + textBox.width / 2, stage.y + textBox.y + textBox.height / 2)
+    await settle()
+    await page.mouse.dblclick(stage.x + textBox.x + dx, stage.y + textBox.y + textBox.height / 2)
+    await page.waitForTimeout(150)
+    opens.push(String(await page.evaluate(editorUp)))
+    await page.keyboard.press("Escape")
+    await settle()
+  }
+  gate("double-click opens a selected text", `centre ${opens[0]}, edge ${opens[1]}`, opens.every((open) => open === "true"))
   await page.keyboard.press("Escape")
 
   await page.mouse.move(at(540, 680).x, at(540, 680).y)

@@ -458,13 +458,16 @@ export class Stage {
     }
     const pointer = pointerOf(event, "gesture", null)
     let started: ReturnType<EngineCore["startGesture"]> | null = null
+    const hit = engine.pickAt(at, 4 / engine.camera.zoom)
+    if (double && hit !== null && !event.shiftKey && this.editShape(hit)) {
+      event.preventDefault()
+      return
+    }
     const handle = engine.pickHandle(at)
     if (handle !== null) started = engine.startGesture({ kind: "resize", at, handle })
     else {
-      const hit = engine.pickAt(at, 4 / engine.camera.zoom)
       const selection = engine.session.selection
       if (hit !== null) {
-        if (double && !event.shiftKey && this.editShape(hit)) return
         const selected = selection.membership.has(hit)
         if (event.shiftKey) {
           engine.select({ kind: "toggle", id: hit })
