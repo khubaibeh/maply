@@ -943,6 +943,7 @@ export type PointActionName =
   | "open"
   | "join"
   | "close"
+  | "continue"
   | "delete-segments"
   | "transform"
   | "independent"
@@ -985,6 +986,7 @@ const idle: Readonly<Record<PointActionName, string | null>> = {
   open: "Not editing points",
   join: "Not editing points",
   close: "Not editing points",
+  continue: "Not editing points",
   "delete-segments": "Not editing points",
   transform: "Not editing points",
   independent: "Not editing points",
@@ -1107,6 +1109,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
       ? "Select exactly two open ends"
       : null,
     close: closeTarget === null ? "Select points on one open contour" : null,
+    continue: single === null || !topo.isEnd(single) ? "Select one open end" : null,
     "delete-segments": value.segments.length === 0 ? "Select a segment first" : null,
     transform: nodes.length < 2 ? "Select 2 or more points" : null,
     independent: null,
@@ -1149,7 +1152,7 @@ export interface PointCommandOut {
   readonly coalesce?: string
 }
 
-export type PointEditName = Exclude<PointActionName, "transform" | "independent" | "independent-bend" | "delete-fit">
+export type PointEditName = Exclude<PointActionName, "transform" | "independent" | "independent-bend" | "delete-fit" | "continue">
 
 const actionLabels: Readonly<Record<PointEditName, string>> = {
   corner: "Make corner",

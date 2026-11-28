@@ -52,7 +52,11 @@ export const PasteRequest = Schema.Struct({
 })
 export type PasteRequest = typeof PasteRequest.Type
 
+export const ContinueRequest = Schema.Struct({ id: Schema.Number })
+export type ContinueRequest = typeof ContinueRequest.Type
+
 export const nothingToPaste = "Nothing to paste"
+export const noOpenEnd = "Select one open end to continue the path"
 
 export type StageReport =
   | { readonly kind: "mode"; readonly mode: string }
@@ -115,7 +119,8 @@ export const DrawStage = Mount.makeStream(
       tool: StageTool,
       view: Schema.NullOr(ViewRequest),
       replace: Schema.NullOr(ReplaceRequest),
-      paste: Schema.NullOr(PasteRequest)
+      paste: Schema.NullOr(PasteRequest),
+      pen: Schema.NullOr(ContinueRequest)
     }
   },
   (node: HTMLElement, _args, changes) =>
@@ -404,9 +409,14 @@ export const DrawStage = Mount.makeStream(
       let viewId = -1
       let replaceId = -1
       let pasteId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace, paste }) =>
+      let penId = -1
+      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen }) =>
         Effect.sync(() => {
+          const asked = pen !== null && pen.id !== penId
+          if (pen !== null) penId = pen.id
+          const end = asked ? stage.continueEnd() : null
           stage.setTool(tool)
+          if (asked && (end === null || !stage.continuePath(end))) notice(noOpenEnd)
           if (view !== null && view.id !== viewId) {
             viewId = view.id
             if (view.kind === "open") {

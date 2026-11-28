@@ -17,7 +17,7 @@ import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
-import { DrawStage, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
+import { ContinueRequest, DrawStage, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
 const themeKey = "mappd:theme"
@@ -35,6 +35,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   Noticed: { text: Schema.String },
   PickedTool: { tool: StageTool },
   LockedTool: { tool: StageTool },
+  RequestedContinue: {},
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
   RequestedOpenProject: { project: Schema.String },
   RequestedTheme: { theme: Theme },
@@ -388,6 +389,7 @@ const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsI
     { name: "open", label: "Open path", keys: "", always: false },
     { name: "join", label: "Join", keys: "", always: false },
     { name: "close", label: "Close path", keys: "", always: false },
+    { name: "continue", label: "Continue path", keys: "", always: false },
     { name: "delete-segments", label: "Delete segment", keys: "", always: false }
   ],
   [
@@ -518,6 +520,7 @@ const AppDef = Html.component({
     view: Schema.NullOr(ViewRequest),
     replace: Schema.NullOr(ReplaceRequest),
     paste: Schema.NullOr(PasteRequest),
+    pen: Schema.NullOr(ContinueRequest),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
@@ -576,6 +579,7 @@ export const AppNoDeps = AppDef.make({
       view: null,
       replace: null,
       paste: null,
+      pen: null,
       seq: 0,
       toast: null,
       error: null,
@@ -599,6 +603,7 @@ export const AppNoDeps = AppDef.make({
     Noticed: ($, { text }) => $.combine(showToast(text)),
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }).run(run(EngineAction.ExitPoints())),
     LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
+    RequestedContinue: ($) => $.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
@@ -641,6 +646,7 @@ export const AppNoDeps = AppDef.make({
         if (menu === null) return closed
         return closed.evolve({ paste: { x: menu.x, y: menu.y, id: $.model.seq + 1 }, seq: (n) => n + 1 })
       }
+      if (item === "pt-continue") return closed.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "lock" || item === "hide") {
@@ -714,7 +720,7 @@ export const AppNoDeps = AppDef.make({
               "aria-describedby": "stage-help"
             })
             .onMount(
-              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste }).pipe(
+              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen }).pipe(
                 Mount.map((report) =>
                   report.kind === "mode"
                     ? AppMessage.StartedStage({ mode: report.mode })
@@ -815,7 +821,7 @@ export const AppNoDeps = AppDef.make({
               .children(Icon(h, entry.icon))
           ])
         ),
-        RightPanel(h, { props: { readOnly } }),
+        RightPanel(h, { props: { readOnly }, onEmit: { RequestedContinue: () => AppMessage.RequestedContinue() } }),
         BottomStrip(h, {
           onEmit: { RequestedView: ({ kind }) => AppMessage.RequestedView({ kind }) }
         })

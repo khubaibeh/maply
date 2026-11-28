@@ -462,6 +462,31 @@ describe("pen tool", () => {
     expect(tools.penState().continued).toBe(false)
   })
 
+  it("continues from the start end and never overwrites a pending draft", () => {
+    const element = openPath()
+    const { engine, tools } = setup([element])
+    tools.set("path")
+    expect(tools.continueFrom(element.id, 0)).toBe(true)
+    expect(tools.penState().continued).toBe(true)
+    expect(tools.continueFrom(element.id, 1)).toBe(false)
+    press(tools, 100, 150)
+    expect(tools.key("Enter")).toBe(true)
+    const after = engine.document.byId.get(element.id) as PathElement
+    const nodes = new Topology(after.path).allNodes().map((node) => new Topology(after.path).point(node))
+    expect(nodes.length).toBe(3)
+    expect(nodes.some((p) => p.x === 0 && p.y === 50)).toBe(true)
+  })
+
+  it("refuses Continue without edit access or on a locked path", () => {
+    const element = openPath()
+    const { engine, tools } = setup([element, { ...openPath(), id: "p1", name: "path_2", orderKey: keys[1]!, locked: true }])
+    tools.set("path")
+    expect(tools.continueFrom("p1", 0)).toBe(false)
+    engine.setMode("read-only")
+    expect(tools.continueFrom(element.id, 0)).toBe(false)
+    expect(tools.drafting).toBe(false)
+  })
+
   it("drops the draft when access leaves ready", () => {
     const { engine, tools } = setup()
     tools.set("path")

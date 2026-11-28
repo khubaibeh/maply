@@ -110,7 +110,12 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedPointFlag: { flag: Schema.Literals(["boxOn", "independent", "independentBend"]), on: Schema.Boolean },
   ClickedOpenFit: {},
   ClickedApplyFit: {},
-  ClickedCancelFit: {}
+  ClickedCancelFit: {},
+  ClickedContinue: {}
+})
+
+export const RightPanelEvents = UiSchema.TaggedEnum({
+  RequestedContinue: {}
 })
 
 const run = (action: EngineAction) => RunPanelAction.make({ action })
@@ -239,6 +244,7 @@ const RightPanelDef = Html.component({
   props: Schema.Struct({ readOnly: Schema.Boolean }),
   model: Schema.Struct({}),
   message: RightPanelMessage,
+  events: RightPanelEvents,
   queries: {
     doc: { query: DocView, args: () => ({}) },
     selection: { query: SelectionView, args: () => ({}) },
@@ -296,7 +302,8 @@ export const RightPanelNoDeps = RightPanelDef.make({
     ClickedPointFlag: ($, { flag, on }) => $.set($.model).run(run(EngineAction.PointFlag({ flag, on }))),
     ClickedOpenFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.OpenFit())),
     ClickedApplyFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.ApplyFit())),
-    ClickedCancelFit: ($) => $.set($.model).run(run(EngineAction.CancelFit()))
+    ClickedCancelFit: ($) => $.set($.model).run(run(EngineAction.CancelFit())),
+    ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue())
   },
   view: (h) => {
     const readOnly = h.props.readOnly
@@ -498,6 +505,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
             pointActions.map((entry) =>
               actionButton(entry.name, entry.label, info.disabled[entry.name], RightPanelMessage.ClickedPointAction({ name: entry.name }))
             ),
+            actionButton("continue", "Continue path", info.disabled.continue, RightPanelMessage.ClickedContinue()),
             actionButton("delete", "Delete", info.disabled.delete, RightPanelMessage.ClickedPointAction({ name: "delete" })),
             actionButton("delete-fit", "Delete and fit…", info.disabled["delete-fit"], RightPanelMessage.ClickedOpenFit())
           ),

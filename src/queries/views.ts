@@ -69,6 +69,7 @@ export const PointActionName = Schema.Literals([
   "open",
   "join",
   "close",
+  "continue",
   "delete-segments",
   "transform",
   "independent",

@@ -1085,6 +1085,22 @@ export class Stage {
     if (tool !== "select") this.engine.hover(null)
   }
 
+  continueEnd(): { readonly id: Id; readonly node: number } | null {
+    const editor = this.engine.session.points
+    const topo = editor.topo
+    const anchors = editor.marks.anchors
+    if (!editor.active || topo === null || editor.target === null || anchors.length !== 1) return null
+    const node = anchors[0]!
+    return topo.isEnd(node) ? { id: editor.target, node } : null
+  }
+
+  continuePath(end: { readonly id: Id; readonly node: number }): boolean {
+    this.wake()
+    if (!this.tools.continueFrom(end.id, end.node)) return false
+    focusQuietly(this.host)
+    return true
+  }
+
   get editing(): boolean {
     return this.textEditor.open || this.engine.session.points.active || this.cropper.open
   }

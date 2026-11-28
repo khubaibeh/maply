@@ -256,7 +256,7 @@ export class Tools {
   }
 
   continueFrom(id: Id, node: number): boolean {
-    if (this.tool !== "path" || this.pen !== null) return false
+    if (this.tool !== "path" || this.pen !== null || this.engine.access.mode !== "ready") return false
     const element = this.engine.document.byId.get(id)
     if (element === undefined || element.type !== "path" || element.locked || !element.visible) return false
     return this.startContinue(element, node)
