@@ -23,12 +23,16 @@ export const FieldMessage = UiSchema.TaggedEnum({
   PressedKey: { key: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
   PressedTag: { x: Schema.Number },
   MovedTag: { x: Schema.Number, shift: Schema.Boolean },
-  ReleasedTag: {}
+  ReleasedTag: {},
+  ClickedTag: {}
 })
 
 export const FieldEvents = UiSchema.TaggedEnum({
   Committed: { value: Schema.String },
-  Scrubbed: { value: Schema.String, session: Schema.Number }
+  Scrubbed: { value: Schema.String, session: Schema.Number },
+  RequestedUndo: {},
+  RequestedRedo: {},
+  RequestedLeave: {}
 })
 
 const round = (value: number): string => String(Math.round(value * 100) / 100)
@@ -141,9 +145,17 @@ export const Field = Html.component({
         .emit(FieldEvents.Scrubbed({ value: next, session: $.model.scrubs }))
     },
     ReleasedTag: ($) => $.model.scrub === null ? $.model : $.evolve({ scrub: null, draft: null }),
+    ClickedTag: ($) => $.model,
     PressedKey: ($, { key, shift, mod }) => {
       const draft = $.model.draft ?? $.props.value
-      if (key === "Escape") return $.evolve({ draft: $.props.value })
+      if (key === "Escape") {
+        if (draft !== $.props.value) return $.evolve({ draft: $.props.value })
+        return $.evolve({ draft: null }).emit(FieldEvents.RequestedLeave())
+      }
+      if (mod && (key === "z" || key === "y")) {
+        if (draft !== $.props.value) return $.model
+        return $.evolve({ draft: null }).emit(key === "y" || shift ? FieldEvents.RequestedRedo() : FieldEvents.RequestedUndo())
+      }
       if ($.props.disabled) return $.model
       if (key === "Enter" && ($.props.kind !== "area" || mod)) {
         if (draft === $.props.value) return $.evolve({ draft: null })
@@ -164,11 +176,18 @@ export const Field = Html.component({
   view: (h, model) => {
     const props = h.props
     const shown = model.draft ?? props.value
-    const keys = (payload: { readonly key: string; readonly shift: boolean; readonly ctrl: boolean; readonly meta: boolean }) =>
-      payload.key === "Enter" || payload.key === "Escape" ||
-        (props.kind === "number" && (payload.key === "ArrowUp" || payload.key === "ArrowDown"))
-        ? FieldMessage.PressedKey({ key: payload.key, shift: payload.shift, mod: payload.ctrl || payload.meta })
+    const clean = model.draft === null || model.draft === props.value
+    const keys = (payload: { readonly key: string; readonly shift: boolean; readonly ctrl: boolean; readonly meta: boolean; readonly alt: boolean }) => {
+      const mod = payload.ctrl || payload.meta
+      const letter = payload.key.toLowerCase()
+      if (mod && !payload.alt && clean && (letter === "z" || letter === "y")) {
+        return FieldMessage.PressedKey({ key: letter, shift: payload.shift, mod })
+      }
+      return payload.key === "Enter" || payload.key === "Escape" ||
+          (props.kind === "number" && (payload.key === "ArrowUp" || payload.key === "ArrowDown"))
+        ? FieldMessage.PressedKey({ key: payload.key, shift: payload.shift, mod })
         : undefined
+    }
     const input = props.kind === "area"
       ? h.textarea
         .attrs({ "aria-label": props.label, placeholder: props.placeholder, rows: "3", spellcheck: "false" })
@@ -209,6 +228,7 @@ export const Field = Html.component({
             .on("pointermove", ({ x, shift }) => model.scrub === null ? undefined : FieldMessage.MovedTag({ x, shift }))
             .on("pointerup", FieldMessage.ReleasedTag())
             .on("pointercancel", FieldMessage.ReleasedTag())
+            .on("click", FieldMessage.ClickedTag(), { preventDefault: true })
             .children(props.tag)
           : h.span.class("field-tag").attr("aria-hidden", "true").children(props.tag)),
         input,

@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
 import { DocView, type FieldValue, SelectionView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
+import { focusQuietly } from "../stage/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "./Icon.ts"
 import { combo, modKey } from "./keys.ts"
@@ -17,6 +18,15 @@ export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPa
     const core = yield* EngineInstance
     return ({ action }) => Effect.sync(() => applyAction(core, action))
   }))
+}
+
+export class FocusStage extends Command.Service<FocusStage>()("app/FocusStage", {}) {
+  static readonly layer = this.toLayer(Effect.succeed(() =>
+    Effect.sync(() => {
+      const stage = document.querySelector<HTMLElement>(".stage")
+      if (stage !== null) focusQuietly(stage)
+    })
+  ))
 }
 
 export const swatches = [
@@ -46,6 +56,9 @@ const Alignment = Schema.Literals(["left", "center", "right", "top", "middle", "
 export const RightPanelMessage = UiSchema.TaggedEnum({
   CommittedField: { target: Target, value: Schema.String },
   ScrubbedField: { target: Target, value: Schema.String, session: Schema.Number },
+  RequestedUndoField: {},
+  RequestedRedoField: {},
+  RequestedLeaveField: {},
   PickedColor: { target: Schema.Literals(["fill", "stroke", "canvasColor"]), value: Schema.String },
   ClickedSwatch: { color: Schema.String, stroke: Schema.Boolean },
   ClickedAlign: { to: Alignment },
@@ -155,6 +168,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
       const action = commit(target, value)
       return action === null || $.props.readOnly ? $.model : $.set($.model).run(run(action))
     },
+    RequestedUndoField: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Undo())),
+    RequestedRedoField: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Redo())),
+    RequestedLeaveField: ($) => $.set($.model).run(FocusStage.make({})),
     ScrubbedField: ($, { target, value, session }) => {
       const action = commit(target, value, `scrub-${target}-${session}`)
       return action === null || $.props.readOnly ? $.model : $.set($.model).run(run(action))
@@ -202,7 +218,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
         props: { ...fieldDefaults, ...props },
         onEmit: {
           Committed: ({ value }) => RightPanelMessage.CommittedField({ target, value }),
-          Scrubbed: ({ value, session }) => RightPanelMessage.ScrubbedField({ target, value, session })
+          Scrubbed: ({ value, session }) => RightPanelMessage.ScrubbedField({ target, value, session }),
+          RequestedUndo: () => RightPanelMessage.RequestedUndoField(),
+          RequestedRedo: () => RightPanelMessage.RequestedRedoField(),
+          RequestedLeave: () => RightPanelMessage.RequestedLeaveField()
         }
       })
     const colorRow = (key: string, target: "fill" | "stroke" | "canvasColor", label: string, value: string | null, mixed: boolean, disabled: boolean) =>
@@ -468,4 +487,4 @@ export const RightPanelNoDeps = RightPanelDef.make({
   }
 })
 
-export const RightPanel = Component.provide(RightPanelNoDeps, [RunPanelAction.layer])
+export const RightPanel = Component.provide(RightPanelNoDeps, [RunPanelAction.layer, FocusStage.layer])
