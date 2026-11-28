@@ -304,7 +304,7 @@ export class Stage {
 
   private mount(): void {
     const engine = this.engine
-    this.cleanups.push(engine.attachStage(() => this.wake()))
+    this.cleanups.push(engine.attachStage(() => this.wake(), () => this.settle()))
     this.cleanups.push(engine.onScene((change) => {
       this.mirror.enqueue(change)
       this.tiles.invalidate(change)
@@ -623,7 +623,6 @@ export class Stage {
   }
 
   pasteText(text: string, at: Point | null): boolean {
-    this.settle()
     const engine = this.engine
     const clean = text.replace(/\r\n?/g, "\n")
     if (engine.access.mode !== "ready" || clean.trim() === "") return false

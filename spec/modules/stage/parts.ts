@@ -11,6 +11,7 @@ export interface Input {
   latest(): GestureSample | null;
   clear(): void;
   wake(): void;
+  settle(): void;
 }
 
 export interface Compositor {

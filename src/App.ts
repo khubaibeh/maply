@@ -459,15 +459,7 @@ export const AppNoDeps = AppDef.make({
     PressedSave: ($) => $.evolve({}).run(SaveNow.make()),
     CompletedSave: ($, { ok, reason }) =>
       $.combine(showToast(ok ? "Saved." : reason === "not-owner" ? "This tab cannot save. Take over first." : "Save failed. Your work is still here.")),
-    PressedToggle: ($, { field }) => {
-      const selection = $.queries.selection
-      if (selection._tag !== "Success" || selection.value.size === 0) return $.model
-      const current = selection.value.fields[field]
-      const on = current !== undefined && current.kind === "same" && current.value === true
-      const patch = field === "locked" ? { locked: !on } : { visible: !on }
-      const label = field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
-      return $.evolve({}).run(run(EngineAction.Patch({ ids: null, patch, label })))
-    },
+    PressedToggle: ($, { field }) => $.evolve({}).run(run(EngineAction.Toggle({ field }))),
     RequestedView: requestView,
     RequestedFocusSelection: ($) =>
       $.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
@@ -500,14 +492,7 @@ export const AppNoDeps = AppDef.make({
       if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "lock" || item === "hide") {
-        const selection = $.queries.selection
-        if (selection._tag !== "Success" || selection.value.size === 0) return closed
-        const field = item === "lock" ? "locked" : "visible"
-        const current = selection.value.fields[field]
-        const on = current !== undefined && current.kind === "same" && current.value === true
-        const patch = field === "locked" ? { locked: !on } : { visible: !on }
-        const label = field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
-        return closed.run(run(EngineAction.Patch({ ids: null, patch, label })))
+        return closed.run(run(EngineAction.Toggle({ field: item === "lock" ? "locked" : "visible" })))
       }
       return closed
     },

@@ -430,6 +430,103 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("Escape")
 }
 
+const raceGates = async (page: Page) => {
+  const rounds = 10
+  const stage = (await page.locator(".stage").boundingBox())!
+  const at = (x: number, y: number) => ({ x: stage.x + x, y: stage.y + y })
+  const settle = () => page.waitForTimeout(120)
+  const centre = at(160, 150)
+  const draw = async () => {
+    await page.keyboard.press("r")
+    await page.mouse.move(at(100, 100).x, at(100, 100).y)
+    await page.mouse.down()
+    await page.mouse.move(at(220, 200).x, at(220, 200).y, { steps: 4 })
+    await page.mouse.up()
+    await settle()
+    await page.keyboard.press("Escape")
+    await settle()
+  }
+  await page.bringToFront()
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Escape")
+  if ((await counts(page)).total > 0) {
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Delete")
+    await settle()
+  }
+
+  let deleted = 0
+  for (let i = 0; i < rounds; i++) {
+    await draw()
+    const before = (await counts(page)).total
+    await page.mouse.click(centre.x, centre.y)
+    await page.keyboard.press("Delete")
+    await settle()
+    if ((await counts(page)).total === before - 1) deleted++
+  }
+  gate("Delete in the same tick as a click", `${deleted}/${rounds}`, deleted === rounds)
+
+  await draw()
+  await page.mouse.click(centre.x, centre.y)
+  await settle()
+  const y0 = await field(page, "Y position")
+  let nudged = 0
+  for (let i = 0; i < rounds; i++) {
+    await page.keyboard.press("Escape")
+    await settle()
+    await page.mouse.click(centre.x, centre.y)
+    await page.keyboard.press("ArrowDown")
+    await settle()
+    if ((await field(page, "Y position")) === y0 + i + 1) nudged++
+  }
+  gate("Arrow in the same tick as a click", `${nudged}/${rounds}`, nudged === rounds)
+
+  let locked = 0
+  const lockedRow = "document.querySelector(\".panel-left [aria-label^='Unlock ']\") !== null"
+  for (let i = 0; i < rounds; i++) {
+    await page.keyboard.press("Escape")
+    await settle()
+    await page.mouse.click(centre.x, centre.y)
+    await page.keyboard.press("Control+Shift+l")
+    await settle()
+    if (await page.evaluate(lockedRow)) locked++
+    const unlock = page.locator("[aria-label^='Unlock ']").first()
+    if (await unlock.count() > 0) await unlock.click()
+    await settle()
+  }
+  gate("lock in the same tick as a click", `${locked}/${rounds}`, locked === rounds)
+
+  await page.mouse.click(centre.x, centre.y)
+  await settle()
+  const x0 = await field(page, "X position")
+  let undone = 0
+  for (let i = 0; i < rounds; i++) {
+    await page.mouse.move(centre.x, centre.y)
+    await page.mouse.down()
+    await page.mouse.move(centre.x + 40, centre.y, { steps: 4 })
+    await page.mouse.up()
+    await page.keyboard.press("Control+z")
+    await settle()
+    if ((await field(page, "X position")) === x0) undone++
+  }
+  gate("undo in the same tick as a drag", `${undone}/${rounds}`, undone === rounds)
+
+  let copies = 0
+  for (let i = 0; i < rounds; i++) {
+    await page.keyboard.press("Escape")
+    await settle()
+    const before = (await counts(page)).total
+    await page.mouse.click(centre.x, centre.y)
+    await page.keyboard.press("Control+d")
+    await settle()
+    if ((await counts(page)).total === before + 1) copies++
+  }
+  gate("duplicate in the same tick as a click", `${copies}/${rounds}`, copies === rounds)
+  await page.keyboard.press("Control+a")
+  await page.keyboard.press("Delete")
+  await settle()
+}
+
 const clipboardGates = async (context: BrowserContext, page: Page, url: string) => {
   const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
   const names = (tab: Page) =>
@@ -628,6 +725,7 @@ const appGates = async (browser: Browser, port: number) => {
 
   await interactionGates(page)
   await clipboardGates(context, page, url)
+  await raceGates(page)
 
   await page.click("[aria-label='Project menu']")
   const demoStart = performance.now()

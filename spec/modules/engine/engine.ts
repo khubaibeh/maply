@@ -218,10 +218,18 @@ class Engine {
     return scene.read;
   }
 
-  static *attachStage(wake: () => void) {
+  static *settle() {
+    const access = yield* Access;
+    const session = yield* Session;
     const publisher = yield* Publisher;
 
-    return publisher.attachDriver(wake);
+    if (access.phase === "idle" && session.gesture !== null) publisher.settle();
+  }
+
+  static *attachStage(wake: () => void, settle: () => void) {
+    const publisher = yield* Publisher;
+
+    return publisher.attachDriver(wake, settle);
   }
 
   static *flush() {

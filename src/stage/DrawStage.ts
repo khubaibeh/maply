@@ -277,7 +277,6 @@ export const DrawStage = Mount.makeStream(
       }
       const onCopy = (event: ClipboardEvent) => {
         if (typing(event) || document.querySelector("dialog[open]") !== null) return
-        stage.settle()
         const out = event.type === "cut" ? cutSelection(core) : copySelection(core)
         if (out === null || event.clipboardData === null) return
         event.preventDefault()
@@ -294,13 +293,11 @@ export const DrawStage = Mount.makeStream(
         return { x: view.x + at.x / view.zoom, y: view.y + at.y / view.zoom }
       }
       const pastePayload = (payload: ClipPayload, at: { readonly x: number; readonly y: number } | null): void => {
-        stage.settle()
         if (ownClip(payload)) {
           pasteClip(core, at)
           return
         }
         void importAssets(payload, put).then((elements) => {
-          stage.settle()
           pasteElements(core, elements, payload.box, at)
         }, () => notice("This paste could not be read."))
       }
@@ -332,7 +329,6 @@ export const DrawStage = Mount.makeStream(
           stage.pasteText(text, pointer)
           return
         }
-        stage.settle()
         if (pasteClip(core)) event.preventDefault()
       }
       const readSystem = async (): Promise<ClipboardItems | null> => {
@@ -374,7 +370,6 @@ export const DrawStage = Mount.makeStream(
           const text = plain === null ? "" : await plain.text()
           if (text.trim() !== "" && text !== clipPlain() && stage.pasteText(text, worldOf(at))) return
         }
-        stage.settle()
         if (!pasteClip(core, at)) notice(nothingToPaste)
       }
       yield* Effect.acquireRelease(

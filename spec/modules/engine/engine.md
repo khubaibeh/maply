@@ -147,7 +147,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 6. A write during planning or during commit listeners gets `busy`. There is no commit queue. Listener errors stay isolated.
 7. An edit runs in this order: document, indexes, selection, history, publish.
 8. Undo applies the stored change set backward. It builds no inverse.
-9. `select` returns `busy` during a gesture. The marquee resolves against `gesture.selection` with its `inside` and `add` flags.
+9. `select` returns `busy` during a gesture. Before that reply, every gated call runs `settle`. It asks the attached stage to commit a gesture whose pointer already came up, so a key in the same tick as a release still lands. `applyAction` and copy call `settle` first too, so they read the new selection. A gesture still under the pointer stays `busy`. The marquee resolves against `gesture.selection` with its `inside` and `add` flags.
 10. The UI selects by intent, including a Shift range. It never sends 50k ids.
 11. `TopicMask` numbers carry every mark, so no flush allocates.
 12. The stage rAF is the only frame driver. It calls `moveGesture`, then `flush`, then draws. With no stage attached, the Publisher runs its own rAF. With a stage attached, each `mark` calls the stage's wake callback, so an idle stage still sees selection, hover and camera changes.

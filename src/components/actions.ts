@@ -51,7 +51,8 @@ export const EngineAction = UiSchema.TaggedEnum({
   RenameProject: { name: Schema.String },
   Snap: { on: Schema.Boolean },
   Copy: {},
-  Cut: {}
+  Cut: {},
+  Toggle: { field: Schema.Literals(["locked", "visible"]) }
 })
 export type EngineAction = typeof EngineAction.Type
 
@@ -65,6 +66,7 @@ const patchOf = (patch: typeof Patch.Type): FieldPatch => {
 }
 
 export const applyAction = (core: EngineCore, action: EngineAction): void => {
+  core.settle()
   if (core.access.mode !== "ready" && action._tag !== "SelectSet" && action._tag !== "SelectToggle" &&
     action._tag !== "SelectRange" && action._tag !== "SelectAll" && action._tag !== "SelectNone" &&
     action._tag !== "SelectSame" && action._tag !== "Snap" && action._tag !== "Copy") return
@@ -97,6 +99,14 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
     case "SelectSame":
       core.select({ kind: "same", by: action.by })
       return
+    case "Toggle": {
+      if (core.session.selection.size === 0) return
+      const current = core.projections.get("summary").fields[action.field]
+      const on = current !== undefined && current.kind === "same" && current.value === true
+      const label = action.field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
+      core.run(setFields("selection", action.field === "locked" ? { locked: !on } : { visible: !on }, { label }))
+      return
+    }
     case "Patch":
       core.run(setFields(action.ids ?? "selection", patchOf(action.patch), {
         label: action.label,

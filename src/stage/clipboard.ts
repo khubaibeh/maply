@@ -264,6 +264,7 @@ export const importAssets = async (payload: ClipPayload, put: PutAsset): Promise
 }
 
 export const copySelection = (core: EngineCore): ClipOut | null => {
+  core.settle()
   const selection = core.session.selection
   if (selection.size === 0) return null
   const rank = core.document.rank

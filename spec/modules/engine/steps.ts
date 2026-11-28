@@ -21,9 +21,11 @@ import type { GestureId, GestureIntent, GestureState, Handle, SelectIntent, Sele
 export function* gate(need: Need) {
   const access = yield* Access;
   const session = yield* Session;
+  const publisher = yield* Publisher;
 
   const denied = access.check(need);
   if (denied !== null) return denied;
+  if (access.phase === "idle" && session.gesture !== null) publisher.settle();
   if (access.phase !== "idle" || session.gesture !== null) return Errors.busy;
   return null;
 }

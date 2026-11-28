@@ -46,6 +46,8 @@ export class Publisher {
   private commits: Array<(commit: Commit) => void> = []
   private scenes: Array<(change: SceneChange) => void> = []
   private wakers: Array<() => void> = []
+  private settlers: Array<() => void> = []
+  private settling = false
   private closed = false
   private readonly tick = () => {
     this.cancel = null
@@ -123,9 +125,21 @@ export class Publisher {
     }
   }
 
-  attachDriver(wake: () => void = () => {}): () => void {
+  settle(): void {
+    if (this.settling) return
+    this.settling = true
+    try {
+      const settlers = this.settlers
+      for (let i = 0; i < settlers.length; i++) settlers[i]!()
+    } finally {
+      this.settling = false
+    }
+  }
+
+  attachDriver(wake: () => void = () => {}, settle: () => void = () => {}): () => void {
     this.drivers++
     this.wakers.push(wake)
+    this.settlers.push(settle)
     if (this.cancel !== null) {
       this.cancel()
       this.cancel = null
@@ -136,6 +150,7 @@ export class Publisher {
       attached = false
       this.drivers--
       this.wakers = this.wakers.filter((entry) => entry !== wake)
+      this.settlers = this.settlers.filter((entry) => entry !== settle)
       if (this.drivers === 0 && this.pending !== 0 && !this.closed) this.cancel = this.schedule(this.tick)
     }
   }

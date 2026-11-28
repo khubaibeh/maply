@@ -129,6 +129,7 @@ export class EngineCore {
   private gate(need: Need): EditError | null {
     const denied = this.access.check(need)
     if (denied !== null) return denied
+    this.settle()
     if (this.access.phase !== "idle" || this.session.gesture !== null) return Errors.busy
     return null
   }
@@ -378,8 +379,12 @@ export class EngineCore {
     return this.sceneRead
   }
 
-  attachStage(wake?: () => void): () => void {
-    return this.publisher.attachDriver(wake)
+  settle(): void {
+    if (this.access.phase === "idle" && this.session.gesture !== null) this.publisher.settle()
+  }
+
+  attachStage(wake?: () => void, settle?: () => void): () => void {
+    return this.publisher.attachDriver(wake, settle)
   }
 
   flush(): void {
@@ -515,6 +520,7 @@ export const engineKeys = [
   "view",
   "scene",
   "attachStage",
+  "settle",
   "flush",
   "onCommit",
   "onFrame",
