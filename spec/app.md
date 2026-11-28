@@ -14,6 +14,8 @@ The shell is one CSS grid with five areas:
 | Right | 40 px rail and 264 px panel | Tool rail and `RightPanel` |
 | Bottom | 32 px | `BottomStrip` |
 
+The shell turns off text selection. Inputs, text areas and the text editor keep it. A press on the stage clears any page selection.
+
 The app needs a window of at least 1100 × 660 px. A smaller window shows a notice in place of the shell. The app has no phone layout.
 
 ## Data flow
@@ -219,6 +221,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Click then move leaves a shape in place | Move, resize handle and marquee, each 5 of 5 | Pass |
 | Shift drag moves the whole selection on one axis | Both stay selected, moved 120, 0 | Pass |
 | Shift click without a drag toggles a shape | Off, then on again | Pass |
+| A drag across the shell selects no text | Empty page selection, also after a stage press | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

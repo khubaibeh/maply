@@ -492,6 +492,8 @@ export class Stage {
     this.settle()
     if (this.pointer !== null || this.deferred !== null) return
     if (event.target === this.textEditor.node || event.target === this.frameLabel.node) return
+    const selected = document.getSelection()
+    if (selected !== null && selected.rangeCount > 0 && !selected.isCollapsed) selected.removeAllRanges()
     const active = document.activeElement
     if (active !== null && active !== this.host && !this.host.contains(active) && editable(active)) {
       ;(active as HTMLElement).blur()

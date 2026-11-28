@@ -572,6 +572,16 @@ const releaseGates = async (page: Page) => {
   const added = (await counts(page)).selected
   gate("Shift click without a drag toggles a shape", `${dropped} then ${added}`, dropped === 1 && added === 2)
 
+  const rail = (await page.locator(".rail").boundingBox())!
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height - 20)
+  await page.mouse.down()
+  await page.mouse.move(stage.x + 40, stage.y + 40, { steps: 10 })
+  await page.mouse.up()
+  const text = String(await page.evaluate("document.getSelection()?.toString() ?? ''"))
+  await page.evaluate("document.getSelection()?.selectAllChildren(document.querySelector('.bottom'))")
+  await page.mouse.click(at(40, 300).x, at(40, 300).y)
+  const cleared = String(await page.evaluate("document.getSelection()?.toString() ?? ''"))
+  gate("a drag across the shell selects no text", `"${text.slice(0, 40)}", after a stage press "${cleared.slice(0, 40)}"`, text === "" && cleared === "")
 }
 
 const listDragGates = async (page: Page) => {

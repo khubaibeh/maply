@@ -164,6 +164,15 @@ button {
     "top top top top"
     "left stage rail right"
     "bottom bottom bottom bottom";
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.shell input,
+.shell textarea,
+.shell [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .too-small {
