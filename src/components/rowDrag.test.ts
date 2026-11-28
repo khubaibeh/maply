@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dropSpot, edgeSpeed, scrollEdge, scrollStep } from "./rowDrag.ts"
+import { dropSpot, edgeSpeed, movingRule, scrollEdge, scrollStep } from "./rowDrag.ts"
 
 const rows = [
   { index: 4, id: "e", top: 100, bottom: 128 },
@@ -35,5 +35,13 @@ describe("edge speed", () => {
     expect(edgeSpeed(0, 0, 400)).toBe(-scrollStep)
     expect(edgeSpeed(400, 0, 400)).toBe(scrollStep)
     expect(edgeSpeed(scrollEdge / 2, 0, 400)).toBe(-scrollStep / 2)
+  })
+})
+
+describe("moving rows", () => {
+  it("dims every selected row for a group and only the pressed row otherwise", () => {
+    globalThis.CSS ??= { escape: (value: string) => value } as typeof CSS
+    expect(movingRule("e1", true)).toBe(".row-dragging li.row.selected { opacity: 0.45; }")
+    expect(movingRule("e1", false)).toBe(".row-dragging li.row[data-id=\"e1\"] { opacity: 0.45; }")
   })
 })

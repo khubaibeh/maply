@@ -12,6 +12,11 @@ export const dragStart = 4
 export const scrollEdge = 28
 export const scrollStep = 18
 
+export const movingOpacity = 0.45
+
+export const movingRule = (id: string, group: boolean): string =>
+  `.row-dragging li.row${group ? ".selected" : `[data-id="${CSS.escape(id)}"]`} { opacity: ${movingOpacity}; }`
+
 export const dropSpot = (rows: ReadonlyArray<RowBox>, y: number): DropSpot | null => {
   if (rows.length === 0) return null
   const sorted = [...rows].sort((a, b) => a.index - b.index)
@@ -40,12 +45,20 @@ const rowBoxes = (viewport: HTMLElement): Array<RowBox> =>
     return { index: Number(item.dataset.index), id: item.dataset.id ?? null, top: rect.top, bottom: rect.bottom }
   })
 
-type Press = { readonly id: string; readonly pointer: number; readonly y: number; dragging: boolean; lastY: number }
+type Press = {
+  readonly id: string
+  readonly group: boolean
+  readonly pointer: number
+  readonly y: number
+  dragging: boolean
+  lastY: number
+}
 
 const attach = (node: HTMLElement, read: () => boolean, send: (drop: RowDrop) => void): () => void => {
   let press: Press | null = null
   let spot: DropSpot | null = null
   let line: HTMLElement | null = null
+  let mark: HTMLStyleElement | null = null
   let frame = 0
   const viewport = () => node.querySelector<HTMLElement>(".list-viewport")
   const place = () => {
@@ -87,6 +100,8 @@ const attach = (node: HTMLElement, read: () => boolean, send: (drop: RowDrop) =>
     spot = null
     line?.remove()
     line = null
+    mark?.remove()
+    mark = null
     if (frame !== 0) cancelAnimationFrame(frame)
     frame = 0
     node.classList.remove("row-dragging")
@@ -110,6 +125,9 @@ const attach = (node: HTMLElement, read: () => boolean, send: (drop: RowDrop) =>
       line.className = "drop-line"
       line.setAttribute("aria-hidden", "true")
       document.body.append(line)
+      mark = document.createElement("style")
+      mark.textContent = movingRule(press.id, press.group)
+      document.head.append(mark)
       frame = requestAnimationFrame(tick)
     }
     event.preventDefault()
@@ -142,7 +160,7 @@ const attach = (node: HTMLElement, read: () => boolean, send: (drop: RowDrop) =>
     const main = target?.closest(".row-main")
     const row = main?.closest<HTMLElement>("li[data-id]")
     if (row === null || row === undefined || !node.contains(row)) return
-    press = { id: row.dataset.id!, pointer: event.pointerId, y: event.clientY, dragging: false, lastY: event.clientY }
+    press = { id: row.dataset.id!, group: row.classList.contains("selected"), pointer: event.pointerId, y: event.clientY, dragging: false, lastY: event.clientY }
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
     window.addEventListener("pointercancel", onCancel)

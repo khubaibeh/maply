@@ -207,7 +207,7 @@ export const TopStripNoDeps = TopStripDef.make({
                     h.span.class("hint").children("50,000")
                   ),
                   projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
-                    Icon(h, "text"),
+                    Icon(h, "pencil"),
                     "Rename"
                   ),
                   projectMenu.item({ element: h.div, value: "all" }).class("menu-item").children(

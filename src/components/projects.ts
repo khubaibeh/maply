@@ -21,6 +21,11 @@ export const matchProjects = (rows: ReadonlyArray<ProjectRow>, search: string): 
   return needle === "" ? rows : rows.filter((row) => row.name.toLowerCase().includes(needle))
 }
 
+export const projectCount = (shown: number, total: number): string => {
+  const noun = total === 1 ? "project" : "projects"
+  return shown === total ? `${total.toLocaleString("en")} ${noun}` : `${shown.toLocaleString("en")} of ${total.toLocaleString("en")} ${noun}`
+}
+
 export const shapeCount = (count: number | null): string =>
   count === null ? "Shapes not counted yet" : count === 1 ? "1 shape" : `${count.toLocaleString("en")} shapes`
 

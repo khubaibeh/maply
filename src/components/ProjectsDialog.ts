@@ -7,7 +7,7 @@ import { forgetCamera } from "../stage/cameraStore.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon } from "./Icon.ts"
 import { FocusInput } from "./mounts.ts"
-import { ago, matchProjects, type ProjectRow, shapeCount } from "./projects.ts"
+import { ago, matchProjects, projectCount, type ProjectRow, shapeCount } from "./projects.ts"
 
 const ProjectRowSchema = Schema.Struct({
   project: Schema.String,
@@ -217,7 +217,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                 .on("input", ({ value }) => ProjectsDialogMessage.UpdatedSearch({ value }))
             ),
             h.p.class("projects-count").attr("aria-live", "polite").children(
-              shown.length === all.length ? `${all.length} projects` : `${shown.length} of ${all.length} projects`
+              projectCount(shown.length, all.length)
             ),
             h.ul.class("projects-list").attr("aria-label", "Projects").children(
               shown.map((row) =>
@@ -250,7 +250,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                     .attrs({ type: "button", "aria-label": `Rename ${row.name}`, "data-tip": "Rename" })
                     .disabled(row.current && props.readOnly)
                     .on("click", ProjectsDialogMessage.ClickedRename({ project: row.project, name: row.name }))
-                    .children(Icon(h, "text")),
+                    .children(Icon(h, "pencil")),
                   h.button
                     .class("btn small icon-only quiet")
                     .attrs({ type: "button", "aria-label": `Delete ${row.name}`, "data-tip": "Delete" })

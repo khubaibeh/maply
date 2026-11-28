@@ -438,6 +438,13 @@ const listNames = (page: Page): Promise<Array<string>> =>
 const rowBox = async (page: Page, index: number) =>
   (await page.locator(`.panel-left li.row[data-index='${index}']`).boundingBox())!
 
+const dimRows = async (page: Page): Promise<string> =>
+  String(
+    await page.evaluate(
+      "Array.from(document.querySelectorAll('.panel-left li.row')).filter((row) => Number(getComputedStyle(row).opacity) < 0.6).map((row) => row.dataset.index).sort().join(',')"
+    )
+  )
+
 const dragRow = async (page: Page, from: number, to: { x: number; y: number }, beforeUp?: () => Promise<void>) => {
   const box = await rowBox(page, from)
   await page.mouse.move(box.x + 60, box.y + box.height / 2)
@@ -445,9 +452,10 @@ const dragRow = async (page: Page, from: number, to: { x: number; y: number }, b
   await page.mouse.move(box.x + 60, box.y + box.height / 2 + 6, { steps: 2 })
   await page.mouse.move(to.x, to.y, { steps: 6 })
   const line = Boolean(await page.evaluate("document.querySelector('.drop-line:not([hidden])') !== null"))
+  const dim = await dimRows(page)
   if (beforeUp !== undefined) await beforeUp()
   await page.mouse.up()
-  return line
+  return { line, dim, after: await dimRows(page) }
 }
 
 const listDragGates = async (page: Page) => {
@@ -479,13 +487,13 @@ const listDragGates = async (page: Page) => {
   await page.locator(".panel-left li.row[data-index='3'] .row-tool[aria-label^='Lock ']").click({ force: true })
   await waitFor(page, "document.querySelector(\".panel-left li.row[data-index='3'] [aria-label^='Unlock ']\") !== null")
   const top = await rowBox(page, 0)
-  const line = await dragRow(page, 3, { x: top.x + 60, y: top.y + 4 })
+  const single = await dragRow(page, 3, { x: top.x + 60, y: top.y + 4 })
   await settle()
   const moved = await listNames(page)
   gate(
     "list drag moves a locked row with a drop line",
     moved.join(" "),
-    line && moved[0] === start[3] && moved.slice(1).join(" ") === start.filter((_, i) => i !== 3).join(" ")
+    single.line && moved[0] === start[3] && moved.slice(1).join(" ") === start.filter((_, i) => i !== 3).join(" ")
   )
   await page.keyboard.press("Control+z")
   await settle()
@@ -495,7 +503,7 @@ const listDragGates = async (page: Page) => {
   await page.locator(".panel-left li.row[data-index='4'] .row-main").click({ modifiers: ["Control"] })
   await settle()
   const last = await rowBox(page, 5)
-  await dragRow(page, 1, { x: last.x + 60, y: last.y + last.height - 3 })
+  const pair = await dragRow(page, 1, { x: last.x + 60, y: last.y + last.height - 3 })
   await settle()
   const group = await listNames(page)
   const kept = start.filter((_, i) => i !== 1 && i !== 4)
@@ -508,9 +516,14 @@ const listDragGates = async (page: Page) => {
   await settle()
 
   const before = await listNames(page)
-  await dragRow(page, 0, { x: last.x + 60, y: last.y + last.height - 3 }, () => page.keyboard.press("Escape"))
+  const cancelled = await dragRow(page, 0, { x: last.x + 60, y: last.y + last.height - 3 }, () => page.keyboard.press("Escape"))
   await settle()
   gate("Escape cancels a list drag", (await listNames(page)).join(" "), (await listNames(page)).join(" ") === before.join(" "))
+  gate(
+    "list drag dims the moving rows until drop or Escape",
+    `one ${single.dim}, two ${pair.dim}, cancel ${cancelled.dim}, after "${single.after}${pair.after}${cancelled.after}"`,
+    single.dim === "3" && pair.dim === "1,4" && cancelled.dim === "0" && single.after + pair.after + cancelled.after === ""
+  )
 }
 
 const raceGates = async (page: Page) => {
@@ -640,10 +653,13 @@ const projectGates = async (page: Page) => {
   await page.fill("[aria-label='Search projects']", other)
   await settle()
   const found = await rows()
+  const tally = String(await page.evaluate("document.querySelector('.projects-dialog .projects-count')?.textContent ?? ''"))
+  const pencil = Boolean(await page.evaluate(`document.querySelector("[aria-label='Rename ${other}'] path")?.getAttribute("d")?.startsWith("M5 19l1.2") ?? false`))
   gate(
     "all projects lists and searches",
-    `${listed.length} listed, meta "${meta}", search "${other}" shows ${found.join(", ")}`,
-    listed.length >= 2 && listed.includes(ownName) && /shape/.test(meta) && found.length === 1 && found[0] === other
+    `${listed.length} listed, meta "${meta}", search "${other}" shows ${found.join(", ")}, "${tally}", pencil ${pencil}`,
+    listed.length >= 2 && listed.includes(ownName) && /shape/.test(meta) && found.length === 1 && found[0] === other &&
+      tally === `1 of ${listed.length} projects` && pencil
   )
 
   await page.click(`[aria-label='Rename ${other}']`)

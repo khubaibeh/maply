@@ -39,6 +39,7 @@ The list shows the top of the stack first. A drag on a row moves it in the stack
 - The drag starts after the pointer moves 4 px. A line shows where the rows will land.
 - Near the top or bottom 28 px of the list, the list scrolls by itself. It goes faster closer to the edge.
 - A drag on a selected row moves every selected row, and they keep their order. A drag on another row moves only that row.
+- While the drag runs, the moving rows show at 45% opacity. A style rule from `movingRule` dims them, so rows that scroll into view dim too. The rule goes away on drop or Escape.
 - The drop selects the moved rows and makes one undo step. Locked rows move too.
 - Escape cancels the drag. The click after a drag does not change the selection.
 - The list is virtual, so the line only lands next to rows on screen. With a filter on, the rows land next to the row under the line, and rows the filter hides keep their place.
@@ -65,8 +66,8 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 - "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/components/projects.ts` picks it.
 - "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
-  - A search field filters names without case.
-  - Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine. A closed one renames its stored meta.
+  - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
+  - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine. A closed one renames its stored meta.
   - Delete asks first, in the same dialog.
 - "Delete project…" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
 - A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
@@ -203,7 +204,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
 | Huge text paste is cut and starts at the pointer | Toast shown, top-left at the pointer | Pass |
 | A new project gets a numbered name | `Untitled 2` | Pass |
-| All projects lists and searches | Both projects listed with a shape count, search leaves one | Pass |
+| All projects lists and searches | Both projects listed with a shape count, search leaves one and reads `1 of 2 projects`, Rename shows the pencil | Pass |
 | Rename a closed project from the list | New name listed, old name gone | Pass |
 | Delete a project from the list | Confirm names it, row gone | Pass |
 | Delete the open project and open another | Confirm warns, another project opens and can be edited | Pass |
@@ -211,6 +212,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | One undo puts a dragged row back | Order as before | Pass |
 | List drag keeps the order of several rows | Two selected rows land at the bottom in order and stay selected | Pass |
 | Escape cancels a list drag | Order as before | Pass |
+| List drag dims the moving rows until drop or Escape | Only the pressed row, or every selected row, below 60% opacity, none after | Pass |
 | List drag scrolls by itself and drops at 50k | Scrolls over 200 px, drop shows ≤ 1 s | 480 px, 137 ms |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
