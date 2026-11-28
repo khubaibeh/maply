@@ -716,7 +716,7 @@ export const normalizedRecords = (path: PathData, legacyClosed: boolean): PathRe
 
 export const normalizePath = (path: PathData, legacyClosed: boolean): PathData => {
   const records = normalizedRecords(path, legacyClosed)
-  const same = records.tags.length === path.count && path.chunks.every((chunk) => chunk.meta !== null) &&
+  const same = records.tags.length === path.count &&
     samePath(path, new PathData(rechunk(records.tags, records.coords, records.meta, [])))
   return same ? path : replaceRecords(path, records)
 }
