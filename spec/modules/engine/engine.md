@@ -142,7 +142,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 1. A gesture lives in the Session preview. The document, indexes, history and save queue stay untouched until commit.
 2. Each gesture call carries a `GestureId`. `commitGesture` takes the last sample first. `cancelGesture` writes nothing.
 3. Only move, resize and vertex gestures get snap targets. They come in O(1) from a cache built in idle time. If the cache is not ready, snapping uses the artboard only.
-4. Locks block move and resize. `pickHandle` returns null for a locked selection. Vertex and crop gestures check their target at start.
+4. Locks block move and resize. `pickHandle` returns null for a locked selection. Vertex and crop gestures check their target at start. A pick skips locked elements, so a press on one starts a marquee or hits the element below.
 5. A command reads the document, indexes and selection through read-only types. All checks that can fail run during planning, before any write.
 6. A write during planning or during commit listeners gets `busy`. There is no commit queue. Listener errors stay isolated.
 7. An edit runs in this order: document, indexes, selection, history, publish.
@@ -241,5 +241,13 @@ The code in `src/engine` follows this spec with the changes below.
 | `Slices.selection`, `Slices.gesture` | Add `selectionRevision` and `kind` |
 | `EditError` | Has no `owner` kind. `Errors.owner` stays read-only |
 | Vertex intent | Carries `point` |
+| Drag start | A gesture other than a style scrub stays still until the pointer goes 3 screen px (`dragThreshold`) |
+| Move | Snaps first. An axis with no snap rounds the new edge to a whole unit |
+| Resize | `resizeBox` moves only the dragged edges, snaps them and rounds them. Alt mirrors around the centre. Shift, or a selection of only circles, keeps the ratio. A side handle then grows the other axis around its centre |
+| Snap off | `setSnap(false)` turns off the frame lines too. Ctrl or ⌘ turns off snapping for one sample |
+| Guides | `extendGuides` stretches a guide to cover the nearest shape on that line and the frame |
+| Handles | A corner reaches 6 screen px. Side handles cover the edge between the corners and turn off under 24 screen px. Under 10 screen px a corner counts only outside the box |
+| Copy names | Duplicate, Alt-drag and paste give each copy the next free `base_N` (`freshName`) |
+| Align | One element aligns to the canvas frame. Centres round to whole units |
 
 The tree build sorts packed keys with the native typed array sort. Each key holds a quantized centre and the slot, so ties keep slot order.

@@ -171,16 +171,17 @@ export type Alignment = "left" | "center" | "right" | "top" | "middle" | "bottom
 
 export const align = (to: Alignment): Command => (context) => {
   const selection = context.selection
-  if (selection.size < 2) return UNCHANGED
+  if (selection.size === 0) return UNCHANGED
   const locked = lockedIn(selection, context.indexes.locked)
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
   const byId = context.document.byId
   const rects = selection.ids.map((id) => shapeRect(byId.get(id)!))
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const r of rects) {
+  const frame = context.document.canvas
+  let minX = selection.size === 1 ? frame.x : Infinity
+  let minY = selection.size === 1 ? frame.y : Infinity
+  let maxX = selection.size === 1 ? frame.x + frame.width : -Infinity
+  let maxY = selection.size === 1 ? frame.y + frame.height : -Infinity
+  if (selection.size > 1) for (const r of rects) {
     if (r.x < minX) minX = r.x
     if (r.y < minY) minY = r.y
     if (r.x + r.width > maxX) maxX = r.x + r.width
@@ -190,10 +191,10 @@ export const align = (to: Alignment): Command => (context) => {
   selection.ids.forEach((id, i) => {
     const r = rects[i]!
     const dx = to === "left" ? minX - r.x : to === "right" ? maxX - r.x - r.width : to === "center"
-      ? (minX + maxX) / 2 - r.x - r.width / 2
+      ? Math.round((minX + maxX) / 2 - r.width / 2) - r.x
       : 0
     const dy = to === "top" ? minY - r.y : to === "bottom" ? maxY - r.y - r.height : to === "middle"
-      ? (minY + maxY) / 2 - r.y - r.height / 2
+      ? Math.round((minY + maxY) / 2 - r.height / 2) - r.y
       : 0
     if (dx === 0 && dy === 0) return
     const before = byId.get(id)!

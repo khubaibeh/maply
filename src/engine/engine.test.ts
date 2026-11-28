@@ -44,6 +44,7 @@ describe("engine", () => {
     expect(commits).toEqual([])
     expect(engine.moveGesture(started.id, sample(1, 1))).toEqual({ kind: "rejected", error: { kind: "stale" } })
 
+    engine.setSnap(false)
     const again = engine.startGesture({ kind: "move", at: { x: 0, y: 0 } })
     if (again.kind !== "started") throw new Error("not started")
     expect(again.id).not.toBe(started.id)
@@ -52,8 +53,8 @@ describe("engine", () => {
     expect(outcome.kind).toBe("applied")
     const after = engine.document.byId.get("e1")!
     if (after.type === "rect" && before?.type === "rect") {
-      expect(after.x).toBe(before.x + 20)
-      expect(after.y).toBe(before.y + 30)
+      expect(Math.abs(after.x - before.x - 20)).toBeLessThan(1)
+      expect(Math.abs(after.y - before.y - 30)).toBeLessThan(1)
     }
     expect(commits.length).toBe(1)
     expect(engine.history.undo.length).toBe(1)

@@ -6,7 +6,7 @@ import {
   shapeRect,
   transformElement
 } from "../domain/geometry.ts"
-import type { ChangeSet, Element, ElementChange, Id, Point, Rect } from "../domain/model.ts"
+import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, Point, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
 import { setPoint } from "../domain/path.ts"
 import type { Need } from "./access.ts"
@@ -20,7 +20,7 @@ import {
   UNCHANGED
 } from "./commands.ts"
 import type { RowOrder, Slices } from "./projections.ts"
-import type { GestureIntent, GestureState, Handle, SelectIntent, SelectionRef } from "./session.ts"
+import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
 import { makeSelection } from "./session.ts"
 
 let idCounter = 0
@@ -110,6 +110,20 @@ export const topKey = (context: CommandContext): string | null => {
   return top === undefined ? null : context.document.byId.get(top)!.orderKey
 }
 
+export const nameBase = (name: string): string => {
+  const match = /^(.*?)_\d+$/.exec(name)
+  const base = match === null ? name : match[1]!
+  return base === "" ? name : base
+}
+
+export const freshName = (taken: { has(name: string): boolean }, counters: Map<string, number>, name: string): string => {
+  const base = nameBase(name)
+  let n = counters.get(base) ?? 1
+  while (taken.has(`${base}_${n}`)) n++
+  counters.set(base, n + 1)
+  return `${base}_${n}`
+}
+
 export const copiesOf = (
   context: CommandContext,
   ids: ReadonlyArray<Id>,
@@ -118,7 +132,77 @@ export const copiesOf = (
   const rank = context.document.rank
   const sorted = ids.slice().sort((a, b) => rank.get(a)! - rank.get(b)!)
   const keys = keysBetween(topKey(context), null, sorted.length)
-  return sorted.map((id, i) => ({ ...map(context.document.byId.get(id)!), id: newId(), orderKey: keys[i]! }))
+  const taken = context.indexes.names
+  const counters = new Map<string, number>()
+  return sorted.map((id, i) => {
+    const source = map(context.document.byId.get(id)!)
+    return { ...source, name: freshName(taken, counters, source.name), id: newId(), orderKey: keys[i]! }
+  })
+}
+
+export const circlesOnly = (selection: SelectionRef, byId: ReadonlyMap<Id, Element>): boolean => {
+  if (selection.size === 0 || selection.size > 2000) return false
+  for (const id of selection.ids) if (byId.get(id)?.type !== "circle") return false
+  return true
+}
+
+const guideScratch: Array<Id> = []
+const guideCap = 400
+
+const linesOf = (rect: Rect, axis: "x" | "y"): readonly [number, number, number] =>
+  axis === "x"
+    ? [rect.x, rect.x + rect.width / 2, rect.x + rect.width]
+    : [rect.y, rect.y + rect.height / 2, rect.y + rect.height]
+
+export const extendGuides = (
+  guides: ReadonlyArray<Guide>,
+  canvas: CanvasFrame,
+  zoom: number,
+  skip: ReadonlySet<Id>,
+  search: (rect: Rect, into: Array<Id>) => number,
+  byId: ReadonlyMap<Id, Element>
+): ReadonlyArray<Guide> => {
+  const eps = 0.01
+  const span = 4000 / zoom
+  return guides.map((guide) => {
+    let from = guide.from
+    let to = guide.to
+    const cross = guide.axis === "x" ? "y" : "x"
+    if (linesOf(canvas, guide.axis).some((line) => Math.abs(line - guide.at) < eps)) {
+      const [c0, , c1] = linesOf(canvas, cross)
+      from = Math.min(from, c0)
+      to = Math.max(to, c1)
+    }
+    const strip: Rect = guide.axis === "x"
+      ? { x: guide.at - eps, y: guide.from - span, width: eps * 2, height: guide.to - guide.from + span * 2 }
+      : { x: guide.from - span, y: guide.at - eps, width: guide.to - guide.from + span * 2, height: eps * 2 }
+    guideScratch.length = 0
+    search(strip, guideScratch)
+    let near: Rect | null = null
+    let gap = Infinity
+    const count = Math.min(guideScratch.length, guideCap)
+    for (let i = 0; i < count; i++) {
+      const id = guideScratch[i]!
+      if (skip.has(id)) continue
+      const element = byId.get(id)
+      if (element === undefined || !element.visible) continue
+      const rect = shapeRect(element)
+      if (!linesOf(rect, guide.axis).some((line) => Math.abs(line - guide.at) < eps)) continue
+      const [r0, , r1] = linesOf(rect, cross)
+      const d = r1 < guide.from ? guide.from - r1 : r0 > guide.to ? r0 - guide.to : 0
+      if (d < gap) {
+        gap = d
+        near = rect
+      }
+    }
+    guideScratch.length = 0
+    if (near !== null) {
+      const [r0, , r1] = linesOf(near, cross)
+      from = Math.min(from, r0)
+      to = Math.max(to, r1)
+    }
+    return from === guide.from && to === guide.to ? guide : { ...guide, from, to }
+  })
 }
 
 export const planGesture = (gesture: GestureState, context: CommandContext): PlanOutcome => {
@@ -201,16 +285,41 @@ const handleNames: ReadonlyArray<readonly [Handle, number, number]> = [
 ]
 
 export const handleReach = 6
+export const sideHandleMin = 24
+export const innerCornerMin = 10
 
 export const handleAt = (selection: Slices["selection"], zoom: number, point: Point): Handle | null => {
   const box = selection.box
   if (box === null || selection.locked) return null
   const reach = handleReach / zoom
+  const screenW = box.width * zoom
+  const screenH = box.height * zoom
+  const sides = screenW >= sideHandleMin && screenH >= sideHandleMin
+  const outsideOnly = screenW < innerCornerMin || screenH < innerCornerMin
+  const x0 = box.x
+  const y0 = box.y
+  const x1 = box.x + box.width
+  const y1 = box.y + box.height
   for (const [handle, fx, fy] of handleNames) {
-    const hx = box.x + box.width * fx
-    const hy = box.y + box.height * fy
-    if (Math.abs(point.x - hx) <= reach && Math.abs(point.y - hy) <= reach) return handle
+    if (fx !== 0.5 && fy !== 0.5) {
+      const hx = x0 + box.width * fx
+      const hy = y0 + box.height * fy
+      if (Math.abs(point.x - hx) > reach || Math.abs(point.y - hy) > reach) continue
+      if (outsideOnly) {
+        const outX = fx === 0 ? point.x < x0 : point.x > x1
+        const outY = fy === 0 ? point.y < y0 : point.y > y1
+        if (!outX && !outY) continue
+      }
+      return handle
+    }
   }
+  if (!sides) return null
+  const insideX = point.x > x0 + reach && point.x < x1 - reach
+  const insideY = point.y > y0 + reach && point.y < y1 - reach
+  if (insideX && Math.abs(point.y - y0) <= reach) return "n"
+  if (insideX && Math.abs(point.y - y1) <= reach) return "s"
+  if (insideY && Math.abs(point.x - x0) <= reach) return "w"
+  if (insideY && Math.abs(point.x - x1) <= reach) return "e"
   return null
 }
 

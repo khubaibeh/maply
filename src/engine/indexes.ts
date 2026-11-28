@@ -211,7 +211,7 @@ export class Indexes implements IndexRead {
 
   private readonly pickVisit = (slot: number): void => {
     const element = this.core.elementAt[slot]
-    if (element === null || element === undefined) return
+    if (element === null || element === undefined || element.locked) return
     const best = this.pickBest
     if (best !== null && (element.orderKey < best.orderKey || (element.orderKey === best.orderKey && element.id < best.id))) {
       return

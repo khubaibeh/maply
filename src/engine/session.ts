@@ -1,4 +1,4 @@
-import { normalizeRect, scaling, translation } from "../domain/geometry.ts"
+import { normalizeRect, translation } from "../domain/geometry.ts"
 import type { Affine, ChangeSet, Id, Point, Rect } from "../domain/model.ts"
 import type { Direction, DocumentRead } from "./document.ts"
 import type { SnapIndex } from "./indexes.ts"
@@ -67,6 +67,8 @@ export interface GestureState {
   readonly guides: ReadonlyArray<Guide>
   readonly snap: SnapIndex | null
   readonly moved: boolean
+  readonly uniform: boolean
+  readonly snapping: boolean
 }
 
 export interface SessionKeep {
@@ -86,6 +88,8 @@ export interface GestureStart {
   readonly origin: Point | null
   readonly snap: SnapIndex | null
   readonly zoom: number
+  readonly uniform?: boolean
+  readonly snapping?: boolean
 }
 
 let nextSelection = 1
@@ -121,6 +125,8 @@ export const makeSelection = (
 }
 
 const snapReach = 6
+
+export const dragThreshold = 3
 
 const nearest = (sorted: Float64Array, value: number): number => {
   let lo = 0
@@ -252,7 +258,9 @@ export class Session {
       preview: initialPreview(intent, start),
       guides: [],
       snap: start.snap,
-      moved: false
+      moved: false,
+      uniform: start.uniform ?? false,
+      snapping: start.snapping ?? true
     }
     this.gesture = gesture
     return gesture
@@ -261,8 +269,11 @@ export class Session {
   preview(sample: GestureSample): void {
     const gesture = this.gesture as Mutable<GestureState> | null
     if (gesture === null) return
-    gesture.moved = true
     const intent = gesture.intent
+    if (!gesture.moved && intent.kind !== "style") {
+      if (Math.hypot(sample.x - intent.at.x, sample.y - intent.at.y) * this.zoom < dragThreshold) return
+    }
+    gesture.moved = true
     switch (intent.kind) {
       case "move": {
         let dx = sample.x - intent.at.x
@@ -273,7 +284,7 @@ export class Session {
         }
         const guides: Array<Guide> = []
         const b = gesture.baseBounds
-        if (b !== null && !sample.mod) {
+        if (b !== null && !sample.mod && gesture.snapping) {
           const reach = snapReach / this.zoom
           const canvas = this.document?.canvas
           const frameX = canvas === undefined ? [] : [canvas.x, canvas.x + canvas.width / 2, canvas.x + canvas.width]
@@ -286,14 +297,15 @@ export class Session {
           const sy = sample.shift && dy === 0
             ? null
             : snapAxis(gesture.snap?.ys ?? null, frameY, [top, top + b.height / 2, top + b.height], reach)
-          if (sx !== null) {
-            dx += sx.delta
-            guides.push({ axis: "x", at: sx.at, from: b.y + dy, to: b.y + dy + b.height })
-          }
-          if (sy !== null) {
-            dy += sy.delta
-            guides.push({ axis: "y", at: sy.at, from: b.x + dx, to: b.x + dx + b.width })
-          }
+          if (sx !== null) dx += sx.delta
+          if (sy !== null) dy += sy.delta
+          if (sx === null && dx !== 0) dx = Math.round(b.x + dx) - b.x
+          if (sy === null && dy !== 0) dy = Math.round(b.y + dy) - b.y
+          if (sx !== null) guides.push({ axis: "x", at: sx.at, from: b.y + dy, to: b.y + dy + b.height })
+          if (sy !== null) guides.push({ axis: "y", at: sy.at, from: b.x + dx, to: b.x + dx + b.width })
+        } else if (b !== null) {
+          if (dx !== 0) dx = Math.round(b.x + dx) - b.x
+          if (dy !== 0) dy = Math.round(b.y + dy) - b.y
         }
         gesture.guides = guides
         gesture.preview = { kind: "transform", matrix: translation(dx, dy), copy: sample.alt }
@@ -302,7 +314,25 @@ export class Session {
       case "resize": {
         const b = gesture.baseBounds
         if (b === null) return
-        gesture.preview = { kind: "transform", matrix: resizeMatrix(b, intent.handle, intent.at, sample), copy: false }
+        const canvas = this.document?.canvas
+        const snap = gesture.snap
+        const reach = snapReach / this.zoom
+        const snapper: EdgeSnap | null = sample.mod || !gesture.snapping
+          ? null
+          : (axis, value) =>
+            snapAxis(
+              (axis === "x" ? snap?.xs : snap?.ys) ?? null,
+              canvas === undefined
+                ? []
+                : axis === "x"
+                ? [canvas.x, canvas.x + canvas.width / 2, canvas.x + canvas.width]
+                : [canvas.y, canvas.y + canvas.height / 2, canvas.y + canvas.height],
+              [value],
+              reach
+            )
+        const result = resizeBox(b, intent.handle, intent.at, sample, gesture.uniform, snapper)
+        gesture.guides = result.guides
+        gesture.preview = { kind: "transform", matrix: result.matrix, copy: false }
         return
       }
       case "vertex": {
@@ -385,32 +415,114 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
   }
 }
 
-const resizeMatrix = (b: Rect, handle: Handle, at: Point, sample: GestureSample): Affine => {
-  const dx = sample.x - at.x
-  const dy = sample.y - at.y
+export type EdgeSnap = (axis: "x" | "y", value: number) => Snapped | null
+
+export interface ResizeResult {
+  readonly matrix: Affine
+  readonly box: Rect
+  readonly guides: ReadonlyArray<Guide>
+}
+
+const roundEdge = (value: number, base: number): number => value === base ? value : Math.round(value)
+
+export const resizeBox = (
+  b: Rect,
+  handle: Handle,
+  at: Point,
+  sample: GestureSample,
+  keepRatio: boolean,
+  snap: EdgeSnap | null
+): ResizeResult => {
   const west = handle === "w" || handle === "nw" || handle === "sw"
   const east = handle === "e" || handle === "ne" || handle === "se"
   const north = handle === "n" || handle === "nw" || handle === "ne"
   const south = handle === "s" || handle === "sw" || handle === "se"
-  const ax = west ? b.x + b.width : b.x
-  const ay = north ? b.y + b.height : b.y
-  let sx = 1
-  let sy = 1
-  if (b.width > 0 && (west || east)) sx = (b.width + (east ? dx : -dx)) / b.width
-  if (b.height > 0 && (north || south)) sy = (b.height + (south ? dy : -dy)) / b.height
-  if (sample.shift) {
-    const s = (west || east) && (north || south)
-      ? Math.max(Math.abs(sx), Math.abs(sy))
-      : west || east
-      ? Math.abs(sx)
-      : Math.abs(sy)
-    sx = Math.sign(sx || 1) * s
-    sy = Math.sign(sy || 1) * s
+  const horizontal = west || east
+  const vertical = north || south
+  const fromCenter = sample.alt
+  const uniform = sample.shift || keepRatio
+  const cx = b.x + b.width / 2
+  const cy = b.y + b.height / 2
+  const guides: Array<Guide> = []
+  let x0 = b.x
+  let x1 = b.x + b.width
+  let y0 = b.y
+  let y1 = b.y + b.height
+  let snappedX = false
+  let snappedY = false
+  if (horizontal && b.width > 0) {
+    let edge = (east ? x1 : x0) + sample.x - at.x
+    const hit = snap?.("x", edge) ?? null
+    if (hit !== null) {
+      edge += hit.delta
+      snappedX = true
+      guides.push({ axis: "x", at: hit.at, from: b.y, to: b.y + b.height })
+    }
+    if (fromCenter) {
+      const half = east ? edge - cx : cx - edge
+      x0 = cx - half
+      x1 = cx + half
+    } else if (east) x1 = edge
+    else x0 = edge
   }
-  if (sample.alt) {
-    return scaling(sx, sy, b.x + b.width / 2, b.y + b.height / 2)
+  if (vertical && b.height > 0) {
+    let edge = (south ? y1 : y0) + sample.y - at.y
+    const hit = snap?.("y", edge) ?? null
+    if (hit !== null) {
+      edge += hit.delta
+      snappedY = true
+      guides.push({ axis: "y", at: hit.at, from: b.x, to: b.x + b.width })
+    }
+    if (fromCenter) {
+      const half = south ? edge - cy : cy - edge
+      y0 = cy - half
+      y1 = cy + half
+    } else if (south) y1 = edge
+    else y0 = edge
   }
-  return scaling(sx, sy, ax, ay)
+  if (uniform && b.width > 0 && b.height > 0) {
+    const sx = (x1 - x0) / b.width
+    const sy = (y1 - y0) / b.height
+    const corner = horizontal && vertical
+    const s = corner ? Math.max(Math.abs(sx), Math.abs(sy)) : horizontal ? Math.abs(sx) : Math.abs(sy)
+    const signX = corner || horizontal ? Math.sign(sx) || 1 : 1
+    const signY = corner || vertical ? Math.sign(sy) || 1 : 1
+    const width = b.width * s * signX
+    const height = b.height * s * signY
+    if (!horizontal || fromCenter) {
+      x0 = cx - width / 2
+      x1 = cx + width / 2
+    } else if (east) x1 = x0 + width
+    else x0 = x1 - width
+    if (!vertical || fromCenter) {
+      y0 = cy - height / 2
+      y1 = cy + height / 2
+    } else if (south) y1 = y0 + height
+    else y0 = y1 - height
+    if (corner && Math.abs(sx) < Math.abs(sy) && snappedX) guides.splice(0, 1)
+    if (corner && Math.abs(sy) < Math.abs(sx) && snappedY) guides.splice(guides.length - 1, 1)
+  }
+  x0 = roundEdge(x0, b.x)
+  x1 = roundEdge(x1, b.x + b.width)
+  y0 = roundEdge(y0, b.y)
+  y1 = roundEdge(y1, b.y + b.height)
+  if (b.width > 0 && Math.abs(x1 - x0) < 1) x1 = x0 + (x1 >= x0 ? 1 : -1)
+  if (b.height > 0 && Math.abs(y1 - y0) < 1) y1 = y0 + (y1 >= y0 ? 1 : -1)
+  const sx = b.width > 0 ? (x1 - x0) / b.width : 1
+  const sy = b.height > 0 ? (y1 - y0) / b.height : 1
+  const matrix: Affine = {
+    a: sx,
+    b: 0,
+    c: 0,
+    d: sy,
+    e: b.width > 0 ? x0 - sx * b.x : 0,
+    f: b.height > 0 ? y0 - sy * b.y : 0
+  }
+  return {
+    matrix,
+    box: normalizeRect(x0, y0, x1, y1),
+    guides
+  }
 }
 
 export class Camera implements View {

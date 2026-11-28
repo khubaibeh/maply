@@ -43,6 +43,7 @@ import { animationFrames, type Commit, type FrameScheduler, Publisher, type Scen
 import {
   Camera,
   type GestureId,
+  type Guide,
   type GestureIntent,
   type GestureSample,
   type Handle,
@@ -54,6 +55,8 @@ import {
 import {
   gestureBounds,
   gestureCheck,
+  circlesOnly,
+  extendGuides,
   gestureOrigin,
   handleAt,
   needOf,
@@ -275,7 +278,9 @@ export class EngineCore {
       bounds: gestureBounds(intent, context, box),
       origin: gestureOrigin(intent, context),
       snap,
-      zoom: this.camera.zoom
+      zoom: this.camera.zoom,
+      uniform: intent.kind === "resize" && circlesOnly(this.session.selection, this.document.byId),
+      snapping: this.snapping
     })
     this.publisher.mark(Topic.gesture)
     return { kind: "started", id: gesture.id }
@@ -285,6 +290,17 @@ export class EngineCore {
     const denied = this.tokenBlock(id)
     if (denied !== null) return reject(denied)
     this.session.preview(sample)
+    const gesture = this.session.gesture
+    if (gesture !== null && gesture.guides.length > 0) {
+      ;(gesture as { guides: ReadonlyArray<Guide> }).guides = extendGuides(
+        gesture.guides,
+        this.document.canvas,
+        this.camera.zoom,
+        gesture.selection.membership,
+        (rect, into) => this.indexes.search(rect, into),
+        this.document.byId
+      )
+    }
     this.publisher.mark(Topic.gesture)
     return MOVED
   }
