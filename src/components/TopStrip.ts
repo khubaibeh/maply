@@ -4,7 +4,7 @@ import { Menu } from "@effect/ui-kit"
 import { Effect, Schedule, Schema, Stream } from "effect"
 import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"
-import { DocView } from "../queries/views.ts"
+import { DocView, LockState } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon } from "./Icon.ts"
 import { FocusInput } from "./mounts.ts"
@@ -41,7 +41,7 @@ export const TopStripProps = Schema.Struct({
   theme: Schema.Literals(["light", "dark"]),
   opening: Schema.Boolean,
   project: Schema.NullOr(Schema.String),
-  lock: Schema.Literals(["owner", "reader", "waiting", "moved", "none"])
+  lock: LockState
 })
 
 export const TopStripMessage = UiSchema.TaggedEnum({
@@ -57,7 +57,9 @@ export const TopStripMessage = UiSchema.TaggedEnum({
   ClickedTheme: {},
   ClickedHelp: {},
   ClickedTakeOver: {},
-  ClickedCancelTakeover: {}
+  ClickedCancelTakeover: {},
+  ClickedSaveCopy: {},
+  ClickedReload: {}
 })
 
 export const TopStripEvents = UiSchema.TaggedEnum({
@@ -66,7 +68,9 @@ export const TopStripEvents = UiSchema.TaggedEnum({
   RequestedTheme: { theme: Schema.Literals(["light", "dark"]) },
   RequestedHelp: {},
   RequestedTakeOver: {},
-  RequestedCancelTakeover: {}
+  RequestedCancelTakeover: {},
+  RequestedSaveCopy: {},
+  RequestedReload: {}
 })
 
 const run = (action: EngineAction) => RunTopStripAction.make({ action })
@@ -132,7 +136,9 @@ export const TopStripNoDeps = TopStripDef.make({
       $.evolve({}).emit(TopStripEvents.RequestedTheme({ theme: $.props.theme === "dark" ? "light" : "dark" })),
     ClickedHelp: ($) => $.evolve({}).emit(TopStripEvents.RequestedHelp()),
     ClickedTakeOver: ($) => $.evolve({}).emit(TopStripEvents.RequestedTakeOver()),
-    ClickedCancelTakeover: ($) => $.evolve({}).emit(TopStripEvents.RequestedCancelTakeover())
+    ClickedCancelTakeover: ($) => $.evolve({}).emit(TopStripEvents.RequestedCancelTakeover()),
+    ClickedSaveCopy: ($) => $.evolve({}).emit(TopStripEvents.RequestedSaveCopy()),
+    ClickedReload: ($) => $.evolve({}).emit(TopStripEvents.RequestedReload())
   },
   view: (h, model) => {
     const props = h.props
@@ -150,7 +156,7 @@ export const TopStripNoDeps = TopStripDef.make({
     ]
     const undoLabel = info?.undo ?? null
     const redoLabel = info?.redo ?? null
-    const readOnly = props.lock === "reader" || props.lock === "waiting" || props.lock === "moved"
+    const readOnly = props.lock !== "owner" && props.lock !== "none"
     return h.header.class("top").attr("aria-label", "Project").children(
       h.div.class("brand").children(h.span.class("brand-mark").attr("aria-hidden", "true"), "mappd"),
       h.span.class("crumb").attr("aria-hidden", "true").children("/"),
@@ -242,6 +248,20 @@ export const TopStripNoDeps = TopStripDef.make({
             "Editing moved to another tab.",
             h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
               .children("Take back")
+          ),
+        props.lock === "removed" &&
+          h.div.class("notice warn").attr("role", "alert").children(
+            Icon(h, "trash"),
+            "Another tab deleted this project.",
+            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedSaveCopy())
+              .children("Save as new")
+          ),
+        props.lock === "closed" &&
+          h.div.class("notice warn").attr("role", "alert").children(
+            Icon(h, "tab"),
+            "A newer mappd opened in another tab.",
+            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedReload())
+              .children("Reload")
           )
       ),
       h.div.class("top-gap"),

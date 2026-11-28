@@ -225,4 +225,47 @@ export class SaveView extends Query.StreamService<SaveView>()("views/SaveView", 
   }))
 }
 
-export const viewLayers = [DocView.layer, SelectionView.layer, CameraView.layer, ElementRows.layer, SaveView.layer] as const
+export const LockState = Schema.Literals(["owner", "reader", "waiting", "moved", "removed", "closed", "none"])
+export type LockState = typeof LockState.Type
+
+export const ProjectInfo = Schema.Struct({ lock: LockState, updating: Schema.Boolean })
+export type ProjectInfo = typeof ProjectInfo.Type
+
+export const readProject = (status: PersistenceStatus): ProjectInfo => {
+  const updating = status.updating
+  if (status.closed) return { lock: "closed", updating }
+  switch (status.role) {
+    case null:
+      return { lock: "none", updating }
+    case "owner":
+    case "handing-off":
+      return { lock: "owner", updating }
+    case "taking-over":
+      return { lock: "waiting", updating }
+    case "removed":
+      return { lock: "removed", updating }
+    case "follower":
+      return { lock: status.moved ? "moved" : "reader", updating }
+  }
+}
+
+export class ProjectView extends Query.StreamService<ProjectView>()("views/ProjectView", {
+  success: ProjectInfo,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () =>
+      Stream.fromEffectSchedule(Effect.sync(() => readProject(persistence.status())), Schedule.spaced("120 millis"))
+        .pipe(Stream.changesWith((a, b) => a.lock === b.lock && a.updating === b.updating))
+  }))
+}
+
+export const viewLayers = [
+  DocView.layer,
+  SelectionView.layer,
+  CameraView.layer,
+  ElementRows.layer,
+  SaveView.layer,
+  ProjectView.layer
+] as const

@@ -11,7 +11,7 @@ import { defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
-import { DocView, SelectionView, viewLayers } from "./queries/views.ts"
+import { DocView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
 import { DrawStage, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
@@ -39,8 +39,16 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedDismissToast: {},
   CompletedWaitBeforeDismissal: { id: Schema.Number },
   PressedShortcut: { action: EngineAction },
-  PressedEscape: {}
+  PressedEscape: {},
+  RequestedTakeOver: {},
+  RequestedCancelTakeover: {},
+  RequestedSaveCopy: {},
+  RequestedReload: {},
+  CompletedTakeOver: { kind: Schema.String, reason: Schema.String }
 })
+
+const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
+type Fresh = typeof Fresh.Type
 
 const services = Persistence.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(Database.layer, EngineInstance.layer))
@@ -64,7 +72,7 @@ const lastProject = Effect.sync(() => {
 })
 
 export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWorkspace", {
-  args: { fresh: Schema.NullOr(Schema.Literals(["blank", "demo"])), project: Schema.NullOr(Schema.String) },
+  args: { fresh: Fresh, project: Schema.NullOr(Schema.String) },
   success: AppMessage,
   mode: "switch"
 }) {
@@ -72,6 +80,16 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
     Effect.gen(function*() {
       const persistence = yield* Persistence
       const core = yield* EngineInstance
+      const copy = Effect.gen(function*() {
+        const document = core.document
+        const id = yield* persistence.create({
+          name: `${document.name} copy`,
+          canvas: document.canvas,
+          grid: document.grid,
+          elements: document.order.map((key) => document.byId.get(key)!)
+        })
+        yield* rememberProject(id)
+      })
       const create = (count: number) =>
         Effect.gen(function*() {
           const id = yield* persistence.create({
@@ -93,6 +111,7 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
         Effect.gen(function*() {
           if (fresh === "blank") yield* create(0)
           else if (fresh === "demo") yield* create(50_000)
+          else if (fresh === "copy") yield* copy
           else {
             const target = project ?? (yield* lastProject)
             const opened = target === null ? null : yield* persistence.open(target)
@@ -138,6 +157,39 @@ export class WaitBeforeDismissal extends Command.Service<WaitBeforeDismissal>()(
   static readonly layer = this.toLayer(Effect.succeed(({ id }: { readonly id: number }) =>
     Effect.sleep("4 seconds").pipe(Effect.as(AppMessage.CompletedWaitBeforeDismissal({ id })))
   ))
+}
+
+export class TakeOver extends Command.Service<TakeOver>()("app/TakeOver", {
+  success: AppMessage,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () =>
+      persistence.takeOver.pipe(
+        Effect.map((result) =>
+          AppMessage.CompletedTakeOver({ kind: result.kind, reason: result.kind === "failed" ? result.reason : "" })
+        )
+      )
+  }))
+}
+
+export class CancelTakeover extends Command.Service<CancelTakeover>()("app/CancelTakeover", {}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () => persistence.cancelTakeover
+  }))
+}
+
+export class ReloadPage extends Command.Service<ReloadPage>()("app/ReloadPage", {}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.sync(() => location.reload())))
+}
+
+const takeoverText = (kind: string, reason: string): string | null => {
+  if (kind === "granted") return "You can edit here now."
+  if (kind !== "failed" || reason === "removed") return null
+  if (reason === "handoff-failed") return "The other tab could not save, so it kept editing."
+  return "Take over did not finish. Try again."
 }
 
 export const initialTheme = (): Theme => {
@@ -186,7 +238,8 @@ const AppDef = Html.component({
   message: AppMessage,
   queries: {
     doc: { query: DocView, args: () => ({}) },
-    selection: { query: SelectionView, args: () => ({}) }
+    selection: { query: SelectionView, args: () => ({}) },
+    project: { query: ProjectView, args: () => ({}) }
   }
 })
 
@@ -200,7 +253,7 @@ const showToast = (text: string) =>
     $.evolve({ toast: { id: $.model.seq + 1, text }, seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
   )
 
-const open = (fresh: "blank" | "demo" | null, project: string | null) =>
+const open = (fresh: Fresh, project: string | null) =>
   AppDef.update(($) =>
     $.evolve({ phase: "opening", tool: "select", error: null }).run(OpenWorkspace.make({ fresh, project }))
   )
@@ -240,6 +293,14 @@ export const AppNoDeps = AppDef.make({
     ClickedDismissToast: ($) => $.evolve({ toast: null }),
     CompletedWaitBeforeDismissal: ($, { id }) => $.model.toast?.id === id ? $.evolve({ toast: null }) : $.model,
     PressedShortcut: ($, { action }) => $.evolve({}).run(run(action)),
+    RequestedTakeOver: ($) => $.evolve({ tool: "select" }).run(TakeOver.make()),
+    RequestedCancelTakeover: ($) => $.evolve({}).run(CancelTakeover.make()),
+    RequestedSaveCopy: ($) => $.combine(open("copy", null)),
+    RequestedReload: ($) => $.evolve({}).run(ReloadPage.make()),
+    CompletedTakeOver: ($, { kind, reason }) => {
+      const text = takeoverText(kind, reason)
+      return text === null ? $.model : $.combine(showToast(text))
+    },
     PressedEscape: ($) =>
       $.model.help
         ? $.evolve({ help: false })
@@ -280,19 +341,25 @@ export const AppNoDeps = AppDef.make({
     const selection = h.queries.selection
     const info = doc._tag === "Success" ? doc.value : null
     const selected = selection._tag === "Success" ? selection.value : null
+    const project = h.queries.project
+    const status = project._tag === "Success" ? project.value : null
+    const lock = model.phase === "ready" ? status?.lock ?? "none" : "none"
     const readOnly = info === null || info.mode !== "ready"
+    const tool = readOnly && model.tool !== "hand" ? "select" : model.tool
     const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
     return h.div.class("root").children(
       h.div.class("shell").children(
         TopStrip(h, {
-          props: { theme: model.theme, opening: model.phase === "opening", project: model.project, lock: "owner" },
+          props: { theme: model.theme, opening: model.phase === "opening", project: model.project, lock },
           onEmit: {
             RequestedNewProject: ({ kind }) => AppMessage.RequestedNewProject({ kind }),
             RequestedOpenProject: ({ project }) => AppMessage.RequestedOpenProject({ project }),
             RequestedTheme: ({ theme }) => AppMessage.RequestedTheme({ theme }),
             RequestedHelp: () => AppMessage.RequestedHelp(),
-            RequestedTakeOver: () => undefined,
-            RequestedCancelTakeover: () => undefined
+            RequestedTakeOver: () => AppMessage.RequestedTakeOver(),
+            RequestedCancelTakeover: () => AppMessage.RequestedCancelTakeover(),
+            RequestedSaveCopy: () => AppMessage.RequestedSaveCopy(),
+            RequestedReload: () => AppMessage.RequestedReload()
           }
         }),
         LeftPanel(h, {
@@ -304,7 +371,7 @@ export const AppNoDeps = AppDef.make({
             .class("stage")
             .attrs({ role: "application", "aria-label": "Drawing canvas", "aria-roledescription": "canvas" })
             .onMount(
-              DrawStage({ tool: model.tool, view: model.view, replace: model.replace }).pipe(
+              DrawStage({ tool, view: model.view, replace: model.replace }).pipe(
                 Mount.map((report) =>
                   report.kind === "mode"
                     ? AppMessage.StartedStage({ mode: report.mode })
@@ -328,7 +395,12 @@ export const AppNoDeps = AppDef.make({
                 .on("click", AppMessage.RequestedFocusSelection())
                 .children(Icon(h, "fit"), "Zoom to")
             ),
-          model.phase === "ready" && info !== null && info.total === 0 && model.tool === "select" &&
+          status !== null && status.updating &&
+            h.div.class("updating").attr("role", "status").children(
+              h.span.class("pulse").attr("aria-hidden", "true"),
+              "Updating from the other tab"
+            ),
+          model.phase === "ready" && info !== null && info.total === 0 && tool === "select" && !readOnly && model.toast === null &&
             h.div.class("stage-hint").children(
               "Press ",
               h.span.class("kbd").children("R"),
@@ -336,7 +408,7 @@ export const AppNoDeps = AppDef.make({
               h.span.class("kbd").children("T"),
               " for text, or drop an image here"
             ),
-          model.tool === "path" &&
+          tool === "path" &&
             h.div.class("stage-hint").children(
               "Click to add points. ",
               h.span.class("kbd").children("↵"),
@@ -377,7 +449,7 @@ export const AppNoDeps = AppDef.make({
               .class("btn")
               .attrs({
                 type: "button",
-                "aria-pressed": model.tool === entry.tool ? "true" : "false",
+                "aria-pressed": tool === entry.tool ? "true" : "false",
                 "aria-label": `${entry.label} (${entry.key})`,
                 "data-tip": `${entry.label}  ${entry.key}`,
                 "data-tip-side": "left"
@@ -409,6 +481,9 @@ const appLayer = Layer.mergeAll(
   RunAppAction.layer,
   ApplyTheme.layer,
   WaitBeforeDismissal.layer,
+  TakeOver.layer,
+  CancelTakeover.layer,
+  ReloadPage.layer,
   ...viewLayers
 ).pipe(Layer.provideMerge(services))
 

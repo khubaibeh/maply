@@ -6,7 +6,7 @@ import type { StageClient } from "./modules/stage/stage.ts"
 export class App {
   @Module
   static TopStrip(project: ProjectControllerClient, engine: EngineClient) {
-    return ["Project name", "Project menu", "Undo", "Redo", "Lock notice", "Take over", "Theme"]
+    return ["Project name", "Project menu", "Undo", "Redo", "Lock notice", "Take over", "Save as new", "Reload", "Help", "Theme"]
   }
 
   @Module

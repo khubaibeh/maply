@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schedule, Semaphore } from "effect"
+import { Context, Effect, Layer, Result, Schedule, Semaphore } from "effect"
 import type { LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -6,7 +6,8 @@ import type { View } from "../engine/session.ts"
 import { collectBlobs, getBlob, putBlob } from "./blobs.ts"
 import type { Corrupt } from "./codec.ts"
 import { Locator } from "./locator.ts"
-import { acquireOwner, type Held, type OwnerState } from "./ownership.ts"
+import { baseFrom, type FollowBase, planChanges, type Planned, readChanges, settlePlan } from "./follow.ts"
+import { acquireOwner, browserLocks, type Held, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
 import { readSnapshot, StorageError, transact, transactWrite } from "./reads.ts"
 import {
   type BlobRecord,
@@ -35,11 +36,21 @@ export interface StorageOptions {
   readonly name: string
 }
 
+export interface Channel {
+  postMessage(message: unknown): void
+  onmessage: ((event: MessageEvent) => void) | null
+  close(): void
+}
+
 export interface PersistenceOptions {
   readonly now?: () => number
   readonly tickMs?: number
   readonly quietMs?: number
+  readonly pollMs?: number
   readonly prepareSliceMs?: number
+  readonly locks?: Locks | null
+  readonly channel?: (() => Channel | null) | null
+  readonly visible?: () => boolean
 }
 
 export type OpenOutcome =
@@ -51,6 +62,24 @@ export type Flushed =
   | { readonly kind: "saved"; readonly seq: number }
   | { readonly kind: "failed"; readonly reason: string }
 
+export type Role = "owner" | "follower" | "taking-over" | "handing-off" | "removed"
+
+export type TakeoverResult =
+  | { readonly kind: "granted" }
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "declined" }
+
+export type SyncTrigger = "hint" | "visible" | "focus" | "pageshow" | "resume" | "timer" | "manual"
+
+export type PageEvent = "hidden" | "visible" | "focus" | "freeze" | "resume" | "pagehide" | "pageshow" | "versionchange"
+
+export type Hint =
+  | { readonly kind: "saved"; readonly project: ProjectId; readonly incarnation: string; readonly epoch: number; readonly seq: number }
+  | { readonly kind: "deleted"; readonly project: ProjectId }
+  | { readonly kind: "takeover"; readonly project: ProjectId; readonly requestId: string; readonly targetEpoch: number }
+  | { readonly kind: "handoff"; readonly project: ProjectId; readonly requestId: string; readonly result: "released" | "failed" }
+
 export interface ProjectSummary {
   readonly project: ProjectId
   readonly name: string
@@ -60,9 +89,15 @@ export interface ProjectSummary {
 export interface PersistenceStatus {
   readonly project: ProjectId | null
   readonly state: OwnerState | null
+  readonly role: Role | null
+  readonly moved: boolean
+  readonly updating: boolean
+  readonly synced: "patch" | "reload" | null
+  readonly closed: boolean
   readonly dirty: boolean
   readonly saving: boolean
   readonly seq: number
+  readonly epoch: number
   readonly last: SaveResult | null
 }
 
@@ -74,6 +109,10 @@ export interface PersistenceClient {
   readonly save: Effect.Effect<SaveResult | null>
   readonly flush: Effect.Effect<Flushed>
   readonly maintain: Effect.Effect<SaveResult | null>
+  readonly follow: (trigger: SyncTrigger) => Effect.Effect<void>
+  readonly takeOver: Effect.Effect<TakeoverResult>
+  readonly cancelTakeover: Effect.Effect<void>
+  readonly page: (event: PageEvent) => Effect.Effect<void>
   readonly list: Effect.Effect<ReadonlyArray<ProjectSummary>, StorageError>
   readonly remove: (project: ProjectId) => Effect.Effect<void, StorageError>
   readonly putBlob: (bytes: ArrayBuffer, type: string) => Effect.Effect<string, StorageError>
@@ -109,16 +148,24 @@ const randomId = (): string => {
 
 class OpenProject {
   head: HeadRecord
-  readonly held: Held
+  held: Held | null
   locator: Locator
   readonly dirty = new Dirty()
   savedView: View | null
+  role: Role
+  base: FollowBase | null = null
+  moved = false
 
   constructor(head: HeadRecord, held: Held, locator: Locator, view: View | null) {
     this.head = head
     this.held = held
     this.locator = locator
     this.savedView = view
+    this.role = held.state === "owner" ? "owner" : "follower"
+  }
+
+  get owner(): boolean {
+    return this.role === "owner" && this.held !== null
   }
 }
 
@@ -160,6 +207,10 @@ const metaOf = (core: EngineCore, project: ProjectId): MetaSource => ({
   })
 })
 
+const followLimits = { inline: 2000, retryMs: 200 } as const
+
+const headHint = (at: HeadRecord) => ({ project: at.project, incarnation: at.incarnation, epoch: at.epoch, seq: at.seq })
+
 export const makePersistence = (options: PersistenceOptions = {}) =>
   Effect.gen(function*() {
     const db = yield* Database
@@ -167,19 +218,41 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const now = options.now ?? (() => performance.now())
     const tickMs = options.tickMs ?? 100
     const quietMs = options.quietMs ?? 5000
+    const pollMs = options.pollMs ?? 5000
     const sliceMs = options.prepareSliceMs ?? 4
+    const locks = options.locks === undefined ? browserLocks() : options.locks
+    const visible = options.visible ??
+      (() => typeof document === "undefined" || document.visibilityState !== "hidden")
     const lock = yield* Semaphore.make(1)
-    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("mappd")
+    const channel: Channel | null = options.channel === undefined
+      ? (typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("mappd"))
+      : options.channel === null
+      ? null
+      : options.channel()
     let current: OpenProject | null = null
     let saving = false
     let last: SaveResult | null = null
+    let closed = false
+    let following = false
+    let again = false
+    let updating = false
+    let synced: "patch" | "reload" | null = null
+    let polledAt = now()
+    let waiting: { readonly project: OpenProject; readonly requestId: string; readonly abort: AbortController } | null =
+      null
+
+    const post = (hint: Hint) => channel?.postMessage(hint)
 
     const unsubscribe = core.onCommit((commit) => current?.dirty.mark(commit, now()))
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         unsubscribe()
-        current?.held.release()
-        channel?.close()
+        waiting?.abort.abort()
+        current?.held?.release()
+        if (channel !== null) {
+          channel.onmessage = null
+          channel.close()
+        }
       })
     )
 
@@ -201,36 +274,49 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           settleSave(project.locator, target, result)
           project.head = result.at
           if (target.meta !== null) project.savedView = target.meta.view
-          channel?.postMessage({ kind: "saved", ...result.at })
+          post({ kind: "saved", ...headHint(result.at) })
         } else if (result.kind === "fenced") {
-          project.held.release()
-          core.setMode("read-only")
+          becomeFollower(project)
         }
         return result
       })
 
+    const becomeFollower = (project: OpenProject) => {
+      project.held?.release()
+      project.held = null
+      project.role = "follower"
+      project.moved = true
+      project.base = baseFrom(project.head, project.locator, core.document.byId.values())
+      core.endSession()
+      core.setMode("read-only")
+    }
+
     const saveNow = Effect.suspend(() => {
       const project = current
-      if (project === null || project.held.state !== "owner" || !project.dirty.any) return Effect.succeed(null)
+      if (project === null || !project.owner || !project.dirty.any) return Effect.succeed(null)
       return writeOnce(project)
     })
 
     const save = lock.withPermits(1)(saveNow)
 
-    const flush: Effect.Effect<Flushed> = lock.withPermits(1)(Effect.gen(function*() {
-      const project = current
-      if (project === null) return { kind: "failed", reason: "closed" } as const
-      if (project.held.state !== "owner") return { kind: "failed", reason: "not-owner" } as const
-      if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
-      if (!project.dirty.any) return { kind: "saved", seq: project.head.seq } as const
-      const result = yield* writeOnce(project)
-      if (result.kind === "saved") return { kind: "saved", seq: result.at.seq } as const
-      return { kind: "failed", reason: result.kind === "fenced" ? "fenced" : result.reason } as const
-    }))
+    const flushNow = (project: OpenProject | null, holding: boolean): Effect.Effect<Flushed> =>
+      Effect.gen(function*() {
+        if (project === null) return { kind: "failed", reason: "closed" } as const
+        if (project.held === null || !(project.role === "owner" || (holding && project.role === "handing-off"))) {
+          return { kind: "failed", reason: "not-owner" } as const
+        }
+        if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
+        if (!project.dirty.any) return { kind: "saved", seq: project.head.seq } as const
+        const result = yield* writeOnce(project)
+        if (result.kind === "saved") return { kind: "saved", seq: result.at.seq } as const
+        return { kind: "failed", reason: result.kind === "fenced" ? "fenced" : result.reason } as const
+      })
+
+    const flush: Effect.Effect<Flushed> = lock.withPermits(1)(Effect.suspend(() => flushNow(current, false)))
 
     const maintainNow = Effect.suspend(() => {
       const project = current
-      if (project === null || project.held.state !== "owner" || project.dirty.any) return Effect.succeed(null)
+      if (project === null || !project.owner || project.dirty.any) return Effect.succeed(null)
       const plan = planCompaction(project.locator)
       if (plan === null) return Effect.succeed(null)
       return Effect.callback<SaveResult>((resume) => {
@@ -245,21 +331,30 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           if (result.kind !== "saved") return
           settleCompaction(project.locator, plan, result)
           project.head = result.at
-          channel?.postMessage({ kind: "saved", ...result.at })
+          post({ kind: "saved", ...headHint(result.at) })
         })
       ))
     })
 
     const maintain = lock.withPermits(1)(maintainNow)
 
-    const install = (project: LoadedProject, view: View | null) =>
+    const prepareLoad = (loaded: LoadedProject, keep: "session" | "fresh") =>
       Effect.gen(function*() {
-        const prepared = core.prepare({ kind: "load", project }, "fresh")
-        while (!prepared.step(sliceMs)) yield* nextTask
-        const installed = core.install(prepared)
-        if (typeof installed !== "number") {
-          return yield* Effect.fail(new StorageError({ reason: "install rejected" }))
+        for (let tries = 0; tries < 4; tries++) {
+          const prepared = core.prepare({ kind: "load", project: loaded }, keep)
+          while (!prepared.step(sliceMs)) yield* nextTask
+          const installed = core.install(prepared)
+          if (installed === null) return "closed" as const
+          if (typeof installed === "number") return "installed" as const
+          if (installed.error.kind === "busy") return "busy" as const
         }
+        return "busy" as const
+      })
+
+    const install = (loaded: LoadedProject, view: View | null) =>
+      Effect.gen(function*() {
+        const outcome = yield* prepareLoad(loaded, "fresh")
+        if (outcome !== "installed") return yield* Effect.fail(new StorageError({ reason: "install rejected" }))
         if (view !== null) core.moveCamera(view)
       })
 
@@ -280,14 +375,242 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         return out
       }).pipe(Effect.map((out) => out.head))
 
+    const readHead = (project: ProjectId) =>
+      transact<HeadRecord | null>(db, [stores.heads], (tx, set) => {
+        const request = tx.objectStore(stores.heads).get(project)
+        request.onsuccess = () => set((request.result as HeadRecord | undefined) ?? null)
+      })
+
+    const markRemoved = (project: OpenProject) => {
+      project.role = "removed"
+      project.base = null
+      core.setMode("read-only")
+    }
+
+    const reload = (project: OpenProject) =>
+      Effect.gen(function*() {
+        const snapshot = yield* readSnapshot(db, project.head.project, Effect.sleep(300))
+        if (current !== project || project.role !== "follower") return "skipped" as const
+        if (snapshot.kind === "removed") {
+          markRemoved(project)
+          return "skipped" as const
+        }
+        if (snapshot.kind !== "snapshot") return "skipped" as const
+        const outcome = yield* prepareLoad(snapshot.project, "session")
+        if (outcome !== "installed") return outcome
+        project.head = snapshot.at
+        project.locator = snapshot.locator
+        project.base = baseFrom(snapshot.at, snapshot.locator, snapshot.project.elements)
+        synced = "reload"
+        return "installed" as const
+      })
+
+    const applyPlan = (project: OpenProject, base: FollowBase, plan: Extract<Planned, { kind: "patch" }>) =>
+      Effect.gen(function*() {
+        if (plan.work <= followLimits.inline) {
+          const outcome = core.applyRemote(core.document.generation, plan.patch)
+          if (outcome.kind === "rejected") return outcome.error.kind === "busy" ? "busy" as const : "stale" as const
+        } else {
+          const prepared = core.prepare(
+            { kind: "patch", expectedGeneration: core.document.generation, patch: plan.patch },
+            "session"
+          )
+          while (!prepared.step(sliceMs)) yield* nextTask
+          if (current !== project || project.role !== "follower") return "stale" as const
+          const outcome = core.install(prepared)
+          if (outcome === null) return "stale" as const
+          if (typeof outcome !== "number") return outcome.error.kind === "busy" ? "busy" as const : "stale" as const
+        }
+        settlePlan(base, plan)
+        project.head = plan.at
+        synced = "patch"
+        return "installed" as const
+      })
+
+    const catchUp = (project: OpenProject) =>
+      Effect.gen(function*() {
+        const base = project.base
+        if (base === null) return "done" as const
+        const changes = yield* readChanges(db, base.head)
+        if (current !== project || project.role !== "follower") return "done" as const
+        if (changes.kind === "removed") {
+          markRemoved(project)
+          return "done" as const
+        }
+        if (changes.kind === "current") {
+          base.head = changes.at
+          project.head = changes.at
+          return "done" as const
+        }
+        if (changes.kind === "gap") {
+          const outcome = yield* reload(project)
+          return outcome === "busy" ? "busy" as const : "done" as const
+        }
+        const plan = planChanges(base, changes)
+        if (plan.kind === "gap") {
+          const outcome = yield* reload(project)
+          return outcome === "busy" ? "busy" as const : "done" as const
+        }
+        const outcome = yield* applyPlan(project, base, plan)
+        if (outcome === "stale") {
+          const again = yield* reload(project)
+          return again === "busy" ? "busy" as const : "done" as const
+        }
+        return outcome === "busy" ? "busy" as const : "done" as const
+      })
+
+    const follow = (trigger: SyncTrigger): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const project = current
+        if (project === null || project.role !== "follower" || project.base === null) return Effect.void
+        if (!visible()) return Effect.void
+        if (following) {
+          again = true
+          return Effect.void
+        }
+        following = true
+        updating = true
+        const returning = trigger === "visible" || trigger === "pageshow" || trigger === "resume"
+        if (returning) core.setMode("loading")
+        return Effect.gen(function*() {
+          let deferred = false
+          do {
+            again = false
+            const outcome = yield* Effect.orElseSucceed(catchUp(project), () => "done" as const)
+            if (outcome === "busy") deferred = true
+          } while (again && !deferred && current === project && project.role === "follower")
+          return deferred
+        }).pipe(
+          lock.withPermits(1),
+          Effect.ensuring(Effect.sync(() => {
+            following = false
+            updating = false
+            if (returning && core.access.mode === "loading") core.setMode("read-only")
+          })),
+          Effect.flatMap((deferred) =>
+            deferred
+              ? Effect.sleep(followLimits.retryMs).pipe(Effect.andThen(follow("manual")))
+              : again
+              ? follow("manual")
+              : Effect.void
+          )
+        )
+      })
+
+    const yieldTo = (request: Extract<Hint, { kind: "takeover" }>) =>
+      lock.withPermits(1)(Effect.gen(function*() {
+        const project = current
+        if (project === null || !project.owner || request.targetEpoch !== project.head.epoch) return
+        project.role = "handing-off"
+        core.setMode("read-only")
+        const flushed = yield* flushNow(project, true)
+        if (current !== project) return
+        if (flushed.kind === "failed") {
+          if (project.role === "handing-off") {
+            project.role = "owner"
+            core.setMode("ready")
+          }
+          post({ kind: "handoff", project: request.project, requestId: request.requestId, result: "failed" })
+          return
+        }
+        becomeFollower(project)
+        post({ kind: "handoff", project: request.project, requestId: request.requestId, result: "released" })
+      }))
+
+    const takeOver: Effect.Effect<TakeoverResult> = Effect.gen(function*() {
+      const project = current
+      if (project === null || project.role !== "follower" || waiting !== null) return { kind: "declined" } as const
+      const id = project.head.project
+      const head = yield* Effect.orElseSucceed(readHead(id), () => null)
+      if (head === null) {
+        if (current === project) markRemoved(project)
+        return { kind: "failed", reason: "removed" } as const
+      }
+      if (current !== project || project.role !== "follower") return { kind: "declined" } as const
+      const ticket = { project, requestId: randomId(), abort: new AbortController() }
+      waiting = ticket
+      project.role = "taking-over"
+      post({ kind: "takeover", project: id, requestId: ticket.requestId, targetEpoch: head.epoch })
+      const held = yield* waitForOwner(locks, id, ticket.abort.signal)
+      if (waiting === ticket) waiting = null
+      if (held === null || current !== project) {
+        held?.release()
+        if (current === project && project.role === "taking-over") project.role = "follower"
+        const reason = (ticket.abort.signal.reason as string | undefined) ?? "cancelled"
+        return reason === "cancelled" ? { kind: "cancelled" } as const : { kind: "failed", reason } as const
+      }
+      return yield* lock.withPermits(1)(Effect.gen(function*() {
+        core.setMode("loading")
+        const result = yield* Effect.result(Effect.gen(function*() {
+          const snapshot = yield* readSnapshot(db, id, Effect.sleep(300))
+          if (snapshot.kind !== "snapshot") return snapshot.kind
+          const claimed = yield* claim(snapshot.at)
+          const outcome = yield* prepareLoad(snapshot.project, "fresh")
+          if (outcome !== "installed") return outcome
+          project.head = claimed
+          project.locator = snapshot.locator
+          project.savedView = snapshot.view
+          return "installed" as const
+        }))
+        if (Result.isSuccess(result) && result.success === "installed") {
+          project.held = held
+          project.role = "owner"
+          project.base = null
+          project.moved = false
+          core.setMode("ready")
+          return { kind: "granted" } as const
+        }
+        held.release()
+        if (Result.isSuccess(result) && result.success === "removed") {
+          markRemoved(project)
+          return { kind: "failed", reason: "removed" } as const
+        }
+        project.role = "follower"
+        core.setMode("read-only")
+        return { kind: "failed", reason: Result.isSuccess(result) ? result.success : result.failure.reason } as const
+      }))
+    })
+
+    const cancelTakeover = Effect.sync(() => {
+      waiting?.abort.abort("cancelled")
+    })
+
+    const receive = (hint: Hint): Effect.Effect<void> => {
+      const project = current
+      if (project === null || hint.project !== project.head.project) return Effect.void
+      switch (hint.kind) {
+        case "takeover":
+          return yieldTo(hint)
+        case "handoff":
+          if (hint.result === "failed" && waiting !== null && waiting.requestId === hint.requestId) {
+            waiting.abort.abort("handoff-failed")
+          }
+          return Effect.void
+        case "saved":
+          if (project.role === "follower" && hint.seq > (project.base?.head.seq ?? 0)) return follow("hint")
+          return Effect.void
+        case "deleted":
+          return follow("hint")
+      }
+    }
+
+    if (channel !== null) {
+      channel.onmessage = (event) => {
+        const hint = event.data as Hint | null
+        if (hint !== null && typeof hint === "object" && "kind" in hint) Effect.runFork(receive(hint))
+      }
+    }
+
     const closeNow = Effect.gen(function*() {
       const project = current
       if (project === null) return
-      if (project.held.state === "owner") {
+      waiting?.abort.abort("cancelled")
+      if (project.owner) {
         if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
         yield* Effect.ignore(saveNow)
       }
-      project.held.release()
+      project.held?.release()
+      project.held = null
       current = null
     })
 
@@ -296,7 +619,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const open = (projectId: ProjectId) =>
       lock.withPermits(1)(Effect.gen(function*() {
         yield* closeNow
-        const held = yield* acquireOwner(projectId)
+        const held = yield* acquireOwner(locks, projectId)
         const snapshot = yield* readSnapshot(db, projectId, Effect.sleep(300)).pipe(
           Effect.tapError(() => Effect.sync(() => held.release()))
         )
@@ -306,7 +629,9 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         }
         const head = held.state === "owner" ? yield* claim(snapshot.at) : snapshot.at
         yield* install(snapshot.project, snapshot.view)
-        current = new OpenProject(head, held, snapshot.locator, snapshot.view)
+        const opened = new OpenProject(head, held, snapshot.locator, snapshot.view)
+        if (held.state !== "owner") opened.base = baseFrom(head, snapshot.locator, snapshot.project.elements)
+        current = opened
         core.setMode(held.state === "owner" ? "ready" : "read-only")
         return { kind: "opened", state: held.state } as const
       }))
@@ -316,7 +641,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         yield* closeNow
         const id = `p_${randomId()}`
         const head: HeadRecord = { project: id, incarnation: randomId(), epoch: 1, seq: 0, nextPage: 1, nextPayloadPage: 1 }
-        const held = yield* acquireOwner(id)
+        const held = yield* acquireOwner(locks, id)
         yield* transactWrite(db, [stores.heads], (tx) => {
           tx.objectStore(stores.heads).put(head)
         })
@@ -359,7 +684,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
             }
           }
         )
-        channel?.postMessage({ kind: "deleted", project: projectId })
+        post({ kind: "deleted", project: projectId })
       }))
 
     const liveAssets = (): Set<string> => {
@@ -368,10 +693,50 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       return live
     }
 
+    const freeze = lock.withPermits(1)(Effect.gen(function*() {
+      const project = current
+      if (project === null || !project.owner) return
+      const flushed = yield* flushNow(project, false)
+      if (flushed.kind === "saved" && current === project && project.owner) becomeFollower(project)
+    }))
+
+    const page = (event: PageEvent): Effect.Effect<void> => {
+      if (closed) return Effect.void
+      switch (event) {
+        case "hidden":
+        case "pagehide":
+          return Effect.asVoid(flush)
+        case "freeze":
+          return freeze
+        case "versionchange":
+          return lock.withPermits(1)(Effect.gen(function*() {
+            const project = current
+            if (project !== null && project.owner) yield* flushNow(project, false)
+            closed = true
+            project?.held?.release()
+            if (project !== null) project.held = null
+            current = null
+            core.setMode("read-only")
+            db.close()
+          }))
+        case "visible":
+        case "focus":
+        case "pageshow":
+        case "resume":
+          return follow(event)
+      }
+    }
+
     const tick = Effect.suspend(() => {
       const project = current
-      if (project === null || project.held.state !== "owner" || saving) return Effect.void
+      if (project === null) return Effect.void
       const at = now()
+      if (project.role === "follower") {
+        if (at - polledAt < pollMs) return Effect.void
+        polledAt = at
+        return follow("timer")
+      }
+      if (!project.owner || saving) return Effect.void
       if (project.dirty.due(at) && core.session.gesture === null) return Effect.asVoid(save)
       if (!project.dirty.any && at - project.dirty.lastAt >= quietMs) return Effect.asVoid(maintain)
       return Effect.void
@@ -379,17 +744,32 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     yield* tick.pipe(Effect.ignore, Effect.repeat(Schedule.spaced(tickMs)), Effect.forkScoped)
 
+    db.onversionchange = () => Effect.runFork(page("versionchange"))
+
     if (typeof document !== "undefined" && typeof window !== "undefined") {
-      const hidden = () => {
-        if (document.visibilityState === "hidden") Effect.runFork(flush)
+      const run = (event: PageEvent) => () => Effect.runFork(page(event))
+      const visibility = () => Effect.runFork(page(document.visibilityState === "hidden" ? "hidden" : "visible"))
+      const pageshow = (event: PageTransitionEvent) => {
+        if (event.persisted) Effect.runFork(page("pageshow"))
       }
-      const pagehide = () => Effect.runFork(flush)
-      document.addEventListener("visibilitychange", hidden)
+      const handlers = [
+        ["freeze", run("freeze")],
+        ["resume", run("resume")]
+      ] as const
+      document.addEventListener("visibilitychange", visibility)
+      for (const [name, handler] of handlers) document.addEventListener(name, handler)
+      const pagehide = run("pagehide")
+      const focus = run("focus")
       window.addEventListener("pagehide", pagehide)
+      window.addEventListener("pageshow", pageshow)
+      window.addEventListener("focus", focus)
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          document.removeEventListener("visibilitychange", hidden)
+          document.removeEventListener("visibilitychange", visibility)
+          for (const [name, handler] of handlers) document.removeEventListener(name, handler)
           window.removeEventListener("pagehide", pagehide)
+          window.removeEventListener("pageshow", pageshow)
+          window.removeEventListener("focus", focus)
         })
       )
     }
@@ -397,10 +777,16 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const client: PersistenceClient = {
       status: () => ({
         project: current?.head.project ?? null,
-        state: current?.held.state ?? null,
+        state: current === null ? null : current.owner ? "owner" : "follower",
+        role: current?.role ?? null,
+        moved: current?.moved ?? false,
+        updating,
+        synced,
+        closed,
         dirty: current?.dirty.any ?? false,
         saving,
         seq: current?.head.seq ?? 0,
+        epoch: current?.head.epoch ?? 0,
         last
       }),
       create,
@@ -409,6 +795,10 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       save,
       flush,
       maintain,
+      follow,
+      takeOver,
+      cancelTakeover,
+      page,
       list,
       remove,
       putBlob: (bytes, type) => putBlob(db, bytes, type, Date.now()),

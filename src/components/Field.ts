@@ -56,11 +56,13 @@ export const Field = Html.component({
     BlurredInput: ($) => {
       const draft = $.model.draft
       if (draft === null || draft === $.props.value) return $.evolve({ draft: null })
+      if ($.props.disabled) return $.model
       return $.evolve({ draft: null }).emit(FieldEvents.Committed({ value: draft }))
     },
     PressedKey: ($, { key, shift, mod }) => {
       const draft = $.model.draft ?? $.props.value
       if (key === "Escape") return $.evolve({ draft: $.props.value })
+      if ($.props.disabled) return $.model
       if (key === "Enter" && ($.props.kind !== "area" || mod)) {
         if (draft === $.props.value) return $.model
         return $.evolve({ draft }).emit(FieldEvents.Committed({ value: draft }))
@@ -87,7 +89,7 @@ export const Field = Html.component({
       ? h.textarea
         .attrs({ "aria-label": props.label, placeholder: props.placeholder, rows: "3", spellcheck: "false" })
         .value(shown)
-        .disabled(props.disabled)
+        .attr("readonly", props.disabled ? "" : undefined)
         .on("focus", FieldMessage.FocusedInput())
         .on("blur", FieldMessage.BlurredInput())
         .on("input", ({ value }) => FieldMessage.UpdatedDraft({ value }))
@@ -103,7 +105,7 @@ export const Field = Html.component({
         })
         .class(props.mono && "mono")
         .value(shown)
-        .disabled(props.disabled)
+        .attr("readonly", props.disabled ? "" : undefined)
         .on("focus", FieldMessage.FocusedInput())
         .on("blur", FieldMessage.BlurredInput())
         .on("input", ({ value }) => FieldMessage.UpdatedDraft({ value }))

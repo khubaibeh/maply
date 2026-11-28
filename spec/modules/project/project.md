@@ -188,3 +188,44 @@ The Persistence spec owns these rules. This module depends on them.
 | Lifecycle | Freeze, resume, bfcache, discard and crash mid-save, with fault injection |
 | Races | Two and three tabs racing for the lock and for takeover |
 | Write counts | A header-only edit writes 3 records. A path edit writes 4. Maintenance saves count apart |
+
+## Build notes
+
+The code lives in `src/persistence/service.ts` and `src/persistence/follow.ts`. It follows this spec with the changes below.
+
+| Spec | Build |
+| --- | --- |
+| `ProjectController` | Part of the persistence service. `OpenProject.role` holds the ownership state |
+| Lock name | `mappd:project:<id>` |
+| Locks and channel | Injected through `PersistenceOptions.locks` and `channel`. The defaults are `navigator.locks` and a `BroadcastChannel` named `mappd` |
+| `changesSince` from slot plans | `readChanges` reads the head, the slots and every listed key in one readonly transaction. That makes the read coherent with no bridge |
+| Read caps | Over 1000 records or 256 KiB, the read is a gap. A gap reloads with the chunked snapshot read, which keeps the selection |
+| Follow base | The reader keeps page members and decoded payload chunks. Removed ids are the old members of changed pages that no new page holds |
+| Old owner as follower | Builds its base from its locator and its own elements after the final flush |
+| Small or large patch | Up to 2000 changed elements go through `applyRemote`. Larger ones go through `prepare` and `install` |
+| Busy reader | A catch-up that meets a gesture tries again after 200 ms |
+| Takeover target epoch | The reader reads the head just before it posts the request |
+| Owner quiet before a gap | Not built. The snapshot read already bridges and retries |
+| 2 s rate limit for big catch-ups | Not built |
+| Freeing stage bitmaps after 30 s hidden | Not built |
+| IndexedDB mailbox | Not built. A tab with no `BroadcastChannel` still finds saves with the 5 s poll, but it cannot ask for a takeover |
+| Copyable drafts | A field turns read-only and keeps its draft. It cannot commit until editing comes back |
+| Deleted project | The reader shows "Save as new", which creates a copy from its document |
+| Schema upgrade | The tab flushes, releases the lock and offers Reload |
+
+## Measured
+
+`src/persistence/project.test.ts` runs every case with two to four tabs on one fake-indexeddb, a fake lock manager and an in-memory channel.
+
+| Case | Result |
+| --- | --- |
+| Reader follows owner saves | Patch path, selection kept on survivors |
+| Hidden reader | Nothing until visible, then `loading` until the check ends |
+| Takeover and take back | Epoch bumps, history clears on the old owner, the old owner follows by patch |
+| Owner never answers | The reader waits and can cancel |
+| Handoff flush fails | Owner keeps lock, history and dirty data. The reader stays read-only |
+| Freeze, versionchange, delete | Save first, then let go. A deleted project marks the reader removed |
+| 50k move, one reader | Owner save 245 ms, reader catch-up 490 ms by reload |
+| 50k moves, three readers | Worst owner save 268 ms with readers, 429 ms alone, so no slowdown |
+
+The times come from fake-indexeddb in Node and are not browser numbers.

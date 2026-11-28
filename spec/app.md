@@ -32,6 +32,20 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 
 Panels send edits as `EngineAction` values to `applyAction`. Edits do nothing unless the engine mode is `ready`. Selection and snap still work in read-only mode.
 
+## Lock notices
+
+`ProjectView` turns the persistence status into one lock state. The top strip shows a notice for each state:
+
+| State | Notice | Action |
+| --- | --- | --- |
+| `reader` | Open in another tab | Take over |
+| `waiting` | Asking the other tab to let go | Cancel |
+| `moved` | Editing moved to another tab | Take back |
+| `removed` | Another tab deleted this project | Save as new |
+| `closed` | A newer mappd opened in another tab | Reload |
+
+While a reader catches up, the stage shows "Updating from the other tab". It appears only after 250 ms, so short catch-ups do not flash. In any state but `owner`, the draw tools turn off and fields turn read-only.
+
 ## Stage tools
 
 `src/stage/tools.ts` drafts new elements:
