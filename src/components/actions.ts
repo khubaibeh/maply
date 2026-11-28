@@ -3,6 +3,12 @@ import { Schema } from "effect"
 import { align, duplicate, type FieldPatch, moveBy, removeElements, reorder, resizeSelection, setCanvas, setFields, setProjectName } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { ElementKind } from "../queries/views.ts"
+import { copySelection, cutSelection, pasteClip } from "../stage/clipboard.ts"
+
+const writeClip = (text: string | null): void => {
+  if (text === null || typeof navigator === "undefined" || navigator.clipboard === undefined) return
+  navigator.clipboard.writeText(text).catch(() => undefined)
+}
 
 const Patch = Schema.Struct({
   name: Schema.optional(Schema.String),
@@ -36,15 +42,18 @@ export const EngineAction = UiSchema.TaggedEnum({
     coalesce: Schema.optional(Schema.String)
   },
   MoveBy: { dx: Schema.Number, dy: Schema.Number, coalesce: Schema.NullOr(Schema.String) },
-  Place: { x: Schema.NullOr(Schema.Number), y: Schema.NullOr(Schema.Number) },
-  Resize: { width: Schema.NullOr(Schema.Number), height: Schema.NullOr(Schema.Number) },
+  Place: { x: Schema.NullOr(Schema.Number), y: Schema.NullOr(Schema.Number), coalesce: Schema.NullOr(Schema.String) },
+  Resize: { width: Schema.NullOr(Schema.Number), height: Schema.NullOr(Schema.Number), coalesce: Schema.NullOr(Schema.String) },
   Align: { to: Schema.Literals(["left", "center", "right", "top", "middle", "bottom"]) },
   Reorder: { where: Schema.Literals(["front", "back", "forward", "backward"]) },
   Duplicate: {},
   Remove: {},
   Canvas: { width: Schema.NullOr(Schema.Number), height: Schema.NullOr(Schema.Number), color: Schema.NullOr(Schema.String) },
   RenameProject: { name: Schema.String },
-  Snap: { on: Schema.Boolean }
+  Snap: { on: Schema.Boolean },
+  Copy: {},
+  Cut: {},
+  Paste: {}
 })
 export type EngineAction = typeof EngineAction.Type
 
@@ -60,7 +69,7 @@ const patchOf = (patch: typeof Patch.Type): FieldPatch => {
 export const applyAction = (core: EngineCore, action: EngineAction): void => {
   if (core.access.mode !== "ready" && action._tag !== "SelectSet" && action._tag !== "SelectToggle" &&
     action._tag !== "SelectRange" && action._tag !== "SelectAll" && action._tag !== "SelectNone" &&
-    action._tag !== "SelectSame" && action._tag !== "Snap") return
+    action._tag !== "SelectSame" && action._tag !== "Snap" && action._tag !== "Copy") return
   switch (action._tag) {
     case "Undo":
       core.undo()
@@ -104,7 +113,7 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       if (box === null) return
       const dx = action.x === null ? 0 : action.x - box.x
       const dy = action.y === null ? 0 : action.y - box.y
-      core.run(moveBy(dx, dy))
+      core.run(moveBy(dx, dy, action.coalesce ?? undefined))
       return
     }
     case "Resize": {
@@ -113,7 +122,7 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       const size: { width?: number; height?: number } = {}
       if (action.width !== null) size.width = action.width
       if (action.height !== null) size.height = action.height
-      core.run(resizeSelection(box, size))
+      core.run(resizeSelection(box, size, action.coalesce ?? undefined))
       return
     }
     case "Align":
@@ -144,6 +153,15 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       return
     case "Snap":
       core.setSnap(action.on)
+      return
+    case "Copy":
+      writeClip(copySelection(core))
+      return
+    case "Cut":
+      writeClip(cutSelection(core))
+      return
+    case "Paste":
+      pasteClip(core)
       return
   }
 }

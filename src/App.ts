@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { applyAction, EngineAction } from "./components/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
-import { shortcutGroups } from "./components/keys.ts"
+import { combo, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
@@ -13,6 +13,7 @@ import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { DocView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
+import { hasClip } from "./stage/clipboard.ts"
 import { DrawStage, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
@@ -49,7 +50,10 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClosedHelp: {},
   PressedSave: {},
   CompletedSave: { ok: Schema.Boolean, reason: Schema.String },
-  PressedToggle: { field: Schema.Literals(["locked", "visible"]) }
+  PressedToggle: { field: Schema.Literals(["locked", "visible"]) },
+  OpenedStageMenu: { x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number },
+  ClickedStageMenuItem: { item: Schema.String },
+  ClickedDocument: {}
 })
 
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
@@ -251,11 +255,22 @@ const zoomKeys: Record<string, typeof ViewKind.Type> = {
 
 const shiftedDigits: Record<string, typeof ViewKind.Type> = { "0": "actual", "1": "fit", "2": "selection" }
 
-const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean): typeof AppMessage.Type | undefined => {
-  const lower = key.toLowerCase()
+const modZoom: Record<string, typeof ViewKind.Type> = {
+  Equal: "in",
+  NumpadAdd: "in",
+  Minus: "out",
+  NumpadSubtract: "out",
+  Digit0: "actual",
+  Numpad0: "actual"
+}
+
+export const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean, code = pressedCode()): typeof AppMessage.Type | undefined => {
+  const lower = layoutKey(key, code)
   const press = (action: EngineAction) => AppMessage.PressedShortcut({ action })
   if (alt) return undefined
   if (mod) {
+    const zoom = modZoom[code] ?? (key === "=" || key === "+" ? "in" : key === "-" ? "out" : key === "0" ? "actual" : undefined)
+    if (zoom !== undefined && !(shift && zoom === "actual")) return AppMessage.RequestedView({ kind: zoom })
     if (lower === "z") return press(shift ? EngineAction.Redo() : EngineAction.Undo())
     if (lower === "y" && !shift) return press(EngineAction.Redo())
     if (lower === "a" && !shift) return press(EngineAction.SelectAll())
@@ -276,11 +291,91 @@ const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean): type
     const dy = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0
     return press(EngineAction.MoveBy({ dx, dy, coalesce: "nudge" }))
   }
-  const zoom = zoomKeys[key] ?? (shift ? shiftedDigits[key] : undefined)
+  const digit = code.startsWith("Digit") ? code.slice(5) : null
+  const zoom = shift && digit !== null ? shiftedDigits[digit] : zoomKeys[key] ?? (shift ? shiftedDigits[key] : undefined)
   if (zoom !== undefined) return AppMessage.RequestedView({ kind: zoom })
   const tool = shift ? undefined : toolKeys[lower]
   if (tool !== undefined) return AppMessage.PickedTool({ tool })
   return undefined
+}
+
+const menuActions: Record<string, EngineAction> = {
+  cut: EngineAction.Cut(),
+  copy: EngineAction.Copy(),
+  paste: EngineAction.Paste(),
+  duplicate: EngineAction.Duplicate(),
+  delete: EngineAction.Remove(),
+  front: EngineAction.Reorder({ where: "front" }),
+  back: EngineAction.Reorder({ where: "back" }),
+  selectAll: EngineAction.SelectAll()
+}
+
+interface MenuEntry {
+  readonly item: string
+  readonly label: string
+  readonly keys: string
+  readonly edits: boolean
+}
+
+const menuWidth = 232
+
+const StageMenu = (
+  h: Html.H<typeof AppMessage.Type>,
+  at: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  selected: { readonly size: number; readonly fields: Readonly<Record<string, { readonly kind: string; readonly value?: unknown }>> } | null,
+  readOnly: boolean
+) => {
+  const size = selected?.size ?? 0
+  const locked = selected?.fields["locked"]
+  const isLocked = locked !== undefined && locked.kind === "same" && locked.value === true
+  const groups: ReadonlyArray<ReadonlyArray<MenuEntry>> = size > 0
+    ? [
+      [
+        { item: "cut", label: "Cut", keys: combo(modKey, "X"), edits: true },
+        { item: "copy", label: "Copy", keys: combo(modKey, "C"), edits: false },
+        { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
+        { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D"), edits: true },
+        { item: "delete", label: "Delete", keys: "⌫", edits: true }
+      ],
+      [
+        { item: "front", label: "Bring to front", keys: combo(modKey, "]"), edits: true },
+        { item: "back", label: "Send to back", keys: combo(modKey, "["), edits: true }
+      ],
+      [
+        { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: combo(shiftKey, modKey, "L"), edits: true },
+        { item: "hide", label: "Hide", keys: combo(shiftKey, modKey, "H"), edits: true },
+        { item: "zoom", label: "Zoom to selection", keys: combo(shiftKey, "2"), edits: false }
+      ]
+    ]
+    : [
+      [
+        { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
+        { item: "selectAll", label: "Select all", keys: combo(modKey, "A"), edits: false },
+        { item: "fit", label: "Fit canvas", keys: combo(shiftKey, "1"), edits: false }
+      ]
+    ]
+  const items = groups.reduce((sum, group) => sum + group.length, 0)
+  const tall = items * 30 + (groups.length - 1) * 9 + 8
+  const left = Math.max(8, Math.min(at.x, at.width - menuWidth - 8))
+  const top = at.y + tall + 8 > at.height ? Math.max(8, at.y - tall) : at.y
+  return h.div
+    .class("menu-popup stage-menu")
+    .attrs({ role: "menu", "aria-label": "Canvas actions" })
+    .style({ left: `${left}px`, top: `${top}px` })
+    .children(
+      groups.flatMap((group, index) => [
+        ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
+        ...group.map((entry) =>
+          h.button
+            .key(entry.item)
+            .class("menu-item")
+            .attrs({ type: "button", role: "menuitem" })
+            .disabled((entry.edits && readOnly) || (entry.item === "paste" && !hasClip()))
+            .on("click", AppMessage.ClickedStageMenuItem({ item: entry.item }))
+            .children(h.span(entry.label), h.span.class("menu-keys").children(entry.keys))
+        )
+      ])
+    )
 }
 
 const AppDef = Html.component({
@@ -297,7 +392,8 @@ const AppDef = Html.component({
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
-    mode: Schema.String
+    mode: Schema.String,
+    menu: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number }))
   }),
   message: AppMessage,
   queries: {
@@ -335,7 +431,8 @@ export const AppNoDeps = AppDef.make({
       seq: 0,
       toast: null,
       error: null,
-      mode: ""
+      mode: "",
+      menu: null
     }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
     SucceededOpenWorkspace: ($) =>
@@ -378,14 +475,37 @@ export const AppNoDeps = AppDef.make({
       const text = takeoverText(kind, reason)
       return text === null ? $.model : $.combine(showToast(text))
     },
+    OpenedStageMenu: ($, { x, y, width, height }) => $.evolve({ menu: { x, y, width, height } }),
+    ClickedDocument: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
+    ClickedStageMenuItem: ($, { item }) => {
+      const closed = $.evolve({ menu: null })
+      const action = menuActions[item]
+      if (action !== undefined) return closed.run(run(action))
+      if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
+      if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
+      if (item === "lock" || item === "hide") {
+        const selection = $.queries.selection
+        if (selection._tag !== "Success" || selection.value.size === 0) return closed
+        const field = item === "lock" ? "locked" : "visible"
+        const current = selection.value.fields[field]
+        const on = current !== undefined && current.kind === "same" && current.value === true
+        const patch = field === "locked" ? { locked: !on } : { visible: !on }
+        const label = field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
+        return closed.run(run(EngineAction.Patch({ ids: null, patch, label })))
+      }
+      return closed
+    },
     PressedEscape: ($) =>
-      $.model.help
+      $.model.menu !== null
+        ? $.evolve({ menu: null })
+        : $.model.help
         ? $.evolve({ help: false })
         : $.model.tool !== "select"
         ? $.evolve({ tool: "select" })
         : $.evolve({}).run(run(EngineAction.SelectNone()))
   },
   subscriptions: ($) => [
+    $.model.menu !== null && HtmlSubscription.onDocument("click", () => AppMessage.ClickedDocument()),
     $.model.phase === "ready" &&
     HtmlSubscription.onDocument("keydown", (key) => {
       if (key.defaultPrevented || key.composing) return undefined
@@ -442,6 +562,8 @@ export const AppNoDeps = AppDef.make({
                     ? AppMessage.StartedStage({ mode: report.mode })
                     : report.kind === "tool-done"
                     ? AppMessage.FinishedTool()
+                    : report.kind === "menu"
+                    ? AppMessage.OpenedStageMenu({ x: report.x, y: report.y, width: report.width, height: report.height })
                     : AppMessage.FailedImage({ reason: report.reason })
                 )
               )
@@ -502,6 +624,7 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
+          model.menu !== null && StageMenu(h, model.menu, selected, readOnly),
           model.toast !== null &&
             h.div.class("toast").attr("role", "alert").children(
               model.toast.text,
