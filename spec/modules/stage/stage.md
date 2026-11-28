@@ -187,5 +187,8 @@ These come from headless Chromium on 2 cores with a software canvas.
 | All 50k: exact after release | ≤ 1 s | 0.69–0.96 s |
 | All 50k: input lag p95 | One frame | 17–21 ms |
 | Frame gaps over 50 ms | Zero | 1–2 per drag |
+| Marquee over ~114 at 0.5 zoom, live outlines: input lag p95 | ≤ 34 ms | 15 ms |
+| Marquee over ~1k at 0.5 zoom, past the hit cap: input lag p95 | ≤ 34 ms | 17–18 ms |
+| Marquee over all 50k at 0.06 zoom: input lag p95 | ≤ 34 ms | 14–15 ms |
 
 The all-selected release shows one long task of 150–250 ms. A CPU profile puts about 40 ms in JS (`translateAll`, projections). The rest is native bitmap drawing on the software canvas, and it varies by 100 ms between runs. The all-selected commit costs 65–100 ms in the engine. It runs in one task after the release frame, so it shows as one long frame. Fit tiles for 50k take about 280 ms to draw on this machine.

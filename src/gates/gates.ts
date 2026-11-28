@@ -219,6 +219,20 @@ const gates = {
     return core().document.revision
   },
 
+  selected() {
+    return core().session.selection.size
+  },
+
+  clearSelection() {
+    core().select({ kind: "none" })
+  },
+
+  screenOf(x: number, y: number) {
+    const view = core().camera
+    const rect = host.getBoundingClientRect()
+    return { x: (x - view.x) * view.zoom + rect.left, y: (y - view.y) * view.zoom + rect.top }
+  },
+
   resetProbes() {
     lags.length = 0
     frameGaps.length = 0

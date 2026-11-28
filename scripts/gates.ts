@@ -86,6 +86,25 @@ const drag = async (page: Page, label: string, at: { x: number; y: number }) => 
   gate(`${label} frame gaps over 50 ms`, String(bigGaps), bigGaps <= 2)
 }
 
+const marqueeDrag = async (page: Page, label: string, from: { x: number; y: number }, to: { x: number; y: number }) => {
+  await call(page, "gates.clearSelection()")
+  await page.waitForTimeout(200)
+  await call(page, "gates.resetProbes()")
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  for (let i = 1; i <= 40; i++) {
+    await page.mouse.move(from.x + (to.x - from.x) * i / 40, from.y + (to.y - from.y) * i / 40)
+    await page.waitForTimeout(16)
+  }
+  await page.mouse.up()
+  const release = await call<Release>(page, "gates.afterRelease(10000)")
+  await page.waitForTimeout(300)
+  const selected = await call<number>(page, "gates.selected()")
+  const p95 = percentile(release.lags, 0.95)
+  console.log(`  ${label}: ${selected} selected, compose max ${release.maxCompose.toFixed(1)} ms, long tasks ${release.longTasks.length}`)
+  gate(`${label} input lag p95`, p95, p95 <= 34 && selected > 0)
+}
+
 const waitFor = async (page: Page, check: string, timeout = 10_000): Promise<number> => {
   const start = performance.now()
   await page.waitForFunction(check, null, { timeout, polling: 10 })
@@ -565,6 +584,27 @@ const perfGates = async (browser: Browser, port: number) => {
       console.log(`  scattered selection: ${scattered.count}`)
       await drag(page, "scattered drag", scattered)
     }
+
+    await call(page, "gates.zoomTo(0.5, -100, 2000)")
+    await marqueeDrag(
+      page,
+      "marquee with live outlines",
+      await call<{ x: number; y: number }>(page, "gates.screenOf(-60, 2200)"),
+      await call<{ x: number; y: number }>(page, "gates.screenOf(500, 2800)")
+    )
+    await marqueeDrag(
+      page,
+      "marquee over about 1k",
+      await call<{ x: number; y: number }>(page, "gates.screenOf(-60, 2200)"),
+      await call<{ x: number; y: number }>(page, "gates.screenOf(1340, 3600)")
+    )
+    await call(page, "gates.zoomTo(0.06, -600, -600)")
+    await marqueeDrag(
+      page,
+      "marquee over all",
+      await call<{ x: number; y: number }>(page, "gates.screenOf(-400, -400)"),
+      await call<{ x: number; y: number }>(page, "gates.screenOf(10200, 10200)")
+    )
 
     await call(page, "gates.zoomTo(0.12, 0, 0)")
     const all = await call<{ x: number; y: number } | null>(page, "gates.selectAll()")
