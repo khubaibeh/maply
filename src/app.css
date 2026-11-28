@@ -4,7 +4,7 @@
   --rule: #d9d9d9;
   --fr: #8a8a8a;
   --ink: #111111;
-  --mute: #707070;
+  --mute: #666666;
   --bar: #e8e8e8;
   --bar2: #d4d4d4;
   --acc: #111111;
@@ -41,7 +41,7 @@
     --rule: #333333;
     --fr: #6a6a6a;
     --ink: #ededed;
-    --mute: #8f8f8f;
+    --mute: #9a9a9a;
     --bar: #2a2a2a;
     --bar2: #383838;
     --acc: #ededed;
@@ -63,7 +63,7 @@
   --rule: #333333;
   --fr: #6a6a6a;
   --ink: #ededed;
-  --mute: #8f8f8f;
+  --mute: #9a9a9a;
   --bar: #2a2a2a;
   --bar2: #383838;
   --acc: #ededed;
@@ -1576,17 +1576,6 @@ button {
   background: var(--bad);
 }
 
-.dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--band) 55%, transparent);
-  backdrop-filter: blur(2px);
-  animation: fade-in 140ms var(--ease);
-}
-
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -1594,13 +1583,26 @@ button {
 }
 
 .dialog {
-  width: min(680px, calc(100% - 48px));
+  width: min(720px, calc(100% - 48px));
   max-height: calc(100% - 96px);
+  margin: auto;
+  padding: 0;
   overflow: auto;
+  border: 0;
   border-radius: 8px;
   background: var(--stage);
+  color: var(--ink);
   box-shadow: var(--shade);
+}
+
+.dialog[open] {
   animation: pop-in 160ms var(--ease);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--band) 55%, transparent);
+  backdrop-filter: blur(2px);
+  animation: fade-in 140ms var(--ease);
 }
 
 .dialog-head {

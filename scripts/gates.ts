@@ -1,12 +1,23 @@
+import { existsSync, readdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { chromium, type Page } from "playwright-core"
+import { type Browser, chromium, type Page } from "playwright-core"
 import { createServer } from "vite"
 
-const shell = join(
-  homedir(),
-  ".cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell"
-)
+const findShell = (): string | undefined => {
+  const root = join(homedir(), ".cache/ms-playwright")
+  if (!existsSync(root)) return undefined
+  const builds = readdirSync(root)
+    .filter((name) => name.startsWith("chromium_headless_shell-"))
+    .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]))
+  for (const build of builds) {
+    const path = join(root, build, "chrome-headless-shell-linux64/chrome-headless-shell")
+    if (existsSync(path)) return path
+  }
+  return undefined
+}
+
+const shell = process.env.GATE_CHROME ?? findShell()
 
 const count = Number(process.env.GATE_COUNT ?? 50_000)
 
@@ -75,13 +86,138 @@ const drag = async (page: Page, label: string, at: { x: number; y: number }) => 
   gate(`${label} frame gaps over 50 ms`, String(bigGaps), bigGaps <= 2)
 }
 
+const waitFor = async (page: Page, check: string, timeout = 10_000): Promise<number> => {
+  const start = performance.now()
+  await page.waitForFunction(check, null, { timeout, polling: 10 })
+  return performance.now() - start
+}
+
+interface Audit {
+  readonly unnamed: Array<string>
+  readonly duplicates: Array<string>
+  readonly svgs: number
+  readonly landmarks: Array<string>
+  readonly controls: number
+}
+
+const countsText = "document.querySelector('.bottom .counts')?.textContent ?? ''"
+
+const appGates = async (browser: Browser, port: number) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
+  const page = await context.newPage()
+  page.on("pageerror", (error) => console.log(`app page error: ${error.message}`))
+  const url = `http://127.0.0.1:${port}/`
+  await page.goto(url)
+  await waitFor(page, "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null", 30_000)
+
+  await page.setViewportSize({ width: 1000, height: 600 })
+  const small = await page.evaluate("getComputedStyle(document.querySelector('.too-small')).display !== 'none'")
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const large = await page.evaluate("getComputedStyle(document.querySelector('.too-small')).display === 'none'")
+  gate("size notice below 1100 × 660", small && large ? "shown below, hidden above" : `small ${small}, large ${large}`, small === true && large === true)
+
+  const before = await page.evaluate("document.documentElement.dataset.theme ?? ''")
+  await page.click("[aria-label='Use dark theme'], [aria-label='Use light theme']")
+  const flipped = await page.evaluate("document.documentElement.dataset.theme ?? ''")
+  await page.reload()
+  await waitFor(page, "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null", 30_000)
+  const kept = await page.evaluate("document.documentElement.dataset.theme ?? ''")
+  gate("theme switch and keep", `${before || "system"} to ${flipped}, after reload ${kept}`, flipped !== before && kept === flipped)
+
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("r")
+  const rect = await page.getAttribute("[aria-label='Rectangle (R)']", "aria-pressed")
+  await page.keyboard.press("Escape")
+  const back = await page.getAttribute("[aria-label='Select (V)']", "aria-pressed")
+  await page.keyboard.press("Shift+?")
+  const helpOpen = await page.evaluate("document.querySelector('dialog.dialog')?.open === true")
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(100)
+  const helpClosed = await page.evaluate("document.querySelector('dialog.dialog')?.open === false")
+  gate("keymap tools and help", `rect ${rect}, select ${back}, help ${helpOpen}/${helpClosed}`, rect === "true" && back === "true" && helpOpen === true && helpClosed === true)
+
+  const audit = await page.evaluate<Audit>(`(() => {
+    const named = (element) => {
+      const label = element.getAttribute("aria-label") ?? ""
+      const by = element.getAttribute("aria-labelledby")
+      const text = (element.textContent ?? "").trim()
+      const wrapped = element.closest("label") !== null && (element.closest("label").getAttribute("title") ?? "") !== ""
+      return label.trim() !== "" || (by !== null && document.getElementById(by) !== null) || text !== "" || wrapped
+    }
+    const controls = Array.from(document.querySelectorAll("button, input, textarea, select, [role='button']"))
+    const unnamed = controls.filter((element) => !named(element)).map((element) => element.outerHTML.slice(0, 80))
+    const ids = Array.from(document.querySelectorAll("[id]")).map((element) => element.id)
+    const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index)
+    const svgs = Array.from(document.querySelectorAll("svg")).filter((svg) =>
+      svg.getAttribute("aria-hidden") !== "true" && svg.closest("[aria-hidden='true']") === null && svg.getAttribute("role") !== "img" &&
+      svg.closest(".stage") === null
+    ).length
+    const landmarks = ["header", "nav", "main", "footer", "aside"].filter((tag) => document.querySelector(tag) === null)
+    return { unnamed, duplicates, svgs, landmarks, controls: controls.length }
+  })()`)
+  gate("a11y named controls", `${audit.unnamed.length} of ${audit.controls} unnamed ${audit.unnamed.join(" ")}`, audit.unnamed.length === 0)
+  gate("a11y unique ids", `${audit.duplicates.length} duplicates`, audit.duplicates.length === 0)
+  gate("a11y decorative icons hidden", `${audit.svgs} exposed`, audit.svgs === 0)
+  gate("a11y landmarks", audit.landmarks.length === 0 ? "all present" : `missing ${audit.landmarks.join(", ")}`, audit.landmarks.length === 0)
+
+  await page.click("[aria-label='Project menu']")
+  const demoStart = performance.now()
+  await page.getByRole("menuitem", { name: /New 50k demo/ }).click()
+  await waitFor(page, `(${countsText}).startsWith("50,000")`, 60_000)
+  const demoMs = performance.now() - demoStart
+  gate(`${count >= 50_000 ? "50k" : count} demo create, save and panels`, demoMs, demoMs <= 4000)
+  const rows = await waitFor(page, "document.querySelectorAll('.panel-left .row .row-name').length > 5")
+  gate("element list rows at 50k", rows, rows <= 500)
+
+  const searchStart = performance.now()
+  await page.fill("[aria-label='Search element names']", "el_4999")
+  await waitFor(page, "(() => { const names = Array.from(document.querySelectorAll('.panel-left .row .row-name')).map((n) => n.textContent ?? ''); return names.length > 0 && names.every((n) => n.includes('el_4999')) })()")
+  gate("list search at 50k", performance.now() - searchStart, performance.now() - searchStart <= 500)
+  await page.fill("[aria-label='Search element names']", "")
+
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  const selectStart = performance.now()
+  await page.keyboard.press("Control+a")
+  await waitFor(page, `(${countsText}).includes("50,000 selected") && (document.querySelector('.panel-right')?.textContent ?? '').includes("50,000 selected")`)
+  const selectMs = performance.now() - selectStart
+  gate("select all reaches every panel at 50k", selectMs, selectMs <= 500)
+  const layout = await page.evaluate("Array.from(document.querySelectorAll('.panel-right input')).slice(0, 4).map((input) => input.value)")
+  gate("right panel layout at 50k", (layout as Array<string>).join(", "), (layout as Array<string>).every((value) => value !== ""))
+  await page.keyboard.press("Escape")
+
+  const reader = await context.newPage()
+  reader.on("pageerror", (error) => console.log(`reader page error: ${error.message}`))
+  await reader.goto(url)
+  const readerOpen = await waitFor(reader, "(document.querySelector('.top-center')?.textContent ?? '').includes('Take over')", 30_000)
+  gate("second tab opens read-only", readerOpen, true)
+
+  await page.bringToFront()
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Control+a")
+  await waitFor(page, `(${countsText}).includes("50,000 selected")`)
+  const followStart = performance.now()
+  await page.keyboard.press("Delete")
+  await waitFor(reader, `(${countsText}).startsWith("0 ")`, 30_000)
+  const followMs = performance.now() - followStart
+  gate("reader follows a 50k delete", followMs, followMs <= 3000)
+
+  await reader.bringToFront()
+  const takeStart = performance.now()
+  await reader.getByRole("button", { name: "Take over" }).click()
+  await waitFor(page, "(document.querySelector('.top-center')?.textContent ?? '').includes('Editing moved')", 10_000)
+  await waitFor(reader, "document.querySelector(\"[aria-label='Rectangle (R)']\")?.disabled === false", 10_000)
+  const takeMs = performance.now() - takeStart
+  gate("take over hands editing to the reader", takeMs, takeMs <= 3000)
+  await context.close()
+}
+
 const main = async () => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" }, logLevel: "error" })
   await server.listen()
   const address = server.httpServer!.address()
   const port = typeof address === "object" && address !== null ? address.port : 5173
   const browser = await chromium.launch({
-    executablePath: process.env.GATE_CHROME ?? shell,
+    ...(shell === undefined ? {} : { executablePath: shell }),
     args: ["--enable-unsafe-swiftshader", "--disable-renderer-backgrounding"]
   })
   try {
@@ -129,6 +265,9 @@ const main = async () => {
     const all = await call<{ x: number; y: number } | null>(page, "gates.selectAll()")
     if (all === null) gate("all drag", "no grab point", false)
     else await drag(page, "all drag", all)
+    await context.close()
+
+    if (process.env.GATE_APP !== "0") await appGates(browser, port)
   } finally {
     await browser.close()
     await server.close()

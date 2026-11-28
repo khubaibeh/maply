@@ -159,7 +159,7 @@ The code in `src/stage` follows this spec with the changes below.
 
 ## Running the gates
 
-1. Install the headless shell with Playwright, or set `GATE_CHROME` to a Chromium binary.
+1. Install the headless shell with Playwright, or set `GATE_CHROME` to a Chromium binary. The runner picks the newest installed shell.
 2. Add the shell's missing system libraries to `LD_LIBRARY_PATH` if it fails to start.
 3. Run `pnpm gates`. Set `GATE_COUNT` to change the element count.
 

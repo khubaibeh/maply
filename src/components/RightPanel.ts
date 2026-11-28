@@ -6,6 +6,7 @@ import { DocView, type FieldValue, SelectionView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "./Icon.ts"
+import { combo, modKey } from "./keys.ts"
 import { kindIcons, kindNames } from "./LeftPanel.ts"
 
 export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPanelAction", {
@@ -65,6 +66,13 @@ export const parseColor = (raw: string): string | null => {
   if (/^[0-9a-f]{6}$/.test(hex)) return `#${hex}`
   return null
 }
+
+const orderButtons = [
+  { where: "front", label: "Bring to front", keys: combo(modKey, "]"), icon: "front" },
+  { where: "forward", label: "Bring forward", keys: "]", icon: "forward" },
+  { where: "backward", label: "Send backward", keys: "[", icon: "backward" },
+  { where: "back", label: "Send to back", keys: combo(modKey, "["), icon: "back" }
+] as const
 
 const parseNumber = (raw: string): number | null => {
   const value = Number.parseFloat(raw.replace(",", "."))
@@ -336,7 +344,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         h.div.class("row-line").attr("style", "margin-top:8px").children(
           h.button
             .class("btn small outline")
-            .attrs({ type: "button", "data-tip": "Duplicate  ⌘D" })
+            .attrs({ type: "button", "data-tip": `Duplicate  ${combo(modKey, "D")}` })
             .disabled(readOnly)
             .on("click", RightPanelMessage.ClickedDuplicate())
             .children(Icon(h, "copy"), "Duplicate"),
@@ -386,14 +394,15 @@ export const RightPanelNoDeps = RightPanelDef.make({
             )
           ),
           h.div.class("seg").attr("role", "group").attr("aria-label", "Order").children(
-            h.button.class("btn").attrs({ type: "button", "aria-label": "Bring to front", "data-tip": "Bring to front  ]" })
-              .disabled(readOnly).on("click", RightPanelMessage.ClickedOrder({ where: "front" })).children(Icon(h, "front")),
-            h.button.class("btn").attrs({ type: "button", "aria-label": "Bring forward", "data-tip": "Bring forward" })
-              .disabled(readOnly).on("click", RightPanelMessage.ClickedOrder({ where: "forward" })).children(Icon(h, "plus")),
-            h.button.class("btn").attrs({ type: "button", "aria-label": "Send backward", "data-tip": "Send backward" })
-              .disabled(readOnly).on("click", RightPanelMessage.ClickedOrder({ where: "backward" })).children(Icon(h, "minus")),
-            h.button.class("btn").attrs({ type: "button", "aria-label": "Send to back", "data-tip": "Send to back  [" })
-              .disabled(readOnly).on("click", RightPanelMessage.ClickedOrder({ where: "back" })).children(Icon(h, "back"))
+            orderButtons.map((entry) =>
+              h.button
+                .key(entry.where)
+                .class("btn")
+                .attrs({ type: "button", "aria-label": entry.label, "data-tip": `${entry.label}  ${entry.keys}` })
+                .disabled(readOnly)
+                .on("click", RightPanelMessage.ClickedOrder({ where: entry.where }))
+                .children(Icon(h, entry.icon))
+            )
           )
         )
       ),

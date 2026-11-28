@@ -7,6 +7,7 @@ import { Persistence } from "../persistence/service.ts"
 import { DocView, LockState } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon } from "./Icon.ts"
+import { combo, modKey, shiftKey } from "./keys.ts"
 import { FocusInput } from "./mounts.ts"
 
 const ProjectEntry = Schema.Struct({ project: Schema.String, name: Schema.String, savedAt: Schema.Number })
@@ -270,7 +271,7 @@ export const TopStripNoDeps = TopStripDef.make({
         .attrs({
           type: "button",
           "aria-label": undoLabel === null ? "Undo" : `Undo ${undoLabel}`,
-          "data-tip": undoLabel === null ? "Undo  ⌘Z" : `Undo ${undoLabel}  ⌘Z`
+          "data-tip": undoLabel === null ? `Undo  ${combo(modKey, "Z")}` : `Undo ${undoLabel}  ${combo(modKey, "Z")}`
         })
         .disabled(undoLabel === null || readOnly)
         .on("click", TopStripMessage.ClickedUndo())
@@ -280,7 +281,7 @@ export const TopStripNoDeps = TopStripDef.make({
         .attrs({
           type: "button",
           "aria-label": redoLabel === null ? "Redo" : `Redo ${redoLabel}`,
-          "data-tip": redoLabel === null ? "Redo  ⇧⌘Z" : `Redo ${redoLabel}  ⇧⌘Z`
+          "data-tip": redoLabel === null ? `Redo  ${combo(shiftKey, modKey, "Z")}` : `Redo ${redoLabel}  ${combo(shiftKey, modKey, "Z")}`
         })
         .disabled(redoLabel === null || readOnly)
         .on("click", TopStripMessage.ClickedRedo())

@@ -4,6 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { applyAction, EngineAction } from "./components/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
+import { shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
@@ -44,7 +45,11 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedCancelTakeover: {},
   RequestedSaveCopy: {},
   RequestedReload: {},
-  CompletedTakeOver: { kind: Schema.String, reason: Schema.String }
+  CompletedTakeOver: { kind: Schema.String, reason: Schema.String },
+  ClosedHelp: {},
+  PressedSave: {},
+  CompletedSave: { ok: Schema.Boolean, reason: Schema.String },
+  PressedToggle: { field: Schema.Literals(["locked", "visible"]) }
 })
 
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
@@ -181,6 +186,21 @@ export class CancelTakeover extends Command.Service<CancelTakeover>()("app/Cance
   }))
 }
 
+export class SaveNow extends Command.Service<SaveNow>()("app/SaveNow", {
+  success: AppMessage,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () =>
+      persistence.flush.pipe(
+        Effect.map((result) =>
+          AppMessage.CompletedSave({ ok: result.kind === "saved", reason: result.kind === "failed" ? result.reason : "" })
+        )
+      )
+  }))
+}
+
 export class ReloadPage extends Command.Service<ReloadPage>()("app/ReloadPage", {}) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.sync(() => location.reload())))
 }
@@ -217,6 +237,50 @@ const toolKeys: Record<string, typeof StageTool.Type> = {
   p: "path",
   t: "text",
   i: "image"
+}
+
+const zoomKeys: Record<string, typeof ViewKind.Type> = {
+  "+": "in",
+  "=": "in",
+  "-": "out",
+  "_": "out",
+  ")": "actual",
+  "!": "fit",
+  "@": "selection"
+}
+
+const shiftedDigits: Record<string, typeof ViewKind.Type> = { "0": "actual", "1": "fit", "2": "selection" }
+
+const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean): typeof AppMessage.Type | undefined => {
+  const lower = key.toLowerCase()
+  const press = (action: EngineAction) => AppMessage.PressedShortcut({ action })
+  if (alt) return undefined
+  if (mod) {
+    if (lower === "z") return press(shift ? EngineAction.Redo() : EngineAction.Undo())
+    if (lower === "y" && !shift) return press(EngineAction.Redo())
+    if (lower === "a" && !shift) return press(EngineAction.SelectAll())
+    if (lower === "d" && !shift) return press(EngineAction.Duplicate())
+    if (lower === "l" && shift) return AppMessage.PressedToggle({ field: "locked" })
+    if (lower === "h" && shift) return AppMessage.PressedToggle({ field: "visible" })
+    if (key === "]" || key === "}") return press(EngineAction.Reorder({ where: "front" }))
+    if (key === "[" || key === "{") return press(EngineAction.Reorder({ where: "back" }))
+    return undefined
+  }
+  if (key === "?") return AppMessage.RequestedHelp()
+  if (key === "Delete" || key === "Backspace") return press(EngineAction.Remove())
+  if (key === "]") return press(EngineAction.Reorder({ where: "forward" }))
+  if (key === "[") return press(EngineAction.Reorder({ where: "backward" }))
+  if (key.startsWith("Arrow")) {
+    const step = shift ? 10 : 1
+    const dx = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0
+    const dy = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0
+    return press(EngineAction.MoveBy({ dx, dy, coalesce: "nudge" }))
+  }
+  const zoom = zoomKeys[key] ?? (shift ? shiftedDigits[key] : undefined)
+  if (zoom !== undefined) return AppMessage.RequestedView({ kind: zoom })
+  const tool = shift ? undefined : toolKeys[lower]
+  if (tool !== undefined) return AppMessage.PickedTool({ tool })
+  return undefined
 }
 
 const AppDef = Html.component({
@@ -285,6 +349,19 @@ export const AppNoDeps = AppDef.make({
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
     RequestedHelp: ($) => $.evolve({ help: true }),
+    ClosedHelp: ($) => $.evolve({ help: false }),
+    PressedSave: ($) => $.evolve({}).run(SaveNow.make()),
+    CompletedSave: ($, { ok, reason }) =>
+      $.combine(showToast(ok ? "Saved." : reason === "not-owner" ? "This tab cannot save. Take over first." : "Save failed. Your work is still here.")),
+    PressedToggle: ($, { field }) => {
+      const selection = $.queries.selection
+      if (selection._tag !== "Success" || selection.value.size === 0) return $.model
+      const current = selection.value.fields[field]
+      const on = current !== undefined && current.kind === "same" && current.value === true
+      const patch = field === "locked" ? { locked: !on } : { visible: !on }
+      const label = field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
+      return $.evolve({}).run(run(EngineAction.Patch({ ids: null, patch, label })))
+    },
     RequestedView: requestView,
     RequestedFocusSelection: ($) =>
       $.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
@@ -312,28 +389,11 @@ export const AppNoDeps = AppDef.make({
     $.model.phase === "ready" &&
     HtmlSubscription.onDocument("keydown", (key) => {
       if (key.defaultPrevented || key.composing) return undefined
-      if (key.key === "Escape") return key.editable ? undefined : AppMessage.PressedEscape()
-      if (key.editable || key.modal) return undefined
+      if (key.key === "Escape") return key.editable || key.modal ? undefined : AppMessage.PressedEscape()
       const mod = key.ctrl || key.meta
-      const lower = key.key.toLowerCase()
-      if (mod && !key.alt) {
-        if (lower === "z") return AppMessage.PressedShortcut({ action: key.shift ? EngineAction.Redo() : EngineAction.Undo() })
-        if (lower === "y") return AppMessage.PressedShortcut({ action: EngineAction.Redo() })
-        if (lower === "a") return AppMessage.PressedShortcut({ action: EngineAction.SelectAll() })
-        if (lower === "d") return AppMessage.PressedShortcut({ action: EngineAction.Duplicate() })
-        return undefined
-      }
-      if (key.alt) return undefined
-      if (key.key === "Delete" || key.key === "Backspace") return AppMessage.PressedShortcut({ action: EngineAction.Remove() })
-      if (key.key.startsWith("Arrow")) {
-        const step = key.shift ? 10 : 1
-        const dx = key.key === "ArrowLeft" ? -step : key.key === "ArrowRight" ? step : 0
-        const dy = key.key === "ArrowUp" ? -step : key.key === "ArrowDown" ? step : 0
-        return AppMessage.PressedShortcut({ action: EngineAction.MoveBy({ dx, dy, coalesce: "nudge" }) })
-      }
-      const tool = key.shift ? undefined : toolKeys[lower]
-      if (tool !== undefined) return AppMessage.PickedTool({ tool })
-      return undefined
+      if (mod && !key.alt && !key.shift && key.key.toLowerCase() === "s") return AppMessage.PressedSave()
+      if (key.editable || key.modal) return undefined
+      return shortcut(key.key, mod, key.shift, key.alt)
     }, { preventDefault: true })
   ],
   view: (h, model) => {
@@ -369,7 +429,12 @@ export const AppNoDeps = AppDef.make({
         h.main.class("stage-wrap").attr("aria-label", "Canvas").children(
           h.div
             .class("stage")
-            .attrs({ role: "application", "aria-label": "Drawing canvas", "aria-roledescription": "canvas" })
+            .attrs({
+              role: "application",
+              "aria-label": "Drawing canvas",
+              "aria-roledescription": "canvas",
+              "aria-describedby": "stage-help"
+            })
             .onMount(
               DrawStage({ tool, view: model.view, replace: model.replace }).pipe(
                 Mount.map((report) =>
@@ -381,6 +446,9 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
+          h.p.class("sr-only").attr("id", "stage-help").children(
+            "Pick shapes from the element list. Arrow keys move the selection. Press question mark to see every shortcut."
+          ),
           imageSelected && !readOnly &&
             h.div.class("float image-bar").attrs({ role: "toolbar", "aria-label": "Image" }).children(
               h.span.class("label").children("Image"),
@@ -441,7 +509,7 @@ export const AppNoDeps = AppDef.make({
                 .on("click", AppMessage.ClickedDismissToast()).children(Icon(h, "close"))
             )
         ),
-        h.nav.class("rail").attrs({ "aria-label": "Tools", role: "toolbar", "aria-orientation": "vertical" }).children(
+        h.nav.class("rail").attrs({ "aria-label": "Tools" }).children(
           tools.flatMap((entry, index) => [
             ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
             h.button
@@ -464,6 +532,35 @@ export const AppNoDeps = AppDef.make({
           onEmit: { RequestedView: ({ kind }) => AppMessage.RequestedView({ kind }) }
         })
       ),
+      h.dialog
+        .class("dialog")
+        .attr("aria-labelledby", "help-title")
+        .modal(model.help)
+        .on("cancel", AppMessage.ClosedHelp())
+        .on("close", AppMessage.ClosedHelp())
+        .children(
+          h.div.class("dialog-head").children(
+            h.h2.attr("id", "help-title").children("Keyboard shortcuts"),
+            h.button
+              .class("btn icon-only")
+              .attrs({ type: "button", "aria-label": "Close", autofocus: "" })
+              .on("click", AppMessage.ClosedHelp())
+              .children(Icon(h, "close"))
+          ),
+          h.div.class("keys").children(
+            shortcutGroups.flatMap((group) => [
+              h.h3.key(group.title).children(group.title),
+              ...group.rows.map((row) =>
+                h.div.key(`${group.title}:${row.label}`).class("key-row").children(
+                  h.span(row.label),
+                  h.span.class("key-combo").attr("aria-label", row.keys.join(" ")).children(
+                    row.keys.map((part, index) => h.span.key(String(index)).class("kbd").children(part))
+                  )
+                )
+              )
+            ])
+          )
+        ),
       h.div.class("too-small").attr("role", "alert").children(
         h.div.class("too-small-card").children(
           Icon(h, "fit"),
@@ -481,6 +578,7 @@ const appLayer = Layer.mergeAll(
   RunAppAction.layer,
   ApplyTheme.layer,
   WaitBeforeDismissal.layer,
+  SaveNow.layer,
   TakeOver.layer,
   CancelTakeover.layer,
   ReloadPage.layer,
