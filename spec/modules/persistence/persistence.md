@@ -106,3 +106,30 @@ All values are estimates until B4 and B5 run.
 | B4 save and load | 50k full save ≤ 1 s, 50k move ≤ 0.6 s, main ≤ 150 ms in ≤ 2 ms slices, first paint ≤ 1.5 s. Lone surrogates, 32 MiB path, splits, compaction, corrupt pages, crash mid-save. Undo, delete and split after the freeze |
 | B5 readers and owner | 0, 1 and 3 readers, ≥ 30 saves each. Owner p95 within 50 ms of no readers. Queue time and active time apart. Compaction during a reader's read. Prepared install ≤ 2 ms swap |
 | Write counts | Header-only edit 3 records. Path edit 4. Maintenance apart |
+
+## Build notes
+
+The code in `src/persistence` follows this spec with the changes below.
+
+| Spec | Build |
+| --- | --- |
+| Save result lists splits | Splits happen at the freeze, so the result has none |
+| Slot keys | Page and grid keys carry `deleted` |
+| Head | Also stores `nextPage` and `nextPayloadPage` |
+| Meta | Also holds assets, grid block count and `savedAt` |
+| Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it |
+| Load read | Payload pages and element pages read in parallel transactions |
+| Prepare slices | Each 4 ms slice yields through `scheduler.yield`, or a MessageChannel when that is missing |
+
+## Measured
+
+`pnpm gates` measures these in headless Chromium on 2 cores with a software canvas. The 50k project uses `makeElements(50000, 7)`.
+
+| Case | Gate | Measured |
+| --- | --- | --- |
+| Create, install and full save | ≤ 1 s for the save | 0.77–0.82 s, install included |
+| Move of 50k, header pages only | ≤ 0.6 s | 0.36–0.40 s, no long task |
+| Load to first exact paint | ≤ 1.5 s | 1.26–1.40 s |
+| Open alone: read, decode, prepare, install | — | 0.67–0.76 s |
+
+In fake-indexeddb under vitest, the 50k save and the load each take about 0.9 s.

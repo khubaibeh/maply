@@ -56,7 +56,7 @@ export interface IndexLimits {
 export interface IndexRead {
   readonly slotOf: ReadonlyMap<Id, number>;
   readonly idOf: ReadonlyArray<Id>;
-  readonly names: ReadonlyMap<string, ReadonlySet<Id>>;
+  readonly names: ReadonlyMap<string, Id | ReadonlySet<Id>>;
   readonly nameRows: ReadonlyMap<string, ReadonlyArray<number>>;
   readonly ownIssues: ReadonlyMap<Id, ReadonlyArray<NameIssue>>;
   readonly issueCount: number;

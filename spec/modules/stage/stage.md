@@ -138,3 +138,45 @@ flowchart TD
 | B2 raster by type | Rect, circle, path by segment count, text with real fonts, images with crop and alpha. Worst single draw. Greeking speed and look |
 | B3 scrub keys | One and two keys, deep translucent stacks, images with alpha, selected under unselected, stale base refused. Max RGBA error ≤ 3/255, frame ≤ 1 refresh, one history entry |
 | B6 drag and hover | 0, 200 and 500 ms dwell, locks, sparse to dense moves, undo during refinement. Hover injected during commits, timed from the event. Outline ≤ 1 frame, release ≤ 100 ms, zero drops from pointer down |
+
+## Build notes
+
+The code in `src/stage` follows this spec with the changes below.
+
+| Spec | Build |
+| --- | --- |
+| `StageController` | `Stage` class. `DrawStage` mounts it from Effect UI and closes it on unmount |
+| Mirror from a ref snapshot | `Mirror` keeps refs and sends plain elements in chunks of 2000. A certified move sends ids and the matrix |
+| Mirror from page buffers at load | Not built. A load resets the mirror from document refs |
+| Delta encode in idle slices | `pump` runs 4 ms slices. While the mirror has work, the next slice queues through a MessageChannel |
+| Run plan | Not built. One unbroken run uses the lift plan |
+| All plan | Moves the base tiles. New tiles land as variant -1 and replace the old set at once |
+| Release | The release frame applies the last sample and draws it. The commit runs in the next frame, behind the held layers |
+| Scrub keys | Not built |
+| Small shapes | A shape under 2 device px draws as a box of its fill colour |
+| Canvas styles | Fill, stroke and line width change only when the value changes |
+| Worker failure | The main thread rasters in timer slices |
+
+## Running the gates
+
+1. Install the headless shell with Playwright, or set `GATE_CHROME` to a Chromium binary.
+2. Add the shell's missing system libraries to `LD_LIBRARY_PATH` if it fails to start.
+3. Run `pnpm gates`. Set `GATE_COUNT` to change the element count.
+
+The runner starts Vite, opens `gates.html` at 1280 × 800 and DPR 1, and drives real mouse events.
+
+## Measured
+
+These come from headless Chromium on 2 cores with a software canvas.
+
+| Case | Gate | Measured |
+| --- | --- | --- |
+| Scattered drag of 500 at 0.5 zoom: release shown | ≤ 100 ms | 7 ms |
+| Scattered drag: exact after release | ≤ 1 s | 0.20–0.22 s |
+| Scattered drag: input lag p95 | One frame | 9–14 ms |
+| All 50k at 0.12 zoom: release shown | ≤ 100 ms | 13 ms |
+| All 50k: exact after release | ≤ 1 s | 0.69–0.96 s |
+| All 50k: input lag p95 | One frame | 17–21 ms |
+| Frame gaps over 50 ms | Zero | 1–2 per drag |
+
+The all-selected commit costs 65–100 ms in the engine. It runs in one task after the release frame, so it shows as one long frame. Fit tiles for 50k take about 280 ms to draw on this machine.

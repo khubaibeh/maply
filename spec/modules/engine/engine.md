@@ -224,3 +224,22 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 | 50k save | ≤ 1 s, main thread ≤ 150 ms in ≤ 2 ms slices (B4) |
 | History bytes | Formula vs a brute-force count over random undo, redo, eviction |
 | Row list | Live streams and cost after a fast fling |
+
+## Build notes
+
+The code in `src/engine` follows this spec with the changes below.
+
+| Spec | Build |
+| --- | --- |
+| `ownIssues` map | `issuesOf(id)` builds the list on demand |
+| `minSize` | `minWidth()` and `minHeight()` read two max heaps |
+| `names` holds a set per name | A name with one holder stores the id. A set appears at the second holder |
+| `FlatTree.orderKeys` | Not built. A pick reads the document order key |
+| `BuiltIndex` | Carries `generation` |
+| `Prepared` | Carries `baseGeneration` and `input()` for a worker build |
+| `IndexRead` | Adds `elementAt` and `rowsRevision` |
+| `Slices.selection`, `Slices.gesture` | Add `selectionRevision` and `kind` |
+| `EditError` | Has no `owner` kind. `Errors.owner` stays read-only |
+| Vertex intent | Carries `point` |
+
+The tree build sorts packed keys with the native typed array sort. Each key holds a quantized centre and the slot, so ties keep slot order.
