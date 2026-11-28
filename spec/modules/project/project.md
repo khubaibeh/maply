@@ -135,6 +135,10 @@ flowchart TD
 20. Readers write no leases. A missing blob shows a placeholder and triggers one head check. Export, copy and "Save as new" check their blobs and report missing ones.
 21. Rename and delete need the project lock or a request to its owner.
 22. With no BroadcastChannel, an IndexedDB mailbox carries takeover requests. The owner checks it on focus, after each save, and on a slow timer.
+23. On takeover, every dirty draft stays on screen as copyable text. It cannot submit.
+24. A requester whose owner never answers shows "Waiting for the other tab" with Cancel and a hint to close that tab.
+25. An element over 32 MB gets rejected with a notice that names its size and the limit. The app never simplifies it without asking.
+26. An owner tab that freezes saves first, then releases the lock. It comes back read-only and offers Take over.
 
 ## Saves
 
@@ -148,6 +152,7 @@ The Persistence spec owns these rules. This module depends on them.
 6. The split test and slot sizes use an O(1) size bound: base + segment count × largest segment size + 2 × string lengths.
 7. A save checks the owner epoch and incarnation inside its transaction.
 8. The collector deletes a blob only 10 min or more after its last ref went, and only after the removing save is durable.
+9. Saves during a gesture ship only if the overlap test passes at 60 and 120 Hz. A failure means a redesign.
 
 ## Engine calls
 
@@ -165,16 +170,6 @@ The Persistence spec owns these rules. This module depends on them.
 | Persistence spec | Transactions, heads, log slots, blocks, bridge, leases, collector, save rules above |
 | Query spec | Keep the last success visible, marked stale, across a generation change of the same incarnation |
 | UI spec | Read-only notice, Take over and Cancel, "Updating", "Editing moved to another tab", copyable drafts |
-
-## Your decisions
-
-| Question | Recommendation |
-| --- | --- |
-| Drafts on takeover | Keep them as copyable text that cannot submit |
-| Owner never answers | Wait or cancel. No force takeover |
-| Element over 32 MB | Reject with a notice, or simplify the path |
-| Save during a long drag | Ships only if the overlap test passes at 60 and 120 Hz. A failure means a redesign, not a waiver |
-| Freeze of an owner tab | Release cleanly. The tab comes back read-only and offers Take over |
 
 ## Tests
 
