@@ -40,10 +40,12 @@ export const uniqueNames = (core: EngineCore, base: string, count: number): Arra
 export const uniqueName = (core: EngineCore, base: string): string => uniqueNames(core, base, 1)[0]!
 
 interface Drag {
-  readonly x0: number
-  readonly y0: number
-  readonly startX: boolean
-  readonly startY: boolean
+  readonly from: Point
+  readonly mod: boolean
+  x0: number
+  y0: number
+  startX: boolean
+  startY: boolean
   x1: number
   y1: number
   endX: boolean
@@ -139,6 +141,8 @@ export class Tools {
     }
     const start = this.snapped(at, mod)
     this.drag = {
+      from: at,
+      mod,
       x0: start.x,
       y0: start.y,
       startX: start.snappedX,
@@ -163,6 +167,11 @@ export class Tools {
     }
     const drag = this.drag
     if (drag === null) return
+    const start = this.snapped(drag.from, drag.mod)
+    drag.x0 = start.x
+    drag.y0 = start.y
+    drag.startX = start.snappedX
+    drag.startY = start.snappedY
     const end = this.snapped(at, mod)
     drag.x1 = end.x
     drag.y1 = end.y
