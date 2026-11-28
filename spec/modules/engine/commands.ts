@@ -1,0 +1,67 @@
+import type { ChangeSet, Id } from "../model.ts";
+import type { DocumentRead } from "./document.ts";
+import type { IndexRead } from "./indexes.ts";
+import type { Commit } from "./publisher.ts";
+import type { GestureId, SelectIntent, SelectionRef } from "./session.ts";
+
+export type EditError =
+  | { readonly kind: "locked"; readonly ids: ReadonlyArray<Id> }
+  | { readonly kind: "read-only" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "closed" }
+  | { readonly kind: "busy" }
+  | { readonly kind: "stale" }
+  | { readonly kind: "invalid"; readonly reason: string };
+
+export interface CommandContext {
+  readonly document: DocumentRead;
+  readonly indexes: IndexRead;
+  readonly selection: SelectionRef;
+}
+
+export interface EditPlan {
+  readonly changeSet: ChangeSet;
+  readonly selectionAfter?: SelectIntent;
+  readonly coalesce?: string;
+}
+
+export interface Unchanged {
+  readonly kind: "unchanged";
+}
+
+export interface Rejected {
+  readonly kind: "rejected";
+  readonly error: EditError;
+}
+
+export interface Applied {
+  readonly kind: "applied";
+  readonly commit: Commit;
+}
+
+export interface Started {
+  readonly kind: "started";
+  readonly id: GestureId;
+}
+
+export interface Moved {
+  readonly kind: "moved";
+}
+
+export interface Cancelled {
+  readonly kind: "cancelled";
+}
+
+export interface Installed {
+  readonly kind: "installed";
+}
+
+export interface Selected {
+  readonly kind: "selected";
+}
+
+export type PlanOutcome = { readonly kind: "planned"; readonly plan: EditPlan } | Unchanged | Rejected;
+
+export type Outcome = Applied | Unchanged | Rejected;
+
+export type Command = (context: CommandContext) => PlanOutcome;
