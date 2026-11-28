@@ -1,9 +1,10 @@
 import {
   isIdentity,
-  isSingular,
   isTranslation,
   rectContains,
   resizeMember,
+  scaleProblem,
+  scaleReason,
   shapeRect,
   transformElement
 } from "../domain/geometry.ts"
@@ -210,7 +211,8 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
           selectionAfter: { kind: "set", ids: copies.map((element) => element.id) }
         })
       }
-      if (isSingular(matrix)) return invalid("singular transform")
+      const problem = scaleProblem(matrix, true)
+      if (problem !== null) return invalid(scaleReason(problem))
       const translation = isTranslation(matrix)
       const group = ids.length > 1
       const elements = translateAll(

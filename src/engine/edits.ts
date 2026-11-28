@@ -1,4 +1,4 @@
-import { scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
+import { scaleProblem, scaleReason, scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
@@ -238,13 +238,16 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (selection.size === 0) return UNCHANGED
   const locked = lockedIn(selection, context.indexes.locked)
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
+  if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid("the width is zero, so it cannot scale")
+  if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid("the height is zero, so it cannot scale")
   const width = size.width ?? box.width
   const height = size.height ?? box.height
-  if (!(width > 0) || !(height > 0)) return invalid("size must be positive")
   const sx = box.width > 0 ? width / box.width : 1
   const sy = box.height > 0 ? height / box.height : 1
   if (sx === 1 && sy === 1) return UNCHANGED
   const matrix = scaling(sx, sy, box.x, box.y)
+  const problem = scaleProblem(matrix, false)
+  if (problem !== null) return invalid(scaleReason(problem))
   const byId = context.document.byId
   const elements: Array<ElementChange> = selection.ids.map((id) => {
     const before = byId.get(id)!

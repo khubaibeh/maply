@@ -1,5 +1,6 @@
-import type { Affine, Element, Rect } from "./model.ts"
-import { forEachSegment, mapPath } from "./path.ts"
+import { type Cubic, nearestOnCubic, segmentNearest, splitCubic } from "./bezier.ts"
+import type { Affine, Element, PathElement, Rect } from "./model.ts"
+import { mapPath, type SpanVisitor, walkPath } from "./path.ts"
 
 export const identity: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
 
@@ -80,6 +81,8 @@ export const mapBox = (m: Affine, box: Float64Array, out: Float64Array): Float64
 
 const pathBox = new Float64Array(4)
 
+export const rasterPad = 1
+
 export const textOverhang = (fontSize: number): number => Math.max(2, fontSize * 0.3)
 
 export const paintBounds = (element: Element, out: Float64Array, offset: number): void => {
@@ -101,7 +104,7 @@ export const paintBounds = (element: Element, out: Float64Array, offset: number)
       return
     }
     case "path": {
-      const s = element.stroke === "none" ? 0 : element.strokeWidth / 2
+      const s = (element.stroke === "none" ? 0 : element.strokeWidth / 2) + rasterPad
       element.path.bounds(pathBox)
       out[offset] = element.x + pathBox[0]! - s
       out[offset + 1] = element.y + pathBox[1]! - s
@@ -220,7 +223,34 @@ const moved = (e: Element, dx: number, dy: number): Element => {
 export const translateElement = <E extends Element>(element: E, dx: number, dy: number): E =>
   moved(element, dx, dy) as E
 
+export type ScaleProblem = "non-finite" | "shear" | "zero-axis" | "reflection" | "singular"
+
+export const scaleProblem = (m: Affine, reflect: boolean): ScaleProblem | null => {
+  if (![m.a, m.b, m.c, m.d, m.e, m.f].every(Number.isFinite)) return "non-finite"
+  if (m.b !== 0 || m.c !== 0) return "shear"
+  if (m.a === 0 || m.d === 0) return "zero-axis"
+  if (!reflect && (m.a < 0 || m.d < 0)) return "reflection"
+  if (isSingular(m)) return "singular"
+  return null
+}
+
+export const scaleReason = (problem: ScaleProblem): string => {
+  switch (problem) {
+    case "non-finite":
+      return "the size is not a finite number"
+    case "shear":
+      return "shear and rotation are not supported"
+    case "zero-axis":
+      return "a size of zero is not allowed"
+    case "reflection":
+      return "the size must be positive"
+    case "singular":
+      return "the scale is too extreme"
+  }
+}
+
 export const transformElement = (element: Element, m: Affine): Element => {
+  if (m.b !== 0 || m.c !== 0) throw new Error("shear and rotation are not supported")
   if (isTranslation(m)) return translateElement(element, m.e, m.f)
   const sx = m.a
   const sy = m.d
@@ -258,7 +288,7 @@ export const roundElement = (element: Element): Element => {
     case "circle":
       return { ...element, cx: Math.round(element.cx), cy: Math.round(element.cy), r: Math.max(1, Math.round(element.r)) }
     case "path":
-      return { ...element, x: Math.round(element.x), y: Math.round(element.y) }
+      return element
     default: {
       const x0 = Math.round(element.x)
       const y0 = Math.round(element.y)
@@ -278,88 +308,164 @@ export const resizeMember = (element: Element, m: Affine, inGroup: boolean): Ele
   return roundElement(transformElement(element, m))
 }
 
-const segmentDistance = (px: number, py: number, x0: number, y0: number, x1: number, y1: number): number => {
-  const dx = x1 - x0
-  const dy = y1 - y0
-  const len = dx * dx + dy * dy
-  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / len))
-  const qx = x0 + t * dx - px
-  const qy = y0 + t * dy - py
-  return Math.sqrt(qx * qx + qy * qy)
+export const pickBudget = 20_000
+
+interface PickState {
+  px: number
+  py: number
+  reach: number
+  fillReach: number
+  tolerance: number
+  stroke: boolean
+  fill: boolean
+  hit: boolean
+  crossings: number
+  budget: { left: number }
+  unresolved: boolean
 }
 
-const curveSteps = 12
+const pick: PickState = {
+  px: 0,
+  py: 0,
+  reach: 0,
+  fillReach: 0,
+  tolerance: 0,
+  stroke: false,
+  fill: false,
+  hit: false,
+  crossings: 0,
+  budget: { left: 0 },
+  unresolved: false
+}
 
-const pathHit = (element: Element & { readonly type: "path" }, px: number, py: number, tolerance: number): boolean => {
-  const reach = tolerance + (element.stroke === "none" ? 0 : element.strokeWidth / 2)
-  const lx = px - element.x
-  const ly = py - element.y
-  let startX = 0
-  let startY = 0
-  let cx = 0
-  let cy = 0
-  let crossings = 0
-  let hit = false
-  const edge = (x0: number, y0: number, x1: number, y1: number) => {
-    if (segmentDistance(lx, ly, x0, y0, x1, y1) <= reach) hit = true
-    if ((y0 > ly) !== (y1 > ly) && lx < ((x1 - x0) * (ly - y0)) / (y1 - y0) + x0) crossings++
-  }
-  forEachSegment(element.path, (code, c, o) => {
-    if (hit) return
-    switch (code) {
-      case 0:
-        if (cx !== startX || cy !== startY) edge(cx, cy, startX, startY)
-        cx = startX = c[o]!
-        cy = startY = c[o + 1]!
-        return
-      case 1:
-        edge(cx, cy, c[o]!, c[o + 1]!)
-        cx = c[o]!
-        cy = c[o + 1]!
-        return
-      case 2: {
-        let x0 = cx
-        let y0 = cy
-        for (let s = 1; s <= curveSteps; s++) {
-          const t = s / curveSteps
-          const u = 1 - t
-          const x = u * u * u * cx + 3 * u * u * t * c[o]! + 3 * u * t * t * c[o + 2]! + t * t * t * c[o + 4]!
-          const y = u * u * u * cy + 3 * u * u * t * c[o + 1]! + 3 * u * t * t * c[o + 3]! + t * t * t * c[o + 5]!
-          edge(x0, y0, x, y)
-          x0 = x
-          y0 = y
-        }
-        cx = c[o + 4]!
-        cy = c[o + 5]!
-        return
-      }
-      case 3: {
-        let x0 = cx
-        let y0 = cy
-        for (let s = 1; s <= curveSteps; s++) {
-          const t = s / curveSteps
-          const u = 1 - t
-          const x = u * u * cx + 2 * u * t * c[o]! + t * t * c[o + 2]!
-          const y = u * u * cy + 2 * u * t * c[o + 1]! + t * t * c[o + 3]!
-          edge(x0, y0, x, y)
-          x0 = x
-          y0 = y
-        }
-        cx = c[o + 2]!
-        cy = c[o + 3]!
-        return
-      }
-      case 4:
-        edge(cx, cy, startX, startY)
-        cx = startX
-        cy = startY
-        return
+const crossLine = (x0: number, y0: number, x1: number, y1: number): void => {
+  const ly = pick.py
+  if ((y0 > ly) !== (y1 > ly) && pick.px < ((x1 - x0) * (ly - y0)) / (y1 - y0) + x0) pick.crossings++
+}
+
+const edgeLine = (x0: number, y0: number, x1: number, y1: number, stroked: boolean): void => {
+  const d = segmentNearest(pick.px, pick.py, x0, y0, x1, y1).distance
+  if (stroked && pick.stroke && d <= pick.reach) pick.hit = true
+  if (pick.fill && d <= pick.fillReach) pick.hit = true
+}
+
+const crossCubic = (c: Cubic): void => {
+  const stack: Array<Cubic> = [c]
+  const limit = pick.tolerance / 4
+  const ly = pick.py
+  while (stack.length > 0) {
+    const item = stack.pop()!
+    if (pick.budget.left-- <= 0) {
+      pick.unresolved = true
+      return
     }
-  })
-  if (hit) return true
-  if (element.fill === "none" || !element.closed) return false
-  if (cx !== startX || cy !== startY) edge(cx, cy, startX, startY)
-  return hit || (crossings & 1) === 1
+    const minY = Math.min(item[1], item[3], item[5], item[7])
+    const maxY = Math.max(item[1], item[3], item[5], item[7])
+    if (ly < minY || ly > maxY) continue
+    const maxX = Math.max(item[0], item[2], item[4], item[6])
+    if (maxX <= pick.px) continue
+    const minX = Math.min(item[0], item[2], item[4], item[6])
+    if (minX > pick.px) {
+      if ((item[1] > ly) !== (item[7] > ly)) pick.crossings++
+      continue
+    }
+    const ux = 3 * item[2] - 2 * item[0] - item[6]
+    const uy = 3 * item[3] - 2 * item[1] - item[7]
+    const vx = 3 * item[4] - item[0] - 2 * item[6]
+    const vy = 3 * item[5] - item[1] - 2 * item[7]
+    const flat = Math.sqrt(Math.max(ux * ux, vx * vx) + Math.max(uy * uy, vy * vy)) / 4
+    if (flat <= limit || maxX - minX < 1e-12) {
+      crossLine(item[0], item[1], item[6], item[7])
+      continue
+    }
+    const [left, right] = splitCubic(item, 0.5)
+    stack.push(right, left)
+  }
+}
+
+const edgeCubic = (c: Cubic): void => {
+  const reach = Math.max(pick.stroke ? pick.reach : 0, pick.fill ? pick.fillReach : 0)
+  const near = nearestOnCubic(c, pick.px, pick.py, reach, pick.tolerance, pick.budget)
+  if (!near.resolved) pick.unresolved = true
+  if (pick.stroke && near.distance <= pick.reach) pick.hit = true
+  if (pick.fill && near.distance <= pick.fillReach) pick.hit = true
+}
+
+let subpathX = 0
+let subpathY = 0
+let lastX = 0
+let lastY = 0
+let open = false
+
+const closeFill = (): void => {
+  if (!open) return
+  if (pick.fill && (lastX !== subpathX || lastY !== subpathY)) {
+    crossLine(lastX, lastY, subpathX, subpathY)
+    edgeLine(lastX, lastY, subpathX, subpathY, false)
+  }
+  open = false
+}
+
+const pickVisitor: SpanVisitor = {
+  move: (_index, x, y) => {
+    closeFill()
+    subpathX = lastX = x
+    subpathY = lastY = y
+    open = true
+  },
+  line: (_index, x0, y0, x1, y1, closing) => {
+    if (pick.hit) return
+    if (pick.fill) crossLine(x0, y0, x1, y1)
+    edgeLine(x0, y0, x1, y1, true)
+    lastX = x1
+    lastY = y1
+    if (closing) {
+      open = true
+      lastX = subpathX
+      lastY = subpathY
+    }
+  },
+  quad: (_index, x0, y0, x1, y1, x2, y2) => {
+    if (pick.hit) return
+    const c: Cubic = [x0, y0, x0 + (2 / 3) * (x1 - x0), y0 + (2 / 3) * (y1 - y0), x2 + (2 / 3) * (x1 - x2), y2 + (2 / 3) * (y1 - y2), x2, y2]
+    if (pick.fill) crossCubic(c)
+    edgeCubic(c)
+    lastX = x2
+    lastY = y2
+  },
+  cubic: (_index, x0, y0, x1, y1, x2, y2, x3, y3) => {
+    if (pick.hit) return
+    const c: Cubic = [x0, y0, x1, y1, x2, y2, x3, y3]
+    if (pick.fill) crossCubic(c)
+    edgeCubic(c)
+    lastX = x3
+    lastY = y3
+  }
+}
+
+export type PathPick = "hit" | "miss" | "unresolved"
+
+export const pickPath = (element: PathElement, px: number, py: number, tolerance: number, budget = pickBudget): PathPick => {
+  const stroke = element.stroke !== "none" && element.strokeWidth > 0
+  const fill = element.fill !== "none"
+  if (!stroke && !fill) return "miss"
+  pick.px = px - element.x
+  pick.py = py - element.y
+  pick.tolerance = tolerance
+  pick.reach = tolerance + (stroke ? element.strokeWidth / 2 : 0)
+  pick.fillReach = tolerance
+  pick.stroke = stroke
+  pick.fill = fill
+  pick.hit = false
+  pick.crossings = 0
+  pick.budget = { left: budget }
+  pick.unresolved = false
+  open = false
+  walkPath(element.path, pickVisitor, element.closed)
+  if (!pick.hit) closeFill()
+  if (pick.hit) return "hit"
+  if (fill && (pick.crossings & 1) === 1) return pick.unresolved ? "unresolved" : "hit"
+  return pick.unresolved ? "unresolved" : "miss"
 }
 
 export const hitElement = (element: Element, px: number, py: number, tolerance: number): boolean => {
@@ -382,7 +488,7 @@ export const hitElement = (element: Element, px: number, py: number, tolerance: 
       return element.fill !== "none" || d >= element.r - s
     }
     case "path":
-      return pathHit(element, px, py, tolerance)
+      return pickPath(element, px, py, tolerance) === "hit"
     default:
       return px >= element.x - tolerance && px <= element.x + element.width + tolerance &&
         py >= element.y - tolerance && py <= element.y + element.height + tolerance
