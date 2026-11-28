@@ -102,6 +102,155 @@ interface Audit {
 
 const countsText = "document.querySelector('.bottom .counts')?.textContent ?? ''"
 
+const counts = async (page: Page): Promise<{ total: number; selected: number }> => {
+  const text = String(await page.evaluate(countsText)).replace(/,/g, "")
+  const total = Number(/^(\d+)/.exec(text)?.[1] ?? -1)
+  const selected = Number(/(\d+) selected/.exec(text)?.[1] ?? 0)
+  return { total, selected }
+}
+
+const field = async (page: Page, label: string): Promise<number> =>
+  Number(await page.inputValue(`[aria-label='${label}']`))
+
+const cursorAt = async (page: Page): Promise<{ x: number; y: number }> => {
+  const x = await page.textContent(".bottom .cursor [data-axis=x]")
+  const y = await page.textContent(".bottom .cursor [data-axis=y]")
+  return { x: Number(x), y: Number(y) }
+}
+
+const pressedTool = async (page: Page, label: string): Promise<boolean> =>
+  (await page.getAttribute(`[aria-label='${label}']`, "aria-pressed")) === "true"
+
+const interactionGates = async (page: Page) => {
+  const stage = (await page.locator(".stage").boundingBox())!
+  const at = (x: number, y: number) => ({ x: stage.x + x, y: stage.y + y })
+  const dragTo = async (from: { x: number; y: number }, to: { x: number; y: number }, steps = 8) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps })
+    await page.mouse.up()
+    await page.waitForTimeout(60)
+  }
+  const settle = () => page.waitForTimeout(80)
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Escape")
+  if ((await counts(page)).total > 0) {
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Delete")
+    await settle()
+  }
+
+  await page.keyboard.press("r")
+  await dragTo(at(300, 200), at(400.4, 300.6))
+  await settle()
+  const drawn = { w: await field(page, "Width"), h: await field(page, "Height") }
+  const whole = Number.isInteger(await field(page, "X position")) && Number.isInteger(drawn.w) && Number.isInteger(drawn.h)
+  gate("draw gives whole sizes", `${drawn.w} × ${drawn.h}`, whole && drawn.w > 90 && drawn.h > 90)
+
+  await page.click("[aria-label='X position']")
+  await page.fill("[aria-label='X position']", "333")
+  await page.mouse.click(at(620, 660).x, at(620, 660).y)
+  await settle()
+  await page.keyboard.press("Control+a")
+  await settle()
+  const blurred = await field(page, "X position")
+  gate("field keeps its value when the canvas takes the click", String(blurred), blurred === 333)
+  await page.keyboard.press("Escape")
+
+  await page.keyboard.press("r")
+  await dragTo(at(600, 150), at(606, 156), 4)
+  await settle()
+  const tinyBefore = { x: await field(page, "X position"), w: await field(page, "Width") }
+  await dragTo(at(603, 153), at(653, 153))
+  await settle()
+  const tinyAfter = { x: await field(page, "X position"), w: await field(page, "Width") }
+  gate(
+    "small shape moves instead of resizing",
+    `x ${tinyBefore.x} to ${tinyAfter.x}, w ${tinyBefore.w} to ${tinyAfter.w}`,
+    tinyAfter.x - tinyBefore.x >= 45 && tinyAfter.w === tinyBefore.w
+  )
+
+  await page.keyboard.press("r")
+  await dragTo(at(150, 350), at(550, 600))
+  await settle()
+  await page.keyboard.press("Control+Shift+l")
+  await settle()
+  await page.keyboard.press("r")
+  await dragTo(at(300, 450), at(340, 490))
+  await settle()
+  await page.keyboard.press("Escape")
+  await dragTo(at(280, 430), at(360, 510))
+  await settle()
+  const marquee = await counts(page)
+  const marqueeX = marquee.selected === 1 ? await field(page, "X position") : NaN
+  gate(
+    "marquee starts on a locked shape",
+    `${marquee.selected} selected`,
+    marquee.selected === 1 && marqueeX > 250
+  )
+  await page.keyboard.press("Escape")
+
+  await page.keyboard.press("p")
+  const before = await counts(page)
+  await page.mouse.click(at(450, 90).x, at(450, 90).y)
+  await page.mouse.click(at(530, 120).x, at(530, 120).y)
+  await page.mouse.click(at(510, 190).x, at(510, 190).y)
+  await page.mouse.dblclick(at(450, 210).x, at(450, 210).y)
+  await settle()
+  const path = await counts(page)
+  const backToSelect = await pressedTool(page, "Select (V)")
+  gate("double-click finishes a path", `${before.total} to ${path.total}, select tool ${backToSelect}`, path.total === before.total + 1 && backToSelect)
+  await page.keyboard.press("Escape")
+
+  await page.keyboard.press("t")
+  await page.mouse.click(at(60, 80).x, at(60, 80).y)
+  await settle()
+  const editorOpen = await page.evaluate("(() => { const node = document.querySelector('.stage-text'); return node !== null && !node.hidden && document.activeElement === node })()")
+  await page.keyboard.type("hover rpt")
+  const toolKept = !(await pressedTool(page, "Rectangle (R)"))
+  await page.keyboard.press("Escape")
+  await settle()
+  const typed = await counts(page)
+  const textValue = await page.inputValue("[aria-label='Text content']").catch(() => "")
+  gate(
+    "text tool types in place",
+    `editor ${editorOpen}, tool keys quiet ${toolKept}, text "${textValue}"`,
+    editorOpen === true && toolKept && typed.total === path.total + 1 && textValue === "hover rpt"
+  )
+  await page.keyboard.press("Escape")
+
+  await page.mouse.move(at(540, 680).x, at(540, 680).y)
+  await settle()
+  const left = await cursorAt(page)
+  await page.click(".panel-left .panel-title")
+  await page.mouse.move(at(640, 680).x, at(640, 680).y)
+  await settle()
+  const panFrom = await cursorAt(page)
+  const scale = (panFrom.x - left.x) / 100
+  await page.keyboard.down("Space")
+  await page.mouse.down()
+  await page.mouse.move(at(540, 630).x, at(540, 630).y, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.up("Space")
+  await page.mouse.move(at(640, 681).x, at(640, 681).y)
+  await page.mouse.move(at(640, 680).x, at(640, 680).y)
+  await settle()
+  const panTo = await cursorAt(page)
+  const focus = String(await page.evaluate("document.activeElement?.tagName ?? ''"))
+  await page.mouse.down()
+  await page.mouse.move(at(620, 660).x, at(620, 660).y, { steps: 4 })
+  await page.mouse.up()
+  const after = await cursorAt(page)
+  const stuck = Math.abs(after.x - (panTo.x - 20 * scale)) > 3 * scale
+  const slack = 2 * scale + 1
+  gate(
+    "space pans from anywhere and lets go",
+    `world moved ${panTo.x - panFrom.x}, ${panTo.y - panFrom.y} at ${scale.toFixed(2)}/px; focus ${focus}; stuck ${stuck}`,
+    Math.abs(panTo.x - panFrom.x - 100 * scale) <= slack && Math.abs(panTo.y - panFrom.y - 50 * scale) <= slack && !stuck
+  )
+  await page.keyboard.press("Escape")
+}
+
 const appGates = async (browser: Browser, port: number) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
   const page = await context.newPage()
@@ -159,6 +308,8 @@ const appGates = async (browser: Browser, port: number) => {
   gate("a11y unique ids", `${audit.duplicates.length} duplicates`, audit.duplicates.length === 0)
   gate("a11y decorative icons hidden", `${audit.svgs} exposed`, audit.svgs === 0)
   gate("a11y landmarks", audit.landmarks.length === 0 ? "all present" : `missing ${audit.landmarks.join(", ")}`, audit.landmarks.length === 0)
+
+  await interactionGates(page)
 
   await page.click("[aria-label='Project menu']")
   const demoStart = performance.now()
@@ -221,6 +372,19 @@ const main = async () => {
     args: ["--enable-unsafe-swiftshader", "--disable-renderer-backgrounding"]
   })
   try {
+    if (process.env.GATE_PERF !== "0") await perfGates(browser, port)
+    if (process.env.GATE_APP !== "0") await appGates(browser, port)
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+  const failed = results.filter((result) => !result.pass)
+  console.log(`${results.length - failed.length}/${results.length} gates pass`)
+  process.exitCode = failed.length === 0 ? 0 : 1
+}
+
+const perfGates = async (browser: Browser, port: number) => {
+  {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
     const page = await context.newPage()
     page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
@@ -266,15 +430,7 @@ const main = async () => {
     if (all === null) gate("all drag", "no grab point", false)
     else await drag(page, "all drag", all)
     await context.close()
-
-    if (process.env.GATE_APP !== "0") await appGates(browser, port)
-  } finally {
-    await browser.close()
-    await server.close()
   }
-  const failed = results.filter((result) => !result.pass)
-  console.log(`${results.length - failed.length}/${results.length} gates pass`)
-  process.exitCode = failed.length === 0 ? 0 : 1
 }
 
 await main()

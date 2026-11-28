@@ -93,6 +93,8 @@ flowchart TD
 23. If the worker fails, the main thread rasters in slices of 1 ms or less. This mode has its own deadline, 5–8 s at dense fit (est.).
 24. Main and worker share one line layout. The worker loads fonts with `FontFace` and invalidates tiles when fonts arrive. Each image decodes once per worker, by asset id, with its crop. A missing image draws a placeholder.
 25. Tile and camera origins snap to whole device px.
+26. A missing tile fills from other buckets, farthest first, so the nearest scale ends on top. Greeked text draws as a light bar at x-height.
+27. Content outside the frame draws under a veil of the canvas colour at 55%.
 
 ## Budgets
 
@@ -156,6 +158,10 @@ The code in `src/stage` follows this spec with the changes below.
 | Small shapes | A shape under 2 device px draws as a box of its fill colour |
 | Canvas styles | Fill, stroke and line width change only when the value changes |
 | Worker failure | The main thread rasters in timer slices |
+| Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
+| Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open |
+| Clipboard | `clipboard.ts` keeps the clip in memory. Paste adds new ids, fresh names and unlocked copies |
+| Overlay | Hover and multi-select outlines draw the real shape. Path points show while editing points |
 
 ## Running the gates
 
@@ -179,4 +185,4 @@ These come from headless Chromium on 2 cores with a software canvas.
 | All 50k: input lag p95 | One frame | 17–21 ms |
 | Frame gaps over 50 ms | Zero | 1–2 per drag |
 
-The all-selected commit costs 65–100 ms in the engine. It runs in one task after the release frame, so it shows as one long frame. Fit tiles for 50k take about 280 ms to draw on this machine.
+The all-selected release shows one long task of 150–250 ms. A CPU profile puts about 40 ms in JS (`translateAll`, projections). The rest is native bitmap drawing on the software canvas, and it varies by 100 ms between runs. The all-selected commit costs 65–100 ms in the engine. It runs in one task after the release frame, so it shows as one long frame. Fit tiles for 50k take about 280 ms to draw on this machine.

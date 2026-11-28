@@ -50,10 +50,29 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 
 `src/stage/tools.ts` drafts new elements:
 
-- Rect, circle and text take a drag or a click. Shift keeps the ratio. Alt draws from the centre.
-- Path takes one point per click. Enter or a double click ends it. A click near the first point closes it.
-- Image opens a file picker. A drop on the stage also adds an image.
+- Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units.
+- Text takes a click or a drag. It opens a text box in place (`src/stage/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing.
+- Path takes one point per click. Enter or a double click ends it. A click near the first point closes it. A tool switch keeps a draft with 2 or more points.
+- Image opens a file picker. A drop or a paste of an image file also adds one.
 - Escape cancels a draft. After a draft, the tool goes back to Select.
+
+## Canvas interaction
+
+`src/stage/stage.ts` turns pointer and wheel input into gestures:
+
+- A press on a selected shape in a multi-selection narrows the selection to it on release, unless it drags.
+- A press on empty space inside the selection box moves the selection. A click there without a drag clears it.
+- A press on a locked shape starts a marquee. Locked and hidden shapes never get a hover outline.
+- The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
+- Double click on text edits it in place. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
+- Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
+- A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
+- The wheel pans. Ctrl or ⌘ with the wheel, and a pinch, zoom by at most 1.2× per event. Line and page wheel modes turn into pixels.
+- Shift with the wheel pans across.
+- A drag near the stage edge pans the camera, and the gesture follows the new camera.
+- The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
+- Right click opens the canvas menu. It selects the shape under the pointer first.
+- Cut, copy and paste use an internal clip. The system clipboard gets a token, so a paste from elsewhere does not paste old shapes. A paste lands in place when the copy is on screen, else at the view centre.
 
 New names come from `uniqueName`, which adds `_N` to the base until the name is free.
 
@@ -68,10 +87,17 @@ The App keymap listens on the document. It skips keys typed in a field, keys dur
 | Tools | V, H, R, O, P, T, I. E is a second key for the circle |
 | Edit | Undo, redo, select all, duplicate, delete, nudge by 1 or 10, lock, hide, clear selection |
 | Order | `]` and `[` move one step. With Ctrl or ⌘ they move to the front or back |
-| View | `+` and `-` zoom. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
+| Clipboard | Ctrl or ⌘ X, C and V. Copy works in read-only mode |
+| View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
 | App | Ctrl or ⌘ S saves now. `?` shows the shortcuts |
 
+Zoom steps follow a ladder from 2% to 6400%. The strip shows whole percents, with one decimal under 10%.
+
+Letters and digits read `event.code` when the key is not a Latin letter. Tool keys then work on other layouts, and Shift with a digit works on layouts that put symbols there.
+
 On a Mac the keys show ⌘ and ⌥. Elsewhere they show Ctrl and Alt.
+
+Number fields take sums such as `200+50`. A value that does not parse goes back to the shown value. A drag on the X, Y, W, H, size and width tags scrubs the value. One scrub makes one undo entry.
 
 ## Accessibility
 
@@ -85,11 +111,11 @@ On a Mac the keys show ⌘ and ⌥. Elsewhere they show Ctrl and Alt.
 
 ## Theme
 
-Colours live as CSS tokens on `:root`. The app reads `--stage`, `--fr` and `--rule` for the canvas, so the stage follows the theme. The choice is kept in `localStorage` under `mappd:theme`. An inline script in `index.html` sets it before the first paint.
+Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--rule` for the canvas, so the stage follows the theme. The light canvas is grey, so the white frame stands out. Content outside the frame shows dimmed. Selection chrome uses one blue (`--sel`) in both themes. Handles have a white fill, a blue border and a halo, so they show on any fill. The choice is kept in `localStorage` under `mappd:theme`. An inline script in `index.html` sets it before the first paint.
 
 ## Measured
 
-`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip them. These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
+`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
 
 | Gate | Limit | Measured |
 | --- | --- | --- |
@@ -104,5 +130,12 @@ Colours live as CSS tokens on `:root`. The app reads `--stage`, `--fr` and `--ru
 | Second tab opens read-only | — | 1.4 s |
 | Reader follows a 50k delete | ≤ 3 s | 1.1 s |
 | Take over | ≤ 3 s | 0.41 s |
+| Draw gives whole sizes | Integer X, W and H | Pass |
+| Field value survives a click on the canvas | Typed value kept | Pass |
+| Small shape (18 units) moves instead of resizing | Width stays | Pass |
+| Marquee starts on a locked shape | Selects the shape inside | Pass |
+| Double click finishes a path | One more element, Select tool | Pass |
+| Text tool types in place | Tool keys stay quiet | Pass |
+| Space pans without stage focus, then lets go | Pan matches the drag | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.
