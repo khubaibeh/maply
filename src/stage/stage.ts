@@ -18,7 +18,7 @@ import {
 import { setViewport } from "./clipboard.ts"
 import { focusQuietly } from "./focus.ts"
 import { Overlay, vertexHandles } from "./overlay.ts"
-import { newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
+import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
 import { FrameLabel } from "./frameLabel.ts"
@@ -72,6 +72,8 @@ const fallbackScales: ReadonlyArray<number> = [0.5, 2, Math.SQRT1_2, Math.SQRT2]
 const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
 
 const idleFrameLimit = 2
+
+const pastedTextWidth = 640
 
 const currentDpr = (): number => Math.min(3, Math.max(1, window.devicePixelRatio || 1))
 
@@ -468,7 +470,7 @@ export class Stage {
   }
 
   private pointerDown(event: PointerEvent): void {
-    if (this.pointer !== null && this.pointer.kind === "gesture" && this.pointer.released) this.finishRelease(this.pointer)
+    this.settle()
     if (this.pointer !== null || this.deferred !== null) return
     if (event.target === this.textEditor.node || event.target === this.frameLabel.node) return
     const active = document.activeElement
@@ -608,6 +610,38 @@ export class Stage {
     const pointer = pointerOf(event, "gesture", started.id)
     pointer.viewKey = viewKeyOf(engine.camera)
     this.pointer = pointer
+    return true
+  }
+
+  settle(): void {
+    const pointer = this.pointer
+    if (pointer !== null && pointer.kind === "gesture" && pointer.released) this.finishRelease(pointer)
+  }
+
+  pasteText(text: string, at: Point | null): boolean {
+    this.settle()
+    const engine = this.engine
+    const clean = text.replace(/\r\n?/g, "\n")
+    if (engine.access.mode !== "ready" || clean.trim() === "") return false
+    const loose = measureText(clean, newTextSize, null)
+    const size = loose.width > pastedTextWidth ? measureText(clean, newTextSize, pastedTextWidth) : loose
+    const view = engine.camera
+    const centre = at ?? { x: view.x + this.width / 2 / view.zoom, y: view.y + this.height / 2 / view.zoom }
+    engine.run(addElements([{
+      type: "text",
+      name: uniqueName(engine, "text"),
+      locked: false,
+      visible: true,
+      x: Math.round(centre.x - size.width / 2),
+      y: Math.round(centre.y - size.height / 2),
+      width: size.width,
+      height: size.height,
+      text: clean,
+      fontSize: newTextSize,
+      fill: contentStyle.text,
+      bindable: false
+    }], "Paste text"))
+    this.wake()
     return true
   }
 

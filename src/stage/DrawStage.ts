@@ -5,7 +5,21 @@ import { addElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"
-import { clipText, copySelection, cutSelection, pasteClip } from "./clipboard.ts"
+import {
+  type ClipPayload,
+  clipFromHtml,
+  clipPlain,
+  clipType,
+  copySelection,
+  cutSelection,
+  decodeClip,
+  importAssets,
+  ownClip,
+  pasteClip,
+  pasteElements,
+  rememberAsset,
+  writeClipData
+} from "./clipboard.ts"
 import { pointerFeed } from "./pointer.ts"
 import { Stage, type StageTheme } from "./stage.ts"
 import { uniqueNames } from "./tools.ts"
@@ -26,10 +40,19 @@ export const ReplaceRequest = Schema.Struct({
 })
 export type ReplaceRequest = typeof ReplaceRequest.Type
 
+export const PasteRequest = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  id: Schema.Number
+})
+export type PasteRequest = typeof PasteRequest.Type
+
+export const nothingToPaste = "Nothing to paste"
+
 export type StageReport =
   | { readonly kind: "mode"; readonly mode: string }
   | { readonly kind: "tool-done" }
-  | { readonly kind: "image-failed"; readonly reason: string }
+  | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 const readTheme = (): StageTheme => {
@@ -82,7 +105,14 @@ const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includ
 
 export const DrawStage = Mount.makeStream(
   "DrawStage",
-  { args: { tool: StageTool, view: Schema.NullOr(ViewRequest), replace: Schema.NullOr(ReplaceRequest) } },
+  {
+    args: {
+      tool: StageTool,
+      view: Schema.NullOr(ViewRequest),
+      replace: Schema.NullOr(ReplaceRequest),
+      paste: Schema.NullOr(PasteRequest)
+    }
+  },
   (node: HTMLElement, _args, changes) =>
     Stream.callback<StageReport, never, EngineInstance | Persistence>(Effect.fnUntraced(function*(queue) {
       const core = yield* EngineInstance
@@ -90,7 +120,11 @@ export const DrawStage = Mount.makeStream(
       const load = (id: string) =>
         Effect.runPromise(
           persistence.getBlob(id).pipe(
-            Effect.map((record) => record === null ? null : { bytes: record.bytes.slice(0), type: record.type }),
+            Effect.map((record) => {
+              if (record === null) return null
+              rememberAsset(id, record.bytes, record.type)
+              return { bytes: record.bytes.slice(0), type: record.type }
+            }),
             Effect.option,
             Effect.map(Option.getOrNull)
           )
@@ -98,14 +132,14 @@ export const DrawStage = Mount.makeStream(
       const store = async (file: File): Promise<{ id: string; width: number; height: number }> => {
         const natural = await measureImage(file)
         const bytes = await file.arrayBuffer()
-        const id = await Effect.runPromise(persistence.putBlob(bytes, file.type || "application/octet-stream"))
+        const type = file.type || "application/octet-stream"
+        const id = await Effect.runPromise(persistence.putBlob(bytes, type))
+        rememberAsset(id, bytes, type)
         return { id, ...natural }
       }
+      const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
       const failed = (error: unknown) =>
-        Queue.offerUnsafe(queue, {
-          kind: "image-failed",
-          reason: error instanceof Error && error.message !== "" ? error.message : "This image could not be read."
-        })
+        notice(error instanceof Error && error.message !== "" ? error.message : "This image could not be read.")
       const insert = (files: ReadonlyArray<File>, rect: Rect | null, at: Point) =>
         Promise.all(files.map(store)).then((assets) => {
           const boxes = placeImages(assets.map((asset) => naturalSize(core, asset)), rect, at)
@@ -121,12 +155,16 @@ export const DrawStage = Mount.makeStream(
             bindable: false
           })), assets.length > 1 ? "Add images" : "Add image"))
         }, failed)
+      let pointer: Point | null = null
       const stage = yield* Effect.acquireRelease(
         Effect.sync(() =>
           new Stage(node, core, {
             assets: { load },
             theme: readTheme(),
-            onPointer: (at) => pointerFeed.set(at),
+            onPointer: (at) => {
+              pointer = at
+              pointerFeed.set(at)
+            },
             onEvent: (event) => {
               if (event.kind === "tool-done") Queue.offerUnsafe(queue, event)
               else if (event.kind === "context-menu") Queue.offerUnsafe(queue, { kind: "menu", x: event.x, y: event.y, width: event.width, height: event.height })
@@ -180,7 +218,7 @@ export const DrawStage = Mount.makeStream(
         event.preventDefault()
         const all = Array.from(event.dataTransfer?.files ?? [])
         const images = all.filter((file) => file.type.startsWith("image/"))
-        if (images.length < all.length) Queue.offerUnsafe(queue, { kind: "image-failed", reason: "Only images can be dropped" })
+        if (images.length < all.length) notice("Only images can be dropped")
         if (images.length === 0 || core.access.mode !== "ready") return
         const rect = node.getBoundingClientRect()
         const view = core.camera
@@ -219,26 +257,105 @@ export const DrawStage = Mount.makeStream(
       }
       const onCopy = (event: ClipboardEvent) => {
         if (typing(event) || document.querySelector("dialog[open]") !== null) return
-        const text = event.type === "cut" ? cutSelection(core) : copySelection(core)
-        if (text === null) return
+        stage.settle()
+        const out = event.type === "cut" ? cutSelection(core) : copySelection(core)
+        if (out === null || event.clipboardData === null) return
         event.preventDefault()
-        event.clipboardData?.setData("text/plain", text)
+        writeClipData(event.clipboardData, out)
+      }
+      const put = (bytes: ArrayBuffer, type: string) => Effect.runPromise(persistence.putBlob(bytes, type))
+      const centre = (): Point => {
+        const view = core.camera
+        const box = node.getBoundingClientRect()
+        return { x: view.x + box.width / 2 / view.zoom, y: view.y + box.height / 2 / view.zoom }
+      }
+      const worldOf = (at: { readonly x: number; readonly y: number }): Point => {
+        const view = core.camera
+        return { x: view.x + at.x / view.zoom, y: view.y + at.y / view.zoom }
+      }
+      const pastePayload = (payload: ClipPayload, at: { readonly x: number; readonly y: number } | null): void => {
+        stage.settle()
+        if (ownClip(payload)) {
+          pasteClip(core, at)
+          return
+        }
+        void importAssets(payload, put).then((elements) => {
+          stage.settle()
+          pasteElements(core, elements, payload.box, at)
+        }, () => notice("This paste could not be read."))
+      }
+      const readPayload = (data: DataTransfer): ClipPayload | null => {
+        const json = data.getData(clipType)
+        if (json !== "") return decodeClip(json)
+        const html = data.getData("text/html")
+        return html === "" ? null : clipFromHtml(html)
       }
       const onPaste = (event: ClipboardEvent) => {
         if (typing(event) || document.querySelector("dialog[open]") !== null) return
         const data = event.clipboardData
-        const file = data === null ? undefined : Array.from(data.files).find((item) => item.type.startsWith("image/"))
-        if (file !== undefined && core.access.mode === "ready") {
+        if (data === null || core.access.mode !== "ready") return
+        const payload = readPayload(data)
+        if (payload !== null) {
           event.preventDefault()
-          const view = core.camera
-          const box = node.getBoundingClientRect()
-          void insert([file], null, { x: view.x + box.width / 2 / view.zoom, y: view.y + box.height / 2 / view.zoom })
+          pastePayload(payload, null)
           return
         }
-        const text = data?.getData("text/plain") ?? ""
-        if (text === "" || text === clipText()) {
-          if (pasteClip(core)) event.preventDefault()
+        const file = Array.from(data.files).find((item) => item.type.startsWith("image/"))
+        if (file !== undefined) {
+          event.preventDefault()
+          void insert([file], null, pointer ?? centre())
+          return
         }
+        const text = data.getData("text/plain")
+        if (text.trim() !== "" && text !== clipPlain()) {
+          event.preventDefault()
+          stage.pasteText(text, pointer)
+          return
+        }
+        stage.settle()
+        if (pasteClip(core)) event.preventDefault()
+      }
+      const readSystem = async (): Promise<ClipboardItems | null> => {
+        if (navigator.clipboard === undefined || typeof navigator.clipboard.read !== "function") return null
+        try {
+          return await navigator.clipboard.read()
+        } catch {
+          return null
+        }
+      }
+      const readType = async (items: ClipboardItems, type: string): Promise<Blob | null> => {
+        for (const item of items) {
+          if (!item.types.includes(type)) continue
+          try {
+            return await item.getType(type)
+          } catch {
+            continue
+          }
+        }
+        return null
+      }
+      const menuPaste = async (at: { readonly x: number; readonly y: number }): Promise<void> => {
+        if (core.access.mode !== "ready") return
+        const items = await readSystem()
+        if (items !== null) {
+          const html = await readType(items, "text/html")
+          const payload = html === null ? null : clipFromHtml(await html.text())
+          if (payload !== null) {
+            pastePayload(payload, at)
+            return
+          }
+          const imageType = items.flatMap((item) => item.types).find((type) => type.startsWith("image/"))
+          const image = imageType === undefined ? null : await readType(items, imageType)
+          if (image !== null) {
+            await insert([new File([image], "pasted", { type: image.type })], null, worldOf(at))
+            return
+          }
+          const plain = await readType(items, "text/plain")
+          const text = plain === null ? "" : await plain.text()
+          if (text.trim() !== "" && text !== clipPlain() && stage.pasteText(text, worldOf(at))) return
+        }
+        stage.settle()
+        if (!pasteClip(core, at)) notice(nothingToPaste)
       }
       yield* Effect.acquireRelease(
         Effect.sync(() => {
@@ -256,7 +373,8 @@ export const DrawStage = Mount.makeStream(
       Queue.offerUnsafe(queue, { kind: "mode", mode: stage.stats.mode })
       let viewId = -1
       let replaceId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace }) =>
+      let pasteId = -1
+      yield* Stream.runForEach(changes, ({ tool, view, replace, paste }) =>
         Effect.sync(() => {
           stage.setTool(tool)
           if (view !== null && view.id !== viewId) {
@@ -266,6 +384,10 @@ export const DrawStage = Mount.makeStream(
             else if (view.kind === "out") stage.zoomStep(-1)
             else if (view.kind === "selection") stage.fitSelection()
             else stage.zoomTo(1)
+          }
+          if (paste !== null && paste.id !== pasteId) {
+            pasteId = paste.id
+            void menuPaste(paste)
           }
           if (replace !== null && replace.id !== replaceId) {
             replaceId = replace.id

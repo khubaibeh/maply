@@ -1,20 +1,67 @@
 import { shapeRect, translateElement } from "../domain/geometry.ts"
 import type { Element, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
+import { pathFromArrays } from "../domain/path.ts"
 import { type Command, planned, UNCHANGED } from "../engine/commands.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { freshName, newId, topKey } from "../engine/steps.ts"
+
+export const clipType = "application/x-mappd+json"
+
+export const assetLimits = {
+  cacheBytes: 48 * 1024 * 1024,
+  clipBytes: 12 * 1024 * 1024
+} as const
+
+interface ClipAsset {
+  readonly type: string
+  readonly data: string
+}
+
+export interface ClipPayload {
+  readonly kind: "mappd-clip"
+  readonly version: 1
+  readonly token: string
+  readonly box: Rect
+  readonly elements: ReadonlyArray<Element>
+  readonly assets: Readonly<Record<string, ClipAsset>>
+}
+
+export interface ClipOut {
+  readonly json: string
+  readonly html: string
+  readonly text: string
+}
 
 interface Clip {
   readonly token: string
   readonly elements: ReadonlyArray<Element>
   readonly box: Rect
+  readonly text: string
 }
 
 let clip: Clip | null = null
 let viewport = { width: 1, height: 1 }
 
-export const clipToken = (token: string): string => `mappd-clip:${token}`
+const assets = new Map<string, { readonly bytes: ArrayBuffer; readonly type: string }>()
+let cachedBytes = 0
+
+export const rememberAsset = (id: string, bytes: ArrayBuffer, type: string): void => {
+  const old = assets.get(id)
+  if (old !== undefined) {
+    assets.delete(id)
+    assets.set(id, old)
+    return
+  }
+  if (bytes.byteLength > assetLimits.cacheBytes) return
+  assets.set(id, { bytes, type })
+  cachedBytes += bytes.byteLength
+  for (const [key, value] of assets) {
+    if (cachedBytes <= assetLimits.cacheBytes) break
+    assets.delete(key)
+    cachedBytes -= value.bytes.byteLength
+  }
+}
 
 export const setViewport = (width: number, height: number): void => {
   viewport = { width, height }
@@ -22,7 +69,11 @@ export const setViewport = (width: number, height: number): void => {
 
 export const hasClip = (): boolean => clip !== null
 
-export const clipText = (): string | null => clip === null ? null : clipToken(clip.token)
+export const clipPlain = (): string | null => clip === null ? null : clip.text
+
+export const clearClip = (): void => {
+  clip = null
+}
 
 const boxOf = (elements: ReadonlyArray<Element>): Rect => {
   let x0 = Infinity
@@ -39,7 +90,180 @@ const boxOf = (elements: ReadonlyArray<Element>): Rect => {
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
-export const copySelection = (core: EngineCore): string | null => {
+export const plainText = (elements: ReadonlyArray<Element>): string => {
+  const texts = elements.flatMap((element) => element.type === "text" && element.text !== "" ? [element.text] : [])
+  return texts.length > 0 ? texts.join("\n\n") : elements.map((element) => element.name).join("\n")
+}
+
+const toBase64 = (bytes: ArrayBuffer): string => {
+  const view = new Uint8Array(bytes)
+  let out = ""
+  for (let i = 0; i < view.length; i += 0x8000) out += String.fromCharCode(...view.subarray(i, i + 0x8000))
+  return btoa(out)
+}
+
+const fromBase64 = (data: string): ArrayBuffer => {
+  const raw = atob(data)
+  const view = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) view[i] = raw.charCodeAt(i)
+  return view.buffer
+}
+
+const encodeElement = (element: Element): unknown => {
+  if (element.type !== "path") return element
+  const tags: Array<number> = []
+  const coords: Array<number> = []
+  for (const chunk of element.path.chunks) {
+    for (const tag of chunk.tags) tags.push(tag)
+    for (const value of chunk.coords) coords.push(value)
+  }
+  return { ...element, path: { tags, coords } }
+}
+
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+
+const unescapeHtml = (text: string): string =>
+  text.replace(/&quot;/g, "\"").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&")
+
+export const encodeClip = (token: string, elements: ReadonlyArray<Element>, box: Rect, text: string): ClipOut => {
+  const carried: Record<string, ClipAsset> = {}
+  let budget: number = assetLimits.clipBytes
+  for (const element of elements) {
+    if (element.type !== "image" || element.assetId === null || carried[element.assetId] !== undefined) continue
+    const asset = assets.get(element.assetId)
+    if (asset === undefined || asset.bytes.byteLength > budget) continue
+    budget -= asset.bytes.byteLength
+    carried[element.assetId] = { type: asset.type, data: toBase64(asset.bytes) }
+  }
+  const json = JSON.stringify({ kind: "mappd-clip", version: 1, token, box, elements: elements.map(encodeElement), assets: carried })
+  const html = `<pre data-mappd-clip="${escapeHtml(json)}">${escapeHtml(text)}</pre>`
+  return { json, html, text }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
+
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
+
+const fieldsOk = (value: Record<string, unknown>, numbers: ReadonlyArray<string>, strings: ReadonlyArray<string>): boolean =>
+  numbers.every((key) => finite(value[key])) && strings.every((key) => typeof value[key] === "string")
+
+const num = (value: Record<string, unknown>, key: string): number => value[key] as number
+
+const str = (value: Record<string, unknown>, key: string): string => value[key] as string
+
+const decodeElement = (value: unknown): Element | null => {
+  if (!isRecord(value) || typeof value.locked !== "boolean" || typeof value.visible !== "boolean") return null
+  if (!fieldsOk(value, [], ["id", "name", "orderKey"])) return null
+  const base = { id: str(value, "id"), name: str(value, "name"), orderKey: str(value, "orderKey"), locked: value.locked, visible: value.visible }
+  const stroked = () => fieldsOk(value, ["strokeWidth"], ["fill", "stroke"]) && typeof value.bindable === "boolean"
+  const paint = () => ({ fill: str(value, "fill"), stroke: str(value, "stroke"), strokeWidth: num(value, "strokeWidth"), bindable: value.bindable as boolean })
+  const box = () => ({ x: num(value, "x"), y: num(value, "y"), width: num(value, "width"), height: num(value, "height") })
+  switch (value.type) {
+    case "rect":
+      return stroked() && fieldsOk(value, ["x", "y", "width", "height"], []) ? { ...base, type: "rect", ...box(), ...paint() } : null
+    case "circle":
+      return stroked() && fieldsOk(value, ["cx", "cy", "r"], [])
+        ? { ...base, type: "circle", cx: num(value, "cx"), cy: num(value, "cy"), r: num(value, "r"), ...paint() }
+        : null
+    case "text":
+      return fieldsOk(value, ["x", "y", "width", "height", "fontSize"], ["text", "fill"])
+        ? { ...base, type: "text", ...box(), text: str(value, "text"), fontSize: num(value, "fontSize"), fill: str(value, "fill"), bindable: false }
+        : null
+    case "image": {
+      const crop = value.crop
+      if (!fieldsOk(value, ["x", "y", "width", "height"], [])) return null
+      if (value.assetId !== null && typeof value.assetId !== "string") return null
+      if (!isRecord(crop) || !fieldsOk(crop, ["x", "y", "width", "height"], [])) return null
+      return {
+        ...base,
+        type: "image",
+        ...box(),
+        assetId: value.assetId as string | null,
+        crop: { x: num(crop, "x"), y: num(crop, "y"), width: num(crop, "width"), height: num(crop, "height") },
+        bindable: false
+      }
+    }
+    case "path": {
+      const path = value.path
+      if (!stroked() || !fieldsOk(value, ["x", "y"], []) || typeof value.closed !== "boolean" || !isRecord(path)) return null
+      const tags = path.tags
+      const coords = path.coords
+      if (!Array.isArray(tags) || !Array.isArray(coords) || coords.length !== tags.length * 6) return null
+      if (!tags.every((tag) => tag === 0 || tag === 1 || tag === 2 || tag === 3 || tag === 4)) return null
+      if (!coords.every(finite)) return null
+      return {
+        ...base,
+        type: "path",
+        x: num(value, "x"),
+        y: num(value, "y"),
+        path: pathFromArrays(Uint8Array.from(tags as Array<number>), Float64Array.from(coords as Array<number>)),
+        closed: value.closed,
+        ...paint()
+      }
+    }
+    default:
+      return null
+  }
+}
+
+export const decodeClip = (json: string): ClipPayload | null => {
+  let value: unknown
+  try {
+    value = JSON.parse(json)
+  } catch {
+    return null
+  }
+  if (!isRecord(value) || value.kind !== "mappd-clip" || value.version !== 1 || typeof value.token !== "string") return null
+  if (!isRecord(value.box) || !fieldsOk(value.box, ["x", "y", "width", "height"], [])) return null
+  if (!Array.isArray(value.elements) || value.elements.length === 0) return null
+  const elements: Array<Element> = []
+  for (const item of value.elements) {
+    const element = decodeElement(item)
+    if (element === null) return null
+    elements.push(element)
+  }
+  const carried: Record<string, ClipAsset> = {}
+  if (isRecord(value.assets)) {
+    for (const [id, asset] of Object.entries(value.assets)) {
+      if (isRecord(asset) && typeof asset.type === "string" && typeof asset.data === "string") {
+        carried[id] = { type: asset.type, data: asset.data }
+      }
+    }
+  }
+  return { kind: "mappd-clip", version: 1, token: value.token, box: value.box as unknown as Rect, elements, assets: carried }
+}
+
+export const clipFromHtml = (html: string): ClipPayload | null => {
+  const match = /data-mappd-clip="([^"]*)"/.exec(html)
+  return match === null ? null : decodeClip(unescapeHtml(match[1]!))
+}
+
+export const ownClip = (payload: ClipPayload): boolean => clip !== null && clip.token === payload.token
+
+export type PutAsset = (bytes: ArrayBuffer, type: string) => Promise<string>
+
+export const importAssets = async (payload: ClipPayload, put: PutAsset): Promise<ReadonlyArray<Element>> => {
+  const moved = new Map<string, string>()
+  for (const [id, asset] of Object.entries(payload.assets)) {
+    try {
+      const bytes = fromBase64(asset.data)
+      const stored = await put(bytes, asset.type)
+      rememberAsset(stored, bytes, asset.type)
+      moved.set(id, stored)
+    } catch {
+      continue
+    }
+  }
+  if (moved.size === 0) return payload.elements
+  return payload.elements.map((element) => {
+    if (element.type !== "image" || element.assetId === null) return element
+    const next = moved.get(element.assetId)
+    return next === undefined || next === element.assetId ? element : { ...element, assetId: next }
+  })
+}
+
+export const copySelection = (core: EngineCore): ClipOut | null => {
   const selection = core.session.selection
   if (selection.size === 0) return null
   const rank = core.document.rank
@@ -50,8 +274,38 @@ export const copySelection = (core: EngineCore): string | null => {
     if (element !== undefined) elements.push(element)
   }
   if (elements.length === 0) return null
-  clip = { token: Math.random().toString(36).slice(2), elements, box: boxOf(elements) }
-  return clipToken(clip.token)
+  const token = Math.random().toString(36).slice(2)
+  const box = boxOf(elements)
+  const text = plainText(elements)
+  clip = { token, elements, box, text }
+  return encodeClip(token, elements, box, text)
+}
+
+export const writeClipData = (data: DataTransfer, out: ClipOut): void => {
+  data.setData("text/plain", out.text)
+  data.setData("text/html", out.html)
+  data.setData(clipType, out.json)
+}
+
+export const sendToSystem = (out: ClipOut): void => {
+  if (typeof document === "undefined") return
+  let sent = false
+  const write = (event: ClipboardEvent) => {
+    if (event.clipboardData === null) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    writeClipData(event.clipboardData, out)
+    sent = true
+  }
+  document.addEventListener("copy", write, { capture: true })
+  try {
+    document.execCommand("copy")
+  } catch {
+    sent = false
+  }
+  document.removeEventListener("copy", write, { capture: true })
+  if (sent || typeof navigator === "undefined" || navigator.clipboard === undefined) return
+  navigator.clipboard.writeText(out.text).catch(() => undefined)
 }
 
 export const pasteOffset = (box: Rect, view: { x: number; y: number; zoom: number }, width: number, height: number): { dx: number; dy: number } => {
@@ -84,20 +338,28 @@ const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number):
   })
 }
 
-export const pasteClip = (core: EngineCore, at: { readonly x: number; readonly y: number } | null = null): boolean => {
-  if (clip === null || core.access.mode !== "ready") return false
+export const pasteElements = (
+  core: EngineCore,
+  elements: ReadonlyArray<Element>,
+  box: Rect,
+  at: { readonly x: number; readonly y: number } | null
+): boolean => {
+  if (elements.length === 0 || core.access.mode !== "ready") return false
   const view = core.camera
   const offset = at === null
-    ? pasteOffset(clip.box, view, viewport.width, viewport.height)
-    : { dx: Math.round(view.x + at.x / view.zoom - clip.box.x), dy: Math.round(view.y + at.y / view.zoom - clip.box.y) }
-  core.run(pasteCommand(clip.elements, offset.dx, offset.dy))
+    ? pasteOffset(box, view, viewport.width, viewport.height)
+    : { dx: Math.round(view.x + at.x / view.zoom - box.x), dy: Math.round(view.y + at.y / view.zoom - box.y) }
+  core.run(pasteCommand(elements, offset.dx, offset.dy))
   return true
 }
 
-export const cutSelection = (core: EngineCore): string | null => {
+export const pasteClip = (core: EngineCore, at: { readonly x: number; readonly y: number } | null = null): boolean =>
+  clip !== null && pasteElements(core, clip.elements, clip.box, at)
+
+export const cutSelection = (core: EngineCore): ClipOut | null => {
   if (core.access.mode !== "ready") return null
-  const text = copySelection(core)
-  if (text === null) return null
+  const out = copySelection(core)
+  if (out === null) return null
   const ids = core.session.selection.ids
   core.run((context) =>
     planned({
@@ -111,5 +373,5 @@ export const cutSelection = (core: EngineCore): string | null => {
       selectionAfter: { kind: "none" }
     })
   )
-  return text
+  return out
 }

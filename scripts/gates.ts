@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { type Browser, chromium, type Page } from "playwright-core"
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core"
 import { createServer } from "vite"
 
 const findShell = (): string | undefined => {
@@ -430,8 +430,94 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("Escape")
 }
 
+const clipboardGates = async (context: BrowserContext, page: Page, url: string) => {
+  const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
+  const names = (tab: Page) =>
+    tab.evaluate("Array.from(document.querySelectorAll('.panel-left .row .row-name')).map((node) => node.textContent ?? '')") as Promise<Array<string>>
+  const settle = (tab: Page) => tab.waitForTimeout(120)
+  await page.bringToFront()
+  const stage = (await page.locator(".stage").boundingBox())!
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Escape")
+  if ((await counts(page)).total > 0) {
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Delete")
+  }
+  await page.keyboard.press("r")
+  await page.mouse.move(stage.x + 80, stage.y + 80)
+  await page.mouse.down()
+  await page.mouse.move(stage.x + 200, stage.y + 160, { steps: 6 })
+  await page.mouse.up()
+  await settle(page)
+  const source = (await names(page))[0] ?? ""
+  await page.keyboard.press("Control+c")
+  await settle(page)
+  const html = String(await page.evaluate(`navigator.clipboard.read().then(async (items) => {
+    const item = items.find((entry) => entry.types.includes("text/html"))
+    return item === undefined ? "" : await (await item.getType("text/html")).text()
+  }, () => "")`))
+
+  const other = await context.newPage()
+  other.on("pageerror", (error) => console.log(`second tab error: ${error.message}`))
+  await other.goto(url)
+  await waitFor(other, ready, 30_000)
+  await other.click("[aria-label='Project menu']")
+  await other.getByRole("menuitem", { name: /New project/ }).click()
+  await waitFor(other, `${ready} && (${countsText}).startsWith("0 ") && document.querySelector("[aria-label='Rectangle (R)']")?.disabled === false`, 30_000)
+  const box = (await other.locator(".stage").boundingBox())!
+  await other.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await other.keyboard.press("Control+v")
+  await waitFor(other, `(${countsText}).startsWith("1 ")`, 5000).catch(() => -1)
+  await other.keyboard.press("Control+v")
+  await waitFor(other, `(${countsText}).startsWith("2 ")`, 5000).catch(() => -1)
+  const pasted = await names(other)
+  const after = await counts(other)
+  gate(
+    "paste in another tab with fresh names",
+    `html ${html.includes("data-mappd-clip")}, ${source} to ${pasted.join(", ")}, ${after.selected} selected`,
+    html.includes("data-mappd-clip") && after.total === 2 && after.selected === 1 && new Set(pasted).size === 2 && pasted.every((name) => name !== "")
+  )
+
+  await other.mouse.click(box.x + 300, box.y + 300, { button: "right" })
+  await other.getByRole("menuitem", { name: /^Paste/ }).click()
+  await waitFor(other, `(${countsText}).startsWith("3 ")`, 5000).catch(() => -1)
+  gate("canvas menu pastes from the system clipboard", String((await counts(other)).total), (await counts(other)).total === 3)
+
+  const lines = "first line\nsecond line"
+  await other.evaluate(`navigator.clipboard.writeText(${JSON.stringify(lines)})`)
+  await other.mouse.move(box.x + 400, box.y + 200)
+  await settle(other)
+  await other.keyboard.press("Control+v")
+  await waitFor(other, `(${countsText}).startsWith("4 ")`, 5000).catch(() => -1)
+  const textCounts = await counts(other)
+  await other.keyboard.press("Enter")
+  await settle(other)
+  const typed = String(await other.evaluate("document.querySelector('.stage-text')?.value ?? ''"))
+  await other.keyboard.press("Escape")
+  await settle(other)
+  gate(
+    "plain text pastes as a selected text shape",
+    `${textCounts.total} shapes, ${textCounts.selected} selected, text ${JSON.stringify(typed)}`,
+    textCounts.total === 4 && textCounts.selected === 1 && typed === lines
+  )
+
+  await other.evaluate("navigator.clipboard.writeText('')")
+  await other.mouse.click(box.x + 500, box.y + 400, { button: "right" })
+  const enabled = await other.getByRole("menuitem", { name: /^Paste/ }).isEnabled()
+  await other.getByRole("menuitem", { name: /^Paste/ }).click()
+  const toast = await waitFor(other, "(document.querySelector('.toast')?.textContent ?? '').includes('Nothing to paste')", 3000).then(() => true, () => false)
+  gate("empty paste says so", `enabled ${enabled}, toast ${toast}`, enabled && toast && (await counts(other)).total === 4)
+
+  await other.close()
+  await page.bringToFront()
+}
+
 const appGates = async (browser: Browser, port: number) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    permissions: ["clipboard-read", "clipboard-write"]
+  })
   const page = await context.newPage()
   page.on("pageerror", (error) => console.log(`app page error: ${error.message}`))
   const url = `http://127.0.0.1:${port}/`
@@ -514,6 +600,7 @@ const appGates = async (browser: Browser, port: number) => {
   gate("canvas follows a DPR change", `${sharp.toFixed(2)}× then ${plain.toFixed(2)}×`, Math.abs(sharp - 2) < 0.01 && Math.abs(plain - 1) < 0.01)
 
   await interactionGates(page)
+  await clipboardGates(context, page, url)
 
   await page.click("[aria-label='Project menu']")
   const demoStart = performance.now()

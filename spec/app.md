@@ -77,7 +77,18 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
 - Right click opens the canvas menu. It selects the shape under the pointer first.
-- Cut, copy and paste use an internal clip. The system clipboard gets a token, so a paste from elsewhere does not paste old shapes. A paste lands in place when the copy is on screen, else at the view centre.
+- Copy and cut write three types to the system clipboard:
+  - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag and coordinate lists.
+  - `text/html` holds the same JSON in a `data-mappd-clip` attribute, so the async clipboard can read it back.
+  - `text/plain` holds the text of the text shapes, or else the shape names.
+- The menu Copy and Cut run `execCommand("copy")` to reach the same copy handler. If that fails, they write plain text only.
+- A paste reads the custom type first, then the HTML copy. A clip from the same tab pastes from memory. A clip from another tab stores its image bytes first and points the copies at the stored hashes.
+- Image bytes come from a 48 MB cache that fills as the stage loads or adds images. One clip carries at most 12 MB. An image outside the cache keeps its hash, and other tabs on the same origin read it from the shared blob store.
+- Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
+- An image file pastes as an image at the pointer, or at the view centre.
+- Plain text from outside pastes as one text shape at the pointer, or at the view centre. It keeps its line breaks and wraps at 640 px. The new shape gets the selection. Text equal to this tab's own copy pastes the clip instead.
+- The canvas menu keeps Paste on. It reads `navigator.clipboard.read()` in the same order: the HTML clip, then an image, then plain text. With no access or no content it uses the clip in memory. With nothing at all it shows "Nothing to paste".
+- A paste or a cut first commits a released gesture, so a paste right after a click does not fail as busy.
 
 New names come from `uniqueName`, which adds `_N` to the base until the name is free.
 
@@ -153,5 +164,9 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Crop from an edge | X grows, W shrinks, right edge stays, one undo restores it | Pass |
 | Crop button opens and Escape cancels | Width kept | Pass |
 | Space pans without stage focus, then lets go | Pan matches the drag | Pass |
+| Paste in another tab with fresh names | HTML clip written, two pastes give two names, one selected | Pass |
+| Canvas menu pastes from the system clipboard | One more shape | Pass |
+| Plain text pastes as a selected text shape | One selected text with both lines | Pass |
+| Empty paste says so | Paste on, toast "Nothing to paste", no new shape | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

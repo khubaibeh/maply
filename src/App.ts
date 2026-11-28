@@ -14,8 +14,7 @@ import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { DocView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
-import { hasClip } from "./stage/clipboard.ts"
-import { DrawStage, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
+import { DrawStage, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
 const themeKey = "mappd:theme"
@@ -30,7 +29,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   FailedOpenWorkspace: { reason: Schema.String },
   StartedStage: { mode: Schema.String },
   FinishedTool: {},
-  FailedImage: { reason: Schema.String },
+  Noticed: { text: Schema.String },
   PickedTool: { tool: StageTool },
   LockedTool: { tool: StageTool },
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
@@ -375,7 +374,7 @@ const StageMenu = (
             .key(entry.item)
             .class("menu-item")
             .attrs({ type: "button", role: "menuitem" })
-            .disabled((entry.edits && readOnly) || (entry.item === "paste" && !hasClip()))
+            .disabled(entry.edits && readOnly)
             .on("click", AppMessage.ClickedStageMenuItem({ item: entry.item }))
             .children(h.span(entry.label), h.span.class("menu-keys").children(entry.keys))
         )
@@ -395,6 +394,7 @@ const AppDef = Html.component({
     help: Schema.Boolean,
     view: Schema.NullOr(ViewRequest),
     replace: Schema.NullOr(ReplaceRequest),
+    paste: Schema.NullOr(PasteRequest),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
@@ -435,6 +435,7 @@ export const AppNoDeps = AppDef.make({
       help: false,
       view: null,
       replace: null,
+      paste: null,
       seq: 0,
       toast: null,
       error: null,
@@ -447,7 +448,7 @@ export const AppNoDeps = AppDef.make({
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
     StartedStage: ($, { mode }) => $.evolve({ mode }),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
-    FailedImage: ($, { reason }) => $.combine(showToast(reason)),
+    Noticed: ($, { text }) => $.combine(showToast(text)),
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }),
     LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
@@ -493,7 +494,8 @@ export const AppNoDeps = AppDef.make({
       if (action !== undefined) return closed.run(run(action))
       if (item === "paste") {
         const menu = $.model.menu
-        return closed.run(run(EngineAction.Paste({ at: menu === null ? null : { x: menu.x, y: menu.y } })))
+        if (menu === null) return closed
+        return closed.evolve({ paste: { x: menu.x, y: menu.y, id: $.model.seq + 1 }, seq: (n) => n + 1 })
       }
       if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
@@ -571,7 +573,7 @@ export const AppNoDeps = AppDef.make({
               "aria-describedby": "stage-help"
             })
             .onMount(
-              DrawStage({ tool, view: model.view, replace: model.replace }).pipe(
+              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste }).pipe(
                 Mount.map((report) =>
                   report.kind === "mode"
                     ? AppMessage.StartedStage({ mode: report.mode })
@@ -579,7 +581,7 @@ export const AppNoDeps = AppDef.make({
                     ? AppMessage.FinishedTool()
                     : report.kind === "menu"
                     ? AppMessage.OpenedStageMenu({ x: report.x, y: report.y, width: report.width, height: report.height })
-                    : AppMessage.FailedImage({ reason: report.reason })
+                    : AppMessage.Noticed({ text: report.text })
                 )
               )
             ),

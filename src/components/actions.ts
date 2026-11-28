@@ -3,11 +3,10 @@ import { Schema } from "effect"
 import { align, duplicate, type FieldPatch, moveBy, removeElements, reorder, resizeSelection, setCanvas, setFields, setProjectName } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { ElementKind } from "../queries/views.ts"
-import { copySelection, cutSelection, pasteClip } from "../stage/clipboard.ts"
+import { type ClipOut, copySelection, cutSelection, sendToSystem } from "../stage/clipboard.ts"
 
-const writeClip = (text: string | null): void => {
-  if (text === null || typeof navigator === "undefined" || navigator.clipboard === undefined) return
-  navigator.clipboard.writeText(text).catch(() => undefined)
+const writeClip = (out: ClipOut | null): void => {
+  if (out !== null) sendToSystem(out)
 }
 
 const Patch = Schema.Struct({
@@ -52,8 +51,7 @@ export const EngineAction = UiSchema.TaggedEnum({
   RenameProject: { name: Schema.String },
   Snap: { on: Schema.Boolean },
   Copy: {},
-  Cut: {},
-  Paste: { at: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })) }
+  Cut: {}
 })
 export type EngineAction = typeof EngineAction.Type
 
@@ -159,9 +157,6 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       return
     case "Cut":
       writeClip(cutSelection(core))
-      return
-    case "Paste":
-      pasteClip(core, action.at)
       return
   }
 }
