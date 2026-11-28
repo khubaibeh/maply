@@ -6,6 +6,7 @@ import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
 import { combo, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
+import { MenuKeys } from "./components/mounts.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { defaultCanvas, emptyGrid } from "./engine/document.ts"
@@ -302,7 +303,6 @@ export const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean
 const menuActions: Record<string, EngineAction> = {
   cut: EngineAction.Cut(),
   copy: EngineAction.Copy(),
-  paste: EngineAction.Paste(),
   duplicate: EngineAction.Duplicate(),
   delete: EngineAction.Remove(),
   front: EngineAction.Reorder({ where: "front" }),
@@ -361,6 +361,7 @@ const StageMenu = (
   return h.div
     .class("menu-popup stage-menu")
     .attrs({ role: "menu", "aria-label": "Canvas actions" })
+    .onMount(MenuKeys())
     .style({ left: `${left}px`, top: `${top}px` })
     .children(
       groups.flatMap((group, index) => [
@@ -481,6 +482,10 @@ export const AppNoDeps = AppDef.make({
       const closed = $.evolve({ menu: null })
       const action = menuActions[item]
       if (action !== undefined) return closed.run(run(action))
+      if (item === "paste") {
+        const menu = $.model.menu
+        return closed.run(run(EngineAction.Paste({ at: menu === null ? null : { x: menu.x, y: menu.y } })))
+      }
       if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "lock" || item === "hide") {
@@ -510,6 +515,7 @@ export const AppNoDeps = AppDef.make({
     HtmlSubscription.onDocument("keydown", (key) => {
       if (key.defaultPrevented || key.composing) return undefined
       if (key.key === "Escape") return key.editable || key.modal ? undefined : AppMessage.PressedEscape()
+      if ($.model.menu !== null) return undefined
       const mod = key.ctrl || key.meta
       if (mod && !key.alt && !key.shift && key.key.toLowerCase() === "s") return AppMessage.PressedSave()
       if (key.editable || key.modal) return undefined

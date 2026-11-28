@@ -84,9 +84,12 @@ const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number):
   })
 }
 
-export const pasteClip = (core: EngineCore): boolean => {
+export const pasteClip = (core: EngineCore, at: { readonly x: number; readonly y: number } | null = null): boolean => {
   if (clip === null || core.access.mode !== "ready") return false
-  const offset = pasteOffset(clip.box, core.camera, viewport.width, viewport.height)
+  const view = core.camera
+  const offset = at === null
+    ? pasteOffset(clip.box, view, viewport.width, viewport.height)
+    : { dx: Math.round(view.x + at.x / view.zoom - clip.box.x), dy: Math.round(view.y + at.y / view.zoom - clip.box.y) }
   core.run(pasteCommand(clip.elements, offset.dx, offset.dy))
   return true
 }

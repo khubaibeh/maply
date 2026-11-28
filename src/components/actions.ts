@@ -53,7 +53,7 @@ export const EngineAction = UiSchema.TaggedEnum({
   Snap: { on: Schema.Boolean },
   Copy: {},
   Cut: {},
-  Paste: {}
+  Paste: { at: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })) }
 })
 export type EngineAction = typeof EngineAction.Type
 
@@ -161,7 +161,7 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       writeClip(cutSelection(core))
       return
     case "Paste":
-      pasteClip(core)
+      pasteClip(core, action.at)
       return
   }
 }
