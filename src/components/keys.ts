@@ -130,7 +130,15 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Keep the ratio", keys: [shiftKey, "drag"] },
       { label: "Draw from the centre", keys: [altKey, "drag"] },
       { label: "Snap off while dragging", keys: [modKey, "drag"] },
-      { label: "Finish a path", keys: ["↵"] }
+      { label: "Pen: add a corner", keys: ["Click"] },
+      { label: "Pen: add a curve point", keys: ["Drag"] },
+      { label: "Pen: independent handle", keys: [altKey, "drag"] },
+      { label: "Pen: 45° steps", keys: [shiftKey, "Click"] },
+      { label: "Pen: finish a path", keys: ["↵"], alt: ["Double-click"] },
+      { label: "Pen: discard the draft", keys: ["Esc"] },
+      { label: "Pen: remove the last point", keys: ["⌫"] },
+      { label: "Pen: undo or redo a step", keys: [modKey, "Z"], alt: [shiftKey, modKey, "Z"] },
+      { label: "Pen: skip the continue rings", keys: [modKey, "Click"] }
     ]
   },
   {

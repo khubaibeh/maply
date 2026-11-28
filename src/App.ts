@@ -763,11 +763,11 @@ export const AppNoDeps = AppDef.make({
             ),
           tool === "path" &&
             h.div.class("stage-hint").children(
-              "Click to add points. ",
+              "Click for a corner, drag for a curve. ",
               h.span.class("kbd").children("↵"),
               " to finish, click the first point to close, ",
               h.span.class("kbd").children("Esc"),
-              " to stop"
+              " to discard"
             ),
           model.phase === "opening" &&
             h.div.class("loading").attr("role", "status").children(

@@ -1,5 +1,7 @@
 import { scaleProblem, scaleReason, scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
-import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, Rect } from "../domain/model.ts"
+import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
+import { type PathData, stampPath } from "../domain/path.ts"
+import { closedOf } from "../domain/pathEdit.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, lockedIn, newId, topKey } from "./steps.ts"
@@ -37,6 +39,16 @@ export const addElements = (drafts: ReadonlyArray<Draft>, label = "Add"): Comman
   return planned({
     changeSet: { label, elements: elements.map((after) => ({ kind: "add", after })) },
     selectionAfter: { kind: "set", ids: elements.map((element) => element.id) }
+  })
+}
+
+export const replacePath = (before: PathElement, path: PathData, label: string): Command => (context) => {
+  if (context.document.byId.get(before.id) !== before) return reject({ kind: "stale" })
+  if (before.locked || !before.visible) return reject({ kind: "locked", ids: [before.id] })
+  const after: PathElement = { ...before, path: stampPath(path), closed: closedOf(path) }
+  return planned({
+    changeSet: { label, elements: [{ kind: "update", before, after }] },
+    selectionAfter: { kind: "set", ids: [before.id] }
   })
 }
 

@@ -1054,7 +1054,9 @@ button {
   stroke-width: 1;
 }
 
-.stage-overlay .ov-guides {
+.stage-overlay .ov-guides,
+.stage-overlay .pen-guide {
+  fill: none;
   stroke: #e5484d;
   stroke-width: 1;
 }
@@ -1328,6 +1330,71 @@ button {
 
 .stage-overlay .draft-anchor.first {
   fill: var(--sel);
+}
+
+.stage-overlay .pen-path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.stage-overlay .pen-lit {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 2;
+}
+
+.stage-overlay .pen-rubber {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 1;
+}
+
+.stage-overlay .pen-arm {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 1;
+  stroke-opacity: 0.7;
+}
+
+.stage-overlay .pen-knob {
+  fill: var(--stage);
+  stroke: var(--sel);
+  stroke-width: 1.25;
+}
+
+.stage-overlay .pen-ring {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 1.5;
+}
+
+.stage-overlay .pen-ring.continue {
+  stroke-dasharray: 3 2;
+}
+
+.stage-overlay .pen-ring.hot {
+  stroke-dasharray: none;
+  stroke-width: 2;
+}
+
+.stage[data-tool="path"][data-pen="close"],
+.stage[data-tool="path"][data-pen="continue"] {
+  cursor: pointer;
+}
+
+.stage[data-tool="path"][data-pen="last"] {
+  cursor: move;
+}
+
+.stage-pen button[aria-pressed="true"] {
+  background: var(--acc);
+  color: var(--on);
+}
+
+.stage-pen button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .stage-text {

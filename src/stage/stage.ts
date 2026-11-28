@@ -20,6 +20,7 @@ import { focusQuietly } from "./focus.ts"
 import { beginDraw, drawElement, noAssets } from "./draw.ts"
 import { Overlay } from "./overlay.ts"
 import { hintText, pointHints } from "../components/keys.ts"
+import { PenBar } from "./penBar.ts"
 import { PointChip } from "./pointChip.ts"
 import { hoverPoints, pointKey, type PointPress, pressPoints, touchRadius } from "./pointInput.ts"
 import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
@@ -44,6 +45,7 @@ export interface StageTheme {
 
 export type StageEvent =
   | { readonly kind: "tool-done" }
+  | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "place-image"; readonly rect: Rect | null; readonly at: Point }
   | { readonly kind: "context-menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly target: Id | null }
 
@@ -263,6 +265,7 @@ export class Stage {
   private readonly cropper: Cropper
   private readonly frameLabel: FrameLabel
   private readonly chip: PointChip
+  private readonly penBar: PenBar
   private touchy = false
   private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
   private readonly onEvent: (event: StageEvent) => void
@@ -301,6 +304,7 @@ export class Stage {
     })
     this.tools = new Tools(host, this.overlay.svg, engine, {
       finished: () => onEvent({ kind: "tool-done" }),
+      notice: (text) => onEvent({ kind: "notice", text }),
       placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at }),
       startText: (at, width) =>
         this.textEditor.start({
@@ -313,6 +317,7 @@ export class Stage {
           fill: contentStyle.text
         }, engine.camera, false)
     })
+    this.penBar = new PenBar(host, this.tools, () => this.wake())
     this.mirror = new Mirror(() => engine.document)
     this.port = new RasterPort((message) => this.received(message), options.worker ?? true)
     this.stats = {
@@ -448,8 +453,9 @@ export class Stage {
     if (client === null) return
     const at = { x: view.x + client.x / view.zoom, y: view.y + client.y / view.zoom }
     this.onPointer?.(at)
-    if (this.pointer === null && this.deferred === null && !this.tools.creating) {
-      this.hoverPoint = at
+    if (this.pointer === null && this.deferred === null) {
+      if (this.tools.creating) this.tools.follow(at)
+      else this.hoverPoint = at
       this.wake()
     }
   }
@@ -476,6 +482,10 @@ export class Stage {
 
   private spaceKey(event: KeyboardEvent, down: boolean): void {
     if (this.deferred !== null) this.flushDeferred()
+    if (event.key === "Shift" || event.key === "Alt" || event.key === "Control" || event.key === "Meta") {
+      this.liveModifiers(event)
+      return
+    }
     if (event.code !== "Space") return
     if (!down) {
       if (this.spaceHeld) {
@@ -491,6 +501,24 @@ export class Stage {
     if (this.spaceHeld) return
     this.spaceHeld = true
     this.host.classList.add("space")
+  }
+
+  private liveModifiers(event: KeyboardEvent): void {
+    const mods = { shift: event.shiftKey, alt: event.altKey, mod: event.metaKey || event.ctrlKey }
+    const pointer = this.pointer
+    if (this.tools.tool === "path") this.tools.modifiers(mods)
+    if (pointer === null || pointer.kind === "pan" || pointer.kind === "pending" || pointer.kind === "crop") {
+      this.wake()
+      return
+    }
+    if (pointer.shift === mods.shift && pointer.alt === mods.alt && pointer.mod === mods.mod) return
+    pointer.shift = mods.shift
+    pointer.alt = mods.alt
+    pointer.mod = mods.mod
+    if (pointer.kind === "tool") {
+      if (this.tools.tool !== "path") this.tools.move(this.worldAt({ clientX: pointer.lastX, clientY: pointer.lastY }), mods.shift, mods.alt, mods.mod)
+    } else if (!pointer.released) pointer.sample = this.sampleAt(pointer)
+    this.wake()
   }
 
   private releaseSpace(): void {
@@ -520,7 +548,10 @@ export class Stage {
   private pointerDown(event: PointerEvent): void {
     this.settle()
     if (this.pointer !== null || this.deferred !== null) return
-    if (event.target === this.textEditor.node || event.target === this.frameLabel.node || this.chip.owns(event.target)) return
+    if (
+      event.target === this.textEditor.node || event.target === this.frameLabel.node || this.chip.owns(event.target) ||
+      this.penBar.owns(event.target)
+    ) return
     const selected = document.getSelection()
     if (selected !== null && selected.rangeCount > 0 && !selected.isCollapsed) selected.removeAllRanges()
     const active = document.activeElement
@@ -558,11 +589,11 @@ export class Stage {
     }
     if (tools.creating) {
       if (engine.access.mode !== "ready") return
-      tools.down(at, event.shiftKey, event.altKey, double, event.metaKey || event.ctrlKey)
-      if (tools.tool !== "path") {
+      tools.touch = this.touchy
+      if (tools.down(at, event.shiftKey, event.altKey, double, event.metaKey || event.ctrlKey)) {
         this.capture(event.pointerId)
         this.pointer = pointerOf(event, "tool", null)
-      }
+      } else if (tools.tool === "path") event.preventDefault()
       return
     }
     if (engine.session.points.active) {
@@ -818,7 +849,7 @@ export class Stage {
 
   private contextMenu(event: MouseEvent): void {
     event.preventDefault()
-    if (this.pointer !== null) return
+    if (this.pointer !== null || this.tools.drafting) return
     const engine = this.engine
     const at = this.worldAt(event)
     const hit = engine.pickAt(at, 4 / engine.camera.zoom)
@@ -1004,8 +1035,9 @@ export class Stage {
   private keyDown(event: KeyboardEvent): void {
     const engine = this.engine
     if (event.target !== this.host) return
-    if (this.tools.key(event.key)) {
+    if (this.tools.key(event.key, event.shiftKey, event.metaKey || event.ctrlKey)) {
       event.preventDefault()
+      if (this.pointer?.kind === "tool" && !this.tools.pressing && this.tools.tool === "path") this.pointer = null
       return
     }
     if (this.cropper.open && this.cropKey(event)) {
@@ -1386,7 +1418,7 @@ export class Stage {
       this.onCamera?.(view)
       this.followCamera(view)
     }
-    const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}`
+    const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}|${engine.session.selection.revision}|${engine.document.revision}|${engine.document.generation}|${engine.access.mode}`
     if (toolKey !== this.toolKey) {
       this.toolKey = toolKey
       this.tools.render()
@@ -1400,6 +1432,7 @@ export class Stage {
     }
     this.cropper.render(view)
     this.chip.render(engine, this.pointHint())
+    this.penBar.render(this.tools)
     this.frameLabel.render(engine.document.canvas, view)
     const elapsed = now() - start
     this.stats.frames++
@@ -1929,6 +1962,7 @@ export class Stage {
     this.cropper.remove()
     this.frameLabel.remove()
     this.chip.remove()
+    this.penBar.remove()
     this.overlay.remove()
     this.canvas.remove()
   }

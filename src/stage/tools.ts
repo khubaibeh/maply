@@ -1,8 +1,23 @@
-import type { Element, Point, Rect, Tool } from "../domain/model.ts"
-import { PathBuilder } from "../domain/path.ts"
-import { addElements } from "../engine/edits.ts"
+import { shapeRect } from "../domain/geometry.ts"
+import type { Element, Id, PathElement, Point, Rect, Tool } from "../domain/model.ts"
+import { pathFromArrays } from "../domain/path.ts"
+import { continueBase, type DraftShape, draftRecords, replaceContour, Topology } from "../domain/pathEdit.ts"
+import { addElements, replacePath } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import { emptySelection, type Guide, snapPoint } from "../engine/session.ts"
+import { emptySelection, type Guide, type SelectionRef, snapPoint } from "../engine/session.ts"
+import {
+  closePx,
+  continueState,
+  type PenInput,
+  type PenMods,
+  PenDraft,
+  type PenSpan,
+  type PenState,
+  type PenTarget,
+  prefixOf,
+  shapeOf,
+  spanOf
+} from "./pen.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 
@@ -10,6 +25,7 @@ type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "order
 
 export interface ToolCallbacks {
   readonly finished: () => void
+  readonly notice: (text: string) => void
   readonly placeImage: (rect: Rect | null, at: Point) => void
   readonly startText: (at: Point, width: number | null) => void
 }
@@ -55,6 +71,69 @@ interface Drag {
   moved: boolean
 }
 
+interface PenEnd {
+  readonly node: number
+  readonly x: number
+  readonly y: number
+}
+
+interface PenRings {
+  readonly element: PathElement
+  readonly selection: SelectionRef
+  readonly ends: ReadonlyArray<PenEnd>
+}
+
+interface PenBase {
+  readonly element: PathElement
+  readonly contour: number
+}
+
+const mouseKnot = 7
+const touchKnot = 12
+
+const shiftShape = (shape: DraftShape, dx: number, dy: number): DraftShape => ({
+  knots: shape.knots.map((knot) => ({ x: knot.x + dx, y: knot.y + dy, mode: knot.mode })),
+  spans: shape.spans.map((span) => ({ tag: span.tag, c: span.c.map((v, i) => v + (i % 2 === 0 ? dx : dy)) })),
+  closed: shape.closed
+})
+
+export const penElement = (shape: DraftShape): Omit<PathElement, "id" | "orderKey" | "name"> => {
+  const records = draftRecords(shape)
+  const world = pathFromArrays(records.tags, records.coords, records.meta)
+  const box = shapeRect({
+    id: "",
+    orderKey: "",
+    name: "",
+    type: "path",
+    locked: false,
+    visible: true,
+    x: 0,
+    y: 0,
+    path: world,
+    closed: shape.closed,
+    fill: "none",
+    stroke: "none",
+    strokeWidth: 0,
+    bindable: true
+  })
+  const x = Math.round(box.x)
+  const y = Math.round(box.y)
+  const local = draftRecords(shiftShape(shape, -x, -y))
+  return {
+    type: "path",
+    locked: false,
+    visible: true,
+    x,
+    y,
+    path: pathFromArrays(local.tags, local.coords, local.meta),
+    closed: shape.closed,
+    fill: shape.closed ? contentStyle.fill : "none",
+    stroke: contentStyle.stroke,
+    strokeWidth: 2,
+    bindable: true
+  }
+}
+
 export interface DraftView {
   readonly rect: Rect
   readonly guides: ReadonlyArray<Guide>
@@ -64,13 +143,25 @@ export interface DraftView {
 export class Tools {
   tool: Tool = "select"
   revision = 0
+  touch = false
+  independent = false
   private drag: Drag | null = null
-  private points: Array<Point> = []
-  private ghost: Point | null = null
+  private pen: PenDraft | null = null
+  private penBase: PenBase | null = null
+  private penGeneration = -1
+  private rings: PenRings | null = null
+  private finishedHere = new Set<Id>()
+  private mods: PenMods = { shift: false, alt: false, mod: false }
+  private pointer: Point | null = null
   private readonly box: SVGRectElement
   private readonly ellipse: SVGEllipseElement
-  private readonly line: SVGPolylineElement
+  private readonly penPath: SVGPathElement
+  private readonly penLit: SVGPathElement
+  private readonly rubber: SVGPathElement
+  private readonly arms: SVGPathElement
+  private readonly guides: SVGPathElement
   private readonly anchors: SVGGElement
+  private readonly ringNodes: SVGGElement
   private readonly engine: EngineCore
   private readonly host: HTMLElement
   private readonly callbacks: ToolCallbacks
@@ -81,15 +172,26 @@ export class Tools {
     this.callbacks = callbacks
     this.box = document.createElementNS(ns, "rect")
     this.ellipse = document.createElementNS(ns, "ellipse")
-    this.line = document.createElementNS(ns, "polyline")
-    this.anchors = document.createElementNS(ns, "g")
-    for (const node of [this.box, this.ellipse, this.line]) {
+    for (const node of [this.box, this.ellipse]) {
       node.setAttribute("class", "draft")
       node.setAttribute("visibility", "hidden")
     }
+    this.penPath = document.createElementNS(ns, "path")
+    this.penPath.setAttribute("class", "pen-path")
+    this.penLit = document.createElementNS(ns, "path")
+    this.penLit.setAttribute("class", "pen-lit")
+    this.rubber = document.createElementNS(ns, "path")
+    this.rubber.setAttribute("class", "pen-rubber")
+    this.arms = document.createElementNS(ns, "path")
+    this.arms.setAttribute("class", "pen-arm")
+    this.guides = document.createElementNS(ns, "path")
+    this.guides.setAttribute("class", "pen-guide")
+    this.anchors = document.createElementNS(ns, "g")
     this.anchors.setAttribute("class", "draft-anchors")
+    this.ringNodes = document.createElementNS(ns, "g")
+    this.ringNodes.setAttribute("class", "pen-rings")
     host.dataset["tool"] = this.tool
-    svg.append(this.box, this.ellipse, this.line, this.anchors)
+    svg.append(this.box, this.ellipse, this.penPath, this.penLit, this.rubber, this.guides, this.arms, this.anchors, this.ringNodes)
   }
 
   get creating(): boolean {
@@ -97,23 +199,220 @@ export class Tools {
   }
 
   get busy(): boolean {
-    return this.drag !== null || this.points.length > 0
+    return this.drag !== null || this.pen !== null
+  }
+
+  get drafting(): boolean {
+    return this.pen !== null
+  }
+
+  get pressing(): boolean {
+    return this.pen?.pressing ?? false
+  }
+
+  get armed(): boolean {
+    return this.liveRings() !== null
+  }
+
+  penState(): {
+    readonly drafting: boolean
+    readonly canFinish: boolean
+    readonly canClose: boolean
+    readonly armed: boolean
+    readonly independent: boolean
+    readonly continued: boolean
+  } {
+    const pen = this.pen
+    return {
+      drafting: pen !== null,
+      canFinish: pen?.canFinish ?? false,
+      canClose: pen !== null && !pen.pressing && pen.canClose,
+      armed: this.armed,
+      independent: this.independent,
+      continued: pen?.continued ?? false
+    }
   }
 
   set(tool: Tool): void {
     if (tool === this.tool) return
-    if (this.tool === "path" && this.points.length > 1) this.finishPath(false, false)
-    this.cancel()
+    if (this.tool === "path") {
+      this.pen?.cancelPress()
+      if (this.pen?.canFinish === true) this.finishPen(false)
+      this.dropPen()
+      this.rings = null
+      this.finishedHere.clear()
+    }
+    this.drag = null
     this.tool = tool
     this.host.dataset["tool"] = tool
+    if (tool === "path") this.arm()
     this.revision++
   }
 
   cancel(): void {
     this.drag = null
-    this.points = []
-    this.ghost = null
+    this.pen?.cancelPress()
     this.revision++
+  }
+
+  continueFrom(id: Id, node: number): boolean {
+    if (this.tool !== "path" || this.pen !== null) return false
+    const element = this.engine.document.byId.get(id)
+    if (element === undefined || element.type !== "path" || element.locked || !element.visible) return false
+    return this.startContinue(element, node)
+  }
+
+  newPath(): void {
+    this.rings = null
+    this.revision++
+  }
+
+  setIndependent(on: boolean): void {
+    this.independent = on
+    if (this.pen !== null) {
+      this.pen.independent = on
+      this.pen.modifiers(this.mods)
+    }
+    this.revision++
+  }
+
+  finishDraft(): boolean {
+    const pen = this.pen
+    if (pen === null) return false
+    pen.cancelPress()
+    if (pen.canFinish) this.finishPen(true)
+    else this.dropPen()
+    return true
+  }
+
+  closeDraft(): boolean {
+    const pen = this.pen
+    if (pen === null || !pen.close()) return false
+    this.finishPen(true)
+    return true
+  }
+
+  follow(at: Point): void {
+    if (this.tool !== "path") return
+    this.move(at, this.mods.shift, this.mods.alt, this.mods.mod)
+  }
+
+  modifiers(mods: PenMods): void {
+    this.mods = mods
+    if (this.pen === null || this.pointer === null) return
+    this.pen.modifiers(mods)
+    this.revision++
+  }
+
+  private arm(): void {
+    const selection = this.engine.session.selection
+    if (selection.size !== 1 || selection.primary === null) return
+    const element = this.engine.document.byId.get(selection.primary)
+    if (element === undefined || element.type !== "path" || element.locked || !element.visible) return
+    const topo = new Topology(element.path)
+    const ends: Array<PenEnd> = []
+    for (const node of topo.allNodes()) {
+      if (!topo.isEnd(node)) continue
+      const p = topo.point(node)
+      ends.push({ node, x: element.x + p.x, y: element.y + p.y })
+    }
+    this.rings = ends.length === 0 ? null : { element, selection, ends }
+  }
+
+  private liveRings(): PenRings | null {
+    const rings = this.rings
+    if (rings === null) return null
+    const engine = this.engine
+    if (
+      this.pen !== null || engine.session.selection !== rings.selection || engine.document.byId.get(rings.element.id) !== rings.element ||
+      engine.access.mode !== "ready" || this.finishedHere.has(rings.element.id)
+    ) {
+      this.rings = null
+      return null
+    }
+    return rings
+  }
+
+  private ringAt(at: Point): PenEnd | null {
+    const rings = this.liveRings()
+    if (rings === null) return null
+    const zoom = this.engine.camera.zoom
+    let best: PenEnd | null = null
+    let distance = Infinity
+    for (const end of rings.ends) {
+      const d = Math.hypot(end.x - at.x, end.y - at.y) * zoom
+      if (d <= closePx && d < distance) {
+        best = end
+        distance = d
+      }
+    }
+    return best
+  }
+
+  private startContinue(element: PathElement, node: number): boolean {
+    const topo = new Topology(element.path)
+    const base = continueBase(topo, node)
+    if (base === null) return false
+    const ox = element.x
+    const oy = element.y
+    const knots = base.knots.map((knot) => ({ x: knot.x + ox, y: knot.y + oy, mode: knot.mode }))
+    const spans: Array<PenSpan> = base.spans.map((span) => ({
+      tag: span.tag,
+      c: span.c.map((v, i) => v + (i % 2 === 0 ? ox : oy))
+    }))
+    const inHandle = base.inHandle === null ? null : { x: base.inHandle.x + ox, y: base.inHandle.y + oy }
+    this.startPen(continueState(knots, spans, inHandle), { element, contour: base.contour })
+    return true
+  }
+
+  private startPen(state: PenState | null, base: PenBase | null): void {
+    this.pen = state === null ? new PenDraft() : new PenDraft(state)
+    this.pen.independent = this.independent
+    this.penBase = base
+    this.penGeneration = this.engine.document.generation
+    this.rings = null
+    this.revision++
+  }
+
+  private dropPen(): void {
+    this.pen = null
+    this.penBase = null
+    this.revision++
+  }
+
+  private validPen(): boolean {
+    if (this.pen === null) return false
+    const engine = this.engine
+    const base = this.penBase
+    if (
+      engine.access.mode !== "ready" || engine.document.generation !== this.penGeneration ||
+      (base !== null && engine.document.byId.get(base.element.id) !== base.element)
+    ) {
+      this.dropPen()
+      return false
+    }
+    return true
+  }
+
+  private penInput(at: Point, mods: PenMods): PenInput {
+    const engine = this.engine
+    return {
+      at,
+      mods,
+      zoom: engine.camera.zoom,
+      radius: this.touch ? touchKnot : mouseKnot,
+      snap: engine.snapping ? (p) => this.snapped(p, false) : null
+    }
+  }
+
+  penTarget(): PenTarget | "continue" | "none" {
+    if (this.tool !== "path") return "none"
+    if (this.pen === null) {
+      const at = this.pointer
+      if (at !== null && !this.mods.mod && this.ringAt(at) !== null) return "continue"
+      return "none"
+    }
+    return this.pen.preview().target
   }
 
   private snapped(at: Point, mod: boolean): { readonly x: number; readonly y: number; readonly snappedX: boolean; readonly snappedY: boolean } {
@@ -122,23 +421,8 @@ export class Tools {
     return snapPoint(engine.indexes.snapTargets(emptySelection), engine.document.canvas, at, engine.camera.zoom)
   }
 
-  down(at: Point, shift: boolean, alt: boolean, double: boolean, mod = false): void {
-    if (this.tool === "path") {
-      const first = this.points[0]
-      const zoom = this.engine.camera.zoom
-      if (first !== undefined && this.points.length > 2 && Math.hypot(at.x - first.x, at.y - first.y) * zoom < 8) {
-        this.finishPath(true)
-        return
-      }
-      if (double && this.points.length > 1) {
-        this.finishPath(false)
-        return
-      }
-      const last = this.points[this.points.length - 1]
-      this.points.push(shift && last !== undefined ? constrain(last, at) : at)
-      this.revision++
-      return
-    }
+  down(at: Point, shift: boolean, alt: boolean, double: boolean, mod = false): boolean {
+    if (this.tool === "path") return this.penDown(at, { shift, alt, mod }, double)
     const start = this.snapped(at, mod)
     this.drag = {
       from: at,
@@ -156,12 +440,38 @@ export class Tools {
       moved: false
     }
     this.revision++
+    return true
+  }
+
+  private penDown(at: Point, mods: PenMods, double: boolean): boolean {
+    this.mods = mods
+    this.pointer = at
+    this.validPen()
+    if (this.pen === null) {
+      const end = mods.mod ? null : this.ringAt(at)
+      const rings = this.rings
+      if (end !== null && rings !== null) {
+        if (!this.startContinue(rings.element, end.node)) return false
+      } else {
+        if (double) return false
+        this.startPen(null, null)
+      }
+    }
+    const pen = this.pen!
+    const outcome = pen.down(this.penInput(at, mods), double)
+    this.revision++
+    if (outcome.kind === "finish") {
+      this.finishPen(true)
+      return false
+    }
+    return outcome.kind !== "ignored"
   }
 
   move(at: Point, shift: boolean, alt: boolean, mod = false): void {
     if (this.tool === "path") {
-      const last = this.points[this.points.length - 1]
-      this.ghost = this.points.length === 0 ? null : shift && last !== undefined ? constrain(last, at) : at
+      this.mods = { shift, alt, mod }
+      this.pointer = at
+      if (this.validPen()) this.pen!.move(this.penInput(at, this.mods))
       this.revision++
       return
     }
@@ -185,12 +495,20 @@ export class Tools {
   }
 
   up(): void {
+    if (this.tool === "path") {
+      const pen = this.pen
+      if (pen === null || !this.validPen()) return
+      const outcome = pen.up()
+      this.revision++
+      if (outcome.kind === "close") this.finishPen(true)
+      return
+    }
     const drag = this.drag
     if (drag === null) return
     this.drag = null
     this.revision++
     const tool = this.tool
-    if (tool === "select" || tool === "hand" || tool === "path") return
+    if (tool === "select" || tool === "hand") return
     const rect = drag.moved ? this.rectOf(drag) : null
     if (tool === "image") {
       this.callbacks.placeImage(rect, { x: drag.x0, y: drag.y0 })
@@ -234,50 +552,62 @@ export class Tools {
     return { rect: shown, guides, sized: tool !== "text" }
   }
 
-  key(key: string): boolean {
-    if (this.tool !== "path" || this.points.length === 0) return false
-    if (key === "Enter") this.finishPath(false)
-    else if (key === "Escape") {
-      if (this.points.length > 1) this.finishPath(false)
-      else this.cancel()
-    } else if (key === "Backspace") {
-      this.points.pop()
+  key(key: string, shift = false, mod = false): boolean {
+    if (this.tool !== "path" || !this.validPen()) return false
+    const pen = this.pen!
+    const lower = key.length === 1 ? key.toLowerCase() : key
+    if (mod && (lower === "z" || lower === "y")) {
+      if (lower === "y" || shift) pen.redo()
+      else pen.undo()
       this.revision++
-    } else return false
-    return true
+      return true
+    }
+    if (mod) return false
+    if (key === "Enter") {
+      this.finishDraft()
+      return true
+    }
+    if (key === "Escape") {
+      if (!pen.cancelPress()) this.dropPen()
+      this.revision++
+      return true
+    }
+    if (key === "Backspace" || key === "Delete") {
+      pen.backspace()
+      this.revision++
+      return true
+    }
+    return false
   }
 
-  private finishPath(closed: boolean, done = true): void {
-    const points = this.points
-    this.points = []
-    this.ghost = null
-    this.revision++
-    if (points.length < 2) return
-    let minX = Infinity
-    let minY = Infinity
-    for (const p of points) {
-      if (p.x < minX) minX = p.x
-      if (p.y < minY) minY = p.y
+  private finishPen(done: boolean): void {
+    const pen = this.pen
+    const base = this.penBase
+    this.dropPen()
+    if (pen === null || !pen.canFinish) return
+    const engine = this.engine
+    const shape = shapeOf(pen.state)
+    if (base === null) {
+      const element = penElement(shape)
+      const outcome = engine.run(addElements([{ ...element, name: uniqueName(engine, "path") }], "Draw path"))
+      if (outcome.kind !== "applied") return
+      const id = engine.session.selection.primary
+      if (id !== null) this.finishedHere.add(id)
+    } else {
+      const element = base.element
+      if (engine.document.byId.get(element.id) !== element) {
+        this.callbacks.notice("The path changed, so the new points were not added")
+        return
+      }
+      const result = replaceContour(new Topology(element.path), base.contour, shiftShape(shape, -element.x, -element.y))
+      if (result.kind === "rejected") {
+        this.callbacks.notice(result.reason)
+        return
+      }
+      if (result.kind === "unchanged") return
+      if (engine.run(replacePath(element, result.path, pen.state.closed ? "Close path" : "Continue path")).kind !== "applied") return
+      this.finishedHere.add(element.id)
     }
-    minX = Math.round(minX)
-    minY = Math.round(minY)
-    const builder = new PathBuilder().moveTo(Math.round(points[0]!.x) - minX, Math.round(points[0]!.y) - minY)
-    for (let i = 1; i < points.length; i++) builder.lineTo(Math.round(points[i]!.x) - minX, Math.round(points[i]!.y) - minY)
-    if (closed) builder.close()
-    this.engine.run(addElements([{
-      type: "path",
-      name: uniqueName(this.engine, "path"),
-      locked: false,
-      visible: true,
-      x: minX,
-      y: minY,
-      path: builder.build(),
-      closed,
-      fill: closed ? contentStyle.fill : "none",
-      stroke: contentStyle.stroke,
-      strokeWidth: 2,
-      bindable: true
-    }], "Add"))
     if (done) this.callbacks.finished()
   }
 
@@ -357,22 +687,108 @@ export class Tools {
         this.ellipse.setAttribute("ry", String(r * view.zoom))
       }
     }
-    const points = this.ghost === null ? this.points : [...this.points, this.ghost]
-    if (points.length > 0) {
-      this.line.setAttribute("visibility", "visible")
-      this.line.setAttribute("points", points.map((p) => `${sx(p.x)},${sy(p.y)}`).join(" "))
-    } else this.line.setAttribute("visibility", "hidden")
-    this.anchors.replaceChildren(...this.points.map((p, i) => {
+    this.renderPen()
+  }
+
+  private renderPen(): void {
+    const view = this.engine.camera
+    const z = view.zoom
+    const sx = (x: number) => fmt((x - view.x) * z)
+    const sy = (y: number) => fmt((y - view.y) * z)
+    const pen = this.tool === "path" && this.validPen() ? this.pen : null
+    const target = this.penTarget()
+    this.host.dataset["pen"] = target === "none" ? "" : target
+    const rings: Array<SVGElement> = []
+    const ring = (x: number, y: number, kind: string) => {
+      const node = document.createElementNS(ns, "circle")
+      node.setAttribute("class", `pen-ring ${kind}`)
+      node.setAttribute("cx", sx(x))
+      node.setAttribute("cy", sy(y))
+      node.setAttribute("r", String(closePx))
+      rings.push(node)
+    }
+    if (pen === null) {
+      for (const node of [this.penPath, this.penLit, this.rubber, this.arms, this.guides]) node.setAttribute("d", "")
+      this.anchors.replaceChildren()
+      const live = this.tool === "path" ? this.liveRings() : null
+      if (live !== null) {
+        const hot = this.pointer === null || this.mods.mod ? null : this.ringAt(this.pointer)
+        for (const end of live.ends) ring(end.x, end.y, hot === end ? "continue hot" : "continue")
+      }
+      this.ringNodes.replaceChildren(...rings)
+      return
+    }
+    const preview = pen.preview()
+    const state = preview.state
+    const knots = state.knots
+    const n = knots.length
+    const segment = (i: number, span: PenSpan, end: Point): string => {
+      const a = knots[i]!
+      const head = `M${sx(a.x)} ${sy(a.y)}`
+      if (span.tag === 2) return `${head}C${sx(span.c[0]!)} ${sy(span.c[1]!)} ${sx(span.c[2]!)} ${sy(span.c[3]!)} ${sx(end.x)} ${sy(end.y)}`
+      if (span.tag === 3) return `${head}Q${sx(span.c[0]!)} ${sy(span.c[1]!)} ${sx(end.x)} ${sy(end.y)}`
+      return `${head}L${sx(end.x)} ${sy(end.y)}`
+    }
+    const count = state.closed ? n : n - 1
+    const parts: Array<string> = []
+    for (let i = 0; i < count; i++) parts.push(segment(i, spanOf(state, i), knots[(i + 1) % n]!))
+    const style = this.penBase?.element
+    this.penPath.setAttribute("d", parts.join(""))
+    this.penPath.setAttribute("stroke", style?.stroke ?? contentStyle.stroke)
+    this.penPath.setAttribute("stroke-width", fmt(Math.max(1, (style?.strokeWidth ?? 2) * z)))
+    this.penLit.setAttribute("d", preview.lit.filter((i) => i < count).map((i) => segment(i, spanOf(state, i), knots[(i + 1) % n]!)).join(""))
+    const ghost = preview.ghost
+    this.rubber.setAttribute("d", ghost !== null && n > 0 ? segment(n - 1, spanOf(state, n - 1, ghost), ghost) : "")
+    const arms: Array<string> = []
+    const knobs: Array<SVGElement> = []
+    const handle = (p: Point, h: Point | null) => {
+      if (h === null || (h.x === p.x && h.y === p.y)) return
+      arms.push(`M${sx(p.x)} ${sy(p.y)}L${sx(h.x)} ${sy(h.y)}`)
+      const knob = document.createElementNS(ns, "circle")
+      knob.setAttribute("class", "pen-knob")
+      knob.setAttribute("cx", sx(h.x))
+      knob.setAttribute("cy", sy(h.y))
+      knob.setAttribute("r", "3.5")
+      knobs.push(knob)
+    }
+    const prefix = prefixOf(state)
+    if (n > 0) {
+      const last = knots[n - 1]!
+      if (n - 1 >= prefix || n - 1 === prefix - 1) {
+        handle(last, last.inH)
+        handle(last, last.outH)
+      }
+      if (n > 1 && n - 2 >= Math.max(0, prefix - 1)) handle(knots[n - 2]!, knots[n - 2]!.outH)
+      if (target === "close" || state.closed) {
+        handle(knots[0]!, knots[0]!.inH)
+        handle(knots[0]!, knots[0]!.outH)
+      }
+    }
+    this.arms.setAttribute("d", arms.join(""))
+    const guides = preview.guides.map((guide) =>
+      guide.axis === "x"
+        ? `M${sx(guide.at)} ${sy(guide.from)}L${sx(guide.at)} ${sy(guide.to)}`
+        : `M${sx(guide.from)} ${sy(guide.at)}L${sx(guide.to)} ${sy(guide.at)}`
+    )
+    this.guides.setAttribute("d", guides.join(""))
+    const squares: Array<SVGElement> = []
+    knots.forEach((knot, i) => {
+      if (prefix > 0 && i > 0 && i < prefix - 1) return
       const node = document.createElementNS(ns, "rect")
       node.setAttribute("class", i === 0 ? "draft-anchor first" : "draft-anchor")
-      node.setAttribute("x", String(Number(sx(p.x)) - 3.5))
-      node.setAttribute("y", String(Number(sy(p.y)) - 3.5))
+      node.setAttribute("x", fmt((knot.x - view.x) * z - 3.5))
+      node.setAttribute("y", fmt((knot.y - view.y) * z - 3.5))
       node.setAttribute("width", "7")
       node.setAttribute("height", "7")
-      return node
-    }))
+      squares.push(node)
+    })
+    this.anchors.replaceChildren(...squares, ...knobs)
+    if (target === "close" && n > 0) ring(knots[0]!.x, knots[0]!.y, "close")
+    this.ringNodes.replaceChildren(...rings)
   }
 }
+
+const fmt = (value: number): string => String(Math.round(value * 100) / 100)
 
 const circleBox = (rect: Rect): Rect => {
   const side = Math.min(rect.width, rect.height)
@@ -382,12 +798,4 @@ const circleBox = (rect: Rect): Rect => {
     width: side,
     height: side
   }
-}
-
-const constrain = (from: Point, to: Point): Point => {
-  const dx = to.x - from.x
-  const dy = to.y - from.y
-  const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
-  const length = Math.hypot(dx, dy)
-  return { x: from.x + Math.cos(angle) * length, y: from.y + Math.sin(angle) * length }
 }
