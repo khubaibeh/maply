@@ -1,4 +1,6 @@
 import type { CanvasFrame, ChangeSet, Element, Id, NameGrid } from "../model.ts";
+import type { BuiltIndex } from "./indexes.ts";
+import type { SessionKeep } from "./session.ts";
 
 export type Direction = "forward" | "backward";
 
@@ -17,6 +19,20 @@ export interface RemotePatch {
   readonly grid?: NameGrid;
 }
 
+export type PrepareSource =
+  | { readonly kind: "load"; readonly project: LoadedProject }
+  | { readonly kind: "patch"; readonly expectedGeneration: number; readonly patch: RemotePatch };
+
+export interface Prepared {
+  readonly source: PrepareSource["kind"];
+  readonly baseRevision: number;
+  readonly kept: SessionKeep | null;
+  readonly done: boolean;
+  step(budgetMs: number): boolean;
+  attach(index: BuiltIndex): void;
+  cancel(): void;
+}
+
 export interface DocumentRead {
   readonly byId: ReadonlyMap<Id, Element>;
   readonly order: ReadonlyArray<Id>;
@@ -29,7 +45,7 @@ export interface DocumentRead {
 }
 
 export interface Document extends DocumentRead {
-  replace(project: LoadedProject): void;
+  swap(prepared: Prepared): void;
   apply(changeSet: ChangeSet, direction: Direction): void;
   changesFrom(patch: RemotePatch): ChangeSet;
 }

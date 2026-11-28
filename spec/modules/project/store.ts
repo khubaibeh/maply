@@ -11,25 +11,27 @@ export interface Head {
   readonly seq: number;
 }
 
-type SlotKey =
-  | { readonly kind: "element"; readonly id: Id; readonly bytes: number; readonly blocks: number }
+export type SlotKey =
+  | { readonly kind: "page"; readonly page: number; readonly version: number; readonly bytes: number }
+  | { readonly kind: "payload"; readonly page: number; readonly version: number; readonly bytes: number; readonly deleted: boolean }
   | { readonly kind: "grid"; readonly block: number; readonly bytes: number }
   | { readonly kind: "meta"; readonly bytes: number };
 
 export type LogSlot =
-  | { readonly seq: number; readonly bytes: number; readonly keys: ReadonlyArray<SlotKey> }
+  | {
+      readonly seq: number;
+      readonly bytes: number;
+      readonly keys: ReadonlyArray<SlotKey>;
+      readonly removed: ReadonlyArray<Id>;
+      readonly maintenance: boolean;
+    }
   | { readonly seq: number; readonly reload: true };
-
-export interface BlockedHeader {
-  readonly id: Id;
-  readonly versions: ReadonlyArray<number>;
-}
 
 interface Staged {
   readonly from: number;
   readonly at: Head;
   readonly patch: RemotePatch;
-  readonly mismatched: ReadonlyArray<Id>;
+  readonly mismatched: ReadonlyArray<SlotKey>;
 }
 
 export interface Current {
@@ -41,6 +43,7 @@ export interface Patch {
   readonly kind: "patch";
   readonly at: Head;
   readonly patch: RemotePatch;
+  readonly work: { readonly members: number; readonly bytes: number };
 }
 
 interface Mismatch {
@@ -70,8 +73,11 @@ export interface Limits {
   readonly slotBytes: 65_536;
   readonly recordBytes: 65_536;
   readonly payloadBytes: 33_554_432;
+  readonly pageElements: 64;
+  readonly pageBytes: 65_536;
+  readonly chunkBytes: 16_384;
   readonly readRecords: 1000;
-  readonly readBytes: 1_048_576;
+  readonly readBytes: 262_144;
   readonly bridgeKeys: 1000;
   readonly bridgeBytes: 262_144;
 }

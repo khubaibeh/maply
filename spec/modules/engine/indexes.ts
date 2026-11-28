@@ -1,19 +1,28 @@
-import type { ChangeSet, ElementType, Id, NameIssue, Point, Rect } from "../model.ts";
-import type { Direction, DocumentRead } from "./document.ts";
+import type { Affine, ChangeSet, ElementType, Id, NameIssue, Point, Rect } from "../model.ts";
+import type { Direction, Prepared } from "./document.ts";
 import type { TopicMask } from "./publisher.ts";
 import type { SelectionRef, View } from "./session.ts";
 
-interface Box {
-  readonly minX: number;
-  readonly minY: number;
-  readonly maxX: number;
-  readonly maxY: number;
-  readonly id: Id;
-  readonly orderKey: string;
+interface FlatTree {
+  readonly revision: number;
+  readonly count: number;
+  readonly nodeSize: 16;
+  readonly boxes: Float64Array;
+  readonly entries: Int32Array;
+  readonly orderKeys: ReadonlyArray<string>;
 }
 
-interface RTree {
-  readonly root: Box;
+interface DeltaTree {
+  readonly size: number;
+  readonly live: number;
+}
+
+interface Group {
+  readonly id: number;
+  readonly matrix: Affine;
+  readonly margin: number;
+  readonly version: number;
+  readonly members: { readonly base: number; readonly delta: ReadonlyArray<number> };
 }
 
 interface MaxHeap {
@@ -27,11 +36,26 @@ export interface SnapIndex {
   readonly selectionRevision: number;
   readonly xs: Float64Array;
   readonly ys: Float64Array;
-  readonly owners: ReadonlyArray<Id>;
+  readonly owners: Int32Array;
+}
+
+export interface BuiltIndex {
+  readonly revision: number;
+  readonly tree: FlatTree;
+  readonly entryOf: Int32Array;
+}
+
+export interface IndexLimits {
+  readonly groups: 16;
+  readonly forest: 4;
+  readonly snapSteps: 64;
+  readonly catchUpMs: 1;
+  readonly rebuildWithinMs: 300;
 }
 
 export interface IndexRead {
-  readonly boxes: ReadonlyMap<Id, Box>;
+  readonly slotOf: ReadonlyMap<Id, number>;
+  readonly idOf: ReadonlyArray<Id>;
   readonly names: ReadonlyMap<string, ReadonlySet<Id>>;
   readonly nameRows: ReadonlyMap<string, ReadonlyArray<number>>;
   readonly ownIssues: ReadonlyMap<Id, ReadonlyArray<NameIssue>>;
@@ -45,8 +69,19 @@ export interface IndexRead {
 }
 
 export interface Indexes extends IndexRead {
-  readonly tree: RTree;
+  readonly limits: IndexLimits;
+  readonly base: FlatTree;
+  readonly groupOf: Int32Array;
+  readonly groups: ReadonlyArray<Group>;
+  readonly forest: ReadonlyArray<DeltaTree>;
+  readonly unfoldedSince: number | null;
+  readonly replayCost: number;
+  readonly drops: number;
+  readonly snap: SnapIndex | null;
   apply(changeSet: ChangeSet, direction: Direction): TopicMask;
-  rebuild(document: DocumentRead): void;
+  swap(prepared: Prepared): void;
   snapTargets(selection: SelectionRef, view: View): SnapIndex | null;
+  install(built: BuiltIndex): "installed" | "over-cap" | "stale";
+  replay(budgetMs: number): boolean;
+  installSnap(snap: SnapIndex): boolean;
 }

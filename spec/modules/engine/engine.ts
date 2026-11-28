@@ -2,7 +2,9 @@ import type { Client } from "../_decorators.ts";
 import type { Id, Point, Rect } from "../model.ts";
 import type { EngineMode } from "./access.ts";
 import type { Command } from "./commands.ts";
-import type { LoadedProject, RemotePatch } from "./document.ts";
+import type { DocumentRead, PrepareSource, Prepared, RemotePatch } from "./document.ts";
+import type { BuiltIndex, SnapIndex } from "./indexes.ts";
+import type { SessionKeep } from "./session.ts";
 import {
   Access,
   Camera,
@@ -15,7 +17,7 @@ import {
   Session,
 } from "./parts.ts";
 import type { CellsRequest, RowsRequest, SliceRequest, Slices, SliceTopic } from "./projections.ts";
-import { type Commit, Topic, type TopicMask } from "./publisher.ts";
+import { type Commit, type SceneChange, Topic, type TopicMask } from "./publisher.ts";
 import type { GestureId, GestureIntent, GestureSample, SelectIntent, View } from "./session.ts";
 import {
   apply,
@@ -239,28 +241,63 @@ class Engine {
 
     return publisher.onFrame(topics, listener);
   }
+
+  static *onScene(listener: (change: SceneChange) => void) {
+    const publisher = yield* Publisher;
+
+    return publisher.onScene(listener);
+  }
+
+  static *installIndex(built: BuiltIndex) {
+    const indexes = yield* Indexes;
+
+    return indexes.install(built);
+  }
+
+  static *indexDue() {
+    const indexes = yield* Indexes;
+
+    return indexes.unfoldedSince !== null;
+  }
+
+  static *replayIndex(budgetMs: number) {
+    const indexes = yield* Indexes;
+
+    return indexes.replay(budgetMs);
+  }
+
+  static *installSnap(snap: SnapIndex) {
+    const indexes = yield* Indexes;
+
+    return indexes.installSnap(snap);
+  }
 }
 
 class EngineController {
-  static *load(project: LoadedProject, keep: "session" | "fresh") {
+  static *prepare(source: PrepareSource, keep: "session" | "fresh") {
+    const document = yield* Document;
+    const session = yield* Session;
+
+    return prepareFrom(source, document, keep === "session" ? session.keep() : null);
+  }
+
+  static *install(prepared: Prepared) {
     const access = yield* Access;
     const document = yield* Document;
     const indexes = yield* Indexes;
     const history = yield* History;
     const session = yield* Session;
-    const camera = yield* Camera;
     const publisher = yield* Publisher;
 
     if (access.mode === "closed") return null;
-    const kept = keep === "session" ? session.keep(camera) : null;
-    document.replace(project);
-    indexes.rebuild(document);
+    if (!prepared.done || access.phase !== "idle" || session.gesture !== null) return reject(Errors.busy);
+    if (prepared.kept !== null && prepared.kept.selection.revision !== session.selection.revision) return reject(Errors.stale);
+    if (prepared.source === "patch" && prepared.baseRevision !== document.revision) return reject(Errors.stale);
+    document.swap(prepared);
+    indexes.swap(prepared);
     history.clear();
     session.reset();
-    if (kept !== null) {
-      session.restore(kept, document);
-      camera.set(kept.view);
-    }
+    if (prepared.kept !== null) session.restore(prepared.kept);
     publisher.reset(document.generation);
     return document.generation;
   }
@@ -274,7 +311,9 @@ class EngineController {
     if (access.mode !== "read-only" && access.mode !== "loading") return reject(Errors.owner);
     if (access.phase !== "idle" || session.gesture !== null) return reject(Errors.busy);
     if (document.generation !== expectedGeneration) return reject(Errors.stale);
-    publisher.mark(yield* apply(document.changesFrom(patch), "forward"));
+    const changeSet = document.changesFrom(patch);
+    publisher.mark(yield* apply(changeSet, "forward"));
+    publisher.remote(document.revision, changeSet);
     return INSTALLED;
   }
 
@@ -310,6 +349,8 @@ class EngineController {
     publisher.close();
   }
 }
+
+declare const prepareFrom: (source: PrepareSource, document: DocumentRead, kept: SessionKeep | null) => Prepared;
 
 export type EngineClient = Omit<Client<typeof Engine>, "slice"> & {
   readonly slice: <T extends SliceTopic>(request: SliceRequest<T>) => Slices[T] | null;

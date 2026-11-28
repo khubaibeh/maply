@@ -1,6 +1,7 @@
 import { Module } from "./modules/_decorators.ts"
 import type { EngineClient } from "./modules/engine/engine.ts"
 import type { ProjectControllerClient } from "./modules/project/project.ts"
+import type { StageClient } from "./modules/stage/stage.ts"
 
 export class App {
   @Module
@@ -14,7 +15,7 @@ export class App {
   }
 
   @Module
-  static Stage(engine: EngineClient) {
+  static Stage(stage: StageClient, engine: EngineClient) {
     return ["Canvas", "Overlay", "Image toolbar", "Updating mark"]
   }
 

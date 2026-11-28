@@ -27,12 +27,19 @@ export interface Commit {
   readonly invalidated: TopicMask;
 }
 
+export type SceneChange =
+  | { readonly kind: "commit"; readonly commit: Commit }
+  | { readonly kind: "remote"; readonly revision: number; readonly changeSet: ChangeSet }
+  | { readonly kind: "load"; readonly generation: number };
+
 export interface Publisher {
   mark(topics: TopicMask): void;
   commit(commit: Commit): void;
+  remote(revision: number, changeSet: ChangeSet): void;
   flush(): void;
   attachDriver(): () => void;
   onCommit(listener: (commit: Commit) => void): () => void;
+  onScene(listener: (change: SceneChange) => void): () => void;
   onFrame(topics: TopicMask, listener: (changed: TopicMask) => void): () => void;
   reset(generation: number): void;
   close(): void;

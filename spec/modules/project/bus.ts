@@ -1,4 +1,6 @@
 import type { Task } from "../_decorators.ts";
+import type { PrepareSource } from "../engine/document.ts";
+import type { BuiltIndex } from "../engine/indexes.ts";
 import type { ProjectId } from "./store.ts";
 
 export type ProjectHint =
@@ -22,7 +24,7 @@ export interface PageLifecycle {
   listen(listener: (event: PageEvent) => void): () => void;
 }
 
-type FlushReason = "handoff" | "hidden" | "freeze" | "pagehide" | "versionchange";
+export type FlushReason = "handoff" | "hidden" | "freeze" | "pagehide" | "versionchange";
 
 export type Flushed = { readonly kind: "saved"; readonly seq: number } | { readonly kind: "failed"; readonly reason: string };
 
@@ -30,4 +32,12 @@ export interface SaveQueue {
   readonly dirty: boolean;
   readonly oldestDirtyAt: number | null;
   flush(reason: FlushReason): Task<Flushed>;
+}
+
+export interface Scheduler {
+  slice(): Task<number>;
+}
+
+export interface IndexWorker {
+  build(source: PrepareSource): Task<BuiltIndex | null>;
 }

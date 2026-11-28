@@ -1,5 +1,6 @@
+import type { PrepareSource } from "../engine/document.ts";
 import type { SyncTrigger } from "./follower.ts";
-import { EngineControl, Follower, Ownership, ProjectBus, ProjectStore } from "./parts.ts";
+import { EngineControl, Follower, IndexWorker, Ownership, ProjectBus, ProjectStore, Scheduler } from "./parts.ts";
 import type { Patch, ProjectId, Removed, Snapshot } from "./store.ts";
 
 export function* follow(trigger: SyncTrigger) {
@@ -29,10 +30,27 @@ export function* installSnapshot(read: Snapshot | Removed, keep: "session" | "fr
     engine.setMode("closed");
     return false;
   }
-  const generation = engine.load(read.project, keep);
-  if (generation === null) return false;
-  follower.reset(read.at.seq, generation);
+  const outcome = yield* prepareAndInstall({ kind: "load", project: read.project }, keep);
+  if (typeof outcome !== "number") return false;
+  follower.reset(read.at.seq, outcome);
   return true;
+}
+
+function* prepareAndInstall(source: PrepareSource, keep: "session" | "fresh") {
+  const engine = yield* EngineControl;
+  const worker = yield* IndexWorker;
+  const scheduler = yield* Scheduler;
+
+  for (;;) {
+    const prepared = engine.prepare(source, keep);
+    const built = yield* worker.build(source);
+    if (built !== null) prepared.attach(built);
+    let done = false;
+    while (!done) done = prepared.step(yield* scheduler.slice());
+    const outcome = engine.install(prepared);
+    if (outcome === null || typeof outcome === "number") return outcome;
+    if (outcome.error.kind !== "stale") return outcome;
+  }
 }
 
 function* catchUp(project: ProjectId) {
@@ -53,7 +71,7 @@ function* catchUp(project: ProjectId) {
     case "removed":
       return yield* installSnapshot(read, "fresh");
     case "gap":
-      if (!follower.bulkAllowed(Number.POSITIVE_INFINITY)) return false;
+      if (!follower.bulkAllowed(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)) return false;
       yield* bus.quiet(300);
       return yield* installSnapshot(yield* store.readSnapshot(project), "session");
     case "patch":
@@ -65,10 +83,13 @@ function* installPatch(read: Patch) {
   const follower = yield* Follower;
   const engine = yield* EngineControl;
 
-  if (!follower.bulkAllowed(read.patch.elements.length + read.patch.removed.length)) return false;
-  const outcome = engine.applyRemote(follower.generation, read.patch);
-  if (outcome.kind === "installed") {
-    follower.advance(read.at.seq, follower.generation);
+  if (!follower.bulkAllowed(read.work.members, read.work.bytes)) return false;
+  const outcome = follower.inline(read.work.members, read.work.bytes)
+    ? engine.applyRemote(follower.generation, read.patch)
+    : yield* prepareAndInstall({ kind: "patch", expectedGeneration: follower.generation, patch: read.patch }, "session");
+  if (outcome === null) return false;
+  if (typeof outcome === "number" || outcome.kind === "installed") {
+    follower.advance(read.at.seq, typeof outcome === "number" ? outcome : follower.generation);
     return true;
   }
   if (outcome.error.kind === "busy") follower.defer();

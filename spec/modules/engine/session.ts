@@ -1,5 +1,5 @@
-import type { ChangeSet, Id, Point, Rect } from "../model.ts";
-import type { Direction, DocumentRead } from "./document.ts";
+import type { Affine, ChangeSet, Id, Point, Rect } from "../model.ts";
+import type { Direction } from "./document.ts";
 import type { SnapIndex } from "./indexes.ts";
 import type { RowFilter } from "./projections.ts";
 import type { TopicMask } from "./publisher.ts";
@@ -9,6 +9,7 @@ export interface SelectionRef {
   readonly size: number;
   readonly ids: ReadonlyArray<Id>;
   readonly membership: ReadonlySet<Id>;
+  readonly slots: Int32Array;
   readonly primary: Id | null;
 }
 
@@ -40,15 +41,6 @@ export interface GestureSample {
   readonly value?: string | number;
 }
 
-interface Affine {
-  readonly a: number;
-  readonly b: number;
-  readonly c: number;
-  readonly d: number;
-  readonly e: number;
-  readonly f: number;
-}
-
 type Preview =
   | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
   | { readonly kind: "style"; readonly field: string; readonly value: string | number }
@@ -77,7 +69,6 @@ export interface GestureState {
 export interface SessionKeep {
   readonly selection: SelectionRef;
   readonly anchor: Id | null;
-  readonly view: View;
 }
 
 export interface Session {
@@ -93,8 +84,8 @@ export interface Session {
   preview(sample: GestureSample): void;
   end(): GestureState | null;
   reset(): void;
-  keep(view: View): SessionKeep;
-  restore(keep: SessionKeep, document: DocumentRead): TopicMask;
+  keep(): SessionKeep;
+  restore(kept: SessionKeep): TopicMask;
 }
 
 export interface View {

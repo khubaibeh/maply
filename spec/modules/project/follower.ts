@@ -18,7 +18,8 @@ export interface Follower {
   readonly deferred: boolean;
   note(seq: number): void;
   begin(): boolean;
-  bulkAllowed(records: number): boolean;
+  bulkAllowed(members: number, bytes: number): boolean;
+  inline(members: number, bytes: number): boolean;
   advance(seq: number, generation: number): void;
   defer(): void;
   end(): boolean;

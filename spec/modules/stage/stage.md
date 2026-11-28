@@ -1,0 +1,140 @@
+# Stage
+
+The stage draws the project and owns the frame. A worker draws the pixels, and the main thread only puts finished pixels on screen. No frame may wait for a full redraw.
+
+## Files
+
+| File | Holds |
+| --- | --- |
+| `stage.ts` | `StageController` and its client type |
+| `parts.ts` | The parts each step reads with `yield*`: input, compositor |
+| `tiles.ts` | Tile keys, tiles, the tile cache and its limits |
+| `raster.ts` | The worker port, jobs, results, mirror deltas |
+| `layers.ts` | Drag layers, drag plans, scrub keys |
+
+## Parts and calls
+
+```mermaid
+flowchart LR
+  subgraph Main["Main thread"]
+    IN[Pointer + keys] --> FR["frame(): move or commit, flush, compose"]
+    FR --> CMP[Compositor]
+    TIL[(Tile cache)] --> CMP
+    LAY[(Drag layers)] --> CMP
+    ENG[Engine] -->|"onScene, O(1)"| MIR[(Mirror queue)]
+    PUMP["pump(): idle slices"] --> MIR
+  end
+  subgraph Worker["Raster worker"]
+    WM[(Mirror)] --> RJ[Tile, layer, key, index and snap jobs]
+  end
+  MIR -->|deltas| WM
+  PUMP -->|jobs| RJ
+  RJ -->|"ImageBitmaps, BuiltIndex, SnapIndex"| RCV["received()"]
+  RCV --> TIL & LAY
+  RCV -->|installIndex, installSnap| ENG
+```
+
+## A release
+
+```mermaid
+sequenceDiagram
+  participant F as frame()
+  participant E as Engine
+  participant L as Drag layers
+  participant W as Worker
+  F->>E: commitGesture(id, last sample)
+  Note over E: change set + group write, no tree build
+  F->>L: hold the moved layers
+  F->>F: draw final positions in the same frame
+  E-->>W: onScene → delta in the next idle slice
+  W->>W: raster dirty tiles at the new revision
+  W-->>F: tiles
+  F->>L: all visible tiles exact → release layers, one swap
+```
+
+## Drag start
+
+```mermaid
+flowchart TD
+  S[selection changes] --> P{plan}
+  P -->|every visible element moves| A[all: reuse base tiles, no build]
+  P -->|one unbroken run| R[run: worker builds lower + selection + upper]
+  P -->|scattered| T[lift: worker builds base without selection + selection layer]
+  D[pointer down] --> Q{layers ready?}
+  Q -->|yes| M[move the layers]
+  Q -->|no| O[outline moves from the first sample]
+  O -->|full set lands| M
+```
+
+## Rules
+
+1. One worker draws tiles on OffscreenCanvas and sends them back as transferred ImageBitmaps. The main thread composes a bounded tile set with plain calls. No frame walks the elements.
+2. Tiles are 512 device px, aligned to the world for each zoom bucket. Each tile pads by real paint extents, text overhang included.
+3. A fit overview fills every gap. The stage never shows a blank area.
+4. Each job carries generation, revision, selection revision, camera, DPR and the asset and font generation. A stale result closes its bitmaps.
+5. At most 2 jobs are in flight. A new job replaces a queued job of the same kind. A running job always finishes.
+6. The mirror starts from a ref snapshot at mount. Elements are immutable, so an array of element refs plus the paint order is a real snapshot.
+7. `onScene` puts the change ref on the queue in O(1). `pump` encodes one delta per idle slice: transform, elements or order, with base revision, target revision and direction.
+8. The worker drops a delta with the wrong base and asks for a resync. A resync copies refs in one task off the frame and keeps the newer deltas. No delta ever transfers a buffer the engine owns.
+9. On release the frame commits with the last sample and draws the final positions. The moved layers stay until every visible tile at the new revision is exact. Then they swap as one set.
+10. All and run drags stay exact on release. A lifted selection stays on top until the swap.
+11. On zoom end the stage shows the scaled tiles. It waits up to 150 ms for the full sharp set, then swaps tile by tile at one revision. Moved or restyled content always swaps as one set.
+12. A selection change posts one layer job. A drag that starts before its layers land moves an outline over the old scene. Content joins when the full set lands. Release commits either way.
+13. All-selected reuses the base tiles only when every visible element moves.
+14. No exact small-selection redraw ships. A later fast path must cap tree visits, candidates, segments and pixels on each sample before it draws. An overrun falls back for the rest of the gesture.
+15. Fill and stroke scrubs may use two keys, X and M. Each frame draws X, then M × C by `multiply`, added by `lighter`.
+16. Keys need an opaque flattened display, source-over, and fixed alpha and coverage. M draws unselected paint with its real alpha and black colour, and images through `brightness(0)`. It draws the selected field white at its real alpha, over opaque black.
+17. One key is enough when every selected element shares one old colour and the base is an exact scene at the same revision.
+18. Stroke width, alpha, transparent output, blend modes and camera moves use a sample in the control plus a bounds mark on the stage.
+19. Keys build when the picker opens. They have no ready deadline. Until they land, the bounds mark shows.
+20. The marquee draws only its rectangle while it moves. Its live search caps node visits and hits. The exact selection comes on release.
+21. Stage surfaces take at most 128 MiB per visible tab. The cap counts old, new, keys, scratch, padding and bitmaps in flight. Past it, the stage drops offscreen tiles, then lowers resolution and reports it.
+22. After 30 s hidden, the stage frees its tiles and the worker drops its mirror. A resync runs on return.
+23. If the worker fails, the main thread rasters in slices of 1 ms or less. This mode has its own deadline, 5–8 s at dense fit (est.).
+24. Main and worker share one line layout. The worker loads fonts with `FontFace` and invalidates tiles when fonts arrive. Each image decodes once per worker, by asset id, with its crop. A missing image draws a placeholder.
+25. Tile and camera origins snap to whole device px.
+
+## Budgets
+
+| Item | Budget |
+| --- | --- |
+| Compose per frame | ≤ 2 ms main |
+| Tile transfer and first draw | ≤ 0.5 ms per tile |
+| Mirror enqueue | O(1) per commit |
+| Delta encode | ≤ 1 ms per idle slice |
+| Release | event to display ≤ 100 ms |
+| Hover | event to draw ≤ 1 refresh, event to display ≤ 2 refreshes |
+| Zoom end | response ≤ 1 refresh |
+| Exact after release or zoom | p95 ≤ 1 s at dense fit, DPR 1–3, target 300 ms, zero dropped frames |
+| Scrub frame | ≤ 1 refresh, ≤ 1 ms main with keys |
+| Stage surfaces | ≤ 128 MiB |
+
+## Owners
+
+| Owner | Holds |
+| --- | --- |
+| Engine spec | Index groups, delta forest, `installIndex`, `installSnap`, `onScene` |
+| Persistence spec | Page buffers the mirror can reuse at load |
+| UI spec | Outline, bounds mark, control sample, "Updating" mark |
+
+## Your decisions
+
+| Question | Recommended |
+| --- | --- |
+| Lift scattered selections on top while they move, and until exact after release | Yes |
+| Outline only while drag layers are not ready | Yes |
+| Scrub with two keys where B3 admits them, else control sample and bounds mark | Yes |
+| Soft pixels after a zoom, sharp within 1 s | Yes |
+| Marquee shows only its rectangle while it moves | Yes |
+| Text below ~3 device px drawn as a bar | After B2 |
+| Worker failure: slow main-thread mode | Yes, with a notice |
+| Over 128 MiB: lower resolution, or a maximum stage size | Lower resolution, reported |
+
+## Tests
+
+| Test | Gate |
+| --- | --- |
+| B1 worker tiles | DPR 1–3, fit, 4x, 16x, 1 vs 2 workers, 256 vs 512 px, GPU vs CPU canvas. Exact p95 ≤ 1 s, zero main dropped frames, compose ≤ 2 ms, ≤ 128 MiB, no stale swap, mirror resync under undo and reorder |
+| B2 raster by type | Rect, circle, path by segment count, text with real fonts, images with crop and alpha. Worst single draw. Greeking speed and look |
+| B3 scrub keys | One and two keys, deep translucent stacks, images with alpha, selected under unselected, stale base refused. Max RGBA error ≤ 3/255, frame ≤ 1 refresh, one history entry |
+| B6 drag and hover | 0, 200 and 500 ms dwell, locks, sparse to dense moves, undo during refinement. Hover injected during commits, timed from the event. Outline ≤ 1 frame, release ≤ 100 ms, zero drops from pointer down |

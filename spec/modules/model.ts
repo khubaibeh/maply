@@ -12,12 +12,32 @@ export interface Rect {
   readonly height: number;
 }
 
-type Segment =
-  | { readonly kind: "M"; readonly to: Point }
-  | { readonly kind: "L"; readonly to: Point }
-  | { readonly kind: "C"; readonly c1: Point; readonly c2: Point; readonly to: Point }
-  | { readonly kind: "Q"; readonly c: Point; readonly to: Point }
-  | { readonly kind: "Z" };
+export interface Affine {
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly d: number;
+  readonly e: number;
+  readonly f: number;
+}
+
+export type SegmentTag = "M" | "L" | "C" | "Q" | "Z";
+
+export interface PathChunk {
+  readonly id: number;
+  readonly version: number;
+  readonly count: number;
+  readonly byteLength: number;
+  tag(index: number): SegmentTag;
+  x(index: number, slot: number): number;
+  y(index: number, slot: number): number;
+}
+
+export interface PathData {
+  readonly chunks: ReadonlyArray<PathChunk>;
+  readonly count: number;
+  readonly byteLength: number;
+}
 
 interface Base {
   readonly id: Id;
@@ -48,7 +68,7 @@ interface CircleElement extends Base, Stroked {
 
 interface PathElement extends Base, Point, Stroked {
   readonly type: "path";
-  readonly segments: ReadonlyArray<Segment>;
+  readonly path: PathData;
   readonly closed: boolean;
   readonly bindable: boolean;
 }
@@ -107,9 +127,17 @@ type GridChange =
   | { readonly kind: "cells"; readonly cells: ReadonlyArray<CellChange> }
   | { readonly kind: "replace"; readonly before: NameGrid; readonly after: NameGrid };
 
+export interface GroupTransform {
+  readonly matrix: Affine;
+  readonly margin: number;
+  readonly members: Int32Array;
+  readonly certified: boolean;
+}
+
 export interface ChangeSet {
   readonly label: string;
   readonly elements: ReadonlyArray<ElementChange>;
+  readonly transform?: GroupTransform;
   readonly canvas?: { readonly before: CanvasFrame; readonly after: CanvasFrame };
   readonly name?: { readonly before: string; readonly after: string };
   readonly grid?: GridChange;

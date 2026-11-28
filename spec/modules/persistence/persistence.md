@@ -1,0 +1,108 @@
+# Persistence
+
+This module saves and loads projects in IndexedDB. It holds the save queue and the read side of the project store. A save must never cost a frame, and a 50k save must finish in about a second.
+
+## Files
+
+| File | Holds |
+| --- | --- |
+| `persistence.ts` | `PersistenceController` and its client type |
+| `parts.ts` | The parts each step reads with `yield*` |
+| `pages.ts` | Element pages, payload pages, the locator, the codec |
+| `saves.ts` | Dirty marks, the save freeze, the writer, compaction |
+| `reads.ts` | Stored meta, page batches, the bridge, the reader |
+
+## Records
+
+| Record | Key | Holds |
+| --- | --- | --- |
+| Head | `project` | Incarnation, epoch, seq |
+| Meta | `project` | Name, canvas, grid header, saved camera |
+| Element page | `[project, incarnation, page]` | Up to 64 elements as one binary buffer, ≤ 64 KiB |
+| Payload page | `[project, incarnation, payloadPage]` | Path chunks and long text, ≤ 64 KiB, with an entry list |
+| Log slot | `[project, incarnation, seq % 256]` | Page keys, payload pages, removed ids, or a reload marker |
+| Grid block | `[project, incarnation, block]` | Grid rows |
+| Blob | `hash` | Image bytes |
+
+## A save
+
+```mermaid
+sequenceDiagram
+  participant E as Engine
+  participant D as Dirty marks
+  participant P as PersistenceController
+  participant S as IndexedDB
+  E->>D: onCommit → mark pages, O(changed)
+  Note over P: 300 ms idle or 2 s max, never during a gesture
+  P->>D: freeze: copy the element refs of each dirty page
+  P->>S: one readwrite transaction, fed in 1 ms slices
+  S-->>P: complete
+  P->>D: ack the frozen generation, carry marks across splits
+  P->>P: post saved hint
+```
+
+## A load
+
+```mermaid
+flowchart TD
+  H[head, meta, camera, grid in one transaction] --> R[pages by key range, ≤ 256 KiB per transaction]
+  R --> V[full decoder: offsets, tags, finite numbers, ids, refs, versions]
+  V -->|corrupt| X[reject the whole snapshot]
+  V --> B{bridge since head}
+  B -->|gap| Q[wait 300 ms quiet, start again]
+  B -->|keys| O[overlay changed pages]
+  O --> P[prepare in slices, worker builds the tree]
+  P --> I[install: one swap]
+```
+
+## Rules
+
+1. An element page holds at most 64 elements and 64 KiB, framing included. It is one binary buffer: format, version, count, offset table, ids, tagged fields, numbers as finite Float64, and strings as length-prefixed UTF-16. A page string table holds repeated colours and fonts. Byte order is little endian.
+2. Page ids stay stable and never repeat. They do not depend on paint order or geometry. A new element goes into the open page. A split logs both pages.
+3. The locator keeps id → page and payload → page in memory. Load builds it, and readers keep their own.
+4. Element pages never hold path data. Payload pages hold sealed path chunks of up to 16 KiB, keyed `(element, chunk, version)`. Text over 1 KiB goes there too.
+5. A header refers to a payload by `(element, chunk, version)`, never by page and offset. So compaction never rewrites headers.
+6. A header-only edit writes 3 records: page, slot, head. A path edit usually writes 4: page, payload page, slot, head.
+7. At save start, one sync step freezes the target. It copies the element refs of each dirty page, plus emptied pages, removed ids, payload versions, meta, grid and the dirty generation. Est. ~0.3 ms per 50k.
+8. Commit and undo add only O(changed) dirty marks. They never encode, copy or clone.
+9. A save writes every referenced chunk that has no stored copy. This covers an undo after compaction.
+10. A save is one readwrite transaction, fed in slices from request callbacks. Each slice checks the time after each page and stops after 1 ms. It checks epoch and incarnation inside the transaction. A crash keeps the old head.
+11. A save acks only the frozen dirty generation. A later edit stays dirty. When a split moves an element, its newer dirty mark moves to the new page.
+12. Compaction runs as its own maintenance save, only in owner quiet with no pending flush. It takes at most 2 payload pages under 50% live and copies their live entries into one new page, if they fit with framing. Then it deletes the old pages.
+13. A maintenance save moves seq and writes a slot that lists the new and deleted payload pages. Its writes stay out of edit write counts.
+14. A load reads head, meta, camera and grid in one transaction. Then it reads pages by key range, at most 256 KiB and 1000 records per transaction.
+15. The decoder checks every field. A corrupt page rejects the whole snapshot. Nothing gets dropped without a notice.
+16. A read ends with a bridge. It overlays every key listed since its start, or returns a gap. A gap waits for 300 ms of owner quiet, then starts again.
+17. A payload page that vanished during a read is a location mismatch, not a delete. The reader stages the bridge pages, rebuilds its locator, and resolves every ref before install.
+18. Version ids never repeat across delete, re-add, undo and takeover.
+19. First paint means coherent content at the saved camera. A head-tagged overview may show early, but it does not count.
+20. A v1 or object-page project upgrades under the project lock, with a marker. The new format goes live only when complete.
+
+## Costs
+
+All values are estimates until B4 and B5 run.
+
+| 50k case | Before | Planned |
+| --- | --- | --- |
+| Full save | 6.8–10 s | 0.4–1 s |
+| Move of 50k (header pages only) | 6.8–10 s | 0.2–0.6 s, 782 pages of ~10 KB |
+| Load read and decode | 1.78 s read | 0.2–0.6 s |
+| First paint | 2.0–2.36 s | 0.45–1.4 s |
+| Reader patch of a 50k move | 3.1 s | ≤ 1 s to installed |
+| Owner save with a reader | +0.9 s or more | ≤ 50 ms over no readers |
+
+## Owners
+
+| Owner | Holds |
+| --- | --- |
+| Project spec | Heads, slots, bridge use, catch-up, takeover, hints |
+| Engine spec | `onCommit`, `prepare`, `install`, `PathData` |
+| Stage spec | Mirror reset from page buffers |
+
+## Tests
+
+| Test | Gate |
+| --- | --- |
+| B4 save and load | 50k full save ≤ 1 s, 50k move ≤ 0.6 s, main ≤ 150 ms in ≤ 2 ms slices, first paint ≤ 1.5 s. Lone surrogates, 32 MiB path, splits, compaction, corrupt pages, crash mid-save. Undo, delete and split after the freeze |
+| B5 readers and owner | 0, 1 and 3 readers, ≥ 30 saves each. Owner p95 within 50 ms of no readers. Queue time and active time apart. Compaction during a reader's read. Prepared install ≤ 2 ms swap |
+| Write counts | Header-only edit 3 records. Path edit 4. Maintenance apart |
