@@ -1,0 +1,318 @@
+import type { ChangeSet, Element, ElementChange, NameGrid } from "../domain/model.ts"
+import { PathData } from "../domain/path.ts"
+import type { SelectionRef } from "./session.ts"
+
+export interface HistoryRecord {
+  readonly label: string
+  readonly changeSet: ChangeSet
+  readonly selectionBefore: SelectionRef
+  readonly selectionAfter: SelectionRef
+  readonly coalesce: string | null
+}
+
+export interface HistoryEntry extends HistoryRecord {
+  readonly beforeBytes: number
+  readonly afterBytes: number
+  readonly structuralBytes: number
+  readonly selectionBytes: number
+}
+
+export interface Measured {
+  readonly beforeBytes: number
+  readonly afterBytes: number
+  readonly structuralBytes: number
+  readonly largestPayload: number
+}
+
+export const historyLimits = { entries: 200, bytes: 67_108_864, payload: 33_554_432 } as const
+
+export const entryCost = 256
+const objectCost = 64
+const changeCost = 48
+const cellCost = 48
+
+export const valueBytes = (value: unknown): number => {
+  if (typeof value === "number") return 8
+  if (typeof value === "boolean") return 8
+  if (typeof value === "string") return 16 + value.length * 2
+  if (value === null || value === undefined) return 8
+  if (value instanceof PathData) return objectCost + value.byteLength + value.chunks.length * objectCost
+  if (typeof value === "object") {
+    let n = objectCost
+    for (const key in value) n += 8 + valueBytes((value as Record<string, unknown>)[key])
+    return n
+  }
+  return 8
+}
+
+export const elementBytes = (element: Element): number => {
+  let n = objectCost
+  for (const key in element) n += 8 + valueBytes((element as unknown as Record<string, unknown>)[key])
+  return n
+}
+
+const payloadOf = (value: unknown): number =>
+  value instanceof PathData ? value.byteLength : typeof value === "string" ? value.length * 2 : 0
+
+const changedBytes = (from: Element, to: Element): number => {
+  let n = 0
+  const a = from as unknown as Record<string, unknown>
+  const b = to as unknown as Record<string, unknown>
+  for (const key in a) if (a[key] !== b[key]) n += 8 + valueBytes(a[key])
+  return n
+}
+
+const gridBytes = (grid: NameGrid): number => {
+  let n = objectCost
+  for (const header of grid.headers) n += valueBytes(header)
+  for (const row of grid.rows) {
+    n += objectCost
+    for (const cell of row) n += valueBytes(cell)
+  }
+  return n
+}
+
+export const selectionBytes = (selection: SelectionRef): number =>
+  objectCost * 2 + selection.ids.length * 40 + selection.slots.byteLength
+
+const movedFieldBytes = 32
+
+export const measure = (changeSet: ChangeSet): Measured => {
+  const transform = changeSet.transform
+  if (transform !== undefined && transform.certified && changeSet.canvas === undefined && changeSet.grid === undefined) {
+    const n = changeSet.elements.length
+    return {
+      beforeBytes: n * movedFieldBytes + (changeSet.name === undefined ? 0 : valueBytes(changeSet.name.before)),
+      afterBytes: n * movedFieldBytes + (changeSet.name === undefined ? 0 : valueBytes(changeSet.name.after)),
+      structuralBytes: objectCost * 3 + valueBytes(changeSet.label) + n * changeCost + transform.members.byteLength,
+      largestPayload: 0
+    }
+  }
+  let before = 0
+  let after = 0
+  let structural = objectCost + valueBytes(changeSet.label)
+  let largest = 0
+  const payloadPass = changeSet.transform === undefined
+  for (const change of changeSet.elements) {
+    structural += changeCost
+    switch (change.kind) {
+      case "add":
+        after += elementBytes(change.after)
+        if (payloadPass) largest = Math.max(largest, payloadOf(maxPayload(change.after)))
+        break
+      case "remove":
+        before += elementBytes(change.before)
+        break
+      case "update": {
+        before += changedBytes(change.before, change.after)
+        after += changedBytes(change.after, change.before)
+        if (payloadPass) {
+          const b = change.after as unknown as Record<string, unknown>
+          const a = change.before as unknown as Record<string, unknown>
+          for (const key in b) if (a[key] !== b[key]) largest = Math.max(largest, payloadOf(b[key]))
+        }
+        break
+      }
+    }
+  }
+  if (changeSet.transform !== undefined) structural += objectCost * 2 + changeSet.transform.members.byteLength
+  if (changeSet.canvas !== undefined) {
+    before += valueBytes(changeSet.canvas.before)
+    after += valueBytes(changeSet.canvas.after)
+  }
+  if (changeSet.name !== undefined) {
+    before += valueBytes(changeSet.name.before)
+    after += valueBytes(changeSet.name.after)
+  }
+  if (changeSet.grid !== undefined) {
+    if (changeSet.grid.kind === "replace") {
+      before += gridBytes(changeSet.grid.before)
+      after += gridBytes(changeSet.grid.after)
+    } else {
+      for (const cell of changeSet.grid.cells) {
+        structural += cellCost
+        before += valueBytes(cell.before)
+        after += valueBytes(cell.after)
+      }
+    }
+  }
+  return { beforeBytes: before, afterBytes: after, structuralBytes: structural, largestPayload: largest }
+}
+
+const maxPayload = (element: Element): unknown =>
+  element.type === "path" ? element.path : element.type === "text" ? element.text : null
+
+export const undoCharge = (entry: HistoryEntry): number =>
+  entry.beforeBytes + entry.structuralBytes + entryCost + entry.selectionBytes
+
+export const redoCharge = (entry: HistoryEntry): number =>
+  entry.afterBytes + entry.structuralBytes + entryCost + entry.selectionBytes
+
+const assetsOf = (changeSet: ChangeSet, visit: (asset: string) => void): void => {
+  for (const change of changeSet.elements) {
+    if (change.kind !== "add" && change.before.type === "image" && change.before.assetId !== null) {
+      visit(change.before.assetId)
+    }
+    if (change.kind !== "remove" && change.after.type === "image" && change.after.assetId !== null) {
+      visit(change.after.assetId)
+    }
+  }
+}
+
+const mergeChanges = (first: ChangeSet, second: ChangeSet): ChangeSet => {
+  const byId = new Map<string, ElementChange | null>()
+  const order: Array<string> = []
+  const idOf = (change: ElementChange) => change.kind === "add" ? change.after.id : change.before.id
+  for (const change of first.elements) {
+    byId.set(idOf(change), change)
+    order.push(idOf(change))
+  }
+  for (const change of second.elements) {
+    const id = idOf(change)
+    const prior = byId.get(id)
+    if (prior === undefined) {
+      byId.set(id, change)
+      order.push(id)
+      continue
+    }
+    if (prior === null) {
+      byId.set(id, change)
+      continue
+    }
+    const before = prior.kind === "add" ? null : prior.before
+    const after = change.kind === "remove" ? null : change.after
+    byId.set(
+      id,
+      before === null
+        ? after === null ? null : { kind: "add", after }
+        : after === null
+        ? { kind: "remove", before }
+        : { kind: "update", before, after }
+    )
+  }
+  const elements: Array<ElementChange> = []
+  for (const id of order) {
+    const change = byId.get(id)
+    if (change !== null && change !== undefined) elements.push(change)
+  }
+  const canvas = first.canvas !== undefined || second.canvas !== undefined
+    ? { before: (first.canvas ?? second.canvas)!.before, after: (second.canvas ?? first.canvas)!.after }
+    : undefined
+  const name = first.name !== undefined || second.name !== undefined
+    ? { before: (first.name ?? second.name)!.before, after: (second.name ?? first.name)!.after }
+    : undefined
+  return {
+    label: first.label,
+    elements,
+    ...(canvas !== undefined ? { canvas } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(second.grid !== undefined || first.grid !== undefined
+      ? {
+        grid: first.grid !== undefined && second.grid !== undefined && first.grid.kind === "cells" &&
+            second.grid.kind === "cells"
+          ? { kind: "cells" as const, cells: [...first.grid.cells, ...second.grid.cells] }
+          : (second.grid ?? first.grid)!
+      }
+      : {})
+  }
+}
+
+export class History {
+  undo: Array<HistoryEntry> = []
+  redo: Array<HistoryEntry> = []
+  retainedBytes = 0
+  readonly limit = historyLimits
+  readonly pins = new Map<string, number>()
+  evicted = 0
+
+  private pin(entry: HistoryEntry, delta: number): void {
+    assetsOf(entry.changeSet, (asset) => {
+      const next = (this.pins.get(asset) ?? 0) + delta
+      if (next <= 0) this.pins.delete(asset)
+      else this.pins.set(asset, next)
+    })
+  }
+
+  clear(): void {
+    this.undo = []
+    this.redo = []
+    this.retainedBytes = 0
+    this.pins.clear()
+  }
+
+  entryOf(record: HistoryRecord, measured: Measured = measure(record.changeSet)): HistoryEntry {
+    const sel = selectionBytes(record.selectionBefore) +
+      (record.selectionAfter === record.selectionBefore ? 0 : selectionBytes(record.selectionAfter))
+    return {
+      ...record,
+      beforeBytes: measured.beforeBytes,
+      afterBytes: measured.afterBytes,
+      structuralBytes: measured.structuralBytes,
+      selectionBytes: sel
+    }
+  }
+
+  record(record: HistoryRecord, measured?: Measured): void {
+    for (const entry of this.redo) {
+      this.retainedBytes -= redoCharge(entry)
+      this.pin(entry, -1)
+    }
+    this.redo = []
+    const top = this.undo[this.undo.length - 1]
+    if (record.coalesce !== null && top !== undefined && top.coalesce === record.coalesce) {
+      this.undo.pop()
+      this.retainedBytes -= undoCharge(top)
+      this.pin(top, -1)
+      const merged: HistoryRecord = {
+        label: top.label,
+        changeSet: mergeChanges(top.changeSet, record.changeSet),
+        selectionBefore: top.selectionBefore,
+        selectionAfter: record.selectionAfter,
+        coalesce: record.coalesce
+      }
+      this.push(this.entryOf(merged))
+    } else this.push(this.entryOf(record, measured))
+    this.evict()
+  }
+
+  private push(entry: HistoryEntry): void {
+    this.undo.push(entry)
+    this.retainedBytes += undoCharge(entry)
+    this.pin(entry, 1)
+  }
+
+  private evict(): void {
+    while (
+      this.undo.length > 1 &&
+      (this.undo.length + this.redo.length > this.limit.entries || this.retainedBytes > this.limit.bytes)
+    ) {
+      const entry = this.undo.shift()!
+      this.retainedBytes -= undoCharge(entry)
+      this.pin(entry, -1)
+      this.evicted++
+    }
+  }
+
+  takeUndo(): HistoryEntry | undefined {
+    const entry = this.undo.pop()
+    if (entry !== undefined) this.retainedBytes -= undoCharge(entry)
+    return entry
+  }
+
+  takeRedo(): HistoryEntry | undefined {
+    const entry = this.redo.pop()
+    if (entry !== undefined) this.retainedBytes -= redoCharge(entry)
+    return entry
+  }
+
+  putUndo(entry: HistoryEntry): void {
+    this.undo.push(entry)
+    this.retainedBytes += undoCharge(entry)
+    this.evict()
+  }
+
+  putRedo(entry: HistoryEntry): void {
+    this.redo.push(entry)
+    this.retainedBytes += redoCharge(entry)
+  }
+}

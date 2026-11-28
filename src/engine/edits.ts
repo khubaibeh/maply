@@ -1,0 +1,234 @@
+import { shapeRect, translateElement } from "../domain/geometry.ts"
+import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid } from "../domain/model.ts"
+import { keyBetween, keysBetween } from "../domain/order.ts"
+import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
+import { copiesOf, lockedIn, newId, topKey } from "./steps.ts"
+
+type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
+
+export type FieldPatch = Partial<{
+  name: string
+  fill: string
+  stroke: string
+  strokeWidth: number
+  locked: boolean
+  visible: boolean
+  text: string
+  fontSize: number
+  x: number
+  y: number
+  width: number
+  height: number
+  r: number
+  closed: boolean
+  assetId: string | null
+}>
+
+const missing = (ids: ReadonlyArray<Id>, context: CommandContext) =>
+  ids.find((id) => !context.document.byId.has(id))
+
+const targetIds = (ids: ReadonlyArray<Id> | "selection", context: CommandContext): ReadonlyArray<Id> =>
+  ids === "selection" ? context.selection.ids : ids
+
+export const addElements = (drafts: ReadonlyArray<Draft>, label = "Add"): Command => (context) => {
+  if (drafts.length === 0) return UNCHANGED
+  const keys = keysBetween(topKey(context), null, drafts.length)
+  const elements = drafts.map((draft, i) => ({ ...draft, id: newId(), orderKey: keys[i]! }) as Element)
+  return planned({
+    changeSet: { label, elements: elements.map((after) => ({ kind: "add", after })) },
+    selectionAfter: { kind: "set", ids: elements.map((element) => element.id) }
+  })
+}
+
+export const removeElements = (ids: ReadonlyArray<Id> | "selection" = "selection"): Command => (context) => {
+  const targets = targetIds(ids, context)
+  if (targets.length === 0) return UNCHANGED
+  const gone = missing(targets, context)
+  if (gone !== undefined) return reject({ kind: "invalid", reason: `missing ${gone}` })
+  const elements: Array<ElementChange> = targets.map((id) => ({ kind: "remove", before: context.document.byId.get(id)! }))
+  return planned({ changeSet: { label: "Delete", elements }, selectionAfter: { kind: "none" } })
+}
+
+export const setFields = (
+  ids: ReadonlyArray<Id> | "selection",
+  patch: FieldPatch,
+  options: { readonly label?: string; readonly coalesce?: string } = {}
+): Command =>
+(context) => {
+  const targets = targetIds(ids, context)
+  const gone = missing(targets, context)
+  if (gone !== undefined) return reject({ kind: "invalid", reason: `missing ${gone}` })
+  const elements: Array<ElementChange> = []
+  const keys = Object.keys(patch) as Array<keyof FieldPatch>
+  for (const id of targets) {
+    const before = context.document.byId.get(id)!
+    const record = before as unknown as Record<string, unknown>
+    let changed = false
+    const next: Record<string, unknown> = { ...record }
+    for (const key of keys) {
+      if (!(key in record)) continue
+      if (record[key] === patch[key]) continue
+      if (key === "x" || key === "y") {
+        if (before.type === "circle") continue
+      }
+      next[key] = patch[key]
+      changed = true
+    }
+    if (changed) elements.push({ kind: "update", before, after: next as unknown as Element })
+  }
+  if (elements.length === 0) return UNCHANGED
+  return planned({
+    changeSet: { label: options.label ?? "Edit", elements },
+    ...(options.coalesce !== undefined ? { coalesce: options.coalesce } : {})
+  })
+}
+
+export const rename = (id: Id, name: string): Command => setFields([id], { name }, { label: "Rename" })
+
+export const moveBy = (dx: number, dy: number, coalesce?: string): Command => (context) => {
+  const selection = context.selection
+  if (selection.size === 0 || (dx === 0 && dy === 0)) return UNCHANGED
+  const locked = lockedIn(selection, context.indexes.locked)
+  if (locked.length > 0) return reject({ kind: "locked", ids: locked })
+  const byId = context.document.byId
+  const elements: Array<ElementChange> = selection.ids.map((id) => {
+    const before = byId.get(id)!
+    return { kind: "update", before, after: translateElement(before, dx, dy) }
+  })
+  return planned({
+    changeSet: {
+      label: "Move",
+      elements,
+      transform: {
+        matrix: { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy },
+        margin: 0,
+        members: selection.slots,
+        certified: true
+      }
+    },
+    ...(coalesce !== undefined ? { coalesce } : {})
+  })
+}
+
+export const duplicate = (dx = 10, dy = 10): Command => (context) => {
+  if (context.selection.size === 0) return UNCHANGED
+  const copies = copiesOf(context, context.selection.ids, (element) => translateElement(element, dx, dy))
+  return planned({
+    changeSet: { label: "Duplicate", elements: copies.map((after) => ({ kind: "add", after })) },
+    selectionAfter: { kind: "set", ids: copies.map((element) => element.id) }
+  })
+}
+
+export const reorder = (where: "front" | "back" | "forward" | "backward"): Command => (context) => {
+  const selection = context.selection
+  if (selection.size === 0) return UNCHANGED
+  const { order, byId, rank } = context.document
+  const ids = selection.ids.slice().sort((a, b) => rank.get(a)! - rank.get(b)!)
+  let lo: string | null
+  let hi: string | null
+  if (where === "front") {
+    lo = byId.get(order[order.length - 1]!)!.orderKey
+    hi = null
+  } else if (where === "back") {
+    lo = null
+    hi = byId.get(order[0]!)!.orderKey
+  } else {
+    const edge = where === "forward" ? rank.get(ids[ids.length - 1]!)! : rank.get(ids[0]!)!
+    let at = where === "forward" ? edge + 1 : edge - 1
+    while (at >= 0 && at < order.length && selection.membership.has(order[at]!)) at += where === "forward" ? 1 : -1
+    if (at < 0 || at >= order.length) return UNCHANGED
+    if (where === "forward") {
+      lo = byId.get(order[at]!)!.orderKey
+      hi = at + 1 < order.length ? byId.get(order[at + 1]!)!.orderKey : null
+    } else {
+      lo = at > 0 ? byId.get(order[at - 1]!)!.orderKey : null
+      hi = byId.get(order[at]!)!.orderKey
+    }
+  }
+  if (lo !== null && hi !== null && lo >= hi) return invalid("order keys collide")
+  const keys = keysBetween(lo, hi, ids.length)
+  const elements: Array<ElementChange> = ids.map((id, i) => {
+    const before = byId.get(id)!
+    return { kind: "update", before, after: { ...before, orderKey: keys[i]! } }
+  })
+  return planned({ changeSet: { label: "Reorder", elements } })
+}
+
+export const moveTo = (id: Id, below: Id | null): Command => (context) => {
+  const { byId, order, rank } = context.document
+  const before = byId.get(id)
+  if (before === undefined) return reject({ kind: "invalid", reason: `missing ${id}` })
+  const at = below === null ? order.length : rank.get(below)
+  if (at === undefined) return reject({ kind: "invalid", reason: `missing ${below}` })
+  const lo = at > 0 ? byId.get(order[at - 1]!)!.orderKey : null
+  const hi = at < order.length ? byId.get(order[at]!)!.orderKey : null
+  if (order[at - 1] === id || order[at] === id) return UNCHANGED
+  const orderKey = keyBetween(lo, hi)
+  return planned({ changeSet: { label: "Reorder", elements: [{ kind: "update", before, after: { ...before, orderKey } }] } })
+}
+
+export type Alignment = "left" | "center" | "right" | "top" | "middle" | "bottom"
+
+export const align = (to: Alignment): Command => (context) => {
+  const selection = context.selection
+  if (selection.size < 2) return UNCHANGED
+  const locked = lockedIn(selection, context.indexes.locked)
+  if (locked.length > 0) return reject({ kind: "locked", ids: locked })
+  const byId = context.document.byId
+  const rects = selection.ids.map((id) => shapeRect(byId.get(id)!))
+  const minX = Math.min(...rects.map((r) => r.x))
+  const minY = Math.min(...rects.map((r) => r.y))
+  const maxX = Math.max(...rects.map((r) => r.x + r.width))
+  const maxY = Math.max(...rects.map((r) => r.y + r.height))
+  const elements: Array<ElementChange> = []
+  selection.ids.forEach((id, i) => {
+    const r = rects[i]!
+    const dx = to === "left" ? minX - r.x : to === "right" ? maxX - r.x - r.width : to === "center"
+      ? (minX + maxX) / 2 - r.x - r.width / 2
+      : 0
+    const dy = to === "top" ? minY - r.y : to === "bottom" ? maxY - r.y - r.height : to === "middle"
+      ? (minY + maxY) / 2 - r.y - r.height / 2
+      : 0
+    if (dx === 0 && dy === 0) return
+    const before = byId.get(id)!
+    elements.push({ kind: "update", before, after: translateElement(before, dx, dy) })
+  })
+  if (elements.length === 0) return UNCHANGED
+  return planned({ changeSet: { label: "Align", elements } })
+}
+
+export const setCanvas = (frame: CanvasFrame): Command => (context) => {
+  const before = context.document.canvas
+  if (
+    before.x === frame.x && before.y === frame.y && before.width === frame.width && before.height === frame.height &&
+    before.color === frame.color
+  ) return UNCHANGED
+  return planned({ changeSet: { label: "Canvas", elements: [], canvas: { before, after: frame } }, coalesce: "canvas" })
+}
+
+export const setProjectName = (name: string): Command => (context) => {
+  if (context.document.name === name) return UNCHANGED
+  return planned({ changeSet: { label: "Rename project", elements: [], name: { before: context.document.name, after: name } } })
+}
+
+export const setCells = (
+  cells: ReadonlyArray<{ readonly row: number; readonly col: number; readonly value: string }>
+): Command =>
+(context) => {
+  const grid = context.document.grid
+  const changes: Array<CellChange> = []
+  for (const cell of cells) {
+    if (cell.row < 0 || cell.col < 0) return invalid("negative cell")
+    const before = grid.rows[cell.row]?.[cell.col] ?? ""
+    if (before !== cell.value) changes.push({ row: cell.row, col: cell.col, before, after: cell.value })
+  }
+  if (changes.length === 0) return UNCHANGED
+  return planned({ changeSet: { label: "Edit cells", elements: [], grid: { kind: "cells", cells: changes } } })
+}
+
+export const replaceGrid = (after: NameGrid): Command => (context) => {
+  if (context.document.grid === after) return UNCHANGED
+  return planned({
+    changeSet: { label: "Import grid", elements: [], grid: { kind: "replace", before: context.document.grid, after } }
+  })
+}

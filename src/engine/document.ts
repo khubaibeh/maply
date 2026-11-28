@@ -1,0 +1,222 @@
+import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, NameGrid } from "../domain/model.ts"
+
+export type Direction = "forward" | "backward"
+
+export interface LoadedProject {
+  readonly name: string
+  readonly canvas: CanvasFrame
+  readonly grid: NameGrid
+  readonly elements: ReadonlyArray<Element>
+}
+
+export interface RemotePatch {
+  readonly elements: ReadonlyArray<Element>
+  readonly removed: ReadonlyArray<Id>
+  readonly name?: string
+  readonly canvas?: CanvasFrame
+  readonly grid?: NameGrid
+}
+
+export type PrepareSource =
+  | { readonly kind: "load"; readonly project: LoadedProject }
+  | { readonly kind: "patch"; readonly expectedGeneration: number; readonly patch: RemotePatch }
+
+export interface DocumentRead {
+  readonly byId: ReadonlyMap<Id, Element>
+  readonly order: ReadonlyArray<Id>
+  readonly rank: ReadonlyMap<Id, number>
+  readonly name: string
+  readonly canvas: CanvasFrame
+  readonly grid: NameGrid
+  readonly generation: number
+  readonly revision: number
+  readonly orderRevision: number
+}
+
+export interface DocumentContent {
+  readonly byId: Map<Id, Element>
+  readonly order: Array<Id>
+  readonly name: string
+  readonly canvas: CanvasFrame
+  readonly grid: NameGrid
+}
+
+export const compareOrder = (a: Element, b: Element): number =>
+  a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+
+export const emptyGrid: NameGrid = { headers: ["name"], rows: [] }
+
+export const defaultCanvas: CanvasFrame = { x: 0, y: 0, width: 1920, height: 1080, color: "#ffffff" }
+
+let nextGeneration = 1
+
+export class Document implements DocumentRead {
+  byId: Map<Id, Element> = new Map()
+  name = "Untitled"
+  canvas: CanvasFrame = defaultCanvas
+  grid: NameGrid = emptyGrid
+  generation = nextGeneration++
+  revision = 0
+  orderRevision = 0
+  private sorted: Array<Id> = []
+  private orderDirty = false
+  private rankMap: Map<Id, number> | null = null
+
+  get order(): ReadonlyArray<Id> {
+    if (this.orderDirty) {
+      const elements = Array.from(this.byId.values())
+      elements.sort(compareOrder)
+      this.sorted = elements.map((element) => element.id)
+      this.orderDirty = false
+    }
+    return this.sorted
+  }
+
+  get rank(): ReadonlyMap<Id, number> {
+    if (this.rankMap === null) {
+      const order = this.order
+      const rank = new Map<Id, number>()
+      for (let i = 0; i < order.length; i++) rank.set(order[i]!, i)
+      this.rankMap = rank
+    }
+    return this.rankMap
+  }
+
+  swap(content: DocumentContent): void {
+    this.byId = content.byId
+    this.sorted = content.order
+    this.orderDirty = false
+    this.rankMap = null
+    this.name = content.name
+    this.canvas = content.canvas
+    this.grid = content.grid
+    this.generation = nextGeneration++
+    this.revision = 0
+    this.orderRevision++
+  }
+
+  private position(element: Element): number {
+    const order = this.sorted
+    let lo = 0
+    let hi = order.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (compareOrder(this.byId.get(order[mid]!)!, element) < 0) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
+  private insertOrder(element: Element): void {
+    if (this.orderDirty) return
+    this.sorted.splice(this.position(element), 0, element.id)
+  }
+
+  private removeOrder(element: Element): void {
+    if (this.orderDirty) return
+    const at = this.position(element)
+    if (this.sorted[at] === element.id) this.sorted.splice(at, 1)
+    else this.orderDirty = true
+  }
+
+  apply(changeSet: ChangeSet, direction: Direction): void {
+    const forward = direction === "forward"
+    const changes = changeSet.elements
+    const orderTouches = this.countOrderTouches(changes)
+    if (orderTouches > 256) this.orderDirty = true
+    for (let i = 0; i < changes.length; i++) {
+      const change = changes[forward ? i : changes.length - 1 - i]!
+      this.applyChange(change, forward)
+    }
+    if (orderTouches > 0) {
+      this.rankMap = null
+      this.orderRevision++
+    }
+    if (changeSet.canvas !== undefined) this.canvas = forward ? changeSet.canvas.after : changeSet.canvas.before
+    if (changeSet.name !== undefined) this.name = forward ? changeSet.name.after : changeSet.name.before
+    if (changeSet.grid !== undefined) this.grid = applyGrid(this.grid, changeSet.grid, forward)
+    this.revision++
+  }
+
+  private countOrderTouches(changes: ReadonlyArray<ElementChange>): number {
+    let n = 0
+    for (const change of changes) {
+      if (change.kind !== "update" || change.before.orderKey !== change.after.orderKey) n++
+    }
+    return n
+  }
+
+  private applyChange(change: ElementChange, forward: boolean): void {
+    switch (change.kind) {
+      case "add":
+        if (forward) this.put(change.after)
+        else this.drop(change.after)
+        return
+      case "remove":
+        if (forward) this.drop(change.before)
+        else this.put(change.before)
+        return
+      case "update": {
+        const from = forward ? change.before : change.after
+        const to = forward ? change.after : change.before
+        if (from.orderKey !== to.orderKey) {
+          this.removeOrder(from)
+          this.byId.set(to.id, to)
+          this.insertOrder(to)
+        } else this.byId.set(to.id, to)
+        return
+      }
+    }
+  }
+
+  private put(element: Element): void {
+    this.byId.set(element.id, element)
+    this.insertOrder(element)
+  }
+
+  private drop(element: Element): void {
+    const current = this.byId.get(element.id)
+    if (current === undefined) return
+    this.removeOrder(current)
+    this.byId.delete(element.id)
+  }
+
+  changesFrom(patch: RemotePatch): ChangeSet {
+    const elements: Array<ElementChange> = []
+    for (const after of patch.elements) {
+      const before = this.byId.get(after.id)
+      if (before === undefined) elements.push({ kind: "add", after })
+      else if (before !== after) elements.push({ kind: "update", before, after })
+    }
+    for (const id of patch.removed) {
+      const before = this.byId.get(id)
+      if (before !== undefined) elements.push({ kind: "remove", before })
+    }
+    return {
+      label: "Remote",
+      elements,
+      ...(patch.name !== undefined && patch.name !== this.name
+        ? { name: { before: this.name, after: patch.name } }
+        : {}),
+      ...(patch.canvas !== undefined ? { canvas: { before: this.canvas, after: patch.canvas } } : {}),
+      ...(patch.grid !== undefined ? { grid: { kind: "replace", before: this.grid, after: patch.grid } } : {})
+    }
+  }
+}
+
+export const applyGrid = (
+  grid: NameGrid,
+  change: NonNullable<ChangeSet["grid"]>,
+  forward: boolean
+): NameGrid => {
+  if (change.kind === "replace") return forward ? change.after : change.before
+  const rows = grid.rows.slice()
+  for (const cell of change.cells) {
+    const row = (rows[cell.row] ?? []).slice()
+    while (row.length <= cell.col) row.push("")
+    row[cell.col] = forward ? cell.after : cell.before
+    while (rows.length <= cell.row) rows.push([])
+    rows[cell.row] = row
+  }
+  return { headers: grid.headers, rows }
+}

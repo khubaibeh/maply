@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest"
+import type { ChangeSet, Element } from "../domain/model.ts"
+import { PathData, setPoint } from "../domain/path.ts"
+import { addElements, moveBy, removeElements, rename, setFields } from "./edits.ts"
+import type { EngineCore } from "./engine.ts"
+import { entryCost, type HistoryEntry, historyLimits } from "./history.ts"
+import type { SelectionRef } from "./session.ts"
+import { loadedEngine, makeElements, random } from "./testing.ts"
+
+const fieldBytes = (value: unknown): number => {
+  if (typeof value === "number" || typeof value === "boolean" || value === null) return 8
+  if (typeof value === "string") return 16 + value.length * 2
+  if (value instanceof PathData) return 64 + value.byteLength + value.chunks.length * 64
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).reduce((n: number, v) => n + 8 + fieldBytes(v), 64)
+  }
+  return 8
+}
+
+const wholeBytes = (element: Element): number =>
+  Object.values(element).reduce((n: number, v) => n + 8 + fieldBytes(v), 64)
+
+const sideBytes = (changeSet: ChangeSet, side: "before" | "after"): number => {
+  if (changeSet.transform?.certified === true && changeSet.canvas === undefined && changeSet.grid === undefined) {
+    return changeSet.elements.length * 32 + (changeSet.name === undefined ? 0 : fieldBytes(changeSet.name[side]))
+  }
+  let n = 0
+  for (const change of changeSet.elements) {
+    if (change.kind === "add") n += side === "after" ? wholeBytes(change.after) : 0
+    else if (change.kind === "remove") n += side === "before" ? wholeBytes(change.before) : 0
+    else {
+      const mine = change[side] as unknown as Record<string, unknown>
+      const other = change[side === "before" ? "after" : "before"] as unknown as Record<string, unknown>
+      for (const key of Object.keys(mine)) if (mine[key] !== other[key]) n += 8 + fieldBytes(mine[key])
+    }
+  }
+  if (changeSet.canvas !== undefined) n += fieldBytes(changeSet.canvas[side])
+  if (changeSet.name !== undefined) n += fieldBytes(changeSet.name[side])
+  return n
+}
+
+const structure = (changeSet: ChangeSet): number => {
+  const t = changeSet.transform
+  if (t?.certified === true && changeSet.canvas === undefined && changeSet.grid === undefined) {
+    return 64 * 3 + fieldBytes(changeSet.label) + changeSet.elements.length * 48 + t.members.byteLength
+  }
+  return 64 + fieldBytes(changeSet.label) + changeSet.elements.length * 48 +
+    (t === undefined ? 0 : 128 + t.members.byteLength)
+}
+
+const selection = (ref: SelectionRef): number => 128 + ref.ids.length * 40 + ref.slots.byteLength
+
+const brute = (entry: HistoryEntry, side: "undo" | "redo"): number =>
+  sideBytes(entry.changeSet, side === "undo" ? "before" : "after") + structure(entry.changeSet) + entryCost +
+  selection(entry.selectionBefore) +
+  (entry.selectionAfter === entry.selectionBefore ? 0 : selection(entry.selectionAfter))
+
+const bruteTotal = (engine: EngineCore): number =>
+  engine.history.undo.reduce((n, entry) => n + brute(entry, "undo"), 0) +
+  engine.history.redo.reduce((n, entry) => n + brute(entry, "redo"), 0)
+
+describe("history bytes", () => {
+  it("match a brute-force count over random undo, redo and eviction", () => {
+    const engine = loadedEngine(makeElements(400, 21))
+    const rand = random(4)
+    const ids = () => engine.document.order
+    const someIds = (n: number) => Array.from({ length: n }, () => ids()[Math.floor(rand() * ids().length)]!)
+    for (let step = 0; step < 1500; step++) {
+      const roll = rand()
+      if (roll < 0.25) {
+        engine.select({ kind: "set", ids: someIds(1 + Math.floor(rand() * 30)) })
+        engine.run(moveBy(rand() * 10, rand() * 10))
+      } else if (roll < 0.4) {
+        engine.select({ kind: "set", ids: someIds(1 + Math.floor(rand() * 5)) })
+        engine.run(setFields("selection", { fill: `#${Math.floor(rand() * 999)}` }, rand() < 0.5 ? { coalesce: "fill" } : {}))
+      } else if (roll < 0.5) {
+        engine.run(rename(someIds(1)[0]!, `n${Math.floor(rand() * 50)}`))
+      } else if (roll < 0.55) {
+        engine.run(addElements([{
+          type: "text",
+          name: "t",
+          locked: false,
+          visible: true,
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          text: "x".repeat(Math.floor(rand() * 200)),
+          fontSize: 12,
+          fill: "#000000",
+          bindable: false
+        }]))
+      } else if (roll < 0.6) {
+        engine.select({ kind: "set", ids: someIds(1 + Math.floor(rand() * 4)) })
+        engine.run(removeElements())
+      } else if (roll < 0.65) {
+        const path = Array.from(engine.document.byId.values()).find((element) => element.type === "path")
+        if (path !== undefined && path.type === "path") {
+          engine.run(() => ({
+            kind: "planned",
+            plan: {
+              changeSet: {
+                label: "Point",
+                elements: [{ kind: "update", before: path, after: { ...path, path: setPoint(path.path, 0, 0, rand(), rand()) } }]
+              }
+            }
+          }))
+        }
+      } else if (roll < 0.82) engine.undo()
+      else engine.redo()
+      expect(engine.history.retainedBytes).toBe(bruteTotal(engine))
+      expect(engine.history.undo.length + engine.history.redo.length).toBeLessThanOrEqual(historyLimits.entries)
+    }
+    expect(engine.history.evicted).toBeGreaterThan(0)
+  })
+
+  it("rejects a payload over 32 MB before any write", () => {
+    const engine = loadedEngine(makeElements(10, 2))
+    const revision = engine.document.revision
+    const outcome = engine.run(addElements([{
+      type: "text",
+      name: "big",
+      locked: false,
+      visible: true,
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      text: "x".repeat(17_000_000),
+      fontSize: 12,
+      fill: "#000000",
+      bindable: false
+    }]))
+    expect(outcome.kind).toBe("rejected")
+    expect(engine.document.revision).toBe(revision)
+    expect(engine.history.undo.length).toBe(0)
+  })
+
+  it("evicts by bytes over 64 MiB", () => {
+    const engine = loadedEngine(makeElements(10, 2))
+    engine.run(addElements([{
+      type: "text",
+      name: "big",
+      locked: false,
+      visible: true,
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      text: "",
+      fontSize: 12,
+      fill: "#000000",
+      bindable: false
+    }]))
+    const id = engine.session.selection.ids[0]!
+    for (let i = 0; i < 6; i++) engine.run(setFields([id], { text: String(i).repeat(8_000_000) }))
+    expect(engine.history.retainedBytes).toBeLessThanOrEqual(historyLimits.bytes)
+    expect(engine.history.evicted).toBeGreaterThan(0)
+    expect(engine.history.retainedBytes).toBe(bruteTotal(engine))
+  })
+})

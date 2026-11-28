@@ -1,0 +1,391 @@
+import { mapBox, shapeRect } from "../domain/geometry.ts"
+import type { CanvasFrame, ElementType, Id, NameIssue, Rect } from "../domain/model.ts"
+import type { Access, EngineMode } from "./access.ts"
+import type { Document } from "./document.ts"
+import type { Indexes } from "./indexes.ts"
+import type { Camera, Guide, Session, View } from "./session.ts"
+import { Topic, type TopicMask, type TopicName } from "./topics.ts"
+
+export interface Versioned {
+  readonly generation: number
+  readonly revision: number
+}
+
+export type Mixed<Value> = { readonly kind: "same"; readonly value: Value } | { readonly kind: "mixed" }
+
+export type SliceTopic = Exclude<TopicName, "rows">
+
+export interface Slices {
+  readonly doc: Versioned & {
+    readonly name: string
+    readonly canvas: CanvasFrame
+    readonly total: number
+    readonly types: Readonly<Record<ElementType, number>>
+    readonly issueCount: number
+    readonly minSize: { readonly width: number; readonly height: number }
+  }
+  readonly selection: Versioned & {
+    readonly size: number
+    readonly primary: Id | null
+    readonly box: Rect | null
+    readonly locked: boolean
+    readonly selectionRevision: number
+  }
+  readonly summary: Versioned & {
+    readonly ready: boolean
+    readonly fields: Readonly<Record<string, Mixed<string | number | boolean>>>
+  }
+  readonly camera: Versioned & View
+  readonly hover: Versioned & { readonly id: Id | null }
+  readonly gesture: Versioned & {
+    readonly active: boolean
+    readonly kind: string | null
+    readonly box: Rect | null
+    readonly guides: ReadonlyArray<Guide>
+  }
+  readonly grid: Versioned & {
+    readonly headers: ReadonlyArray<string>
+    readonly rowCount: number
+  }
+  readonly resources: Versioned & {
+    readonly fontsReady: boolean
+    readonly pendingImages: number
+  }
+  readonly access: Versioned & { readonly mode: EngineMode }
+}
+
+export interface SliceRequest<T extends SliceTopic> {
+  readonly generation: number
+  readonly topic: T
+}
+
+export interface RowFilter {
+  readonly search: string
+  readonly types: ReadonlyArray<ElementType>
+  readonly issuesOnly: boolean
+}
+
+export const noFilter: RowFilter = { search: "", types: [], issuesOnly: false }
+
+export interface RowsRequest {
+  readonly generation: number
+  readonly filter: RowFilter
+  readonly start: number
+  readonly count: number
+}
+
+export interface Row {
+  readonly id: Id
+  readonly name: string
+  readonly type: ElementType
+  readonly issues: ReadonlyArray<NameIssue>
+  readonly visible: boolean
+  readonly locked: boolean
+  readonly selected: boolean
+}
+
+export interface RowWindow extends Versioned {
+  readonly total: number
+  readonly start: number
+  readonly rows: ReadonlyArray<Row>
+}
+
+export interface CellsRequest {
+  readonly generation: number
+  readonly rowStart: number
+  readonly rowCount: number
+  readonly colStart: number
+  readonly colCount: number
+}
+
+export interface CellWindow extends Versioned {
+  readonly rowStart: number
+  readonly colStart: number
+  readonly cells: ReadonlyArray<ReadonlyArray<string>>
+}
+
+export interface RowOrder {
+  order(filter: RowFilter): ReadonlyArray<Id>
+}
+
+export interface Resources {
+  fontsReady: boolean
+  pendingImages: number
+}
+
+const summaryFields = [
+  "name",
+  "fill",
+  "stroke",
+  "strokeWidth",
+  "x",
+  "y",
+  "width",
+  "height",
+  "locked",
+  "visible",
+  "fontSize",
+  "text"
+] as const
+
+const topicBits: Record<SliceTopic, TopicMask> = {
+  doc: Topic.doc,
+  selection: Topic.selection,
+  summary: Topic.summary,
+  camera: Topic.camera,
+  hover: Topic.hover,
+  gesture: Topic.gesture,
+  grid: Topic.grid,
+  resources: Topic.resources,
+  access: Topic.access
+}
+
+const sliceTopics: ReadonlyArray<SliceTopic> = [
+  "doc",
+  "selection",
+  "summary",
+  "camera",
+  "hover",
+  "gesture",
+  "grid",
+  "resources",
+  "access"
+]
+
+const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i])) as Record<SliceTopic, number>
+
+const filterKey = (filter: RowFilter): string =>
+  `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}|${filter.search.toLowerCase()}`
+
+interface CachedOrder {
+  readonly key: string
+  readonly ids: ReadonlyArray<Id>
+}
+
+export class Projections implements RowOrder {
+  readonly limits = { rows: 500, cells: 20_000 }
+  private cache: Array<unknown> = new Array(sliceTopics.length).fill(undefined)
+  private orders: Array<CachedOrder> = []
+  private box = new Float64Array(4)
+
+  private readonly document: Document
+  private readonly indexes: Indexes
+  private readonly session: Session
+  private readonly camera: Camera
+  private readonly access: Access
+  private readonly resources: Resources
+
+  constructor(document: Document, indexes: Indexes, session: Session, camera: Camera, access: Access, resources: Resources) {
+    this.document = document
+    this.indexes = indexes
+    this.session = session
+    this.camera = camera
+    this.access = access
+    this.resources = resources
+  }
+
+  invalidate(topics: TopicMask): void {
+    const cache = this.cache
+    for (let i = 0; i < sliceTopics.length; i++) {
+      if ((topicBits[sliceTopics[i]!] & topics) !== 0) cache[i] = undefined
+    }
+  }
+
+  private versioned(): Versioned {
+    return { generation: this.document.generation, revision: this.document.revision }
+  }
+
+  get<T extends SliceTopic>(topic: T): Slices[T] {
+    const at = sliceIndex[topic]
+    const hit = this.cache[at]
+    if (hit !== undefined) return hit as Slices[T]
+    const slice = this.compute(topic)
+    this.cache[at] = slice
+    return slice
+  }
+
+  private compute<T extends SliceTopic>(topic: T): Slices[T] {
+    const base = this.versioned()
+    switch (topic) {
+      case "doc": {
+        const doc: Slices["doc"] = {
+          ...base,
+          name: this.document.name,
+          canvas: this.document.canvas,
+          total: this.document.byId.size,
+          types: { ...this.indexes.types },
+          issueCount: this.indexes.issueCount,
+          minSize: { width: this.indexes.minWidth(), height: this.indexes.minHeight() }
+        }
+        return doc as Slices[T]
+      }
+      case "selection":
+        return this.selectionSlice(base) as Slices[T]
+      case "summary":
+        return this.summarySlice(base) as Slices[T]
+      case "camera":
+        return { ...base, x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom } as Slices[T]
+      case "hover":
+        return { ...base, id: this.session.hovered } as Slices[T]
+      case "gesture":
+        return this.gestureSlice(base) as Slices[T]
+      case "grid":
+        return {
+          ...base,
+          headers: this.document.grid.headers,
+          rowCount: this.document.grid.rows.length
+        } as Slices[T]
+      case "resources":
+        return { ...base, ...this.resources } as Slices[T]
+      case "access":
+        return { ...base, mode: this.access.mode } as Slices[T]
+    }
+    throw new Error(`unknown topic ${topic}`)
+  }
+
+  private selectionSlice(base: Versioned): Slices["selection"] {
+    const selection = this.session.selection
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    let locked = false
+    const byId = this.document.byId
+    for (const id of selection.ids) {
+      const element = byId.get(id)
+      if (element === undefined) continue
+      if (element.locked) locked = true
+      const r = shapeRect(element)
+      if (r.x < minX) minX = r.x
+      if (r.y < minY) minY = r.y
+      if (r.x + r.width > maxX) maxX = r.x + r.width
+      if (r.y + r.height > maxY) maxY = r.y + r.height
+    }
+    return {
+      ...base,
+      size: selection.size,
+      primary: selection.primary,
+      box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+      locked,
+      selectionRevision: selection.revision
+    }
+  }
+
+  private summarySlice(base: Versioned): Slices["summary"] {
+    const fields: Record<string, Mixed<string | number | boolean>> = {}
+    const byId = this.document.byId
+    for (const id of this.session.selection.ids) {
+      const element = byId.get(id) as unknown as Record<string, unknown> | undefined
+      if (element === undefined) continue
+      for (const field of summaryFields) {
+        const value = element[field]
+        if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue
+        const prior = fields[field]
+        if (prior === undefined) fields[field] = { kind: "same", value }
+        else if (prior.kind === "same" && prior.value !== value) fields[field] = { kind: "mixed" }
+      }
+    }
+    return { ...base, ready: true, fields }
+  }
+
+  private gestureSlice(base: Versioned): Slices["gesture"] {
+    const gesture = this.session.gesture
+    if (gesture === null) return { ...base, active: false, kind: null, box: null, guides: [] }
+    const preview = gesture.preview
+    let box: Rect | null = null
+    if (preview.kind === "marquee") box = preview.rect
+    else if (preview.kind === "transform" && gesture.baseBounds !== null) {
+      const b = gesture.baseBounds
+      const out = this.box
+      out[0] = b.x
+      out[1] = b.y
+      out[2] = b.x + b.width
+      out[3] = b.y + b.height
+      mapBox(preview.matrix, out, out)
+      box = { x: out[0]!, y: out[1]!, width: out[2]! - out[0]!, height: out[3]! - out[1]! }
+    } else box = gesture.baseBounds
+    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides }
+  }
+
+  view(): Slices {
+    return {
+      doc: this.get("doc"),
+      selection: this.get("selection"),
+      summary: this.get("summary"),
+      camera: this.get("camera"),
+      hover: this.get("hover"),
+      gesture: this.get("gesture"),
+      grid: this.get("grid"),
+      resources: this.get("resources"),
+      access: this.get("access")
+    }
+  }
+
+  order(filter: RowFilter): ReadonlyArray<Id> {
+    const key = `${this.document.generation}|${this.indexes.rowsRevision}|${filterKey(filter)}`
+    for (const cached of this.orders) if (cached.key === key) return cached.ids
+    const order = this.document.order
+    const byId = this.document.byId
+    const search = filter.search.toLowerCase()
+    const types = filter.types.length === 0 ? null : new Set(filter.types)
+    const issues = this.indexes.core.withIssues
+    const ids: Array<Id> = []
+    for (let i = order.length - 1; i >= 0; i--) {
+      const id = order[i]!
+      const element = byId.get(id)!
+      if (types !== null && !types.has(element.type)) continue
+      if (filter.issuesOnly && !issues.has(id)) continue
+      if (search !== "" && !element.name.toLowerCase().includes(search)) continue
+      ids.push(id)
+    }
+    this.orders.unshift({ key, ids })
+    if (this.orders.length > 4) this.orders.length = 4
+    return ids
+  }
+
+  rows(request: RowsRequest): RowWindow {
+    const ids = this.order(request.filter)
+    const start = Math.max(0, Math.min(request.start, ids.length))
+    const end = Math.min(ids.length, start + Math.min(request.count, this.limits.rows))
+    const byId = this.document.byId
+    const membership = this.session.selection.membership
+    const rows: Array<Row> = []
+    for (let i = start; i < end; i++) {
+      const id = ids[i]!
+      const element = byId.get(id)!
+      rows.push({
+        id,
+        name: element.name,
+        type: element.type,
+        issues: this.indexes.issuesOf(id),
+        visible: element.visible,
+        locked: element.locked,
+        selected: membership.has(id)
+      })
+    }
+    return { ...this.versioned(), total: ids.length, start, rows }
+  }
+
+  cells(request: CellsRequest): CellWindow {
+    const grid = this.document.grid
+    const rowStart = Math.max(0, Math.min(request.rowStart, grid.rows.length))
+    const columns = Math.max(0, Math.min(request.colCount, this.limits.cells))
+    const rowLimit = columns === 0 ? 0 : Math.floor(this.limits.cells / columns)
+    const rowEnd = Math.min(grid.rows.length, rowStart + Math.min(request.rowCount, rowLimit))
+    const cells: Array<ReadonlyArray<string>> = []
+    for (let r = rowStart; r < rowEnd; r++) {
+      const row = grid.rows[r]!
+      const out: Array<string> = []
+      for (let c = request.colStart; c < request.colStart + columns; c++) out.push(row[c] ?? "")
+      cells.push(out)
+    }
+    return { ...this.versioned(), rowStart, colStart: request.colStart, cells }
+  }
+}
+
+export interface SceneRead {
+  readonly document: Document
+  readonly indexes: Indexes
+  readonly session: Pick<Session, "selection" | "hovered" | "cropTarget" | "gesture">
+  readonly camera: View
+}

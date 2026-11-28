@@ -1,0 +1,428 @@
+import { normalizeRect, scaling, translation } from "../domain/geometry.ts"
+import type { Affine, ChangeSet, Id, Point, Rect } from "../domain/model.ts"
+import type { Direction, DocumentRead } from "./document.ts"
+import type { SnapIndex } from "./indexes.ts"
+import type { RowFilter } from "./projections.ts"
+import { Topic, type TopicMask } from "./topics.ts"
+
+export interface SelectionRef {
+  readonly revision: number
+  readonly size: number
+  readonly ids: ReadonlyArray<Id>
+  readonly membership: ReadonlySet<Id>
+  readonly slots: Int32Array
+  readonly primary: Id | null
+}
+
+export type SelectIntent =
+  | { readonly kind: "set" | "add"; readonly ids: ReadonlyArray<Id> }
+  | { readonly kind: "toggle"; readonly id: Id }
+  | { readonly kind: "range"; readonly to: Id; readonly filter: RowFilter }
+  | { readonly kind: "rect"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
+  | { readonly kind: "same"; readonly by: "type" | "fill" }
+  | { readonly kind: "all" | "none" }
+
+export type Handle = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw"
+
+export type GestureId = number
+
+export type GestureIntent =
+  | { readonly kind: "move" | "marquee"; readonly at: Point }
+  | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
+  | { readonly kind: "vertex"; readonly at: Point; readonly id: Id; readonly index: number; readonly point?: number }
+  | { readonly kind: "crop"; readonly at: Point; readonly id: Id }
+  | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
+
+export interface GestureSample {
+  readonly x: number
+  readonly y: number
+  readonly shift: boolean
+  readonly alt: boolean
+  readonly mod: boolean
+  readonly value?: string | number
+}
+
+export type Preview =
+  | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
+  | { readonly kind: "style"; readonly field: string; readonly value: string | number | null }
+  | { readonly kind: "vertex"; readonly id: Id; readonly index: number; readonly point: number; readonly to: Point }
+  | { readonly kind: "crop"; readonly id: Id; readonly crop: Rect }
+  | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
+
+export interface Guide {
+  readonly axis: "x" | "y"
+  readonly at: number
+  readonly from: number
+  readonly to: number
+}
+
+export interface GestureState {
+  readonly id: GestureId
+  readonly intent: GestureIntent
+  readonly baseRevision: number
+  readonly selection: SelectionRef
+  readonly baseBounds: Rect | null
+  readonly origin: Point | null
+  readonly preview: Preview
+  readonly guides: ReadonlyArray<Guide>
+  readonly snap: SnapIndex | null
+  readonly moved: boolean
+}
+
+export interface SessionKeep {
+  readonly selection: SelectionRef
+  readonly anchor: Id | null
+}
+
+export interface View {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+}
+
+export interface GestureStart {
+  readonly document: DocumentRead
+  readonly bounds: Rect | null
+  readonly origin: Point | null
+  readonly snap: SnapIndex | null
+  readonly zoom: number
+}
+
+let nextSelection = 1
+let nextGesture = 1
+
+export const emptySelection: SelectionRef = {
+  revision: 0,
+  size: 0,
+  ids: [],
+  membership: new Set(),
+  slots: new Int32Array(0),
+  primary: null
+}
+
+export const makeSelection = (
+  ids: ReadonlyArray<Id>,
+  slotOf: ReadonlyMap<Id, number>,
+  primary: Id | null = ids[ids.length - 1] ?? null
+): SelectionRef => {
+  if (ids.length === 0) return emptySelection
+  const membership = new Set(ids)
+  const unique = membership.size === ids.length ? ids : Array.from(membership)
+  const slots = new Int32Array(unique.length)
+  for (let i = 0; i < unique.length; i++) slots[i] = slotOf.get(unique[i]!) ?? -1
+  return {
+    revision: nextSelection++,
+    size: unique.length,
+    ids: unique,
+    membership,
+    slots,
+    primary: primary !== null && membership.has(primary) ? primary : unique[unique.length - 1]!
+  }
+}
+
+const snapReach = 6
+
+const nearest = (sorted: Float64Array, value: number): number => {
+  let lo = 0
+  let hi = sorted.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (sorted[mid]! < value) lo = mid + 1
+    else hi = mid
+  }
+  let best = NaN
+  let gap = Infinity
+  for (const i of [lo - 1, lo]) {
+    if (i < 0 || i >= sorted.length) continue
+    const d = Math.abs(sorted[i]! - value)
+    if (d < gap) {
+      gap = d
+      best = sorted[i]!
+    }
+  }
+  return best
+}
+
+interface Snapped {
+  readonly delta: number
+  readonly at: number
+}
+
+const snapAxis = (
+  targets: Float64Array | null,
+  frame: ReadonlyArray<number>,
+  edges: ReadonlyArray<number>,
+  reach: number
+): Snapped | null => {
+  let best: Snapped | null = null
+  let gap = reach
+  for (const edge of edges) {
+    if (targets !== null && targets.length > 0) {
+      const hit = nearest(targets, edge)
+      const d = Math.abs(hit - edge)
+      if (d <= gap) {
+        gap = d
+        best = { delta: hit - edge, at: hit }
+      }
+    }
+    for (const target of frame) {
+      const d = Math.abs(target - edge)
+      if (d <= gap) {
+        gap = d
+        best = { delta: target - edge, at: target }
+      }
+    }
+  }
+  return best
+}
+
+export class Session {
+  selection: SelectionRef = emptySelection
+  anchor: Id | null = null
+  hovered: Id | null = null
+  cropTarget: Id | null = null
+  gesture: GestureState | null = null
+  private document: DocumentRead | null = null
+  private zoom = 1
+
+  replace(selection: SelectionRef): TopicMask {
+    if (selection === this.selection) return 0
+    if (selection.size === 0 && this.selection.size === 0) return 0
+    this.selection = selection
+    if (selection.primary !== null) this.anchor = selection.primary
+    if (this.cropTarget !== null && !selection.membership.has(this.cropTarget)) this.cropTarget = null
+    return Topic.selection | Topic.summary | Topic.rows
+  }
+
+  reconcile(changeSet: ChangeSet, direction: Direction, slotOf: ReadonlyMap<Id, number>): TopicMask {
+    const forward = direction === "forward"
+    let gone: Set<Id> | null = null
+    for (const change of changeSet.elements) {
+      const id = forward
+        ? change.kind === "remove" ? change.before.id : null
+        : change.kind === "add" ? change.after.id : null
+      if (id === null) continue
+      if (gone === null) gone = new Set()
+      gone.add(id)
+    }
+    if (gone === null) return 0
+    let mask = 0
+    if (this.hovered !== null && gone.has(this.hovered)) {
+      this.hovered = null
+      mask |= Topic.hover
+    }
+    if (this.anchor !== null && gone.has(this.anchor)) this.anchor = null
+    if (this.cropTarget !== null && gone.has(this.cropTarget)) this.cropTarget = null
+    let hit = false
+    for (const id of gone) {
+      if (this.selection.membership.has(id)) {
+        hit = true
+        break
+      }
+    }
+    if (hit) {
+      const kept = this.selection.ids.filter((id) => !gone.has(id))
+      mask |= this.replace(makeSelection(kept, slotOf, this.selection.primary))
+    }
+    return mask
+  }
+
+  hover(id: Id | null): TopicMask {
+    if (this.hovered === id) return 0
+    this.hovered = id
+    return Topic.hover
+  }
+
+  setCropTarget(id: Id | null): TopicMask {
+    if (this.cropTarget === id) return 0
+    this.cropTarget = id
+    return Topic.selection
+  }
+
+  start(intent: GestureIntent, revision: number, start: GestureStart): GestureState {
+    this.document = start.document
+    this.zoom = start.zoom
+    const gesture: GestureState = {
+      id: nextGesture++,
+      intent,
+      baseRevision: revision,
+      selection: this.selection,
+      baseBounds: start.bounds,
+      origin: start.origin,
+      preview: initialPreview(intent, start),
+      guides: [],
+      snap: start.snap,
+      moved: false
+    }
+    this.gesture = gesture
+    return gesture
+  }
+
+  preview(sample: GestureSample): void {
+    const gesture = this.gesture as Mutable<GestureState> | null
+    if (gesture === null) return
+    gesture.moved = true
+    const intent = gesture.intent
+    switch (intent.kind) {
+      case "move": {
+        let dx = sample.x - intent.at.x
+        let dy = sample.y - intent.at.y
+        if (sample.shift) {
+          if (Math.abs(dx) > Math.abs(dy)) dy = 0
+          else dx = 0
+        }
+        const guides: Array<Guide> = []
+        const b = gesture.baseBounds
+        if (b !== null && !sample.mod) {
+          const reach = snapReach / this.zoom
+          const canvas = this.document?.canvas
+          const frameX = canvas === undefined ? [] : [canvas.x, canvas.x + canvas.width / 2, canvas.x + canvas.width]
+          const frameY = canvas === undefined ? [] : [canvas.y, canvas.y + canvas.height / 2, canvas.y + canvas.height]
+          const left = b.x + dx
+          const top = b.y + dy
+          const sx = sample.shift && dx === 0
+            ? null
+            : snapAxis(gesture.snap?.xs ?? null, frameX, [left, left + b.width / 2, left + b.width], reach)
+          const sy = sample.shift && dy === 0
+            ? null
+            : snapAxis(gesture.snap?.ys ?? null, frameY, [top, top + b.height / 2, top + b.height], reach)
+          if (sx !== null) {
+            dx += sx.delta
+            guides.push({ axis: "x", at: sx.at, from: b.y + dy, to: b.y + dy + b.height })
+          }
+          if (sy !== null) {
+            dy += sy.delta
+            guides.push({ axis: "y", at: sy.at, from: b.x + dx, to: b.x + dx + b.width })
+          }
+        }
+        gesture.guides = guides
+        gesture.preview = { kind: "transform", matrix: translation(dx, dy), copy: sample.alt }
+        return
+      }
+      case "resize": {
+        const b = gesture.baseBounds
+        if (b === null) return
+        gesture.preview = { kind: "transform", matrix: resizeMatrix(b, intent.handle, intent.at, sample), copy: false }
+        return
+      }
+      case "vertex": {
+        const origin = gesture.origin ?? intent.at
+        gesture.preview = {
+          kind: "vertex",
+          id: intent.id,
+          index: intent.index,
+          point: intent.point ?? 0,
+          to: { x: origin.x + sample.x - intent.at.x, y: origin.y + sample.y - intent.at.y }
+        }
+        return
+      }
+      case "crop": {
+        const preview = gesture.preview
+        if (preview.kind !== "crop") return
+        const base = gesture.baseBounds ?? preview.crop
+        gesture.preview = {
+          kind: "crop",
+          id: intent.id,
+          crop: { ...base, x: base.x - (sample.x - intent.at.x), y: base.y - (sample.y - intent.at.y) }
+        }
+        return
+      }
+      case "marquee":
+        gesture.preview = {
+          kind: "marquee",
+          rect: normalizeRect(intent.at.x, intent.at.y, sample.x, sample.y),
+          inside: !sample.alt,
+          add: sample.shift
+        }
+        return
+      case "style":
+        gesture.preview = { kind: "style", field: intent.field, value: sample.value ?? null }
+        return
+    }
+  }
+
+  end(): GestureState | null {
+    const gesture = this.gesture
+    this.gesture = null
+    return gesture
+  }
+
+  reset(): void {
+    this.selection = emptySelection
+    this.anchor = null
+    this.hovered = null
+    this.cropTarget = null
+    this.gesture = null
+  }
+
+  keep(): SessionKeep {
+    return { selection: this.selection, anchor: this.anchor }
+  }
+
+  restore(kept: SessionKeep, document: DocumentRead, slotOf: ReadonlyMap<Id, number>): TopicMask {
+    const ids = kept.selection.ids.filter((id) => document.byId.has(id))
+    const mask = this.replace(makeSelection(ids, slotOf, kept.selection.primary))
+    this.anchor = kept.anchor !== null && document.byId.has(kept.anchor) ? kept.anchor : null
+    return mask
+  }
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+
+const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => {
+  switch (intent.kind) {
+    case "move":
+    case "resize":
+      return { kind: "transform", matrix: translation(0, 0), copy: false }
+    case "vertex":
+      return { kind: "vertex", id: intent.id, index: intent.index, point: intent.point ?? 0, to: start.origin ?? intent.at }
+    case "crop":
+      return { kind: "crop", id: intent.id, crop: start.bounds ?? { x: 0, y: 0, width: 0, height: 0 } }
+    case "marquee":
+      return { kind: "marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, inside: true, add: false }
+    case "style":
+      return { kind: "style", field: intent.field, value: null }
+  }
+}
+
+const resizeMatrix = (b: Rect, handle: Handle, at: Point, sample: GestureSample): Affine => {
+  const dx = sample.x - at.x
+  const dy = sample.y - at.y
+  const west = handle === "w" || handle === "nw" || handle === "sw"
+  const east = handle === "e" || handle === "ne" || handle === "se"
+  const north = handle === "n" || handle === "nw" || handle === "ne"
+  const south = handle === "s" || handle === "sw" || handle === "se"
+  const ax = west ? b.x + b.width : b.x
+  const ay = north ? b.y + b.height : b.y
+  let sx = 1
+  let sy = 1
+  if (b.width > 0 && (west || east)) sx = (b.width + (east ? dx : -dx)) / b.width
+  if (b.height > 0 && (north || south)) sy = (b.height + (south ? dy : -dy)) / b.height
+  if (sample.shift) {
+    const s = (west || east) && (north || south)
+      ? Math.max(Math.abs(sx), Math.abs(sy))
+      : west || east
+      ? Math.abs(sx)
+      : Math.abs(sy)
+    sx = Math.sign(sx || 1) * s
+    sy = Math.sign(sy || 1) * s
+  }
+  if (sample.alt) {
+    return scaling(sx, sy, b.x + b.width / 2, b.y + b.height / 2)
+  }
+  return scaling(sx, sy, ax, ay)
+}
+
+export class Camera implements View {
+  x = 0
+  y = 0
+  zoom = 1
+
+  set(view: View): TopicMask {
+    if (view.x === this.x && view.y === this.y && view.zoom === this.zoom) return 0
+    this.x = view.x
+    this.y = view.y
+    this.zoom = view.zoom
+    return Topic.camera
+  }
+}

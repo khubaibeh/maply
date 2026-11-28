@@ -1,0 +1,237 @@
+import { it as effectIt } from "@effect/vitest"
+import { Effect } from "effect"
+import { describe, expect, it } from "vitest"
+import { addElements, moveBy, removeElements, rename, reorder, setFields } from "./edits.ts"
+import { EngineCore } from "./engine.ts"
+import { Engine, EngineController, engineLayerWith } from "./service.ts"
+import { loadedEngine, makeElements, project } from "./testing.ts"
+import { Topic } from "./topics.ts"
+
+const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod: true })
+
+describe("engine", () => {
+  it("follows the mode table", () => {
+    const engine = new EngineCore({ schedule: () => () => {} })
+    expect(engine.access.mode).toBe("loading")
+    expect(engine.run(moveBy(1, 1))).toEqual({ kind: "rejected", error: { kind: "loading" } })
+    expect(engine.select({ kind: "all" }).kind).toBe("rejected")
+    expect(engine.pickAt({ x: 0, y: 0 }, 1)).toBeNull()
+    engine.setMode("read-only")
+    expect(engine.select({ kind: "all" }).kind).toBe("selected")
+    expect(engine.run(moveBy(1, 1))).toEqual({ kind: "rejected", error: { kind: "read-only" } })
+    engine.setMode("ready")
+    expect(engine.applyRemote(engine.document.generation, { elements: [], removed: [] }).kind).toBe("rejected")
+    engine.close()
+    engine.setMode("ready")
+    expect(engine.access.mode).toBe("closed")
+    expect(engine.slice({ generation: engine.document.generation, topic: "doc" })).toBeNull()
+  })
+
+  it("keeps a gesture in the preview until commit, and cancel writes nothing", () => {
+    const engine = loadedEngine(makeElements(200, 1))
+    const commits: Array<number> = []
+    engine.onCommit((commit) => commits.push(commit.revision))
+    engine.select({ kind: "set", ids: ["e1", "e2"] })
+    const before = engine.document.byId.get("e1")
+    const started = engine.startGesture({ kind: "move", at: { x: 0, y: 0 } })
+    if (started.kind !== "started") throw new Error("not started")
+    expect(engine.moveGesture(started.id, sample(10, 10)).kind).toBe("moved")
+    expect(engine.document.byId.get("e1")).toBe(before)
+    expect(engine.select({ kind: "none" })).toEqual({ kind: "rejected", error: { kind: "busy" } })
+    expect(engine.run(moveBy(1, 1))).toEqual({ kind: "rejected", error: { kind: "busy" } })
+    expect(engine.cancelGesture(started.id).kind).toBe("cancelled")
+    expect(engine.document.byId.get("e1")).toBe(before)
+    expect(commits).toEqual([])
+    expect(engine.moveGesture(started.id, sample(1, 1))).toEqual({ kind: "rejected", error: { kind: "stale" } })
+
+    const again = engine.startGesture({ kind: "move", at: { x: 0, y: 0 } })
+    if (again.kind !== "started") throw new Error("not started")
+    expect(again.id).not.toBe(started.id)
+    engine.moveGesture(again.id, sample(5, 5))
+    const outcome = engine.commitGesture(again.id, sample(20, 30))
+    expect(outcome.kind).toBe("applied")
+    const after = engine.document.byId.get("e1")!
+    if (after.type === "rect" && before?.type === "rect") {
+      expect(after.x).toBe(before.x + 20)
+      expect(after.y).toBe(before.y + 30)
+    }
+    expect(commits.length).toBe(1)
+    expect(engine.history.undo.length).toBe(1)
+    expect(engine.commitGesture(again.id)).toEqual({ kind: "rejected", error: { kind: "stale" } })
+    engine.undo()
+    expect(engine.document.byId.get("e1")).toBe(before)
+  })
+
+  it("blocks move and resize on locked elements", () => {
+    const engine = loadedEngine(makeElements(20, 2))
+    engine.run(setFields(["e3"], { locked: true }))
+    engine.select({ kind: "set", ids: ["e3", "e4"] })
+    expect(engine.startGesture({ kind: "move", at: { x: 0, y: 0 } })).toEqual({
+      kind: "rejected",
+      error: { kind: "locked", ids: ["e3"] }
+    })
+    expect(engine.pickHandle({ x: 0, y: 0 })).toBeNull()
+    engine.select({ kind: "all" })
+    expect(engine.session.selection.membership.has("e3")).toBe(false)
+  })
+
+  it("rejects edits to missing ids and edits during planning", () => {
+    const engine = loadedEngine(makeElements(20, 2))
+    expect(engine.run(rename("nope", "x")).kind).toBe("rejected")
+    let inner: unknown = null
+    engine.run(() => {
+      inner = engine.run(moveBy(1, 1))
+      return { kind: "planned", plan: { changeSet: { label: "x", elements: [] } } }
+    })
+    expect(inner).toEqual({ kind: "rejected", error: { kind: "busy" } })
+    let nested: unknown = null
+    engine.onCommit(() => {
+      nested = engine.undo()
+    })
+    engine.run(rename("e1", "fresh_name"))
+    expect(nested).toEqual({ kind: "rejected", error: { kind: "busy" } })
+  })
+
+  it("selects by intent, including a range over rows", () => {
+    const engine = loadedEngine(makeElements(100, 3))
+    const filter = { search: "", types: [], issuesOnly: false }
+    const order = engine.projections.order(filter)
+    engine.select({ kind: "set", ids: [order[10]!] })
+    engine.select({ kind: "range", to: order[20]!, filter })
+    expect(engine.session.selection.size).toBe(11)
+    engine.select({ kind: "range", to: order[5]!, filter })
+    expect(engine.session.selection.size).toBe(6)
+    engine.select({ kind: "toggle", id: order[5]! })
+    expect(engine.session.selection.size).toBe(5)
+    engine.select({ kind: "rect", rect: { x: 0, y: 0, width: 5000, height: 5000 }, inside: true, add: false })
+    expect(engine.session.selection.size).toBeGreaterThan(0)
+  })
+
+  it("publishes frame marks once per flush", () => {
+    const engine = loadedEngine(makeElements(10, 4))
+    const seen: Array<number> = []
+    engine.onFrame(Topic.selection | Topic.hover, (changed) => seen.push(changed))
+    engine.flush()
+    seen.length = 0
+    engine.hover("e1")
+    engine.select({ kind: "set", ids: ["e2"] })
+    engine.hover("e2")
+    engine.flush()
+    engine.flush()
+    expect(seen).toEqual([Topic.selection | Topic.hover])
+  })
+
+  it("serves windows of rows and cells with a generation check", () => {
+    const engine = loadedEngine(makeElements(2000, 5))
+    const generation = engine.document.generation
+    const window = engine.rows({ generation, filter: { search: "el_1", types: [], issuesOnly: false }, start: 0, count: 50 })
+    expect(window?.rows.length).toBe(50)
+    expect(window?.rows.every((row) => row.name.includes("el_1"))).toBe(true)
+    expect(engine.rows({ generation: generation + 99, filter: { search: "", types: [], issuesOnly: false }, start: 0, count: 5 }))
+      .toBeNull()
+    engine.run(rename("e1", "bad name"))
+    const issues = engine.rows({ generation, filter: { search: "", types: [], issuesOnly: true }, start: 0, count: 10 })
+    expect(issues?.rows.map((row) => row.id)).toContain("e1")
+    expect(issues?.rows.find((row) => row.id === "e1")?.issues).toContain("spaces")
+    engine.run(rename("e2", "el_3"))
+    expect(engine.indexes.issuesOf("e3")).toContain("duplicate")
+  })
+
+  it("reorders and keeps paint order", () => {
+    const engine = loadedEngine(makeElements(50, 6))
+    engine.select({ kind: "set", ids: ["e0"] })
+    engine.run(reorder("front"))
+    expect(engine.document.order[engine.document.order.length - 1]).toBe("e0")
+    engine.undo()
+    expect(engine.document.order[0]).toBe("e0")
+  })
+
+  it("applies remote patches only when read-only, and reconciles selection", () => {
+    const engine = loadedEngine(makeElements(50, 7))
+    engine.setMode("read-only")
+    engine.select({ kind: "set", ids: ["e1", "e2"] })
+    engine.hover("e1")
+    const scenes: Array<string> = []
+    engine.onScene((change) => scenes.push(change.kind))
+    const commits: Array<unknown> = []
+    engine.onCommit((commit) => commits.push(commit))
+    const outcome = engine.applyRemote(engine.document.generation, { elements: [], removed: ["e1"] })
+    expect(outcome.kind).toBe("installed")
+    expect(engine.document.byId.has("e1")).toBe(false)
+    expect(engine.session.selection.ids).toEqual(["e2"])
+    expect(engine.session.hovered).toBeNull()
+    expect(scenes).toEqual(["remote"])
+    expect(commits).toEqual([])
+    expect(engine.history.undo.length).toBe(0)
+    expect(engine.applyRemote(engine.document.generation - 1, { elements: [], removed: [] })).toEqual({
+      kind: "rejected",
+      error: { kind: "stale" }
+    })
+  })
+
+  it("prepares in slices and installs with the surviving selection", () => {
+    const engine = loadedEngine(makeElements(500, 8))
+    engine.setMode("read-only")
+    engine.select({ kind: "set", ids: ["e1", "e2"] })
+    const next = makeElements(500, 9).filter((element) => element.id !== "e2")
+    const prepared = engine.prepare({ kind: "load", project: project(next.reverse()) }, "session")
+    let slices = 0
+    while (!prepared.step(0.05)) slices++
+    expect(slices).toBeGreaterThan(1)
+    const generation = engine.document.generation
+    const installed = engine.install(prepared)
+    expect(installed).toBe(generation + 1)
+    expect(engine.session.selection.ids).toEqual(["e1"])
+    expect(engine.history.undo.length).toBe(0)
+    const order = engine.document.order
+    for (let i = 1; i < order.length; i++) {
+      expect(engine.document.byId.get(order[i - 1]!)!.orderKey <= engine.document.byId.get(order[i]!)!.orderKey)
+        .toBe(true)
+    }
+  })
+
+  it("returns stale for an install after the selection moved", () => {
+    const engine = loadedEngine(makeElements(50, 8))
+    const prepared = engine.prepare({ kind: "load", project: project(makeElements(50, 1)) }, "session")
+    while (!prepared.step(5)) continue
+    engine.select({ kind: "set", ids: ["e3"] })
+    expect(engine.install(prepared)).toEqual({ kind: "rejected", error: { kind: "stale" } })
+  })
+
+  it("adds, removes and undoes a delete", () => {
+    const engine = loadedEngine(makeElements(30, 10))
+    engine.run(addElements([{
+      type: "circle",
+      name: "c",
+      locked: false,
+      visible: true,
+      cx: 5,
+      cy: 5,
+      r: 3,
+      fill: "#000000",
+      stroke: "none",
+      strokeWidth: 1,
+      bindable: true
+    }]))
+    const id = engine.session.selection.ids[0]!
+    expect(engine.pickAt({ x: 5, y: 5 }, 0)).toBe(id)
+    engine.run(removeElements())
+    expect(engine.document.byId.has(id)).toBe(false)
+    engine.undo()
+    expect(engine.document.byId.has(id)).toBe(true)
+    expect(engine.session.selection.ids).toEqual([id])
+  })
+})
+
+describe("engine service", () => {
+  effectIt.effect("provides the engine and its controller from one scoped instance", () =>
+    Effect.gen(function*() {
+      const engine = yield* Engine
+      const controller = yield* EngineController
+      const prepared = controller.prepare({ kind: "load", project: project(makeElements(20, 1)) }, "fresh")
+      while (!prepared.step(5)) continue
+      expect(typeof controller.install(prepared)).toBe("number")
+      controller.setMode("ready")
+      expect(engine.select({ kind: "all" }).kind).toBe("selected")
+    }).pipe(Effect.provide(engineLayerWith({ schedule: () => () => {} }))))
+})
