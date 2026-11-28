@@ -444,7 +444,7 @@ export const AppNoDeps = AppDef.make({
     }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
     SucceededOpenWorkspace: ($) =>
-      $.evolve({ phase: "ready", error: null, view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+      $.evolve({ phase: "ready", error: null, view: { kind: "open", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
     StartedStage: ($, { mode }) => $.evolve({ mode }),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),

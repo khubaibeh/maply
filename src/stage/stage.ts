@@ -49,6 +49,7 @@ export interface StageOptions {
   readonly theme?: StageTheme
   readonly onEvent?: (event: StageEvent) => void
   readonly onPointer?: (at: Point | null) => void
+  readonly onCamera?: (view: View) => void
 }
 
 const previewKey = (preview: Preview): string => {
@@ -196,6 +197,8 @@ export class Stage {
   private readonly tools: Tools
   private toolKey = ""
   private readonly onPointer: ((at: Point | null) => void) | null
+  private readonly onCamera: ((view: View) => void) | null
+  private cameraKey = ""
   private readonly assets: AssetSource | null
   private readonly sentAssets = new Set<string>()
   private readonly requested = new Map<string, number>()
@@ -244,6 +247,7 @@ export class Stage {
     this.engine = engine
     this.theme = options.theme ?? defaultTheme
     this.onPointer = options.onPointer ?? null
+    this.onCamera = options.onCamera ?? null
     this.assets = options.assets ?? null
     if (getComputedStyle(host).position === "static") host.style.position = "relative"
     host.style.overflow = "hidden"
@@ -1073,6 +1077,11 @@ export class Stage {
     this.compose()
     this.updateOverlay()
     const view = engine.camera
+    const cameraKey = viewKeyOf(view)
+    if (cameraKey !== this.cameraKey) {
+      this.cameraKey = cameraKey
+      this.onCamera?.(view)
+    }
     const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}`
     if (toolKey !== this.toolKey) {
       this.toolKey = toolKey
@@ -1545,6 +1554,10 @@ export class Stage {
 
   view(): View {
     return this.engine.camera
+  }
+
+  restoreView(view: View): void {
+    this.moveView(view)
   }
 
   fit(): void {

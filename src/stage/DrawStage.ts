@@ -20,6 +20,7 @@ import {
   rememberAsset,
   writeClipData
 } from "./clipboard.ts"
+import { CameraSaver, readCamera } from "./cameraStore.ts"
 import { pointerFeed } from "./pointer.ts"
 import { Stage, type StageTheme } from "./stage.ts"
 import { uniqueNames } from "./tools.ts"
@@ -28,7 +29,7 @@ export const StageTool = Schema.Literals(["select", "hand", "rect", "circle", "p
 export type StageTool = typeof StageTool.Type
 
 export const ViewRequest = Schema.Struct({
-  kind: Schema.Literals(["fit", "in", "out", "actual", "selection"]),
+  kind: Schema.Literals(["open", "fit", "in", "out", "actual", "selection"]),
   id: Schema.Number
 })
 export type ViewRequest = typeof ViewRequest.Type
@@ -156,6 +157,8 @@ export const DrawStage = Mount.makeStream(
           })), assets.length > 1 ? "Add images" : "Add image"))
         }, failed)
       let pointer: Point | null = null
+      let restored: string | null = null
+      const saver = new CameraSaver()
       const stage = yield* Effect.acquireRelease(
         Effect.sync(() =>
           new Stage(node, core, {
@@ -164,6 +167,10 @@ export const DrawStage = Mount.makeStream(
             onPointer: (at) => {
               pointer = at
               pointerFeed.set(at)
+            },
+            onCamera: (view) => {
+              const project = persistence.status().project
+              if (project !== null && project === restored) saver.note(project, view)
             },
             onEvent: (event) => {
               if (event.kind === "tool-done") Queue.offerUnsafe(queue, event)
@@ -177,9 +184,22 @@ export const DrawStage = Mount.makeStream(
           })
         ),
         (stage) => Effect.sync(() => {
+          saver.flush()
           stage.close()
           pointerFeed.set(null)
         })
+      )
+      const restore = () => {
+        const project = persistence.status().project
+        const saved = project === null ? null : readCamera(project)
+        restored = project
+        if (saved === null) stage.fit()
+        else stage.restoreView(saved)
+      }
+      const leave = () => saver.flush()
+      yield* Effect.acquireRelease(
+        Effect.sync(() => window.addEventListener("pagehide", leave)),
+        () => Effect.sync(() => window.removeEventListener("pagehide", leave))
       )
       const retheme = () => stage.setTheme(readTheme())
       const media = window.matchMedia("(prefers-color-scheme: dark)")
@@ -379,7 +399,11 @@ export const DrawStage = Mount.makeStream(
           stage.setTool(tool)
           if (view !== null && view.id !== viewId) {
             viewId = view.id
-            if (view.kind === "fit") requestAnimationFrame(() => stage.fit())
+            if (view.kind === "open") {
+              saver.flush()
+              restored = null
+              requestAnimationFrame(restore)
+            } else if (view.kind === "fit") requestAnimationFrame(() => stage.fit())
             else if (view.kind === "in") stage.zoomStep(1)
             else if (view.kind === "out") stage.zoomStep(-1)
             else if (view.kind === "selection") stage.fitSelection()

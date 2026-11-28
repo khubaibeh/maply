@@ -89,6 +89,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - Plain text from outside pastes as one text shape at the pointer, or at the view centre. It keeps its line breaks and wraps at 640 px. The new shape gets the selection. Text equal to this tab's own copy pastes the clip instead.
 - The canvas menu keeps Paste on. It reads `navigator.clipboard.read()` in the same order: the HTML clip, then an image, then plain text. With no access or no content it uses the clip in memory. With nothing at all it shows "Nothing to paste".
 - A paste or a cut first commits a released gesture, so a paste right after a click does not fail as busy.
+- The camera saves per project to `localStorage` under `mappd:camera:<project>`. It saves at most once per 500 ms while it moves, and again on `pagehide`. On open it comes back through the pan clamp. A project with no saved camera fits.
 
 New names come from `uniqueName`, which adds `_N` to the base until the name is free.
 
@@ -168,5 +169,6 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Canvas menu pastes from the system clipboard | One more shape | Pass |
 | Plain text pastes as a selected text shape | One selected text with both lines | Pass |
 | Empty paste says so | Paste on, toast "Nothing to paste", no new shape | Pass |
+| Camera comes back after a reload | Same zoom and the same world point under the pointer | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

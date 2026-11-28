@@ -508,6 +508,33 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   const toast = await waitFor(other, "(document.querySelector('.toast')?.textContent ?? '').includes('Nothing to paste')", 3000).then(() => true, () => false)
   gate("empty paste says so", `enabled ${enabled}, toast ${toast}`, enabled && toast && (await counts(other)).total === 4)
 
+  await other.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await other.keyboard.press("Escape")
+  await other.keyboard.press("=")
+  await other.keyboard.press("=")
+  await other.keyboard.down("Space")
+  await other.mouse.move(box.x + 300, box.y + 300)
+  await other.mouse.down()
+  await other.mouse.move(box.x + 240, box.y + 270, { steps: 5 })
+  await other.mouse.up()
+  await other.keyboard.up("Space")
+  await other.mouse.move(box.x + 350, box.y + 350)
+  await settle(other)
+  const zoomText = () => other.evaluate("document.querySelector('.zoom-value')?.textContent ?? ''") as Promise<string>
+  const kept = { zoom: await zoomText(), at: await cursorAt(other) }
+  await other.waitForTimeout(700)
+  await other.reload()
+  await waitFor(other, ready, 30_000)
+  await other.waitForTimeout(300)
+  await other.mouse.move(box.x + 351, box.y + 351)
+  await other.mouse.move(box.x + 350, box.y + 350)
+  await settle(other)
+  const back = { zoom: await zoomText(), at: await cursorAt(other) }
+  gate(
+    "camera comes back after a reload",
+    `${kept.zoom} at ${kept.at.x},${kept.at.y} then ${back.zoom} at ${back.at.x},${back.at.y}`,
+    kept.zoom !== "" && back.zoom === kept.zoom && Math.abs(back.at.x - kept.at.x) <= 1 && Math.abs(back.at.y - kept.at.y) <= 1
+  )
   await other.close()
   await page.bringToFront()
 }
