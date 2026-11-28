@@ -9,6 +9,23 @@ const writeClip = (out: ClipOut | null): void => {
   if (out !== null) sendToSystem(out)
 }
 
+const PointEditName = Schema.Literals([
+  "corner",
+  "smooth",
+  "symmetric",
+  "retract",
+  "pull-in",
+  "pull-out",
+  "add",
+  "curve",
+  "straighten",
+  "delete",
+  "open",
+  "join",
+  "close",
+  "delete-segments"
+])
+
 const Patch = Schema.Struct({
   name: Schema.optional(Schema.String),
   fill: Schema.optional(Schema.String),
@@ -53,7 +70,22 @@ export const EngineAction = UiSchema.TaggedEnum({
   Snap: { on: Schema.Boolean },
   Copy: {},
   Cut: {},
-  Toggle: { field: Schema.Literals(["locked", "visible"]) }
+  Toggle: { field: Schema.Literals(["locked", "visible"]) },
+  EnterPoints: { id: Schema.NullOr(Schema.String) },
+  ExitPoints: {},
+  PointEdit: { name: PointEditName },
+  PointField: {
+    kind: Schema.Literals(["point", "handle"]),
+    x: Schema.NullOr(Schema.Number),
+    y: Schema.NullOr(Schema.Number),
+    scrub: Schema.NullOr(Schema.String)
+  },
+  PointFlag: { flag: Schema.Literals(["boxOn", "independent", "independentBend"]), on: Schema.Boolean },
+  OpenFit: {},
+  ApplyFit: {},
+  CancelFit: {},
+  CutPath: {},
+  DuplicatePath: {}
 })
 export type EngineAction = typeof EngineAction.Type
 
@@ -70,7 +102,8 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
   core.settle()
   if (core.access.mode !== "ready" && action._tag !== "SelectSet" && action._tag !== "SelectToggle" &&
     action._tag !== "SelectRange" && action._tag !== "SelectAll" && action._tag !== "SelectNone" &&
-    action._tag !== "SelectSame" && action._tag !== "Snap" && action._tag !== "Copy") return
+    action._tag !== "SelectSame" && action._tag !== "Snap" && action._tag !== "Copy" && action._tag !== "ExitPoints" &&
+    action._tag !== "CancelFit") return
   switch (action._tag) {
     case "Undo":
       core.undo()
@@ -174,6 +207,45 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       return
     case "Cut":
       writeClip(cutSelection(core))
+      return
+    case "EnterPoints": {
+      const selection = core.session.selection
+      const id = action.id ?? (selection.size === 1 ? selection.primary : null)
+      if (id !== null) core.enterPoints(id)
+      return
+    }
+    case "ExitPoints":
+      core.exitPoints()
+      return
+    case "PointEdit":
+      core.pointAction(action.name)
+      return
+    case "PointField":
+      core.setPointField({
+        kind: action.kind,
+        ...(action.x === null ? {} : { x: action.x }),
+        ...(action.y === null ? {} : { y: action.y }),
+        ...(action.scrub === null ? {} : { scrub: action.scrub })
+      })
+      return
+    case "PointFlag":
+      core.setPointFlags({ [action.flag]: action.on })
+      return
+    case "OpenFit":
+      core.openFit()
+      return
+    case "ApplyFit":
+      core.applyFit()
+      return
+    case "CancelFit":
+      core.cancelFit()
+      return
+    case "CutPath":
+      writeClip(cutSelection(core))
+      core.exitPoints()
+      return
+    case "DuplicatePath":
+      if (core.run(duplicate()).kind === "applied") core.exitPoints()
       return
   }
 }

@@ -54,6 +54,69 @@ export const SelectionInfo = Schema.Struct({
 })
 export type SelectionInfo = typeof SelectionInfo.Type
 
+export const PointActionName = Schema.Literals([
+  "corner",
+  "smooth",
+  "symmetric",
+  "retract",
+  "pull-in",
+  "pull-out",
+  "add",
+  "curve",
+  "straighten",
+  "delete",
+  "delete-fit",
+  "open",
+  "join",
+  "close",
+  "delete-segments",
+  "transform",
+  "independent",
+  "independent-bend"
+])
+
+export const PointsInfo = Schema.Struct({
+  active: Schema.Boolean,
+  target: Schema.NullOr(Schema.String),
+  total: Schema.Number,
+  anchors: Schema.Number,
+  segments: Schema.Number,
+  mode: Schema.NullOr(Schema.Literals(["corner", "smooth", "symmetric", "mixed"])),
+  point: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
+  box: Schema.NullOr(Box),
+  handle: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number, side: Schema.Literals(["in", "out"]) })),
+  disabled: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  deleteNote: Schema.NullOr(Schema.String),
+  fit: Schema.Struct({ open: Schema.Boolean, fallback: Schema.Boolean }),
+  boxOn: Schema.Boolean,
+  independent: Schema.Boolean,
+  independentBend: Schema.Boolean,
+  summary: Schema.String
+})
+export type PointsInfo = typeof PointsInfo.Type
+
+export const readPoints = (core: EngineCore): PointsInfo => {
+  const points = core.projections.get("points")
+  return {
+    active: points.active,
+    target: points.target,
+    total: points.total,
+    anchors: points.anchors,
+    segments: points.segments,
+    mode: points.mode,
+    point: points.point === null ? null : { x: points.point.x, y: points.point.y },
+    box: points.box === null ? null : { ...points.box },
+    handle: points.handle === null ? null : { x: points.handle.x, y: points.handle.y, side: points.handle.side },
+    disabled: { ...points.disabled },
+    deleteNote: points.deleteNote,
+    fit: { ...points.fit },
+    boxOn: points.boxOn,
+    independent: points.independent,
+    independentBend: points.independentBend,
+    summary: points.summary
+  }
+}
+
 export const CameraInfo = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
 export type CameraInfo = typeof CameraInfo.Type
 
@@ -184,6 +247,16 @@ export class SelectionView extends Query.StreamService<SelectionView>()("views/S
   }))
 }
 
+export class PointsView extends Query.StreamService<PointsView>()("views/PointsView", {
+  success: PointsInfo,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () => follow(core, Topic.points | Topic.doc | Topic.access, () => readPoints(core))
+  }))
+}
+
 export class CameraView extends Query.StreamService<CameraView>()("views/CameraView", {
   success: CameraInfo,
   idleTimeToLive: "10 seconds"
@@ -300,6 +373,7 @@ export const viewLayers = [
   DocView.layer,
   SelectionView.layer,
   CameraView.layer,
+  PointsView.layer,
   ElementRows.layer,
   SelectedRowView.layer,
   SaveView.layer,

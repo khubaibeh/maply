@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
-import { DocView, type FieldValue, SelectionView } from "../queries/views.ts"
+import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { focusQuietly } from "../stage/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
@@ -48,10 +48,46 @@ export const swatches = [
   "#be185d"
 ] as const
 
-const Target = Schema.Literals(["x", "y", "width", "height", "name", "fill", "stroke", "strokeWidth", "text", "fontSize", "canvasWidth", "canvasHeight", "canvasColor"])
+const Target = Schema.Literals([
+  "x",
+  "y",
+  "width",
+  "height",
+  "name",
+  "fill",
+  "stroke",
+  "strokeWidth",
+  "text",
+  "fontSize",
+  "canvasWidth",
+  "canvasHeight",
+  "canvasColor",
+  "pointX",
+  "pointY",
+  "handleX",
+  "handleY"
+])
 type Target = typeof Target.Type
 
 const Alignment = Schema.Literals(["left", "center", "right", "top", "middle", "bottom"])
+
+const PointEditAction = Schema.Literals([
+  "corner",
+  "smooth",
+  "symmetric",
+  "retract",
+  "pull-in",
+  "pull-out",
+  "add",
+  "curve",
+  "straighten",
+  "delete",
+  "open",
+  "join",
+  "close",
+  "delete-segments"
+])
+type PointEditAction = typeof PointEditAction.Type
 
 export const RightPanelMessage = UiSchema.TaggedEnum({
   CommittedField: { target: Target, value: Schema.String },
@@ -67,7 +103,14 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedVisibilitySelection: { visible: Schema.Boolean },
   ClickedDuplicate: {},
   ClickedDelete: {},
-  ClickedSelectSame: { by: Schema.Literals(["type", "fill"]) }
+  ClickedSelectSame: { by: Schema.Literals(["type", "fill"]) },
+  ClickedEditPoints: {},
+  ClickedDonePoints: {},
+  ClickedPointAction: { name: PointEditAction },
+  ClickedPointFlag: { flag: Schema.Literals(["boxOn", "independent", "independentBend"]), on: Schema.Boolean },
+  ClickedOpenFit: {},
+  ClickedApplyFit: {},
+  ClickedCancelFit: {}
 })
 
 const run = (action: EngineAction) => RunPanelAction.make({ action })
@@ -136,10 +179,51 @@ const commit = (target: Target, raw: string, coalesce?: string): EngineAction | 
           return value > 0 ? EngineAction.Canvas({ width: Math.round(value), height: null, color: null }) : null
         case "canvasHeight":
           return value > 0 ? EngineAction.Canvas({ width: null, height: Math.round(value), color: null }) : null
+        case "pointX":
+        case "pointY":
+        case "handleX":
+        case "handleY": {
+          const handle = target === "handleX" || target === "handleY"
+          const horizontal = target === "pointX" || target === "handleX"
+          return EngineAction.PointField({
+            kind: handle ? "handle" : "point",
+            x: horizontal ? value : null,
+            y: horizontal ? null : value,
+            scrub: coalesce ?? null
+          })
+        }
       }
     }
   }
 }
+
+const modeButtons: ReadonlyArray<{ readonly name: "corner" | "smooth" | "symmetric"; readonly label: string; readonly tip: string }> = [
+  { name: "corner", label: "Corner", tip: "Make corner" },
+  { name: "smooth", label: "Smooth", tip: "Make smooth" },
+  { name: "symmetric", label: "Symmetric", tip: "Make symmetric" }
+]
+
+const pointActions: ReadonlyArray<{ readonly name: PointEditAction; readonly label: string; readonly keys?: string }> = [
+  { name: "add", label: "Add point" },
+  { name: "curve", label: "Curve" },
+  { name: "straighten", label: "Straighten" },
+  { name: "retract", label: "Retract handles" },
+  { name: "pull-in", label: "Pull in-handle" },
+  { name: "pull-out", label: "Pull out-handle" },
+  { name: "open", label: "Open path" },
+  { name: "join", label: "Join" },
+  { name: "close", label: "Close path" },
+  { name: "delete-segments", label: "Delete segment" }
+]
+
+const pointToggles: ReadonlyArray<{ readonly flag: "boxOn" | "independent" | "independentBend"; readonly name: "transform" | "independent" | "independent-bend"; readonly label: string; readonly tip: string }> = [
+  { flag: "boxOn", name: "transform", label: "Transform points", tip: "Show one box around the selected points" },
+  { flag: "independent", name: "independent", label: "Independent", tip: "Move one handle on its own  Alt" },
+  { flag: "independentBend", name: "independent-bend", label: "Independent bend", tip: "Bend only the grabbed segment  Alt" }
+]
+
+const pressedOf = (info: PointsInfo, flag: "boxOn" | "independent" | "independentBend"): boolean =>
+  flag === "boxOn" ? info.boxOn : flag === "independent" ? info.independent : info.independentBend
 
 const alignments: ReadonlyArray<{ readonly to: typeof Alignment.Type; readonly icon: IconName; readonly label: string }> = [
   { to: "left", icon: "alignLeft", label: "Align left" },
@@ -157,7 +241,8 @@ const RightPanelDef = Html.component({
   message: RightPanelMessage,
   queries: {
     doc: { query: DocView, args: () => ({}) },
-    selection: { query: SelectionView, args: () => ({}) }
+    selection: { query: SelectionView, args: () => ({}) },
+    points: { query: PointsView, args: () => ({}) }
   }
 })
 
@@ -204,7 +289,14 @@ export const RightPanelNoDeps = RightPanelDef.make({
       $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Patch({ ids: null, patch: { visible }, label: visible ? "Show" : "Hide" }))),
     ClickedDuplicate: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Duplicate())),
     ClickedDelete: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Remove())),
-    ClickedSelectSame: ($, { by }) => $.set($.model).run(run(EngineAction.SelectSame({ by })))
+    ClickedSelectSame: ($, { by }) => $.set($.model).run(run(EngineAction.SelectSame({ by }))),
+    ClickedEditPoints: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.EnterPoints({ id: null }))),
+    ClickedDonePoints: ($) => $.set($.model).run(run(EngineAction.ExitPoints())),
+    ClickedPointAction: ($, { name }) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.PointEdit({ name }))),
+    ClickedPointFlag: ($, { flag, on }) => $.set($.model).run(run(EngineAction.PointFlag({ flag, on }))),
+    ClickedOpenFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.OpenFit())),
+    ClickedApplyFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.ApplyFit())),
+    ClickedCancelFit: ($) => $.set($.model).run(run(EngineAction.CancelFit()))
   },
   view: (h) => {
     const readOnly = h.props.readOnly
@@ -212,6 +304,8 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const selectionResult = h.queries.selection
     const info = doc._tag === "Success" ? doc.value : null
     const selection = selectionResult._tag === "Success" ? selectionResult.value : null
+    const pointsResult = h.queries.points
+    const points = pointsResult._tag === "Success" && pointsResult.value.active ? pointsResult.value : null
     const field = (key: string, target: Target, props: Partial<FieldProps>) =>
       Field(h, {
         key,
@@ -326,6 +420,119 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const text = fields["text"]
     const fontSize = fields["fontSize"]
     const primaryKey = selection.primary ?? "none"
+    const canEditPoints = single && kind === "path" && points === null
+    const actionButton = (key: string, label: string, reason: string | null, message: typeof RightPanelMessage.Type, pressed?: boolean) =>
+      h.button
+        .key(key)
+        .class("btn small outline")
+        .attrs({
+          type: "button",
+          "aria-disabled": reason === null && !readOnly ? "false" : "true",
+          "data-tip": reason ?? label,
+          ...(pressed === undefined ? {} : { "aria-pressed": pressed ? "true" : "false" })
+        })
+        .on("click", () => reason === null && !readOnly ? message : undefined)
+        .children(label)
+    const pointsSection = (info: PointsInfo) => {
+      const anchorAt = info.point ?? (info.box === null ? null : { x: info.box.x, y: info.box.y })
+      const handle = info.handle
+      const several = info.point === null && info.box !== null
+      const empty = info.anchors === 0 && info.segments === 0
+      return h.section.class("section").attr("aria-label", "Points").children(
+        h.div.class("section-head").children(
+          h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Points"),
+          h.span.class("section-note").children(info.summary),
+          h.button
+            .class("btn small outline")
+            .attrs({ type: "button", "data-tip": "Finish editing points  Esc", "data-tip-side": "down-end" })
+            .on("click", RightPanelMessage.ClickedDonePoints())
+            .children("Done")
+        ),
+        h.div.class("stack").children(
+          anchorAt !== null &&
+            h.div.class("grid2").children(
+              field("px", "pointX", {
+                value: shown(anchorAt.x),
+                tag: "X",
+                kind: "number",
+                label: several ? "Points box X" : "Point X",
+                mono: true,
+                disabled: readOnly
+              }),
+              field("py", "pointY", {
+                value: shown(anchorAt.y),
+                tag: "Y",
+                kind: "number",
+                label: several ? "Points box Y" : "Point Y",
+                mono: true,
+                disabled: readOnly
+              })
+            ),
+          handle !== null &&
+            h.div.class("pt-handle").children(
+              h.span.class("pt-caption").children(handle.side === "in" ? "In-handle" : "Out-handle"),
+              h.div.class("grid2").children(
+                field("hx", "handleX", { value: shown(handle.x), tag: "X", kind: "number", label: "Handle X", mono: true, disabled: readOnly }),
+                field("hy", "handleY", { value: shown(handle.y), tag: "Y", kind: "number", label: "Handle Y", mono: true, disabled: readOnly })
+              )
+            ),
+          empty && h.p.class("hint-text").children("Click a point or segment. Drag across empty space to select several."),
+          !empty && h.div.class("seg").attr("role", "group").attr("aria-label", "Point type").children(
+            modeButtons.map((entry) =>
+              h.button
+                .key(entry.name)
+                .class("btn")
+                .attrs({
+                  type: "button",
+                  "aria-pressed": info.mode === entry.name ? "true" : "false",
+                  "aria-disabled": info.disabled[entry.name] === null && !readOnly ? "false" : "true",
+                  "data-tip": info.disabled[entry.name] ?? entry.tip
+                })
+                .on("click", () =>
+                  info.disabled[entry.name] === null && !readOnly ? RightPanelMessage.ClickedPointAction({ name: entry.name }) : undefined
+                )
+                .children(entry.label)
+            )
+          ),
+          !empty && h.div.class("pt-actions").attr("role", "group").attr("aria-label", "Point actions").children(
+            pointActions.map((entry) =>
+              actionButton(entry.name, entry.label, info.disabled[entry.name], RightPanelMessage.ClickedPointAction({ name: entry.name }))
+            ),
+            actionButton("delete", "Delete", info.disabled.delete, RightPanelMessage.ClickedPointAction({ name: "delete" })),
+            actionButton("delete-fit", "Delete and fit…", info.disabled["delete-fit"], RightPanelMessage.ClickedOpenFit())
+          ),
+          info.deleteNote !== null && h.p.class("hint-text").children(info.deleteNote),
+          info.fit.open &&
+            h.div.class("pt-fit").attr("role", "group").attr("aria-label", "Approximate curve fit").children(
+              h.span.children(info.fit.fallback ? "Approximate curve fit · no fit found, plain delete shown" : "Approximate curve fit"),
+              h.div.class("row-line").children(
+                h.button
+                  .class("btn small solid")
+                  .attrs({ type: "button", "data-tip": "Apply  Enter" })
+                  .disabled(readOnly)
+                  .on("click", RightPanelMessage.ClickedApplyFit())
+                  .children("Apply"),
+                h.button
+                  .class("btn small outline")
+                  .attrs({ type: "button", "data-tip": "Cancel  Esc" })
+                  .on("click", RightPanelMessage.ClickedCancelFit())
+                  .children("Cancel")
+              )
+            ),
+          h.div.class("pt-actions").attr("role", "group").attr("aria-label", "Point options").children(
+            pointToggles.map((entry) =>
+              actionButton(
+                entry.name,
+                entry.label,
+                info.disabled[entry.name],
+                RightPanelMessage.ClickedPointFlag({ flag: entry.flag, on: !pressedOf(info, entry.flag) }),
+                pressedOf(info, entry.flag)
+              )
+            )
+          )
+        )
+      )
+    }
     return h.aside.class("panel panel-right").attr("aria-label", "Properties").children(
       h.section.class("section").attr("aria-label", "Selection").children(
         h.div.class("sel-head").children(
@@ -372,6 +579,13 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .disabled(readOnly)
             .on("click", RightPanelMessage.ClickedDuplicate())
             .children(Icon(h, "copy"), "Duplicate"),
+          canEditPoints &&
+            h.button
+              .class("btn small outline")
+              .attrs({ type: "button", "data-tip": "Edit points  Enter" })
+              .disabled(frozen || hidden)
+              .on("click", RightPanelMessage.ClickedEditPoints())
+              .children(Icon(h, "path"), "Edit points"),
           h.button
             .class("btn small outline")
             .attrs({ type: "button", "data-tip": "Select all of this type" })
@@ -387,10 +601,11 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .children(Icon(h, "trash"))
         )
       ),
+      points !== null && pointsSection(points),
       box !== null &&
         h.section.class("section").attr("aria-label", "Layout").children(
           h.div.class("section-head").children(
-            h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Layout"),
+            h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children(points === null ? "Layout" : "Path"),
             locked && h.span.class("section-note").children("Locked")
           ),
           h.div.class("grid2").children(

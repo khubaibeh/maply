@@ -16,7 +16,7 @@ import { defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
-import { DocView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
+import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
 import { DrawStage, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
@@ -341,7 +341,27 @@ const menuActions: Record<string, EngineAction> = {
   delete: EngineAction.Remove(),
   front: EngineAction.Reorder({ where: "front" }),
   back: EngineAction.Reorder({ where: "back" }),
-  selectAll: EngineAction.SelectAll()
+  selectAll: EngineAction.SelectAll(),
+  editPoints: EngineAction.EnterPoints({ id: null }),
+  done: EngineAction.ExitPoints(),
+  copyPath: EngineAction.Copy(),
+  cutPath: EngineAction.CutPath(),
+  duplicatePath: EngineAction.DuplicatePath(),
+  deleteFit: EngineAction.OpenFit(),
+  "pt-corner": EngineAction.PointEdit({ name: "corner" }),
+  "pt-smooth": EngineAction.PointEdit({ name: "smooth" }),
+  "pt-symmetric": EngineAction.PointEdit({ name: "symmetric" }),
+  "pt-add": EngineAction.PointEdit({ name: "add" }),
+  "pt-curve": EngineAction.PointEdit({ name: "curve" }),
+  "pt-straighten": EngineAction.PointEdit({ name: "straighten" }),
+  "pt-retract": EngineAction.PointEdit({ name: "retract" }),
+  "pt-pull-in": EngineAction.PointEdit({ name: "pull-in" }),
+  "pt-pull-out": EngineAction.PointEdit({ name: "pull-out" }),
+  "pt-open": EngineAction.PointEdit({ name: "open" }),
+  "pt-join": EngineAction.PointEdit({ name: "join" }),
+  "pt-close": EngineAction.PointEdit({ name: "close" }),
+  "pt-delete-segments": EngineAction.PointEdit({ name: "delete-segments" }),
+  "pt-delete": EngineAction.PointEdit({ name: "delete" })
 }
 
 interface MenuEntry {
@@ -349,21 +369,88 @@ interface MenuEntry {
   readonly label: string
   readonly keys: string
   readonly edits: boolean
+  readonly reason?: string | null
 }
+
+const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsInfo["disabled"]; readonly label: string; readonly keys: string; readonly always: boolean }>> = [
+  [
+    { name: "corner", label: "Make corner", keys: "", always: true },
+    { name: "smooth", label: "Make smooth", keys: "", always: true },
+    { name: "symmetric", label: "Make symmetric", keys: "", always: true }
+  ],
+  [
+    { name: "add", label: "Add point", keys: "", always: false },
+    { name: "curve", label: "Curve", keys: "", always: false },
+    { name: "straighten", label: "Straighten", keys: "", always: false },
+    { name: "retract", label: "Retract handles", keys: "", always: false },
+    { name: "pull-in", label: "Pull in-handle", keys: "", always: false },
+    { name: "pull-out", label: "Pull out-handle", keys: "", always: false },
+    { name: "open", label: "Open path", keys: "", always: false },
+    { name: "join", label: "Join", keys: "", always: false },
+    { name: "close", label: "Close path", keys: "", always: false },
+    { name: "delete-segments", label: "Delete segment", keys: "", always: false }
+  ],
+  [
+    { name: "delete", label: "Delete", keys: "⌫", always: true },
+    { name: "delete-fit", label: "Delete and fit…", keys: combo(shiftKey, "⌫"), always: true }
+  ]
+]
+
+const pointMenuGroups = (points: PointsInfo): ReadonlyArray<ReadonlyArray<MenuEntry>> => [
+  ...pointMenuShape
+    .map((group) =>
+      group
+        .filter((entry) => entry.always || points.disabled[entry.name] === null)
+        .map((entry) => ({
+          item: entry.name === "delete-fit" ? "deleteFit" : `pt-${entry.name}`,
+          label: entry.label,
+          keys: entry.keys,
+          edits: true,
+          reason: points.disabled[entry.name]
+        }))
+    )
+    .filter((group) => group.length > 0),
+  [
+    { item: "copyPath", label: "Copy path", keys: combo(modKey, "C"), edits: false },
+    { item: "cutPath", label: "Cut path", keys: "", edits: true },
+    { item: "duplicatePath", label: "Duplicate path", keys: "", edits: true }
+  ],
+  [{ item: "done", label: "Done", keys: "Esc", edits: false }]
+]
 
 const menuWidth = 232
 
 const StageMenu = (
   h: Html.H<typeof AppMessage.Type>,
   at: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
-  selected: { readonly size: number; readonly fields: Readonly<Record<string, { readonly kind: string; readonly value?: unknown }>> } | null,
+  selected: {
+    readonly size: number
+    readonly types: ReadonlyArray<string>
+    readonly fields: Readonly<Record<string, { readonly kind: string; readonly value?: unknown }>>
+  } | null,
+  points: PointsInfo | null,
   readOnly: boolean
 ) => {
   const size = selected?.size ?? 0
   const locked = selected?.fields["locked"]
   const isLocked = locked !== undefined && locked.kind === "same" && locked.value === true
-  const groups: ReadonlyArray<ReadonlyArray<MenuEntry>> = size > 0
+  const hidden = selected?.fields["visible"]
+  const isHidden = hidden !== undefined && hidden.kind === "same" && hidden.value === false
+  const onePath = size === 1 && selected?.types.length === 1 && selected.types[0] === "path"
+  const editPoints: ReadonlyArray<MenuEntry> = onePath
+    ? [{
+      item: "editPoints",
+      label: "Edit points",
+      keys: "Enter",
+      edits: true,
+      reason: isLocked ? "Unlock the path first" : isHidden ? "Show the path first" : null
+    }]
+    : []
+  const groups: ReadonlyArray<ReadonlyArray<MenuEntry>> = points !== null
+    ? pointMenuGroups(points)
+    : size > 0
     ? [
+      ...(editPoints.length > 0 ? [editPoints] : []),
       [
         { item: "cut", label: "Cut", keys: combo(modKey, "X"), edits: true },
         { item: "copy", label: "Copy", keys: combo(modKey, "C"), edits: false },
@@ -404,8 +491,12 @@ const StageMenu = (
           h.button
             .key(entry.item)
             .class("menu-item")
-            .attrs({ type: "button", role: "menuitem" })
-            .disabled(entry.edits && readOnly)
+            .attrs({
+              type: "button",
+              role: "menuitem",
+              ...(entry.reason === undefined || entry.reason === null ? {} : { "data-tip": entry.reason, "data-tip-side": "left" })
+            })
+            .disabled((entry.edits && readOnly) || (entry.reason !== undefined && entry.reason !== null))
             .on("click", AppMessage.ClickedStageMenuItem({ item: entry.item }))
             .children(h.span(entry.label), h.span.class("menu-keys").children(entry.keys))
         )
@@ -437,7 +528,8 @@ const AppDef = Html.component({
   queries: {
     doc: { query: DocView, args: () => ({}) },
     selection: { query: SelectionView, args: () => ({}) },
-    project: { query: ProjectView, args: () => ({}) }
+    project: { query: ProjectView, args: () => ({}) },
+    points: { query: PointsView, args: () => ({}) }
   }
 })
 
@@ -505,7 +597,7 @@ export const AppNoDeps = AppDef.make({
     StartedStage: ($, { mode }) => $.evolve({ mode }),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text }) => $.combine(showToast(text)),
-    PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }),
+    PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }).run(run(EngineAction.ExitPoints())),
     LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
@@ -583,6 +675,8 @@ export const AppNoDeps = AppDef.make({
     const selection = h.queries.selection
     const info = doc._tag === "Success" ? doc.value : null
     const selected = selection._tag === "Success" ? selection.value : null
+    const pointsResult = h.queries.points
+    const points = pointsResult._tag === "Success" && pointsResult.value.active ? pointsResult.value : null
     const project = h.queries.project
     const status = project._tag === "Success" ? project.value : null
     const lock = model.phase === "ready" ? status?.lock ?? "none" : "none"
@@ -693,7 +787,7 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
-          model.menu !== null && StageMenu(h, model.menu, selected, readOnly),
+          model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly),
           model.toast !== null &&
             h.div.class("toast").attr("role", "alert").children(
               model.toast.text,
