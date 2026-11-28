@@ -335,6 +335,17 @@ const interactionGates = async (page: Page) => {
     `${lockEnd.total - lockStart.total} drawn, kept ${lockKept}, dot ${lockDot}, select after Escape ${lockFreed}`,
     lockEnd.total === lockStart.total + 2 && lockKept && lockDot === true && lockFreed
   )
+  const labelBefore = await counts(page)
+  const labelText = String(await page.textContent(".stage-frame-label"))
+  await page.click(".stage-frame-label")
+  await settle()
+  const labelAfter = await counts(page)
+  const canvasShown = await page.locator("[aria-label='Canvas width']").isVisible()
+  gate(
+    "frame label shows canvas settings",
+    `"${labelText}", ${labelBefore.selected} to ${labelAfter.selected} selected, canvas fields ${canvasShown}`,
+    /^Canvas · \d+ × \d+$/.test(labelText) && labelBefore.selected > 0 && labelAfter.selected === 0 && canvasShown
+  )
   await page.keyboard.press("Escape")
 
   const png = Buffer.from(String(await page.evaluate(`(() => {

@@ -21,6 +21,7 @@ import { Overlay, vertexHandles } from "./overlay.ts"
 import { newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
+import { FrameLabel } from "./frameLabel.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
@@ -226,6 +227,7 @@ export class Stage {
   private deferred: { down: PointerEvent; up: PointerEvent | null } | null = null
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
+  private readonly frameLabel: FrameLabel
   private vertexTarget: Id | null = null
   private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
   private readonly onEvent: (event: StageEvent) => void
@@ -256,6 +258,10 @@ export class Stage {
     this.onEvent = onEvent
     this.textEditor = new TextEditor(host, (result) => this.textDone(result))
     this.cropper = new Cropper(host, (id) => this.assets?.load(id) ?? Promise.resolve(null))
+    this.frameLabel = new FrameLabel(host, () => {
+      if (this.cropper.open) this.finishCrop()
+      engine.select({ kind: "none" })
+    })
     this.tools = new Tools(host, this.overlay.svg, engine, {
       finished: () => onEvent({ kind: "tool-done" }),
       placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at }),
@@ -464,7 +470,7 @@ export class Stage {
   private pointerDown(event: PointerEvent): void {
     if (this.pointer !== null && this.pointer.kind === "gesture" && this.pointer.released) this.finishRelease(this.pointer)
     if (this.pointer !== null || this.deferred !== null) return
-    if (event.target === this.textEditor.node) return
+    if (event.target === this.textEditor.node || event.target === this.frameLabel.node) return
     const active = document.activeElement
     if (active !== null && active !== this.host && !this.host.contains(active) && editable(active)) {
       ;(active as HTMLElement).blur()
@@ -1046,6 +1052,7 @@ export class Stage {
       this.overlayKey = ""
     }
     this.cropper.render(view)
+    this.frameLabel.render(engine.document.canvas, view)
     const elapsed = now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
@@ -1528,6 +1535,7 @@ export class Stage {
     this.overview?.bitmap.close()
     this.textEditor.remove()
     this.cropper.remove()
+    this.frameLabel.remove()
     this.overlay.remove()
     this.canvas.remove()
   }

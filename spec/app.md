@@ -75,6 +75,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - Shift with the wheel pans across.
 - A drag near the stage edge pans the camera, and the gesture follows the new camera.
 - The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
+- A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
 - Right click opens the canvas menu. It selects the shape under the pointer first.
 - Cut, copy and paste use an internal clip. The system clipboard gets a token, so a paste from elsewhere does not paste old shapes. A paste lands in place when the copy is on screen, else at the view centre.
 
@@ -147,6 +148,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Double click finishes a path | One more element, Select tool | Pass |
 | Text tool types in place | Tool keys stay quiet | Pass |
 | Double click opens a selected text | Editor has focus, at the centre and at the edge | Pass |
+| Frame label shows canvas settings | Label text, selection cleared, canvas fields shown | Pass |
 | Tool lock keeps the tool | Two drafts, dot shown, Escape frees it | Pass |
 | Crop from an edge | X grows, W shrinks, right edge stays, one undo restores it | Pass |
 | Crop button opens and Escape cancels | Width kept | Pass |

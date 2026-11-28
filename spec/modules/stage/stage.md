@@ -164,6 +164,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open |
 | Crop | `cropper.ts` keeps a draft box and the full image rect. It shows the image from a blob URL as DOM nodes and hides the raster copy by the lift tiles. The commit is one `setFields` with the box and the crop. The engine has no crop gesture |
 | Clipboard | `clipboard.ts` keeps the clip in memory. Paste adds new ids, fresh names and unlocked copies |
+| Frame label | `frameLabel.ts` puts a button above the frame's top-left corner. It follows the camera and keeps its screen size |
 | Overlay | Hover and multi-select outlines draw the real shape. Path points show while editing points. A size pill follows the gesture or draft box |
 | Draw snap | A draw tool asks the worker for snap targets with selection revision 0, so no shape is left out |
 
