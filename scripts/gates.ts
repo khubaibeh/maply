@@ -573,6 +573,8 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   await other.click("[aria-label='Project menu']")
   await other.getByRole("menuitem", { name: /New project/ }).click()
   await waitFor(other, `${ready} && (${countsText}).startsWith("0 ") && document.querySelector("[aria-label='Rectangle (R)']")?.disabled === false`, 30_000)
+  const fresh = String(await other.evaluate("document.querySelector('.top .project-name')?.textContent ?? ''"))
+  gate("a new project gets a numbered name", fresh, /^Untitled \d+$/.test(fresh))
   const box = (await other.locator(".stage").boundingBox())!
   await other.locator(".stage").click({ position: { x: 20, y: 20 } })
   await other.keyboard.press("Control+v")

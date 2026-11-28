@@ -46,6 +46,12 @@ Panels send edits as `EngineAction` values to `applyAction`. Edits do nothing un
 
 While a reader catches up, the stage shows "Updating from the other tab". It appears only after 250 ms, so short catch-ups do not flash. In any state but `owner`, the draw tools turn off and fields turn read-only.
 
+## Projects
+
+The project menu holds New project, New 50k demo, Rename and the 8 newest other projects under Recent.
+
+- "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/components/projects.ts` picks it.
+
 ## Stage tools
 
 `src/stage/tools.ts` drafts new elements:
@@ -175,6 +181,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Pointer follows a wheel pan | Readout moves with the wheel, and a text paste centres on the new point | Pass |
 | Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
 | Huge text paste is cut and starts at the pointer | Toast shown, top-left at the pointer | Pass |
+| A new project gets a numbered name | `Untitled 2` | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

@@ -4,6 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { applyAction, EngineAction } from "./components/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
+import { untitledName } from "./components/projects.ts"
 import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { MenuKeys } from "./components/mounts.ts"
@@ -103,8 +104,9 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
       })
       const create = (count: number) =>
         Effect.gen(function*() {
+          const names = count === 0 ? (yield* persistence.list).map((entry) => entry.name) : []
           const id = yield* persistence.create({
-            name: count === 0 ? "Untitled" : `Demo ${count.toLocaleString("en")}`,
+            name: count === 0 ? untitledName(names) : `Demo ${count.toLocaleString("en")}`,
             canvas: count === 0 ? defaultCanvas : { ...defaultCanvas, width: 10_000, height: 10_000 },
             grid: emptyGrid,
             elements: count === 0 ? [] : makeElements(count, Date.now() % 1000)
