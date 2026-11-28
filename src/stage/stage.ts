@@ -144,6 +144,7 @@ interface Pointer {
   alt: boolean
   mod: boolean
   narrow: Id | null
+  toggle: Id | null
   clearOnClick: boolean
   viewKey: string
 }
@@ -161,6 +162,7 @@ const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureI
   alt: event.altKey,
   mod: event.metaKey || event.ctrlKey,
   narrow: null,
+  toggle: null,
   clearOnClick: false,
   viewKey: ""
 })
@@ -549,8 +551,8 @@ export class Stage {
       if (hit !== null) {
         const selected = selection.membership.has(hit)
         if (event.shiftKey) {
-          engine.select({ kind: "toggle", id: hit })
-          if (selected) return
+          if (selected) pointer.toggle = hit
+          else engine.select({ kind: "toggle", id: hit })
         } else if (!selected) engine.select({ kind: "set", ids: [hit] })
         else if (selection.size > 1) pointer.narrow = hit
         this.planLayers()
@@ -568,7 +570,10 @@ export class Stage {
         }
       }
     }
-    if (started === null || started.kind !== "started") return
+    if (started === null || started.kind !== "started") {
+      if (pointer.toggle !== null) engine.select({ kind: "toggle", id: pointer.toggle })
+      return
+    }
     this.capture(event.pointerId)
     pointer.gesture = started.id
     pointer.viewKey = viewKeyOf(engine.camera)
@@ -595,7 +600,8 @@ export class Stage {
     if (moved && outcome.kind === "applied") {
       this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision }
     }
-    if (!dragged && pointer.narrow !== null) engine.select({ kind: "set", ids: [pointer.narrow] })
+    if (!dragged && pointer.toggle !== null) engine.select({ kind: "toggle", id: pointer.toggle })
+    else if (!dragged && pointer.narrow !== null) engine.select({ kind: "set", ids: [pointer.narrow] })
     else if (!dragged && pointer.clearOnClick) engine.select({ kind: "none" })
   }
 
@@ -792,6 +798,11 @@ export class Stage {
       return
     }
     if (pointer.id !== event.pointerId) return
+    if (pointer.kind === "gesture" && (pointer.released || (event.pointerType === "mouse" && event.buttons === 0))) {
+      pointer.released = true
+      this.hoverPoint = at
+      return
+    }
     if (pointer.kind === "pan") {
       const view = this.engine.camera
       const dx = event.clientX - pointer.lastX

@@ -76,7 +76,7 @@ flowchart TD
 6. The mirror starts from a ref snapshot at mount. Elements are immutable, so an array of element refs plus the paint order is a real snapshot.
 7. `onScene` puts the change ref on the queue in O(1). `pump` encodes one delta per idle slice: transform, elements or order, with base revision, target revision and direction.
 8. The worker drops a delta with the wrong base and asks for a resync. A resync copies refs in one task off the frame and keeps the newer deltas. No delta ever transfers a buffer the engine owns.
-9. On release the frame commits with the last sample and draws the final positions. The moved layers stay until every visible tile at the new revision is exact. Then they swap as one set.
+9. On release the frame commits with the sample from the `pointerup` and draws the final positions. Later moves do not change that sample. A mouse move with no button held counts as a release. The moved layers stay until every visible tile at the new revision is exact. Then they swap as one set.
 10. All and run drags stay exact on release. A lifted selection stays on top until the swap.
 11. On zoom end the stage shows the scaled tiles. It waits up to 150 ms for the full sharp set, then swaps tile by tile at one revision. Moved or restyled content always swaps as one set.
 12. A selection change posts one layer job. A drag that starts before its layers land moves an outline over the old scene. Content joins when the full set lands. Release commits either way.

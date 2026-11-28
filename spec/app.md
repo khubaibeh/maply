@@ -90,6 +90,8 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 `src/stage/stage.ts` turns pointer and wheel input into gestures:
 
 - A press on a selected shape in a multi-selection narrows the selection to it on release, unless it drags.
+- Shift with a press on a selected shape takes it out of the selection only on a release with no drag. A drag moves the whole selection, locked to one axis. Shift with a press on a shape outside the selection adds it at once, and a drag moves the new selection.
+- A release fixes the gesture's last point. Moves after the release only update the hover, so a quick move after a click does not drag. A mouse move with no button held ends a gesture that missed its release, at the last point.
 - A press on empty space inside the selection box moves the selection. A click there without a drag clears it.
 - A press on a locked shape starts a marquee. Locked and hidden shapes never get a hover outline.
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
@@ -214,6 +216,9 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Escape cancels a list drag | Order as before | Pass |
 | List drag dims the moving rows until drop or Escape | Only the pressed row, or every selected row, below 60% opacity, none after | Pass |
 | List drag scrolls by itself and drops at 50k | Scrolls over 200 px, drop shows ≤ 1 s | 480 px, 137 ms |
+| Click then move leaves a shape in place | Move, resize handle and marquee, each 5 of 5 | Pass |
+| Shift drag moves the whole selection on one axis | Both stay selected, moved 120, 0 | Pass |
+| Shift click without a drag toggles a shape | Off, then on again | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

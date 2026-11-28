@@ -458,9 +458,7 @@ const dragRow = async (page: Page, from: number, to: { x: number; y: number }, b
   return { line, dim, after: await dimRows(page) }
 }
 
-const listDragGates = async (page: Page) => {
-  const stage = (await page.locator(".stage").boundingBox())!
-  const settle = () => page.waitForTimeout(150)
+const clearStage = async (page: Page) => {
   await page.bringToFront()
   await page.locator(".stage").click({ position: { x: 20, y: 20 } })
   await page.keyboard.press("Escape")
@@ -469,8 +467,117 @@ const listDragGates = async (page: Page) => {
   if ((await counts(page)).total > 0) {
     await page.keyboard.press("Control+a")
     await page.keyboard.press("Delete")
+    await page.waitForTimeout(150)
+  }
+}
+
+const releaseGates = async (page: Page) => {
+  const rounds = 5
+  const stage = (await page.locator(".stage").boundingBox())!
+  const at = (x: number, y: number) => ({ x: stage.x + x, y: stage.y + y })
+  const settle = () => page.waitForTimeout(150)
+  const shiftClick = async (x: number, y: number) => {
+    await page.keyboard.down("Shift")
+    await page.mouse.click(x, y)
+    await page.keyboard.up("Shift")
+  }
+  const box = async () => (await page.locator("[aria-label='X position']").count()) === 0 ? "none" : [await field(page, "X position"), await field(page, "Y position"), await field(page, "Width"), await field(page, "Height")].join(",")
+  const rect = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.keyboard.press("r")
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 4 })
+    await page.mouse.up()
+    await settle()
+    await page.keyboard.press("Escape")
     await settle()
   }
+  await clearStage(page)
+  await page.keyboard.press("Control+0")
+  await settle()
+  const zoom = String(await page.evaluate("document.querySelector('.bottom')?.textContent ?? ''"))
+  await rect(at(100, 100), at(260, 220))
+  const centre = at(180, 160)
+  const far = at(420, 380)
+  await page.mouse.click(centre.x, centre.y)
+  await settle()
+  const start = await box()
+
+  let still = 0
+  for (let i = 0; i < rounds; i++) {
+    await page.keyboard.press("Escape")
+    await page.mouse.move(at(40, 300).x, at(40, 300).y)
+    await settle()
+    await page.mouse.click(centre.x, centre.y)
+    await page.mouse.move(far.x, far.y)
+    await settle()
+    if ((await box()) === start) still++
+  }
+  gate("click then move leaves a shape in place", `${still}/${rounds}`, still === rounds)
+
+  let sized = 0
+  for (let i = 0; i < rounds; i++) {
+    await page.mouse.click(centre.x, centre.y)
+    await settle()
+    const corner = at(260, 220)
+    await page.mouse.click(corner.x, corner.y)
+    await page.mouse.move(far.x, far.y)
+    await settle()
+    if ((await box()) === start) sized++
+  }
+  gate("click on a handle then move keeps the size", `${sized}/${rounds}`, sized === rounds)
+
+  let empty = 0
+  for (let i = 0; i < rounds; i++) {
+    await page.keyboard.press("Escape")
+    const blank = at(40, 300)
+    await page.mouse.move(blank.x, blank.y)
+    await settle()
+    await page.mouse.click(blank.x, blank.y)
+    await page.mouse.move(at(320, 60).x, at(320, 60).y)
+    await settle()
+    if ((await counts(page)).selected === 0) empty++
+  }
+  gate("click on the canvas then move selects nothing", `${empty}/${rounds}`, empty === rounds)
+
+  await rect(at(320, 100), at(420, 200))
+  const other = at(370, 150)
+  await page.mouse.click(centre.x, centre.y)
+  await shiftClick(other.x, other.y)
+  await settle()
+  const pair = (await counts(page)).selected
+  const groupX = await field(page, "X position")
+  const groupY = await field(page, "Y position")
+  await page.keyboard.down("Shift")
+  await page.mouse.move(centre.x, centre.y)
+  await page.mouse.down()
+  await page.mouse.move(centre.x + 120, centre.y + 9, { steps: 8 })
+  await page.mouse.up()
+  await page.keyboard.up("Shift")
+  await settle()
+  const kept = (await counts(page)).selected
+  const dx = (await field(page, "X position")) - groupX
+  const dy = (await field(page, "Y position")) - groupY
+  gate(
+    "Shift drag moves the whole selection on one axis",
+    `selected ${pair} then ${kept}, moved ${dx},${dy}${zoom.includes("100%") ? "" : " not at 100%"}`,
+    pair === 2 && kept === 2 && Math.abs(dx - 120) <= 1 && dy === 0
+  )
+  const moved = at(180 + dx, 160)
+  await shiftClick(moved.x, moved.y)
+  await settle()
+  const dropped = (await counts(page)).selected
+  await shiftClick(moved.x, moved.y)
+  await settle()
+  const added = (await counts(page)).selected
+  gate("Shift click without a drag toggles a shape", `${dropped} then ${added}`, dropped === 1 && added === 2)
+
+}
+
+const listDragGates = async (page: Page) => {
+  const stage = (await page.locator(".stage").boundingBox())!
+  const settle = () => page.waitForTimeout(150)
+  await clearStage(page)
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("r")
     await page.mouse.move(stage.x + 80 + i * 30, stage.y + 80)
@@ -935,6 +1042,7 @@ const appGates = async (browser: Browser, port: number) => {
   await interactionGates(page)
   await clipboardGates(context, page, url)
   await raceGates(page)
+  await releaseGates(page)
   await listDragGates(page)
   await projectGates(page)
 
