@@ -95,6 +95,7 @@ flowchart TD
 25. Tile and camera origins snap to whole device px.
 26. A missing tile fills from other buckets, farthest first, so the nearest scale ends on top. Greeked text draws as a light bar at x-height.
 27. Content outside the frame draws under a veil of the canvas colour at 55%.
+28. The frame loop runs on demand. Input, a publish, a scene change, a worker reply, a resize, focus and tool or edit starts wake it. It keeps running while a pointer, a gesture, a hold, a publish, a job in flight or a tile change is pending. It stops after 2 frames with nothing to do. The DPR check runs on the first frame after a wake and in `measure`.
 
 ## Budgets
 
@@ -159,7 +160,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Canvas styles | Fill, stroke and line width change only when the value changes |
 | Worker failure | The main thread rasters in timer slices |
 | Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
-| DPR | Each frame compares `devicePixelRatio` with the measured one and re-measures on a change, such as a move to another screen. Headless Chromium fires no media query change for a DPR override, so the gate can test this path |
+| DPR | The first frame after a wake compares `devicePixelRatio` with the measured one and re-measures on a change, such as a move to another screen. Headless Chromium fires no media query change for a DPR override, so the gate moves the pointer to wake the stage |
 | Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open |
 | Crop | `cropper.ts` keeps a draft box and the full image rect. It shows the image from a blob URL as DOM nodes and hides the raster copy by the lift tiles. The commit is one `setFields` with the box and the crop. The engine `crop` gesture is not used |
 | Clipboard | `clipboard.ts` keeps the clip in memory. Paste adds new ids, fresh names and unlocked copies |
@@ -187,6 +188,7 @@ These come from headless Chromium on 2 cores with a software canvas.
 | All 50k: exact after release | ≤ 1 s | 0.69–0.96 s |
 | All 50k: input lag p95 | One frame | 17–21 ms |
 | Frame gaps over 50 ms | Zero | 1–2 per drag |
+| Idle stage: frames over 2 s after 1 s idle | ≤ 4 | 0 |
 | Marquee over ~114 at 0.5 zoom, live outlines: input lag p95 | ≤ 34 ms | 15 ms |
 | Marquee over ~1k at 0.5 zoom, past the hit cap: input lag p95 | ≤ 34 ms | 17–18 ms |
 | Marquee over all 50k at 0.06 zoom: input lag p95 | ≤ 34 ms | 14–15 ms |

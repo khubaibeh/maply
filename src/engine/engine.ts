@@ -384,8 +384,8 @@ export class EngineCore {
     return this.sceneRead
   }
 
-  attachStage(): () => void {
-    return this.publisher.attachDriver()
+  attachStage(wake?: () => void): () => void {
+    return this.publisher.attachDriver(wake)
   }
 
   flush(): void {

@@ -457,12 +457,25 @@ const appGates = async (browser: Browser, port: number) => {
   gate("a11y decorative icons hidden", `${audit.svgs} exposed`, audit.svgs === 0)
   gate("a11y landmarks", audit.landmarks.length === 0 ? "all present" : `missing ${audit.landmarks.join(", ")}`, audit.landmarks.length === 0)
 
-  const backing = "(() => { const c = document.querySelector('.stage canvas'); return c.width / c.getBoundingClientRect().width })()"
   const cdp = await context.newCDPSession(page)
+  await page.mouse.move(1, 1)
+  await page.waitForTimeout(1000)
+  await cdp.send("Performance.enable")
+  const taskTime = async () =>
+    ((await cdp.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "TaskDuration")?.value ?? 0) * 1000
+  const busyFrom = await taskTime()
+  await page.waitForTimeout(2000)
+  const busy = (await taskTime()) - busyFrom
+  gate("idle app main thread over 2 s", busy, busy <= 100)
+
+  const backing = "(() => { const c = document.querySelector('.stage canvas'); return c.width / c.getBoundingClientRect().width })()"
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false })
+  await page.mouse.move(640, 400)
+  await page.mouse.move(650, 410)
   await page.waitForTimeout(200)
   const sharp = Number(await page.evaluate(backing))
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+  await page.mouse.move(640, 400)
   await page.waitForTimeout(200)
   const plain = Number(await page.evaluate(backing))
   await cdp.send("Emulation.clearDeviceMetricsOverride")
@@ -610,6 +623,14 @@ const perfGates = async (browser: Browser, port: number) => {
     const all = await call<{ x: number; y: number } | null>(page, "gates.selectAll()")
     if (all === null) gate("all drag", "no grab point", false)
     else await drag(page, "all drag", all)
+
+    await call(page, "gates.clearSelection()")
+    await page.mouse.move(1, 1)
+    await page.waitForTimeout(1000)
+    const idleFrom = await call<number>(page, "gates.frames()")
+    await page.waitForTimeout(2000)
+    const idleFrames = (await call<number>(page, "gates.frames()")) - idleFrom
+    gate("idle stage frames over 2 s", String(idleFrames), idleFrames <= 4)
     await context.close()
   }
 }

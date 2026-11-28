@@ -45,6 +45,7 @@ export class Publisher {
   private frames: Array<FrameListener> = []
   private commits: Array<(commit: Commit) => void> = []
   private scenes: Array<(change: SceneChange) => void> = []
+  private wakers: Array<() => void> = []
   private closed = false
   private readonly tick = () => {
     this.cancel = null
@@ -69,7 +70,12 @@ export class Publisher {
     if (topics === 0 || this.closed) return
     this.pending |= topics
     this.invalidate(topics)
-    if (this.drivers === 0 && this.cancel === null) this.cancel = this.schedule(this.tick)
+    if (this.drivers === 0) {
+      if (this.cancel === null) this.cancel = this.schedule(this.tick)
+      return
+    }
+    const wakers = this.wakers
+    for (let i = 0; i < wakers.length; i++) wakers[i]!()
   }
 
   commit(commit: Commit): void {
@@ -117,8 +123,9 @@ export class Publisher {
     }
   }
 
-  attachDriver(): () => void {
+  attachDriver(wake: () => void = () => {}): () => void {
     this.drivers++
+    this.wakers.push(wake)
     if (this.cancel !== null) {
       this.cancel()
       this.cancel = null
@@ -128,6 +135,7 @@ export class Publisher {
       if (!attached) return
       attached = false
       this.drivers--
+      this.wakers = this.wakers.filter((entry) => entry !== wake)
       if (this.drivers === 0 && this.pending !== 0 && !this.closed) this.cancel = this.schedule(this.tick)
     }
   }

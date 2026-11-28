@@ -70,6 +70,8 @@ const fallbackScales: ReadonlyArray<number> = [0.5, 2, Math.SQRT1_2, Math.SQRT2]
 
 const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
 
+const idleFrameLimit = 2
+
 const currentDpr = (): number => Math.min(3, Math.max(1, window.devicePixelRatio || 1))
 
 const editable = (target: EventTarget | null): boolean => {
@@ -229,6 +231,9 @@ export class Stage {
   private readonly onEvent: (event: StageEvent) => void
   private overlayKey = ""
   private closed = false
+  private idleFrames = 0
+  private idleKey = ""
+  private dprDue = true
 
   constructor(host: HTMLElement, engine: EngineCore, options: StageOptions = {}) {
     this.host = host
@@ -287,11 +292,12 @@ export class Stage {
 
   private mount(): void {
     const engine = this.engine
-    this.cleanups.push(engine.attachStage())
+    this.cleanups.push(engine.attachStage(() => this.wake()))
     this.cleanups.push(engine.onScene((change) => {
       this.mirror.enqueue(change)
       this.tiles.invalidate(change)
       if (change.kind === "load") this.resetLift()
+      this.wake()
     }))
     this.mirror.snapshot()
     this.tiles.reset(engine.document.generation, engine.document.revision)
@@ -302,6 +308,7 @@ export class Stage {
     this.pumpChannel.port1.onmessage = () => {
       this.pumpQueued = false
       this.pump(4)
+      this.wake()
     }
     this.cleanups.push(() => {
       this.pumpChannel.port1.close()
@@ -330,16 +337,44 @@ export class Stage {
     this.listen(window, "keydown", (event) => this.spaceKey(event as KeyboardEvent, true), { capture: true })
     this.listen(window, "keyup", (event) => this.spaceKey(event as KeyboardEvent, false), { capture: true })
     this.listen(window, "blur", () => this.releaseSpace())
+    this.listen(window, "focus", () => {})
+    this.listen(window, "resize", () => {})
     this.listen(document, "visibilitychange", () => {
-      if (document.visibilityState === "visible") this.schedule()
-      else this.releaseSpace()
+      if (document.visibilityState !== "visible") this.releaseSpace()
     })
-    this.schedule()
+    this.wake()
   }
 
   private listen(target: EventTarget, type: string, handler: (event: Event) => void, options?: AddEventListenerOptions) {
-    target.addEventListener(type, handler, options)
-    this.cleanups.push(() => target.removeEventListener(type, handler, options))
+    const woken = (event: Event) => {
+      handler(event)
+      this.wake()
+    }
+    target.addEventListener(type, woken, options)
+    this.cleanups.push(() => target.removeEventListener(type, woken, options))
+  }
+
+  wake(): void {
+    this.idleFrames = 0
+    this.dprDue = true
+    this.schedule()
+  }
+
+  private busy(): boolean {
+    const engine = this.engine
+    const active = this.pointer !== null || this.deferred !== null || this.hold !== null ||
+      engine.session.gesture !== null || engine.publisher.pending !== 0 || this.port.inFlight > 0 ||
+      !this.tiles.settled || this.hoverPoint !== null
+    const view = engine.camera
+    const key = `${engine.document.revision}|${engine.session.selection.revision}|${view.x}|${view.y}|${view.zoom}|${
+      this.overlayKey
+    }|${this.toolKey}|${this.cropper.revision}|${this.stats.exact}|${this.plan}|${this.liftVariant}|${this.tiles.entries.size}`
+    if (active || key !== this.idleKey) {
+      this.idleKey = key
+      this.idleFrames = 0
+      return true
+    }
+    return ++this.idleFrames < idleFrameLimit
   }
 
   private measure(): void {
@@ -351,6 +386,7 @@ export class Stage {
     this.canvas.height = Math.round(this.height * this.dpr)
     this.overlayKey = ""
     setViewport(this.width, this.height)
+    this.wake()
   }
 
   private schedule(): void {
@@ -358,7 +394,7 @@ export class Stage {
     this.raf = requestAnimationFrame((time) => {
       this.raf = 0
       this.frame(time)
-      this.schedule()
+      if (this.busy()) this.schedule()
     })
   }
 
@@ -374,6 +410,7 @@ export class Stage {
   }
 
   private flushDeferred(): void {
+    this.wake()
     const deferred = this.deferred
     this.deferred = null
     if (deferred === null || this.closed) return
@@ -569,6 +606,7 @@ export class Stage {
   }
 
   editShape(id: Id): boolean {
+    this.wake()
     const engine = this.engine
     if (engine.access.mode !== "ready") return false
     const element = engine.document.byId.get(id)
@@ -838,6 +876,7 @@ export class Stage {
   }
 
   setTool(tool: Tool): void {
+    this.wake()
     if (tool !== "select" && this.cropper.open) {
       if (this.pointer?.kind === "crop") this.pointer = null
       this.finishCrop()
@@ -858,6 +897,7 @@ export class Stage {
 
   setTheme(theme: StageTheme): void {
     this.theme = theme
+    this.wake()
   }
 
   zoomStep(direction: 1 | -1): void {
@@ -945,7 +985,10 @@ export class Stage {
   private frame(_time: number): void {
     const engine = this.engine
     const start = now()
-    if (currentDpr() !== this.dpr) this.measure()
+    if (this.dprDue) {
+      this.dprDue = false
+      if (currentDpr() !== this.dpr) this.measure()
+    }
     const pointer = this.pointer
     let released = false
     if (pointer !== null && !pointer.released && pointer.kind !== "pan") this.autoPan(pointer)
@@ -1285,7 +1328,7 @@ export class Stage {
       this.indexJob = this.job++
       this.port.send({ kind: "index", job: this.indexJob, input }, [input.slots.buffer, input.boxes.buffer])
     }
-    engine.replayIndex(Math.max(0.5, budgetMs - (now() - start)))
+    if (engine.replayIndex(Math.max(0.5, budgetMs - (now() - start)))) this.wake()
     this.loadAssets()
     if (!this.mirror.idle) {
       if (!this.pumpQueued) {
@@ -1375,6 +1418,7 @@ export class Stage {
   }
 
   private received(message: FromWorker): void {
+    this.wake()
     const engine = this.engine
     switch (message.kind) {
       case "tiles": {

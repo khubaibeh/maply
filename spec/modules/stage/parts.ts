@@ -10,6 +10,7 @@ export interface Input {
   readonly released: boolean;
   latest(): GestureSample | null;
   clear(): void;
+  wake(): void;
 }
 
 export interface Compositor {

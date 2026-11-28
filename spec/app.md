@@ -134,6 +134,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Second tab opens read-only | — | 1.4 s |
 | Reader follows a 50k delete | ≤ 3 s | 1.1 s |
 | Take over | ≤ 3 s | 0.41 s |
+| Idle app: main thread busy over 2 s | ≤ 100 ms | 13 ms |
 | Canvas follows a DPR change | Backing size 2×, then 1× | Pass |
 | Draw gives whole sizes | Integer X, W and H | Pass |
 | Field value survives a click on the canvas | Typed value kept | Pass |

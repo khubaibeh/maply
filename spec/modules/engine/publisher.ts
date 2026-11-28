@@ -37,7 +37,7 @@ export interface Publisher {
   commit(commit: Commit): void;
   remote(revision: number, changeSet: ChangeSet): void;
   flush(): void;
-  attachDriver(): () => void;
+  attachDriver(wake?: () => void): () => void;
   onCommit(listener: (commit: Commit) => void): () => void;
   onScene(listener: (change: SceneChange) => void): () => void;
   onFrame(topics: TopicMask, listener: (changed: TopicMask) => void): () => void;

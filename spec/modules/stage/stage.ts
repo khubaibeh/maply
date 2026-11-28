@@ -7,8 +7,9 @@ class StageController {
     const engine = yield* EngineView;
     const mirror = yield* Mirror;
     const tiles = yield* Tiles;
+    const input = yield* Input;
 
-    const detach = engine.attachStage();
+    const detach = engine.attachStage(() => input.wake());
     const stop = engine.onScene((change) => {
       mirror.enqueue(change);
       tiles.invalidate(change);

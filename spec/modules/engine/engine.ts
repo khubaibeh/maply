@@ -218,10 +218,10 @@ class Engine {
     return scene.read;
   }
 
-  static *attachStage() {
+  static *attachStage(wake: () => void) {
     const publisher = yield* Publisher;
 
-    return publisher.attachDriver();
+    return publisher.attachDriver(wake);
   }
 
   static *flush() {

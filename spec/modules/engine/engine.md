@@ -150,7 +150,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 9. `select` returns `busy` during a gesture. The marquee resolves against `gesture.selection` with its `inside` and `add` flags.
 10. The UI selects by intent, including a Shift range. It never sends 50k ids.
 11. `TopicMask` numbers carry every mark, so no flush allocates.
-12. The stage rAF is the only frame driver. It calls `moveGesture`, then `flush`, then draws. With no stage attached, the Publisher runs its own rAF.
+12. The stage rAF is the only frame driver. It calls `moveGesture`, then `flush`, then draws. With no stage attached, the Publisher runs its own rAF. With a stage attached, each `mark` calls the stage's wake callback, so an idle stage still sees selection, hover and camera changes.
 13. Each topic has one immutable slice. Slice, row and cell queries carry the generation. A stale generation returns null.
 14. Rows and cells come in bounded windows. The filtered id list gets cached per generation, filter and the revisions that affect it. Camera, preview and fill changes never rebuild it.
 15. The stage reads one live view per mount: document, indexes, selection, gesture and camera. It never copies elements per frame. `onScene` hands it each commit, remote patch and load in O(1).

@@ -219,6 +219,10 @@ const gates = {
     return core().document.revision
   },
 
+  frames() {
+    return stage!.stats.frames
+  },
+
   selected() {
     return core().session.selection.size
   },
