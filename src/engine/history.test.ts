@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ChangeSet, Element } from "../domain/model.ts"
-import { PathData, setPoint } from "../domain/path.ts"
+import { PathBuilder, PathData, setPoint } from "../domain/path.ts"
 import { addElements, moveBy, removeElements, rename, setFields } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
 import { entryCost, type HistoryEntry, historyLimits } from "./history.ts"
@@ -17,6 +17,9 @@ const fieldBytes = (value: unknown): number => {
   return 8
 }
 
+const pathDelta = (from: PathData, to: PathData): number =>
+  from.chunks.reduce((n, chunk) => to.chunks.includes(chunk) ? n : n + 64 + chunk.byteLength, 64)
+
 const wholeBytes = (element: Element): number =>
   Object.values(element).reduce((n: number, v) => n + 8 + fieldBytes(v), 64)
 
@@ -31,7 +34,12 @@ const sideBytes = (changeSet: ChangeSet, side: "before" | "after"): number => {
     else {
       const mine = change[side] as unknown as Record<string, unknown>
       const other = change[side === "before" ? "after" : "before"] as unknown as Record<string, unknown>
-      for (const key of Object.keys(mine)) if (mine[key] !== other[key]) n += 8 + fieldBytes(mine[key])
+      for (const key of Object.keys(mine)) {
+        const value = mine[key]
+        const twin = other[key]
+        if (value === twin) continue
+        n += 8 + (value instanceof PathData && twin instanceof PathData ? pathDelta(value, twin) : fieldBytes(value))
+      }
     }
   }
   if (changeSet.canvas !== undefined) n += fieldBytes(changeSet.canvas[side])
@@ -157,5 +165,39 @@ describe("history bytes", () => {
     expect(engine.history.retainedBytes).toBeLessThanOrEqual(historyLimits.bytes)
     expect(engine.history.evicted).toBeGreaterThan(0)
     expect(engine.history.retainedBytes).toBe(bruteTotal(engine))
+  })
+})
+
+describe("path history charges", () => {
+  it("charges only the chunks a point edit replaced", () => {
+    const builder = new PathBuilder().moveTo(0, 0)
+    for (let i = 1; i < 2000; i++) builder.lineTo(i, i % 7)
+    const engine = loadedEngine([])
+    engine.run(addElements([{
+      type: "path",
+      name: "long",
+      locked: false,
+      visible: true,
+      x: 0,
+      y: 0,
+      path: builder.build(),
+      closed: false,
+      fill: "none",
+      stroke: "#000000",
+      strokeWidth: 1,
+      bindable: true
+    }]))
+    const element = engine.document.byId.get(engine.session.selection.ids[0]!)!
+    if (element.type !== "path") throw new Error("not a path")
+    expect(element.path.chunks.length).toBeGreaterThan(5)
+    const after = { ...element, path: setPoint(element.path, 1000, 0, 5, 5) }
+    engine.run(() => ({
+      kind: "planned",
+      plan: { changeSet: { label: "Point", elements: [{ kind: "update", before: element, after }] } }
+    }))
+    const entry = engine.history.undo.at(-1)!
+    const chunk = element.path.chunks[element.path.locate(1000)]!
+    expect(entry.beforeBytes).toBe(8 + 64 + 64 + chunk.byteLength)
+    expect(entry.beforeBytes).toBeLessThan(element.path.byteLength / 4)
   })
 })

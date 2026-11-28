@@ -34,6 +34,7 @@ import {
 export interface StorageOptions {
   readonly factory: IDBFactory
   readonly name: string
+  readonly blocked?: (waiting: boolean) => void
 }
 
 export interface Channel {
@@ -127,12 +128,13 @@ export class Database extends Context.Service<Database, IDBDatabase>()("mappd/Da
     Layer.effect(
       Database,
       Effect.acquireRelease(
-        Effect.callback<IDBDatabase, StorageError>((resume) =>
-          openDatabase(options.factory, options.name, (result) =>
+        Effect.callback<IDBDatabase, StorageError>((resume) => {
+          const cancel = openDatabase(options.factory, options.name, (result) =>
             resume(
               result instanceof Error ? Effect.fail(new StorageError({ reason: result.message })) : Effect.succeed(result)
-            ))
-        ),
+            ), options.blocked)
+          return Effect.sync(cancel)
+        }),
         (db) => Effect.sync(() => db.close())
       )
     )

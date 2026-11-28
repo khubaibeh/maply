@@ -54,11 +54,23 @@ export const elementBytes = (element: Element): number => {
 const payloadOf = (value: unknown): number =>
   value instanceof PathData ? value.byteLength : typeof value === "string" ? value.length * 2 : 0
 
+export const unsharedBytes = (from: PathData, to: PathData): number => {
+  const kept = new Set(to.chunks)
+  let n = objectCost
+  for (const chunk of from.chunks) if (!kept.has(chunk)) n += objectCost + chunk.byteLength
+  return n
+}
+
 const changedBytes = (from: Element, to: Element): number => {
   let n = 0
   const a = from as unknown as Record<string, unknown>
   const b = to as unknown as Record<string, unknown>
-  for (const key in a) if (a[key] !== b[key]) n += 8 + valueBytes(a[key])
+  for (const key in a) {
+    const value = a[key]
+    const other = b[key]
+    if (value === other) continue
+    n += 8 + (value instanceof PathData && other instanceof PathData ? unsharedBytes(value, other) : valueBytes(value))
+  }
   return n
 }
 

@@ -15,6 +15,7 @@ export interface PlainChunk {
   readonly version: number
   readonly tags: Uint8Array
   readonly coords: Float64Array
+  readonly meta: Uint8Array | null
 }
 
 export type PlainElement =
@@ -29,7 +30,8 @@ export const toPlain = (element: Element): PlainElement => {
       id: chunk.id,
       version: chunk.version,
       tags: chunk.tags,
-      coords: chunk.coords
+      coords: chunk.coords,
+      meta: chunk.meta
     }))
   }
 }
@@ -38,7 +40,7 @@ export const fromPlain = (plain: PlainElement): Element => {
   if (plain.type !== "path") return plain
   return {
     ...plain,
-    path: new PathData(plain.path.map((chunk) => new PathChunk(chunk.id, chunk.version, chunk.tags, chunk.coords)))
+    path: new PathData(plain.path.map((chunk) => new PathChunk(chunk.id, chunk.version, chunk.tags, chunk.coords, chunk.meta)))
   }
 }
 

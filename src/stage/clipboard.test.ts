@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Element } from "../domain/model.ts"
-import { pathFromArrays } from "../domain/path.ts"
+import { aliasBit, modeName, PathBuilder, pathFromArrays } from "../domain/path.ts"
 import { capPastedText, clipFromHtml, decodeClip, encodeClip, importAssets, plainText, rememberAsset, textSpot } from "./clipboard.ts"
 
 const base = { locked: false, visible: true }
@@ -81,6 +81,57 @@ describe("clip codec", () => {
     if (back.type !== "path") return
     expect(back.path.count).toBe(2)
     expect(back.path.pointAt(1, 0)).toEqual({ x: 10, y: 20 })
+  })
+
+  it("writes version 2 and keeps point modes and the seam alias", () => {
+    const curved: Element = {
+      ...path,
+      path: new PathBuilder().moveTo(0, 0, "smooth").cubicTo(5, -5, 10, -5, 15, 0, "symmetric")
+        .cubicHome(10, 10, 5, 10, 0, 0).close().build(),
+      closed: true
+    }
+    const out = encodeClip("t5", [curved], box, "")
+    expect((JSON.parse(out.json) as { version: number }).version).toBe(2)
+    const back = decodeClip(out.json)!.elements[0]!
+    if (back.type !== "path") throw new Error("not a path")
+    expect(modeName(back.path.metaAt(0))).toBe("smooth")
+    expect(modeName(back.path.metaAt(1))).toBe("symmetric")
+    expect(back.path.metaAt(2)).toBe(aliasBit)
+    expect(back.closed).toBe(true)
+  })
+
+  it("pastes a version 1 clip with an explicit move and a final close", () => {
+    const legacy = {
+      kind: "mappd-clip",
+      version: 1,
+      token: "old",
+      box,
+      elements: [{
+        ...path,
+        closed: true,
+        path: { tags: [1, 1, 1], coords: [0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 10, 10, 0, 0, 0, 0] }
+      }],
+      assets: {}
+    }
+    const back = decodeClip(JSON.stringify(legacy))!.elements[0]!
+    if (back.type !== "path") throw new Error("not a path")
+    expect(Array.from(back.path.records().tags)).toEqual([0, 1, 1, 4])
+    expect(back.closed).toBe(true)
+  })
+
+  it("rejects a version 2 path with a bad meta count or a broken alias", () => {
+    const out = JSON.parse(encodeClip("t6", [path], box, "").json) as {
+      elements: Array<{ path: { meta: Array<number> } }>
+    }
+    const short = structuredClone(out)
+    short.elements[0]!.path.meta.pop()
+    expect(decodeClip(JSON.stringify(short))).toBe(null)
+    const alias = structuredClone(out)
+    alias.elements[0]!.path.meta[1] = aliasBit
+    expect(decodeClip(JSON.stringify(alias))).toBe(null)
+    const reserved = structuredClone(out)
+    reserved.elements[0]!.path.meta[1] = 64
+    expect(decodeClip(JSON.stringify(reserved))).toBe(null)
   })
 
   it("reads the clip back out of the HTML copy", () => {

@@ -67,8 +67,24 @@ export const AppMessage = UiSchema.TaggedEnum({
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
 type Fresh = typeof Fresh.Type
 
+const blockedNotice = (waiting: boolean): void => {
+  document.getElementById("blocked-notice")?.remove()
+  if (!waiting) return
+  const notice = document.createElement("div")
+  notice.id = "blocked-notice"
+  notice.className = "toast boot"
+  notice.setAttribute("role", "status")
+  notice.textContent = "An older tab of this app holds the storage. Close or reload it to continue."
+  document.body.append(notice)
+}
+
 const services = Persistence.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(Database.layer, EngineInstance.layer))
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Layer.suspend(() => Database.layerWith({ factory: indexedDB, name: "mappd", blocked: blockedNotice })),
+      EngineInstance.layer
+    )
+  )
 )
 
 const rememberProject = (id: string) =>

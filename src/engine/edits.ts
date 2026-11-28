@@ -20,7 +20,6 @@ export type FieldPatch = Partial<{
   width: number
   height: number
   r: number
-  closed: boolean
   assetId: string | null
   crop: Rect
 }>

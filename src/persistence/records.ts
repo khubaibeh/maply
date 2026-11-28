@@ -104,7 +104,7 @@ export const stores = {
 
 export const saveStores = [stores.heads, stores.meta, stores.pages, stores.payloads, stores.slots, stores.grid]
 
-export const databaseVersion = 1
+export const databaseVersion = 2
 
 export const upgrade = (db: IDBDatabase): void => {
   const names = db.objectStoreNames
@@ -127,11 +127,34 @@ export const keyBytes = (key: SlotKey): number => key.kind === "meta" ? 24 : 48
 export const openDatabase = (
   factory: IDBFactory,
   name: string,
-  done: (result: IDBDatabase | Error) => void
-): void => {
+  done: (result: IDBDatabase | Error) => void,
+  blocked: (waiting: boolean) => void = () => {}
+): () => void => {
+  let settled = false
+  let waiting = false
+  const finish = () => {
+    settled = true
+    if (waiting) blocked(false)
+    waiting = false
+  }
   const request = factory.open(name, databaseVersion)
   request.onupgradeneeded = () => upgrade(request.result)
-  request.onsuccess = () => done(request.result)
-  request.onerror = () => done(request.error ?? new Error("open failed"))
-  request.onblocked = () => done(new Error("open blocked"))
+  request.onsuccess = () => {
+    if (settled) return request.result.close()
+    finish()
+    done(request.result)
+  }
+  request.onerror = () => {
+    if (settled) return
+    finish()
+    done(request.error ?? new Error("open failed"))
+  }
+  request.onblocked = () => {
+    if (settled || waiting) return
+    waiting = true
+    blocked(true)
+  }
+  return () => {
+    if (!settled) finish()
+  }
 }

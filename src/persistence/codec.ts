@@ -1,5 +1,5 @@
 import type { Element, Id } from "../domain/model.ts"
-import { PathChunk, PathData, pointCount, seenStamp } from "../domain/path.ts"
+import { aliasBit, PathChunk, PathData, pathFault, pointCount, reservedMeta, seenStamp } from "../domain/path.ts"
 
 export const pageLimits = {
   pageElements: 64,
@@ -26,7 +26,7 @@ export type Payload = PathChunk | string
 export interface Corrupt {
   readonly kind: "corrupt"
   readonly page: number
-  readonly reason: "framing" | "offsets" | "tag" | "number" | "string" | "ref" | "version"
+  readonly reason: "framing" | "offsets" | "tag" | "number" | "string" | "ref" | "version" | "flags" | "meta" | "alias" | "grammar"
 }
 
 export interface DecodedPage {
@@ -425,12 +425,16 @@ export const decodePage = (page: number, data: ArrayBuffer, lookup: ChunkLookup)
           if (chunk === null || typeof chunk === "string" || chunk.count !== segments) return corrupt("ref")
           chunks.push(chunk)
         }
+        if (r.failed !== null) return corrupt(r.failed)
+        const path = new PathData(chunks)
+        const fault = pathFault(path)
+        if (fault !== null) return corrupt(fault)
         element = {
           ...base,
           type: "path",
           x,
           y,
-          path: new PathData(chunks),
+          path,
           closed: (flags & 8) !== 0,
           fill,
           stroke,
@@ -483,8 +487,10 @@ export const decodePage = (page: number, data: ArrayBuffer, lookup: ChunkLookup)
   return { kind: "page", elements, refs }
 }
 
+export const metaFlag = 1
+
 export const payloadBytes = (payload: Payload): number =>
-  typeof payload === "string" ? payload.length * 2 : payload.count * 49 + 4
+  typeof payload === "string" ? payload.length * 2 : payload.byteLength + 4
 
 export const encodePayload = (
   entries: ReadonlyArray<readonly [PayloadRef, Payload]>
@@ -504,14 +510,18 @@ export const encodePayload = (
       out.at += payload.length * 2
     } else {
       out.u32(payload.count)
-      out.u32(0)
-      out.ensure(payload.coords.byteLength + payload.count)
+      out.u32(payload.meta === null ? 0 : metaFlag)
+      out.ensure(payload.byteLength)
       new Uint8Array(out.buffer, out.at, payload.coords.byteLength).set(
         new Uint8Array(payload.coords.buffer, payload.coords.byteOffset, payload.coords.byteLength)
       )
       out.at += payload.coords.byteLength
       new Uint8Array(out.buffer, out.at, payload.count).set(payload.tags)
       out.at += payload.count
+      if (payload.meta !== null) {
+        new Uint8Array(out.buffer, out.at, payload.count).set(payload.meta)
+        out.at += payload.count
+      }
     }
     written.push({ element: ref.element, chunk: ref.chunk, version: ref.version, offset, length: out.at - offset })
   }
@@ -541,9 +551,15 @@ export const decodePayload = (
       continue
     }
     const count = head
-    if (8 + count * 49 > entry.length) return { kind: "corrupt", page, reason: "framing" }
-    const coords = new Float64Array(data.slice(entry.offset + 8, entry.offset + 8 + count * 48))
-    const tags = new Uint8Array(data.slice(entry.offset + 8 + count * 48, entry.offset + 8 + count * 49))
+    const flags = length
+    if ((flags & ~metaFlag) !== 0) return { kind: "corrupt", page, reason: "flags" }
+    const hasMeta = flags === metaFlag
+    const size = 8 + count * (hasMeta ? 50 : 49)
+    if (hasMeta ? size !== entry.length : size > entry.length) return { kind: "corrupt", page, reason: "framing" }
+    const start = entry.offset + 8
+    const coords = new Float64Array(data.slice(start, start + count * 48))
+    const tags = new Uint8Array(data.slice(start + count * 48, start + count * 49))
+    const meta = hasMeta ? new Uint8Array(data.slice(start + count * 49, start + count * 50)) : null
     for (let i = 0; i < count; i++) {
       const tag = tags[i]!
       if (tag > 4) return { kind: "corrupt", page, reason: "tag" }
@@ -551,10 +567,14 @@ export const decodePayload = (
       for (let p = 0; p < points * 2; p++) {
         if (!Number.isFinite(coords[i * 6 + p]!)) return { kind: "corrupt", page, reason: "number" }
       }
+      if (meta === null) continue
+      const value = meta[i]!
+      if ((value & reservedMeta) !== 0 || (tag === 4 && value !== 0)) return { kind: "corrupt", page, reason: "meta" }
+      if (tag === 0 && (value & aliasBit) !== 0) return { kind: "corrupt", page, reason: "alias" }
     }
     seenStamp(entry.version)
     seenStamp(entry.chunk)
-    into.set(refKey(entry), new PathChunk(entry.chunk, entry.version, tags, coords))
+    into.set(refKey(entry), new PathChunk(entry.chunk, entry.version, tags, coords, meta))
   }
   return null
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { paintBounds, translateElement } from "../domain/geometry.ts"
 import type { ChangeSet, Element } from "../domain/model.ts"
+import { PathBuilder } from "../domain/path.ts"
 import { makeElements, random } from "../engine/testing.ts"
 import { fromPlain, toPlain } from "./draw.ts"
 import { Mirror } from "./mirror.ts"
@@ -71,6 +72,33 @@ describe("raster scene", () => {
     scene.transform(ids, { a: 1, b: 0, c: 0, d: 1, e: 100, f: -50 })
     const moved = scene.byId.get(ids[0]!)!
     expect(moved).toEqual(translateElement(elements[0]!, 100, -50))
+  })
+})
+
+describe("worker copy", () => {
+  it("keeps chunk ids, versions and meta through the plain form", () => {
+    const path = new PathBuilder().moveTo(0, 0, "smooth").cubicTo(1, 2, 3, 4, 5, 6, "symmetric").close().build()
+    const element: Element = {
+      id: "p",
+      name: "p",
+      orderKey: "a0",
+      locked: false,
+      visible: true,
+      type: "path",
+      x: 0,
+      y: 0,
+      path,
+      closed: true,
+      fill: "#000000",
+      stroke: "none",
+      strokeWidth: 1,
+      bindable: true
+    }
+    const back = fromPlain(structuredClone(toPlain(element)))
+    if (back.type !== "path") throw new Error("not a path")
+    expect(back.path.chunks[0]!.id).toBe(path.chunks[0]!.id)
+    expect(back.path.chunks[0]!.version).toBe(path.chunks[0]!.version)
+    expect(Array.from(back.path.chunks[0]!.meta!)).toEqual(Array.from(path.chunks[0]!.meta!))
   })
 })
 

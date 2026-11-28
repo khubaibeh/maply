@@ -1,7 +1,7 @@
 import { shapeRect, translateElement } from "../domain/geometry.ts"
 import type { Element, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
-import { pathFromArrays } from "../domain/path.ts"
+import { contourEnds, normalizePath, PathData, pathFault, pathFromArrays } from "../domain/path.ts"
 import { type Command, planned, UNCHANGED } from "../engine/commands.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { freshName, newId, topKey } from "../engine/steps.ts"
@@ -20,7 +20,7 @@ interface ClipAsset {
 
 export interface ClipPayload {
   readonly kind: "mappd-clip"
-  readonly version: 1
+  readonly version: 2
   readonly token: string
   readonly box: Rect
   readonly elements: ReadonlyArray<Element>
@@ -109,15 +109,33 @@ const fromBase64 = (data: string): ArrayBuffer => {
   return view.buffer
 }
 
+export const clipVersion = 2
+
 const encodeElement = (element: Element): unknown => {
   if (element.type !== "path") return element
-  const tags: Array<number> = []
-  const coords: Array<number> = []
-  for (const chunk of element.path.chunks) {
-    for (const tag of chunk.tags) tags.push(tag)
-    for (const value of chunk.coords) coords.push(value)
+  const path = normalizePath(element.path, element.closed)
+  const records = path.records()
+  return {
+    ...element,
+    closed: contourEnds(path),
+    path: { tags: Array.from(records.tags), coords: Array.from(records.coords), meta: Array.from(records.meta) }
   }
-  return { ...element, path: { tags, coords } }
+}
+
+const decodePath = (value: Record<string, unknown>, version: number): PathData | null => {
+  const tags = value.tags
+  const coords = value.coords
+  if (!Array.isArray(tags) || !Array.isArray(coords) || coords.length !== tags.length * 6) return null
+  if (!tags.every((tag) => tag === 0 || tag === 1 || tag === 2 || tag === 3 || tag === 4)) return null
+  if (!coords.every(finite)) return null
+  const tagBytes = Uint8Array.from(tags as Array<number>)
+  const coordValues = Float64Array.from(coords as Array<number>)
+  if (version === 1) return pathFromArrays(tagBytes, coordValues)
+  const meta = value.meta
+  if (!Array.isArray(meta) || meta.length !== tags.length) return null
+  if (!meta.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) return null
+  const path = pathFromArrays(tagBytes, coordValues, Uint8Array.from(meta as Array<number>))
+  return pathFault(path) === null ? path : null
 }
 
 const escapeHtml = (text: string): string =>
@@ -136,7 +154,7 @@ export const encodeClip = (token: string, elements: ReadonlyArray<Element>, box:
     budget -= asset.bytes.byteLength
     carried[element.assetId] = { type: asset.type, data: toBase64(asset.bytes) }
   }
-  const json = JSON.stringify({ kind: "mappd-clip", version: 1, token, box, elements: elements.map(encodeElement), assets: carried })
+  const json = JSON.stringify({ kind: "mappd-clip", version: clipVersion, token, box, elements: elements.map(encodeElement), assets: carried })
   const html = `<pre data-mappd-clip="${escapeHtml(json)}">${escapeHtml(text)}</pre>`
   return { json, html, text }
 }
@@ -152,7 +170,7 @@ const num = (value: Record<string, unknown>, key: string): number => value[key] 
 
 const str = (value: Record<string, unknown>, key: string): string => value[key] as string
 
-const decodeElement = (value: unknown): Element | null => {
+const decodeElement = (value: unknown, version: number): Element | null => {
   if (!isRecord(value) || typeof value.locked !== "boolean" || typeof value.visible !== "boolean") return null
   if (!fieldsOk(value, [], ["id", "name", "orderKey"])) return null
   const base = { id: str(value, "id"), name: str(value, "name"), orderKey: str(value, "orderKey"), locked: value.locked, visible: value.visible }
@@ -187,18 +205,16 @@ const decodeElement = (value: unknown): Element | null => {
     case "path": {
       const path = value.path
       if (!stroked() || !fieldsOk(value, ["x", "y"], []) || typeof value.closed !== "boolean" || !isRecord(path)) return null
-      const tags = path.tags
-      const coords = path.coords
-      if (!Array.isArray(tags) || !Array.isArray(coords) || coords.length !== tags.length * 6) return null
-      if (!tags.every((tag) => tag === 0 || tag === 1 || tag === 2 || tag === 3 || tag === 4)) return null
-      if (!coords.every(finite)) return null
+      const decoded = decodePath(path, version)
+      if (decoded === null) return null
+      const normal = normalizePath(decoded, value.closed)
       return {
         ...base,
         type: "path",
         x: num(value, "x"),
         y: num(value, "y"),
-        path: pathFromArrays(Uint8Array.from(tags as Array<number>), Float64Array.from(coords as Array<number>)),
-        closed: value.closed,
+        path: normal,
+        closed: contourEnds(normal),
         ...paint()
       }
     }
@@ -214,12 +230,12 @@ export const decodeClip = (json: string): ClipPayload | null => {
   } catch {
     return null
   }
-  if (!isRecord(value) || value.kind !== "mappd-clip" || value.version !== 1 || typeof value.token !== "string") return null
+  if (!isRecord(value) || value.kind !== "mappd-clip" || (value.version !== 1 && value.version !== clipVersion) || typeof value.token !== "string") return null
   if (!isRecord(value.box) || !fieldsOk(value.box, ["x", "y", "width", "height"], [])) return null
   if (!Array.isArray(value.elements) || value.elements.length === 0) return null
   const elements: Array<Element> = []
   for (const item of value.elements) {
-    const element = decodeElement(item)
+    const element = decodeElement(item, value.version as number)
     if (element === null) return null
     elements.push(element)
   }
@@ -231,7 +247,7 @@ export const decodeClip = (json: string): ClipPayload | null => {
       }
     }
   }
-  return { kind: "mappd-clip", version: 1, token: value.token, box: value.box as unknown as Rect, elements, assets: carried }
+  return { kind: "mappd-clip", version: clipVersion, token: value.token, box: value.box as unknown as Rect, elements, assets: carried }
 }
 
 export const clipFromHtml = (html: string): ClipPayload | null => {

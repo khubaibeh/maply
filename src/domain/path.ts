@@ -434,18 +434,27 @@ export class PathBuilder {
 }
 
 export const pathFromArrays = (tags: Uint8Array, coords: Float64Array, meta: Uint8Array | null = null): PathData =>
-  stampPath(new PathData(rechunk(tags, coords, meta ?? new Uint8Array(tags.length), [])))
+  stampPath(new PathData(rechunk(tags, coords, meta, [])))
 
 const rechunk = (
   tags: Uint8Array,
   coords: Float64Array,
-  meta: Uint8Array,
+  meta: Uint8Array | null,
   ids: ReadonlyArray<number>
 ): Array<PathChunk> => {
   const chunks: Array<PathChunk> = []
-  for (let start = 0, k = 0; start < tags.length; start += chunkSegments, k++) {
-    const end = Math.min(tags.length, start + chunkSegments)
-    chunks.push(new PathChunk(ids[k] ?? 0, 0, tags.slice(start, end), coords.slice(start * 6, end * 6), meta.slice(start, end)))
+  const size = meta === null ? legacyChunkSegments : chunkSegments
+  for (let start = 0, k = 0; start < tags.length; start += size, k++) {
+    const end = Math.min(tags.length, start + size)
+    chunks.push(
+      new PathChunk(
+        ids[k] ?? 0,
+        0,
+        tags.slice(start, end),
+        coords.slice(start * 6, end * 6),
+        meta === null ? null : meta.slice(start, end)
+      )
+    )
   }
   return chunks
 }
@@ -599,4 +608,115 @@ export const setPoint = (path: PathData, index: number, slot: number, x: number,
   coords[slot * 2] = x
   coords[slot * 2 + 1] = y
   return stampPath(patchPath(path, [{ index, coords }]))
+}
+
+export type PathFault = "tag" | "number" | "meta" | "alias" | "grammar"
+
+export const pathFault = (path: PathData): PathFault | null => {
+  const strict = path.hasMeta
+  let startX = 0
+  let startY = 0
+  let open = false
+  let alias = -1
+  for (let c = 0; c < path.chunks.length; c++) {
+    const chunk = path.chunks[c]!
+    const base = path.starts[c]!
+    for (let i = 0; i < chunk.count; i++) {
+      const tag = chunk.tags[i]!
+      if (tag > 4) return "tag"
+      const at = i * 6
+      for (let k = 0; k < pointCounts[tag]! * 2; k++) if (!Number.isFinite(chunk.coords[at + k]!)) return "number"
+      const meta = chunk.metaAt(i)
+      if ((meta & reservedMeta) !== 0) return "meta"
+      if (alias !== -1 && tag !== 4) return "alias"
+      alias = -1
+      if (tag === 0) {
+        if ((meta & aliasBit) !== 0) return "alias"
+        startX = chunk.coords[at]!
+        startY = chunk.coords[at + 1]!
+        open = true
+        continue
+      }
+      if (tag === 4) {
+        if (meta !== 0) return "meta"
+        open = false
+        continue
+      }
+      if (strict && !open) return "grammar"
+      if ((meta & aliasBit) === 0) continue
+      if ((meta & modeBits) !== 0) return "alias"
+      const slot = at + endSlot(tag) * 2
+      if (chunk.coords[slot] !== startX || chunk.coords[slot + 1] !== startY) return "alias"
+      alias = base + i
+    }
+  }
+  return alias === -1 ? null : "alias"
+}
+
+export const contourEnds = (path: PathData): boolean => path.count > 0 && path.tagAt(path.count - 1) === 4
+
+export const normalizedRecords = (path: PathData, legacyClosed: boolean): PathRecords => {
+  const records = path.records()
+  const tags: Array<number> = []
+  const coords: Array<number> = []
+  const meta: Array<number> = []
+  const push = (tag: number, from: Float64Array, at: number, value: number) => {
+    tags.push(tag)
+    meta.push(value)
+    for (let k = 0; k < 6; k++) coords.push(k < pointCounts[tag]! * 2 ? from[at + k]! : 0)
+  }
+  const point = new Float64Array(6)
+  const move = (x: number, y: number) => {
+    point[0] = x
+    point[1] = y
+    push(0, point, 0, 0)
+  }
+  let current = false
+  let open = false
+  let spans = false
+  let startX = 0
+  let startY = 0
+  for (let i = 0; i < records.tags.length; i++) {
+    const tag = records.tags[i]!
+    const at = i * 6
+    const value = records.meta[i]!
+    if (tag === 0) {
+      push(0, records.coords, at, value)
+      startX = records.coords[at]!
+      startY = records.coords[at + 1]!
+      current = true
+      open = true
+      spans = false
+      continue
+    }
+    if (tag === 4) {
+      if (open && spans) push(4, records.coords, at, 0)
+      if (current) open = false
+      continue
+    }
+    if (!current) {
+      startX = records.coords[at]!
+      startY = records.coords[at + 1]!
+      move(startX, startY)
+      current = true
+      open = true
+      spans = false
+      if (tag === 1) continue
+    } else if (!open) {
+      move(startX, startY)
+      open = true
+      spans = false
+    }
+    push(tag, records.coords, at, value)
+    spans = true
+  }
+  if (legacyClosed && open && spans) push(4, records.coords, 0, 0)
+  return { tags: Uint8Array.from(tags), coords: Float64Array.from(coords), meta: Uint8Array.from(meta) }
+}
+
+export const normalizePath = (path: PathData, legacyClosed: boolean): PathData => {
+  const records = normalizedRecords(path, legacyClosed)
+  const same = records.tags.length === path.count && path.chunks.every((chunk) => chunk.meta !== null) &&
+    samePath(path, new PathData(rechunk(records.tags, records.coords, records.meta, [])))
+  return same ? path : replaceRecords(path, records)
 }

@@ -1358,6 +1358,12 @@ button {
   animation: float-in 160ms var(--ease);
 }
 
+.toast.boot {
+  position: fixed;
+  z-index: 40;
+  padding: 8px 12px;
+}
+
 .toast .btn {
   color: var(--on);
   height: 24px;
