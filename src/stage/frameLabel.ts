@@ -3,6 +3,7 @@ import type { View } from "../engine/session.ts"
 
 const labelGap = 6
 const labelHeight = 16
+const labelInset = 4
 
 export const frameLabelText = (frame: Rect): string => `Canvas · ${Math.round(frame.width)} × ${Math.round(frame.height)}`
 
@@ -20,7 +21,7 @@ export class FrameLabel {
   }
 
   render(frame: Rect, view: View): void {
-    const x = (frame.x - view.x) * view.zoom
+    const x = (frame.x - view.x) * view.zoom + labelInset
     const y = (frame.y - view.y) * view.zoom - labelGap - labelHeight
     const text = frameLabelText(frame)
     const key = `${text}|${x}|${y}`
