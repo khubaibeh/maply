@@ -140,6 +140,76 @@ const cursorAt = async (page: Page): Promise<{ x: number; y: number }> => {
 const pressedTool = async (page: Page, label: string): Promise<boolean> =>
   (await page.getAttribute(`[aria-label='${label}']`, "aria-pressed")) === "true"
 
+type At = (x: number, y: number) => { x: number; y: number }
+type DragTo = (from: { x: number; y: number }, to: { x: number; y: number }, steps?: number) => Promise<void>
+
+const pointsNote = (page: Page): Promise<string> =>
+  page.evaluate("document.querySelector(\"[aria-label='Points'] .section-note\")?.textContent ?? ''") as Promise<string>
+
+const curveGates = async (page: Page, at: At, dragTo: DragTo, settle: () => Promise<void>) => {
+  const start = await counts(page)
+  await page.keyboard.press("p")
+  await page.mouse.click(at(300, 420).x, at(300, 420).y)
+  await dragTo(at(400, 420), at(400, 480))
+  await page.mouse.click(at(500, 420).x, at(500, 420).y)
+  await page.keyboard.press("Enter")
+  await settle()
+  const drawn = await counts(page)
+  const height = drawn.selected === 1 ? await field(page, "Height") : 0
+  const width = drawn.selected === 1 ? await field(page, "Width") : 0
+  gate(
+    "pen drag makes a curve through knots on one line",
+    `${drawn.total - start.total} new, H ${height}`,
+    drawn.total === start.total + 1 && drawn.selected === 1 && height > 1 && (await pressedTool(page, "Select (V)"))
+  )
+
+  await page.keyboard.press("Enter")
+  await settle()
+  await page.mouse.click(at(500, 420).x, at(500, 420).y)
+  await settle()
+  const picked = await pointsNote(page)
+  const pointX = await field(page, "Point X").catch(() => NaN)
+  await dragTo(at(500, 420), at(540, 420))
+  await settle()
+  const movedX = await field(page, "Point X").catch(() => NaN)
+  const movedW = await field(page, "Width")
+  await page.keyboard.press("Control+z")
+  await settle()
+  const undoneW = await field(page, "Width")
+  gate(
+    "point mode drags an anchor and one undo puts it back",
+    `${picked}, X ${pointX} to ${movedX}, W ${width} to ${movedW} to ${undoneW}`,
+    picked.startsWith("1 point") && movedX > pointX && movedW > width && undoneW === width
+  )
+
+  await page.mouse.click(at(500, 420).x, at(500, 420).y)
+  await settle()
+  await page.getByRole("button", { name: "Continue path" }).click()
+  await settle()
+  const penOn = await pressedTool(page, "Path (P)")
+  await page.mouse.click(at(560, 380).x, at(560, 380).y)
+  await page.keyboard.press("Enter")
+  await settle()
+  const continued = await counts(page)
+  const grownW = continued.selected === 1 ? await field(page, "Width") : 0
+  gate(
+    "Continue path adds to the same path",
+    `pen ${penOn}, ${continued.total - start.total} new, W ${width} to ${grownW}`,
+    penOn && continued.total === start.total + 1 && continued.selected === 1 && grownW > width
+  )
+
+  await page.keyboard.press("Enter")
+  await settle()
+  const inPoints = (await pointsNote(page)) !== ""
+  await page.keyboard.press("Escape")
+  await settle()
+  const leftPoints = (await pointsNote(page)) === ""
+  await page.keyboard.press("Delete")
+  await settle()
+  const cleared = await counts(page)
+  gate("Escape leaves point mode", `entered ${inPoints}, left ${leftPoints}`, inPoints && leftPoints && cleared.total === start.total)
+}
+
 const interactionGates = async (page: Page) => {
   const stage = (await page.locator(".stage").boundingBox())!
   const at = (x: number, y: number) => ({ x: stage.x + x, y: stage.y + y })
@@ -285,6 +355,7 @@ const interactionGates = async (page: Page) => {
   const backToSelect = await pressedTool(page, "Select (V)")
   gate("double-click finishes a path", `${before.total} to ${path.total}, select tool ${backToSelect}`, path.total === before.total + 1 && backToSelect)
   await page.keyboard.press("Escape")
+  await curveGates(page, at, dragTo, settle)
 
   await page.keyboard.press("t")
   await page.mouse.click(at(60, 80).x, at(60, 80).y)
