@@ -61,11 +61,6 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
       if (intent.index < 0 || intent.index >= target.path.count) return { kind: "invalid", reason: "no vertex" }
       return target.locked ? { kind: "locked", ids: [target.id] } : null
     }
-    case "crop": {
-      const target = context.document.byId.get(intent.id)
-      if (target === undefined || target.type !== "image") return { kind: "invalid", reason: "no image" }
-      return target.locked ? { kind: "locked", ids: [target.id] } : null
-    }
   }
 }
 
@@ -77,17 +72,6 @@ export const gestureOrigin = (intent: GestureIntent, context: CommandContext): P
   return { x: target.x + point.x, y: target.y + point.y }
 }
 
-export const gestureBounds = (
-  intent: GestureIntent,
-  context: CommandContext,
-  selectionBox: Rect | null
-): Rect | null => {
-  if (intent.kind === "crop") {
-    const target = context.document.byId.get(intent.id)
-    return target !== undefined && target.type === "image" ? target.crop : null
-  }
-  return selectionBox
-}
 
 const translateAll = (
   ids: ReadonlyArray<Id>,
@@ -249,17 +233,6 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
       const path = setPoint(target.path, preview.index, preview.point, preview.to.x - target.x, preview.to.y - target.y)
       return planned({
         changeSet: { label: "Edit point", elements: [{ kind: "update", before: target, after: { ...target, path } }] }
-      })
-    }
-    case "crop": {
-      const target = byId.get(preview.id)
-      if (target === undefined || target.type !== "image") return reject({ kind: "stale" })
-      if (target.crop.x === preview.crop.x && target.crop.y === preview.crop.y) return UNCHANGED
-      return planned({
-        changeSet: {
-          label: "Crop",
-          elements: [{ kind: "update", before: target, after: { ...target, crop: preview.crop } }]
-        }
       })
     }
     case "style": {

@@ -386,6 +386,6 @@ export class Projections implements RowOrder {
 export interface SceneRead {
   readonly document: Document
   readonly indexes: Indexes
-  readonly session: Pick<Session, "selection" | "hovered" | "cropTarget" | "gesture">
+  readonly session: Pick<Session, "selection" | "hovered" | "gesture">
   readonly camera: View
 }

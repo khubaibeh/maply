@@ -30,7 +30,6 @@ export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
   | { readonly kind: "vertex"; readonly at: Point; readonly id: Id; readonly index: number; readonly point?: number }
-  | { readonly kind: "crop"; readonly at: Point; readonly id: Id }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
 
 export interface GestureSample {
@@ -46,7 +45,6 @@ export type Preview =
   | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
   | { readonly kind: "style"; readonly field: string; readonly value: string | number | null }
   | { readonly kind: "vertex"; readonly id: Id; readonly index: number; readonly point: number; readonly to: Point }
-  | { readonly kind: "crop"; readonly id: Id; readonly crop: Rect }
   | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
 
 export interface Guide {
@@ -212,7 +210,6 @@ export class Session {
   selection: SelectionRef = emptySelection
   anchor: Id | null = null
   hovered: Id | null = null
-  cropTarget: Id | null = null
   gesture: GestureState | null = null
   private document: DocumentRead | null = null
   private zoom = 1
@@ -222,7 +219,6 @@ export class Session {
     if (selection.size === 0 && this.selection.size === 0) return 0
     this.selection = selection
     if (selection.primary !== null) this.anchor = selection.primary
-    if (this.cropTarget !== null && !selection.membership.has(this.cropTarget)) this.cropTarget = null
     return Topic.selection | Topic.summary | Topic.rows
   }
 
@@ -244,7 +240,6 @@ export class Session {
       mask |= Topic.hover
     }
     if (this.anchor !== null && gone.has(this.anchor)) this.anchor = null
-    if (this.cropTarget !== null && gone.has(this.cropTarget)) this.cropTarget = null
     let hit = false
     for (const id of gone) {
       if (this.selection.membership.has(id)) {
@@ -263,12 +258,6 @@ export class Session {
     if (this.hovered === id) return 0
     this.hovered = id
     return Topic.hover
-  }
-
-  setCropTarget(id: Id | null): TopicMask {
-    if (this.cropTarget === id) return 0
-    this.cropTarget = id
-    return Topic.selection
   }
 
   start(intent: GestureIntent, revision: number, start: GestureStart): GestureState {
@@ -372,17 +361,6 @@ export class Session {
         }
         return
       }
-      case "crop": {
-        const preview = gesture.preview
-        if (preview.kind !== "crop") return
-        const base = gesture.baseBounds ?? preview.crop
-        gesture.preview = {
-          kind: "crop",
-          id: intent.id,
-          crop: { ...base, x: base.x - (sample.x - intent.at.x), y: base.y - (sample.y - intent.at.y) }
-        }
-        return
-      }
       case "marquee":
         gesture.preview = {
           kind: "marquee",
@@ -407,7 +385,6 @@ export class Session {
     this.selection = emptySelection
     this.anchor = null
     this.hovered = null
-    this.cropTarget = null
     this.gesture = null
   }
 
@@ -432,8 +409,6 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
       return { kind: "transform", matrix: translation(0, 0), copy: false }
     case "vertex":
       return { kind: "vertex", id: intent.id, index: intent.index, point: intent.point ?? 0, to: start.origin ?? intent.at }
-    case "crop":
-      return { kind: "crop", id: intent.id, crop: start.bounds ?? { x: 0, y: 0, width: 0, height: 0 } }
     case "marquee":
       return { kind: "marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, inside: true, add: false }
     case "style":

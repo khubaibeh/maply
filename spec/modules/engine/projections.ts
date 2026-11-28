@@ -114,7 +114,7 @@ export interface Projections extends RowOrder {
 interface SceneRead {
   readonly document: DocumentRead;
   readonly indexes: IndexRead;
-  readonly session: Pick<Session, "selection" | "hovered" | "cropTarget" | "gesture">;
+  readonly session: Pick<Session, "selection" | "hovered" | "gesture">;
   readonly camera: View;
 }
 

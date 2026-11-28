@@ -53,7 +53,6 @@ import {
   type View
 } from "./session.ts"
 import {
-  gestureBounds,
   gestureCheck,
   circlesOnly,
   extendGuides,
@@ -275,7 +274,7 @@ export class EngineCore {
     const box = intent.kind === "move" || intent.kind === "resize" ? this.projections.get("selection").box : null
     const gesture = this.session.start(intent, this.document.revision, {
       document: this.document,
-      bounds: gestureBounds(intent, context, box),
+      bounds: box,
       origin: gestureOrigin(intent, context),
       snap,
       zoom: this.camera.zoom,
@@ -330,11 +329,6 @@ export class EngineCore {
     if (denied !== null) return reject(denied)
     this.changeSelection(intent)
     return SELECTED
-  }
-
-  setCropTarget(id: Id | null): void {
-    if (this.access.check("select") !== null) return
-    this.publisher.mark(this.session.setCropTarget(id))
   }
 
   hover(id: Id | null): void {
@@ -510,7 +504,6 @@ export const engineKeys = [
   "commitGesture",
   "cancelGesture",
   "select",
-  "setCropTarget",
   "hover",
   "moveCamera",
   "pickAt",

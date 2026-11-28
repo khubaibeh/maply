@@ -29,7 +29,6 @@ export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
   | { readonly kind: "vertex"; readonly at: Point; readonly id: Id; readonly index: number }
-  | { readonly kind: "crop"; readonly at: Point; readonly id: Id }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" };
 
 export interface GestureSample {
@@ -45,7 +44,6 @@ type Preview =
   | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
   | { readonly kind: "style"; readonly field: string; readonly value: string | number }
   | { readonly kind: "vertex"; readonly id: Id; readonly index: number; readonly to: Point }
-  | { readonly kind: "crop"; readonly id: Id; readonly crop: Rect }
   | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean };
 
 export interface Guide {
@@ -75,7 +73,6 @@ export interface Session {
   readonly selection: SelectionRef;
   readonly anchor: Id | null;
   readonly hovered: Id | null;
-  readonly cropTarget: Id | null;
   readonly gesture: GestureState | null;
   replace(selection: SelectionRef): TopicMask;
   reconcile(changeSet: ChangeSet, direction: Direction): TopicMask;

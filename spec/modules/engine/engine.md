@@ -142,7 +142,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 1. A gesture lives in the Session preview. The document, indexes, history and save queue stay untouched until commit.
 2. Each gesture call carries a `GestureId`. `commitGesture` takes the last sample first. `cancelGesture` writes nothing.
 3. Only move, resize and vertex gestures get snap targets. They come in O(1) from a cache built in idle time. If the cache is not ready, snapping uses the artboard only.
-4. Locks block move and resize. `pickHandle` returns null for a locked selection. Vertex and crop gestures check their target at start. A pick skips locked elements, so a press on one starts a marquee or hits the element below.
+4. Locks block move and resize. `pickHandle` returns null for a locked selection. Vertex gestures check their target at start. A pick skips locked elements, so a press on one starts a marquee or hits the element below.
 5. A command reads the document, indexes and selection through read-only types. All checks that can fail run during planning, before any write.
 6. A write during planning or during commit listeners gets `busy`. There is no commit queue. Listener errors stay isolated.
 7. An edit runs in this order: document, indexes, selection, history, publish.
