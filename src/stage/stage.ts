@@ -134,6 +134,7 @@ export class Stage {
   private overview: Overview | null = null
   private overviewJob = 0
   private overviewAskedAt = 0
+  private overviewEmpty = -1
   private plan: Plan = "none"
   private liftVariant = 0
   private liftIds: Set<Id> | null = null
@@ -865,7 +866,8 @@ export class Stage {
     const at = now()
     if (
       this.port.inFlight < tileLimits.inFlight && this.overviewJob === 0 &&
-      (this.overview === null || this.overview.revision !== revision) && at - this.overviewAskedAt > 500
+      (this.overview === null ? this.overviewEmpty !== revision : this.overview.revision !== revision) &&
+      at - this.overviewAskedAt > 500
     ) {
       this.overviewAskedAt = at
       this.overviewJob = this.job++
@@ -905,9 +907,14 @@ export class Stage {
       }
       case "overview": {
         if (message.job === this.overviewJob) this.overviewJob = 0
-        if (message.bitmap === null) return
         if (message.generation !== engine.document.generation) {
-          message.bitmap.close()
+          message.bitmap?.close()
+          return
+        }
+        if (message.bitmap === null) {
+          this.overview?.bitmap.close()
+          this.overview = null
+          this.overviewEmpty = message.revision
           return
         }
         this.overview?.bitmap.close()
