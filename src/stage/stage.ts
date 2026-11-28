@@ -69,6 +69,8 @@ const fallbackScales: ReadonlyArray<number> = [0.5, 2, Math.SQRT1_2, Math.SQRT2]
 
 const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
 
+const currentDpr = (): number => Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+
 const editable = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
@@ -341,7 +343,7 @@ export class Stage {
     const rect = this.host.getBoundingClientRect()
     this.width = Math.max(1, rect.width)
     this.height = Math.max(1, rect.height)
-    this.dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+    this.dpr = currentDpr()
     this.canvas.width = Math.round(this.width * this.dpr)
     this.canvas.height = Math.round(this.height * this.dpr)
     this.overlayKey = ""
@@ -876,6 +878,7 @@ export class Stage {
   private frame(_time: number): void {
     const engine = this.engine
     const start = now()
+    if (currentDpr() !== this.dpr) this.measure()
     const pointer = this.pointer
     let released = false
     if (pointer !== null && !pointer.released && pointer.kind !== "pan") this.autoPan(pointer)

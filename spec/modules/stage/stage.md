@@ -159,6 +159,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Canvas styles | Fill, stroke and line width change only when the value changes |
 | Worker failure | The main thread rasters in timer slices |
 | Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
+| DPR | Each frame compares `devicePixelRatio` with the measured one and re-measures on a change, such as a move to another screen. Headless Chromium fires no media query change for a DPR override, so the gate can test this path |
 | Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open |
 | Clipboard | `clipboard.ts` keeps the clip in memory. Paste adds new ids, fresh names and unlocked copies |
 | Overlay | Hover and multi-select outlines draw the real shape. Path points show while editing points. A size pill follows the gesture or draft box |

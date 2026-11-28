@@ -388,6 +388,18 @@ const appGates = async (browser: Browser, port: number) => {
   gate("a11y decorative icons hidden", `${audit.svgs} exposed`, audit.svgs === 0)
   gate("a11y landmarks", audit.landmarks.length === 0 ? "all present" : `missing ${audit.landmarks.join(", ")}`, audit.landmarks.length === 0)
 
+  const backing = "(() => { const c = document.querySelector('.stage canvas'); return c.width / c.getBoundingClientRect().width })()"
+  const cdp = await context.newCDPSession(page)
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false })
+  await page.waitForTimeout(200)
+  const sharp = Number(await page.evaluate(backing))
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+  await page.waitForTimeout(200)
+  const plain = Number(await page.evaluate(backing))
+  await cdp.send("Emulation.clearDeviceMetricsOverride")
+  await page.waitForTimeout(100)
+  gate("canvas follows a DPR change", `${sharp.toFixed(2)}× then ${plain.toFixed(2)}×`, Math.abs(sharp - 2) < 0.01 && Math.abs(plain - 1) < 0.01)
+
   await interactionGates(page)
 
   await page.click("[aria-label='Project menu']")
