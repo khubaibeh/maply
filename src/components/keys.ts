@@ -30,12 +30,19 @@ export const layoutKey = (key: string, code: string): string => {
 export interface Shortcut {
   readonly label: string
   readonly keys: ReadonlyArray<string>
+  readonly alt?: ReadonlyArray<string>
 }
 
 export interface ShortcutGroup {
   readonly title: string
   readonly rows: ReadonlyArray<Shortcut>
 }
+
+export const comboParts = (row: Shortcut): ReadonlyArray<string | null> =>
+  row.alt === undefined ? row.keys : [...row.keys, null, ...row.alt]
+
+export const comboLabel = (row: Shortcut): string =>
+  row.alt === undefined ? row.keys.join(" ") : `${row.keys.join(" ")} or ${row.alt.join(" ")}`
 
 export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
   {
@@ -63,7 +70,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Paste", keys: [modKey, "V"] },
       { label: "Duplicate", keys: [modKey, "D"] },
       { label: "Copy while dragging", keys: [altKey, "drag"] },
-      { label: "Edit text or points", keys: ["↵"] },
+      { label: "Lock to one axis while moving", keys: [shiftKey, "drag"] },
+      { label: "Edit text, points or crop", keys: ["↵"], alt: ["Double-click"] },
       { label: "Delete", keys: ["⌫"] },
       { label: "Nudge", keys: ["←", "→", "↑", "↓"] },
       { label: "Nudge by 10", keys: [shiftKey, "←"] },

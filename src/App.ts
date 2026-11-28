@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { applyAction, EngineAction } from "./components/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
-import { combo, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
+import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { MenuKeys } from "./components/mounts.ts"
 import { RightPanel } from "./components/RightPanel.ts"
@@ -698,8 +698,12 @@ export const AppNoDeps = AppDef.make({
               ...group.rows.map((row) =>
                 h.div.key(`${group.title}:${row.label}`).class("key-row").children(
                   h.span(row.label),
-                  h.span.class("key-combo").attr("aria-label", row.keys.join(" ")).children(
-                    row.keys.map((part, index) => h.span.key(String(index)).class("kbd").children(part))
+                  h.span.class("key-combo").attr("aria-label", comboLabel(row)).children(
+                    comboParts(row).map((part, index) =>
+                      part === null
+                        ? h.span.key(String(index)).class("key-or").children("or")
+                        : h.span.key(String(index)).class("kbd").children(part)
+                    )
                   )
                 )
               )

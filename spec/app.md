@@ -67,7 +67,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
 - A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
-- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
+- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
 - Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
 - A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
@@ -83,7 +83,7 @@ New names come from `uniqueName`, which adds `_N` to the base until the name is 
 
 ## Keymap
 
-`src/components/keys.ts` lists every shortcut. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it.
+`src/components/keys.ts` lists every shortcut. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
 
 The App keymap listens on the document. It skips keys typed in a field, keys during IME input and keys while a dialog is open. Only Ctrl or ⌘ S still works in a field. The stage keeps Space for panning and Escape for a draft.
 
