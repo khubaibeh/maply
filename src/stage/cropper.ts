@@ -112,6 +112,7 @@ export class Cropper {
   private grab: { readonly kind: CropGrab; readonly at: Point; readonly start: CropDraft } | null = null
   private readonly root: HTMLDivElement
   private readonly ghost: HTMLImageElement
+  private readonly scrim: HTMLDivElement
   private readonly window: HTMLDivElement
   private readonly shown: HTMLImageElement
   private readonly handles: Array<HTMLDivElement>
@@ -127,6 +128,8 @@ export class Cropper {
     this.ghost = document.createElement("img")
     this.ghost.className = "crop-ghost"
     this.ghost.alt = ""
+    this.scrim = document.createElement("div")
+    this.scrim.className = "crop-scrim"
     this.window = document.createElement("div")
     this.window.className = "crop-window"
     this.shown = document.createElement("img")
@@ -137,7 +140,7 @@ export class Cropper {
       node.className = `crop-handle crop-handle-${handle}`
       return node
     })
-    this.root.append(this.ghost, this.window, ...this.handles)
+    this.root.append(this.ghost, this.scrim, this.window, ...this.handles)
     host.append(this.root)
   }
 
@@ -241,6 +244,7 @@ export class Cropper {
     const fx = (full.x - view.x) * z
     const fy = (full.y - view.y) * z
     place(this.ghost, fx, fy, full.width * z, full.height * z)
+    place(this.scrim, fx, fy, full.width * z, full.height * z)
     place(this.window, bx, by, bw, bh)
     place(this.shown, fx - bx, fy - by, full.width * z, full.height * z)
     for (let i = 0; i < corners.length; i++) {

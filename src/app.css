@@ -1025,6 +1025,7 @@ button {
 }
 
 .stage-crop img,
+.stage-crop .crop-scrim,
 .stage-crop .crop-window,
 .stage-crop .crop-handle {
   position: absolute;
@@ -1034,8 +1035,8 @@ button {
   transform-origin: 0 0;
 }
 
-.stage-crop .crop-ghost {
-  opacity: 0.35;
+.stage-crop .crop-scrim {
+  background: rgba(0, 0, 0, 0.55);
 }
 
 .stage-crop .crop-window {
@@ -1044,13 +1045,53 @@ button {
 }
 
 .stage-crop .crop-handle {
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
-  background: #ffffff;
-  border: 1.25px solid var(--sel);
-  border-radius: 1.5px;
   box-sizing: border-box;
+  border: 0 solid #ffffff;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.7));
+}
+
+.stage-crop .crop-handle-nw,
+.stage-crop .crop-handle-ne,
+.stage-crop .crop-handle-se,
+.stage-crop .crop-handle-sw {
+  width: 14px;
+  height: 14px;
+}
+
+.stage-crop .crop-handle-nw {
+  margin: -1.5px 0 0 -1.5px;
+  border-width: 3px 0 0 3px;
+}
+
+.stage-crop .crop-handle-ne {
+  margin: -1.5px 0 0 -12.5px;
+  border-width: 3px 3px 0 0;
+}
+
+.stage-crop .crop-handle-se {
+  margin: -12.5px 0 0 -12.5px;
+  border-width: 0 3px 3px 0;
+}
+
+.stage-crop .crop-handle-sw {
+  margin: -12.5px 0 0 -1.5px;
+  border-width: 0 0 3px 3px;
+}
+
+.stage-crop .crop-handle-n,
+.stage-crop .crop-handle-s {
+  width: 18px;
+  height: 3px;
+  margin: -1.5px 0 0 -9px;
+  background: #ffffff;
+}
+
+.stage-crop .crop-handle-e,
+.stage-crop .crop-handle-w {
+  width: 3px;
+  height: 18px;
+  margin: -9px 0 0 -1.5px;
+  background: #ffffff;
 }
 
 .stage-pill {
