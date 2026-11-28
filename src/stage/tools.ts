@@ -10,6 +10,7 @@ type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "order
 export interface ToolCallbacks {
   readonly finished: () => void
   readonly placeImage: (rect: Rect | null, at: Point) => void
+  readonly startText: (at: Point, width: number | null) => void
 }
 
 export const contentStyle = {
@@ -20,12 +21,9 @@ export const contentStyle = {
 } as const
 
 const defaults = {
-  rect: { width: 160, height: 100 },
-  circle: { width: 100, height: 100 },
-  text: { width: 220, height: 40 },
-  image: { width: 0, height: 0 }
+  rect: { width: 100, height: 100 },
+  circle: { width: 100, height: 100 }
 } as const
-
 
 export const uniqueName = (core: EngineCore, base: string): string => {
   const names = core.indexes.core.names
@@ -85,6 +83,7 @@ export class Tools {
 
   set(tool: Tool): void {
     if (tool === this.tool) return
+    if (this.tool === "path" && this.points.length > 1) this.finishPath(false, false)
     this.cancel()
     this.tool = tool
     this.host.dataset["tool"] = tool
@@ -150,13 +149,18 @@ export class Tools {
       this.callbacks.finished()
       return
     }
+    if (tool === "text") {
+      if (rect !== null && rect.width >= 8) this.callbacks.startText({ x: rect.x, y: rect.y }, rect.width)
+      else this.callbacks.startText({ x: Math.round(drag.x0), y: drag.y0 }, null)
+      this.callbacks.finished()
+      return
+    }
     const size = defaults[tool]
-    const zoom = this.engine.camera.zoom
     const box = rect ?? {
-      x: drag.x0 - size.width / zoom / 2,
-      y: drag.y0 - size.height / zoom / 2,
-      width: size.width / zoom,
-      height: size.height / zoom
+      x: Math.round(drag.x0),
+      y: Math.round(drag.y0),
+      width: size.width,
+      height: size.height
     }
     this.engine.run(addElements([this.draftFor(tool, box)], "Add"))
     this.callbacks.finished()
@@ -175,7 +179,7 @@ export class Tools {
     return true
   }
 
-  private finishPath(closed: boolean): void {
+  private finishPath(closed: boolean, done = true): void {
     const points = this.points
     this.points = []
     this.ghost = null
@@ -187,8 +191,10 @@ export class Tools {
       if (p.x < minX) minX = p.x
       if (p.y < minY) minY = p.y
     }
-    const builder = new PathBuilder().moveTo(points[0]!.x - minX, points[0]!.y - minY)
-    for (let i = 1; i < points.length; i++) builder.lineTo(points[i]!.x - minX, points[i]!.y - minY)
+    minX = Math.round(minX)
+    minY = Math.round(minY)
+    const builder = new PathBuilder().moveTo(Math.round(points[0]!.x) - minX, Math.round(points[0]!.y) - minY)
+    for (let i = 1; i < points.length; i++) builder.lineTo(Math.round(points[i]!.x) - minX, Math.round(points[i]!.y) - minY)
     if (closed) builder.close()
     this.engine.run(addElements([{
       type: "path",
@@ -204,7 +210,7 @@ export class Tools {
       strokeWidth: 2,
       bindable: true
     }], "Add"))
-    this.callbacks.finished()
+    if (done) this.callbacks.finished()
   }
 
   private rectOf(drag: Drag): Rect {
@@ -215,18 +221,21 @@ export class Tools {
       dx = Math.sign(dx || 1) * side
       dy = Math.sign(dy || 1) * side
     }
-    if (drag.alt) {
-      return { x: drag.x0 - Math.abs(dx), y: drag.y0 - Math.abs(dy), width: Math.abs(dx) * 2, height: Math.abs(dy) * 2 }
-    }
+    const x0 = drag.alt ? drag.x0 - Math.abs(dx) : Math.min(drag.x0, drag.x0 + dx)
+    const y0 = drag.alt ? drag.y0 - Math.abs(dy) : Math.min(drag.y0, drag.y0 + dy)
+    const x1 = drag.alt ? drag.x0 + Math.abs(dx) : Math.max(drag.x0, drag.x0 + dx)
+    const y1 = drag.alt ? drag.y0 + Math.abs(dy) : Math.max(drag.y0, drag.y0 + dy)
+    const rx0 = Math.round(x0)
+    const ry0 = Math.round(y0)
     return {
-      x: Math.min(drag.x0, drag.x0 + dx),
-      y: Math.min(drag.y0, drag.y0 + dy),
-      width: Math.abs(dx),
-      height: Math.abs(dy)
+      x: rx0,
+      y: ry0,
+      width: Math.max(1, Math.round(x1) - rx0),
+      height: Math.max(1, Math.round(y1) - ry0)
     }
   }
 
-  private draftFor(tool: "rect" | "circle" | "text", box: Rect): Draft {
+  private draftFor(tool: "rect" | "circle", box: Rect): Draft {
     const base = { name: uniqueName(this.engine, tool), locked: false, visible: true }
     switch (tool) {
       case "rect":
@@ -253,16 +262,6 @@ export class Tools {
           bindable: true
         }
       }
-      case "text":
-        return {
-          ...base,
-          type: "text",
-          ...box,
-          text: "Text",
-          fontSize: Math.max(8, Math.round(Math.min(96, box.height * 0.6))),
-          fill: contentStyle.text,
-          bindable: false
-        }
     }
   }
 

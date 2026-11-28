@@ -1,8 +1,24 @@
+import { shapeRect } from "../domain/geometry.ts"
 import type { Id, Point, Rect, Tool } from "../domain/model.ts"
+import { addElements, removeElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { GestureId, GestureSample, View } from "../engine/session.ts"
-import { Overlay } from "./overlay.ts"
-import { Tools } from "./tools.ts"
+import {
+  clampView,
+  doubleClickMs,
+  doubleClickPx,
+  edgePan,
+  fitRect,
+  nextZoom,
+  unionRect,
+  wheelPixels,
+  wheelZoomFactor,
+  zoomAt
+} from "./camera.ts"
+import { setViewport } from "./clipboard.ts"
+import { Overlay, vertexHandles } from "./overlay.ts"
+import { newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
+import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
@@ -22,6 +38,7 @@ export interface StageTheme {
 export type StageEvent =
   | { readonly kind: "tool-done" }
   | { readonly kind: "place-image"; readonly rect: Rect | null; readonly at: Point }
+  | { readonly kind: "context-menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly target: Id | null }
 
 export interface StageOptions {
   readonly worker?: boolean
@@ -31,7 +48,20 @@ export interface StageOptions {
   readonly onPointer?: (at: Point | null) => void
 }
 
+const outsideDim = 0.55
+const fallbackScales: ReadonlyArray<number> = [0.5, 2, Math.SQRT1_2, Math.SQRT2]
+
 const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
+
+const editable = (target: EventTarget | null): boolean => {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true
+  if (target instanceof HTMLInputElement) {
+    return !["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"].includes(target.type)
+  }
+  return false
+}
 
 export interface StageStats {
   frames: number
@@ -85,7 +115,32 @@ interface Pointer {
   shown: boolean
   lastX: number
   lastY: number
+  shift: boolean
+  alt: boolean
+  mod: boolean
+  narrow: Id | null
+  clearOnClick: boolean
+  viewKey: string
 }
+
+const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureId | null): Pointer => ({
+  id: event.pointerId,
+  kind,
+  gesture,
+  sample: null,
+  released: false,
+  shown: false,
+  lastX: event.clientX,
+  lastY: event.clientY,
+  shift: event.shiftKey,
+  alt: event.altKey,
+  mod: event.metaKey || event.ctrlKey,
+  narrow: null,
+  clearOnClick: false,
+  viewKey: ""
+})
+
+const viewKeyOf = (view: View): string => `${view.x}|${view.y}|${view.zoom}`
 
 const now = (): number => performance.now()
 const handleCursors = {
@@ -144,7 +199,14 @@ export class Stage {
   private hold: Hold | null = null
   private pointer: Pointer | null = null
   private hoverPoint: { x: number; y: number } | null = null
-  private spaceDown = false
+  private spaceHeld = false
+  private overStage = false
+  private lastDown: { time: number; x: number; y: number } | null = null
+  private deferred: { down: PointerEvent; up: PointerEvent | null } | null = null
+  private readonly textEditor: TextEditor
+  private vertexTarget: Id | null = null
+  private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
+  private readonly onEvent: (event: StageEvent) => void
   private overlayKey = ""
   private closed = false
 
@@ -166,9 +228,21 @@ export class Stage {
     this.ctx = ctx
     this.overlay = new Overlay(host)
     const onEvent = options.onEvent ?? (() => {})
+    this.onEvent = onEvent
+    this.textEditor = new TextEditor(host, (result) => this.textDone(result))
     this.tools = new Tools(host, this.overlay.svg, engine, {
       finished: () => onEvent({ kind: "tool-done" }),
-      placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at })
+      placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at }),
+      startText: (at, width) =>
+        this.textEditor.start({
+          id: null,
+          x: at.x,
+          y: width === null ? Math.round(at.y - newTextSize * 0.625) : Math.round(at.y),
+          width,
+          fontSize: newTextSize,
+          text: "",
+          fill: contentStyle.text
+        }, engine.camera, false)
     })
     this.mirror = new Mirror(() => engine.document)
     this.port = new RasterPort((message) => this.received(message), options.worker ?? true)
@@ -216,18 +290,28 @@ export class Stage {
     this.listen(this.host, "pointermove", (event) => this.pointerMove(event as PointerEvent))
     this.listen(this.host, "pointerup", (event) => this.pointerUp(event as PointerEvent))
     this.listen(this.host, "pointercancel", () => this.pointerCancel())
+    this.listen(this.host, "pointerenter", () => {
+      this.overStage = true
+    })
     this.listen(this.host, "pointerleave", () => {
+      this.overStage = false
       this.hoverPoint = null
       this.onPointer?.(null)
       if (this.pointer === null) engine.hover(null)
     })
+    this.listen(this.host, "lostpointercapture", (event) => {
+      const pointer = this.pointer
+      if (pointer !== null && pointer.id === (event as PointerEvent).pointerId && !pointer.released) this.pointerCancel()
+    })
+    this.listen(this.host, "contextmenu", (event) => this.contextMenu(event as MouseEvent))
     this.listen(this.host, "wheel", (event) => this.wheel(event as WheelEvent), { passive: false })
     this.listen(this.host, "keydown", (event) => this.keyDown(event as KeyboardEvent))
-    this.listen(this.host, "keyup", (event) => {
-      if ((event as KeyboardEvent).code === "Space") this.spaceDown = false
-    })
+    this.listen(window, "keydown", (event) => this.spaceKey(event as KeyboardEvent, true), { capture: true })
+    this.listen(window, "keyup", (event) => this.spaceKey(event as KeyboardEvent, false), { capture: true })
+    this.listen(window, "blur", () => this.releaseSpace())
     this.listen(document, "visibilitychange", () => {
       if (document.visibilityState === "visible") this.schedule()
+      else this.releaseSpace()
     })
     this.schedule()
   }
@@ -245,6 +329,7 @@ export class Stage {
     this.canvas.width = Math.round(this.width * this.dpr)
     this.canvas.height = Math.round(this.height * this.dpr)
     this.overlayKey = ""
+    setViewport(this.width, this.height)
   }
 
   private schedule(): void {
@@ -267,76 +352,243 @@ export class Stage {
     return { x: point.x, y: point.y, shift: event.shiftKey, alt: event.altKey, mod: event.metaKey || event.ctrlKey }
   }
 
+  private flushDeferred(): void {
+    const deferred = this.deferred
+    this.deferred = null
+    if (deferred === null || this.closed) return
+    this.pointerDown(deferred.down)
+    if (deferred.up !== null) this.pointerUp(deferred.up)
+  }
+
+  private spaceKey(event: KeyboardEvent, down: boolean): void {
+    if (this.deferred !== null) this.flushDeferred()
+    if (event.code !== "Space") return
+    if (!down) {
+      if (this.spaceHeld) {
+        event.preventDefault()
+        this.releaseSpace()
+      }
+      return
+    }
+    if (editable(event.target) || this.textEditor.open) return
+    if (!this.overStage && document.activeElement !== this.host) return
+    if (document.querySelector("dialog[open]") !== null) return
+    event.preventDefault()
+    if (this.spaceHeld) return
+    this.spaceHeld = true
+    this.host.classList.add("space")
+  }
+
+  private releaseSpace(): void {
+    if (!this.spaceHeld) return
+    this.spaceHeld = false
+    this.host.classList.remove("space")
+  }
+
+  private doubleOf(event: PointerEvent): boolean {
+    const last = this.lastDown
+    const time = event.timeStamp
+    this.lastDown = { time, x: event.clientX, y: event.clientY }
+    if (last === null) return false
+    const double = time - last.time < doubleClickMs && Math.hypot(event.clientX - last.x, event.clientY - last.y) < doubleClickPx
+    if (double) this.lastDown = null
+    return double
+  }
+
+  private capture(pointerId: number): void {
+    try {
+      this.host.setPointerCapture(pointerId)
+    } catch {
+      return
+    }
+  }
+
   private pointerDown(event: PointerEvent): void {
-    if (this.pointer !== null) return
+    if (this.pointer !== null || this.deferred !== null) return
+    if (event.target === this.textEditor.node) return
+    const active = document.activeElement
+    if (active !== null && active !== this.host && !this.host.contains(active) && editable(active)) {
+      ;(active as HTMLElement).blur()
+      this.host.focus({ preventScroll: true })
+      this.deferred = { down: event, up: null }
+      setTimeout(() => this.flushDeferred(), 16)
+      return
+    }
     this.host.focus({ preventScroll: true })
     const engine = this.engine
     const at = this.worldAt(event)
     const tools = this.tools
-    if (event.button === 1 || (event.button === 0 && (this.spaceDown || tools.tool === "hand"))) {
+    const double = event.button === 0 && this.doubleOf(event)
+    if (event.button === 1 || (event.button === 0 && (this.spaceHeld || tools.tool === "hand"))) {
       this.host.classList.add("panning")
-      this.host.setPointerCapture(event.pointerId)
-      this.pointer = {
-        id: event.pointerId,
-        kind: "pan",
-        gesture: null,
-        sample: null,
-        released: false,
-        shown: false,
-        lastX: event.clientX,
-        lastY: event.clientY
-      }
+      this.capture(event.pointerId)
+      this.pointer = pointerOf(event, "pan", null)
       return
     }
     if (event.button !== 0) return
     if (tools.creating) {
       if (engine.access.mode !== "ready") return
-      tools.down(at, event.shiftKey, event.altKey, event.detail >= 2)
+      tools.down(at, event.shiftKey, event.altKey, double)
       if (tools.tool !== "path") {
-        this.host.setPointerCapture(event.pointerId)
-        this.pointer = {
-          id: event.pointerId,
-          kind: "tool",
-          gesture: null,
-          sample: null,
-          released: false,
-          shown: false,
-          lastX: event.clientX,
-          lastY: event.clientY
-        }
+        this.capture(event.pointerId)
+        this.pointer = pointerOf(event, "tool", null)
       }
       return
     }
+    if (this.vertexTarget !== null) {
+      if (this.startVertex(event, at)) return
+      this.vertexTarget = null
+    }
+    const pointer = pointerOf(event, "gesture", null)
     let started: ReturnType<EngineCore["startGesture"]> | null = null
     const handle = engine.pickHandle(at)
     if (handle !== null) started = engine.startGesture({ kind: "resize", at, handle })
     else {
       const hit = engine.pickAt(at, 4 / engine.camera.zoom)
+      const selection = engine.session.selection
       if (hit !== null) {
-        const selected = engine.session.selection.membership.has(hit)
+        if (double && !event.shiftKey && this.editShape(hit)) return
+        const selected = selection.membership.has(hit)
         if (event.shiftKey) {
           engine.select({ kind: "toggle", id: hit })
           if (selected) return
         } else if (!selected) engine.select({ kind: "set", ids: [hit] })
+        else if (selection.size > 1) pointer.narrow = hit
         this.planLayers()
         started = engine.startGesture({ kind: "move", at })
       } else {
-        if (!event.shiftKey) engine.select({ kind: "none" })
-        started = engine.startGesture({ kind: "marquee", at })
+        const box = engine.view().selection.box
+        const inside = box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height
+        if (!event.shiftKey && inside && selection.size > 0 && engine.access.mode === "ready" && !engine.view().selection.locked) {
+          pointer.clearOnClick = true
+          this.planLayers()
+          started = engine.startGesture({ kind: "move", at })
+        } else {
+          if (!event.shiftKey) engine.select({ kind: "none" })
+          started = engine.startGesture({ kind: "marquee", at })
+        }
       }
     }
     if (started === null || started.kind !== "started") return
-    this.host.setPointerCapture(event.pointerId)
-    this.pointer = {
-      id: event.pointerId,
-      kind: "gesture",
-      gesture: started.id,
-      sample: null,
-      released: false,
-      shown: false,
-      lastX: event.clientX,
-      lastY: event.clientY
+    this.capture(event.pointerId)
+    pointer.gesture = started.id
+    pointer.viewKey = viewKeyOf(engine.camera)
+    this.pointer = pointer
+  }
+
+  private startVertex(event: PointerEvent, at: Point): boolean {
+    const engine = this.engine
+    const id = this.vertexTarget
+    if (id === null) return false
+    const element = engine.document.byId.get(id)
+    if (element === undefined || element.type !== "path") {
+      this.vertexTarget = null
+      return false
     }
+    const reach = 7 / engine.camera.zoom
+    let best: { index: number; slot: number } | null = null
+    let gap = Infinity
+    for (const handle of vertexHandles(element)) {
+      const d = Math.hypot(handle.x - at.x, handle.y - at.y)
+      if (d <= reach && d < gap) {
+        gap = d
+        best = { index: handle.index, slot: handle.slot }
+      }
+    }
+    if (best === null) {
+      return engine.pickAt(at, 4 / engine.camera.zoom) === id
+    }
+    const started = engine.startGesture({ kind: "vertex", at, id, index: best.index, point: best.slot })
+    if (started.kind !== "started") return true
+    this.capture(event.pointerId)
+    const pointer = pointerOf(event, "gesture", started.id)
+    pointer.viewKey = viewKeyOf(engine.camera)
+    this.pointer = pointer
+    return true
+  }
+
+  editShape(id: Id): boolean {
+    const engine = this.engine
+    if (engine.access.mode !== "ready") return false
+    const element = engine.document.byId.get(id)
+    if (element === undefined || element.locked) return false
+    if (element.type === "text") {
+      engine.select({ kind: "set", ids: [id] })
+      this.planLayers()
+      this.textEditor.start({
+        id,
+        x: element.x,
+        y: element.y,
+        width: element.width,
+        fontSize: element.fontSize,
+        text: element.text,
+        fill: element.fill
+      }, engine.camera, true)
+      return true
+    }
+    if (element.type === "path") {
+      engine.select({ kind: "set", ids: [id] })
+      this.vertexTarget = id
+      this.overlayKey = ""
+      return true
+    }
+    return false
+  }
+
+  private textDone(result: TextResult | null): void {
+    this.overlayKey = ""
+    if (result === null) return
+    const engine = this.engine
+    const target = result.target
+    if (target.id === null) {
+      if (result.text === "") return
+      engine.run(addElements([{
+        type: "text",
+        name: uniqueName(engine, "text"),
+        locked: false,
+        visible: true,
+        x: target.x,
+        y: target.y,
+        width: result.width,
+        height: result.height,
+        text: result.text,
+        fontSize: target.fontSize,
+        fill: target.fill,
+        bindable: false
+      }], "Add text"))
+      return
+    }
+    if (!engine.document.byId.has(target.id)) return
+    if (result.text === "") {
+      engine.run(removeElements([target.id]))
+      return
+    }
+    const element = engine.document.byId.get(target.id)!
+    const height = element.type === "text" ? Math.max(result.height, element.fontSize) : result.height
+    engine.run(setFields([target.id], { text: result.text, height }, { label: "Edit text" }))
+  }
+
+  private contextMenu(event: MouseEvent): void {
+    event.preventDefault()
+    if (this.pointer !== null) return
+    const engine = this.engine
+    const at = this.worldAt(event)
+    const hit = engine.pickAt(at, 4 / engine.camera.zoom)
+    if (hit !== null && !engine.session.selection.membership.has(hit)) engine.select({ kind: "set", ids: [hit] })
+    if (hit === null) {
+      const box = engine.view().selection.box
+      const inside = box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height
+      if (!inside) engine.select({ kind: "none" })
+    }
+    const rect = this.host.getBoundingClientRect()
+    this.onEvent({
+      kind: "context-menu",
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      target: hit
+    })
   }
 
   private pointerMove(event: PointerEvent): void {
@@ -345,28 +597,39 @@ export class Stage {
     const at = this.worldAt(event)
     this.onPointer?.(at)
     if (pointer === null) {
+      if (this.deferred !== null) return
       if (this.tools.creating) this.tools.move(at, event.shiftKey, event.altKey)
       else this.hoverPoint = at
       return
     }
     if (pointer.id !== event.pointerId) return
-    if (pointer.kind === "tool") {
-      this.tools.move(at, event.shiftKey, event.altKey)
-      return
-    }
     if (pointer.kind === "pan") {
       const view = this.engine.camera
       const dx = event.clientX - pointer.lastX
       const dy = event.clientY - pointer.lastY
       pointer.lastX = event.clientX
       pointer.lastY = event.clientY
-      this.engine.moveCamera({ x: view.x - dx / view.zoom, y: view.y - dy / view.zoom, zoom: view.zoom })
+      this.moveView({ x: view.x - dx / view.zoom, y: view.y - dy / view.zoom, zoom: view.zoom })
+      return
+    }
+    pointer.lastX = event.clientX
+    pointer.lastY = event.clientY
+    pointer.shift = event.shiftKey
+    pointer.alt = event.altKey
+    pointer.mod = event.metaKey || event.ctrlKey
+    if (pointer.kind === "tool") {
+      this.tools.move(at, event.shiftKey, event.altKey)
       return
     }
     pointer.sample = this.sampleOf(event)
+    pointer.viewKey = viewKeyOf(this.engine.camera)
   }
 
   private pointerUp(event: PointerEvent): void {
+    if (this.deferred !== null) {
+      this.deferred.up = event
+      return
+    }
     const pointer = this.pointer
     if (pointer === null || pointer.id !== event.pointerId) return
     this.stats.releaseAt = event.timeStamp
@@ -394,26 +657,53 @@ export class Stage {
     this.pointer = null
   }
 
+  private contentBounds(): Rect | null {
+    const document = this.engine.document
+    const cache = this.boundsCache
+    if (cache !== null && cache.generation === document.generation && cache.revision === document.revision) return cache.rect
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const element of document.byId.values()) {
+      if (!element.visible) continue
+      const rect = shapeRect(element)
+      if (rect.x < x0) x0 = rect.x
+      if (rect.y < y0) y0 = rect.y
+      if (rect.x + rect.width > x1) x1 = rect.x + rect.width
+      if (rect.y + rect.height > y1) y1 = rect.y + rect.height
+    }
+    const rect = x0 === Infinity ? null : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    this.boundsCache = { generation: document.generation, revision: document.revision, rect }
+    return rect
+  }
+
+  private worldBox(): Rect {
+    return unionRect(this.engine.document.canvas, this.contentBounds())
+  }
+
+  private moveView(view: View): void {
+    this.engine.moveCamera(clampView(view, this.width, this.height, this.worldBox()))
+  }
+
   private wheel(event: WheelEvent): void {
     event.preventDefault()
     const view = this.engine.camera
+    const dx = wheelPixels(event.deltaX, event.deltaMode, this.width)
+    const dy = wheelPixels(event.deltaY, event.deltaMode, this.height)
     if (event.ctrlKey || event.metaKey) {
-      const at = this.worldAt(event)
       const rect = this.canvas.getBoundingClientRect()
-      void at
-      this.zoomAround(view.zoom * Math.exp(-event.deltaY * 0.01), event.clientX - rect.left, event.clientY - rect.top)
+      this.zoomAround(view.zoom * wheelZoomFactor(dy), event.clientX - rect.left, event.clientY - rect.top)
       return
     }
-    this.engine.moveCamera({ x: view.x + event.deltaX / view.zoom, y: view.y + event.deltaY / view.zoom, zoom: view.zoom })
+    const sx = event.shiftKey && dx === 0 ? dy : dx
+    const sy = event.shiftKey && dx === 0 ? 0 : dy
+    this.moveView({ x: view.x + sx / view.zoom, y: view.y + sy / view.zoom, zoom: view.zoom })
   }
 
   private keyDown(event: KeyboardEvent): void {
     const engine = this.engine
-    if (event.code === "Space") {
-      this.spaceDown = true
-      event.preventDefault()
-      return
-    }
+    if (event.target !== this.host) return
     if (this.tools.key(event.key)) {
       event.preventDefault()
       return
@@ -421,15 +711,32 @@ export class Stage {
     if (event.key === "Escape" && this.pointer !== null) {
       if (this.pointer.gesture !== null) engine.cancelGesture(this.pointer.gesture)
       if (this.pointer.kind === "tool") this.tools.cancel()
+      this.host.classList.remove("panning")
       this.pointer = null
       event.preventDefault()
+      return
+    }
+    if (this.vertexTarget !== null && (event.key === "Escape" || event.key === "Enter")) {
+      this.vertexTarget = null
+      this.overlayKey = ""
+      event.preventDefault()
+      return
+    }
+    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && this.pointer === null) {
+      const selection = engine.session.selection
+      if (selection.size === 1 && selection.primary !== null && this.editShape(selection.primary)) event.preventDefault()
     }
   }
 
   setTool(tool: Tool): void {
     if (this.pointer?.kind === "tool") this.pointer = null
+    if (tool !== this.tools.tool) this.vertexTarget = null
     this.tools.set(tool)
     if (tool !== "select") this.engine.hover(null)
+  }
+
+  get editing(): boolean {
+    return this.textEditor.open || this.vertexTarget !== null
   }
 
   get tool(): Tool {
@@ -440,9 +747,8 @@ export class Stage {
     this.theme = theme
   }
 
-  zoomBy(factor: number): void {
-    const view = this.engine.camera
-    this.zoomAround(view.zoom * factor, this.width / 2, this.height / 2)
+  zoomStep(direction: 1 | -1): void {
+    this.zoomAround(nextZoom(this.engine.camera.zoom, direction), this.width / 2, this.height / 2)
   }
 
   zoomTo(zoom: number): void {
@@ -450,11 +756,7 @@ export class Stage {
   }
 
   private zoomAround(next: number, sx: number, sy: number): void {
-    const view = this.engine.camera
-    const zoom = Math.min(64, Math.max(0.02, next))
-    const ax = view.x + sx / view.zoom
-    const ay = view.y + sy / view.zoom
-    this.engine.moveCamera({ x: ax - sx / zoom, y: ay - sy / zoom, zoom })
+    this.moveView(zoomAt(this.engine.camera, next, sx, sy))
   }
 
   private resetLift(): void {
@@ -532,7 +834,12 @@ export class Stage {
     const start = now()
     const pointer = this.pointer
     let released = false
+    if (pointer !== null && !pointer.released && pointer.kind !== "pan") this.autoPan(pointer)
     if (pointer !== null && pointer.kind === "gesture" && pointer.gesture !== null) {
+      if (!pointer.released && pointer.sample === null && pointer.viewKey !== viewKeyOf(engine.camera)) {
+        pointer.sample = this.sampleAt(pointer)
+        pointer.viewKey = viewKeyOf(engine.camera)
+      }
       const sample = pointer.sample
       if (pointer.released && !pointer.shown) {
         if (sample !== null) engine.moveGesture(pointer.gesture, sample)
@@ -542,7 +849,9 @@ export class Stage {
       } else if (pointer.released) {
         const gesture = engine.session.gesture
         const preview = gesture?.preview
-        const moved = preview?.kind === "transform" && !preview.copy && this.plan !== "none"
+        const dragged = gesture?.moved === true
+        const moved = preview?.kind === "transform" && !preview.copy && this.plan !== "none" &&
+          preview.matrix.a === 1 && preview.matrix.d === 1
         const dx = moved ? preview.matrix.e : 0
         const dy = moved ? preview.matrix.f : 0
         const outcome = engine.commitGesture(pointer.gesture)
@@ -550,6 +859,8 @@ export class Stage {
         if (moved && outcome.kind === "applied") {
           this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision }
         }
+        if (!dragged && pointer.narrow !== null) engine.select({ kind: "set", ids: [pointer.narrow] })
+        else if (!dragged && pointer.clearOnClick) engine.select({ kind: "none" })
       } else if (sample !== null) {
         engine.moveGesture(pointer.gesture, sample)
         pointer.sample = null
@@ -558,9 +869,9 @@ export class Stage {
     } else if (this.hoverPoint !== null && pointer === null) {
       const point = this.hoverPoint
       this.hoverPoint = null
-      const handle = this.tools.tool === "select" ? engine.pickHandle(point) : null
+      const handle = this.tools.tool === "select" && this.vertexTarget === null && !this.spaceHeld ? engine.pickHandle(point) : null
       this.host.style.cursor = handle === null ? "" : handleCursors[handle]
-      engine.hover(handle === null ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+      engine.hover(handle === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
       this.stats.lastInputFrameAt = now()
     }
     engine.flush()
@@ -574,6 +885,7 @@ export class Stage {
     if (toolKey !== this.toolKey) {
       this.toolKey = toolKey
       this.tools.render()
+      this.textEditor.place(view)
     }
     const elapsed = now() - start
     this.stats.frames++
@@ -590,12 +902,35 @@ export class Stage {
   private updateOverlay(): void {
     const engine = this.engine
     const view = engine.camera
+    const editing = this.textEditor.target?.id ?? null
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${engine.session.hovered}|${
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}`
-    }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}`
+    }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${this.vertexTarget}|${
+      this.textEditor.open
+    }|${engine.access.mode}`
     if (key === this.overlayKey) return
     this.overlayKey = key
-    this.overlay.update(engine)
+    this.overlay.update(engine, { editing: this.textEditor.open ? editing ?? "new" : null, vertex: this.vertexTarget })
+  }
+
+  private sampleAt(pointer: Pointer): GestureSample {
+    const point = this.worldAt({ clientX: pointer.lastX, clientY: pointer.lastY })
+    return { x: point.x, y: point.y, shift: pointer.shift, alt: pointer.alt, mod: pointer.mod }
+  }
+
+  private autoPan(pointer: Pointer): void {
+    if (pointer.kind === "gesture") {
+      const gesture = this.engine.session.gesture
+      if (gesture === null || !gesture.moved || gesture.intent.kind === "style") return
+    } else if (!this.tools.busy) return
+    const rect = this.host.getBoundingClientRect()
+    const push = edgePan(pointer.lastX - rect.left, pointer.lastY - rect.top, rect.width, rect.height)
+    if (push.dx === 0 && push.dy === 0) return
+    const view = this.engine.camera
+    this.moveView({ x: view.x + push.dx / view.zoom, y: view.y + push.dy / view.zoom, zoom: view.zoom })
+    if (pointer.kind === "tool") {
+      this.tools.move(this.worldAt({ clientX: pointer.lastX, clientY: pointer.lastY }), pointer.shift, pointer.alt)
+    }
   }
 
   private dragOffset(): { dx: number; dy: number; plan: Plan; variant: number; copy: boolean } | null {
@@ -650,6 +985,10 @@ export class Stage {
         layer.bitmap.height * s
       )
       exact = false
+    } else if (this.hidesEdited(range)) {
+      this.drawOverview(0, 0)
+      this.drawTiles(range, this.liftVariant, 0, 0)
+      exact = false
     } else {
       this.drawOverview(0, 0)
       exact = this.drawTiles(range, 0, 0, 0)
@@ -670,12 +1009,34 @@ export class Stage {
         return
       }
     }
+    this.dimOutside(fx, fy, fw, fh)
     this.drawMarks(fx, fy, fw, fh)
     this.stats.exact = exact && this.tiles.settled && this.tiles.revision === engine.document.revision
     if (this.stats.exact && this.stats.exactAt === 0) this.stats.exactAt = now()
     this.stats.holding = this.hold !== null
     this.stats.plan = this.plan
     this.stats.tiles = this.tiles.entries.size
+  }
+
+  private hidesEdited(range: VisibleRange): boolean {
+    const id = this.textEditor.target?.id ?? null
+    if (id === null || this.plan !== "lift" || this.liftIds === null || !this.liftIds.has(id)) return false
+    return this.tilesExact(range, this.liftVariant)
+  }
+
+  private dimOutside(x: number, y: number, width: number, height: number): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    if (x <= 0 && y <= 0 && x + width >= w && y + height >= h) return
+    ctx.save()
+    ctx.globalAlpha = outsideDim
+    ctx.fillStyle = this.theme.background
+    ctx.beginPath()
+    ctx.rect(0, 0, w, h)
+    ctx.rect(x, y, width, height)
+    ctx.fill("evenodd")
+    ctx.restore()
   }
 
   private drawMarks(x: number, y: number, width: number, height: number): void {
@@ -761,7 +1122,7 @@ export class Stage {
       ctx.beginPath()
       for (let i = 0; i < missing.length; i += 4) ctx.rect(missing[i]!, missing[i + 1]!, missing[i + 2]!, missing[i + 3]!)
       ctx.clip()
-      for (const factor of [Math.SQRT1_2, Math.SQRT2, 0.5, 2]) {
+      for (const factor of fallbackScales) {
         const scale = range.scale * factor
         const alt = visibleRange(view, this.width, this.height, this.dpr, scale)
         for (let r = alt.r0; r <= alt.r1; r++) {
@@ -962,28 +1323,13 @@ export class Stage {
   }
 
   fit(): void {
-    const engine = this.engine
-    const frame = engine.document.canvas
-    const zoom = Math.min(this.width / (frame.width * 1.1), this.height / (frame.height * 1.1))
-    engine.moveCamera({
-      x: frame.x + frame.width / 2 - this.width / 2 / zoom,
-      y: frame.y + frame.height / 2 - this.height / 2 / zoom,
-      zoom
-    })
+    this.engine.moveCamera(fitRect(this.worldBox(), this.width, this.height, 1.1, 64))
   }
 
   fitSelection(): void {
-    const engine = this.engine
-    const box = engine.view().selection.box
+    const box = this.engine.view().selection.box
     if (box === null) return
-    const width = Math.max(box.width, 1)
-    const height = Math.max(box.height, 1)
-    const zoom = Math.min(8, Math.max(0.02, Math.min(this.width / (width * 1.6), this.height / (height * 1.6))))
-    engine.moveCamera({
-      x: box.x + box.width / 2 - this.width / 2 / zoom,
-      y: box.y + box.height / 2 - this.height / 2 / zoom,
-      zoom
-    })
+    this.engine.moveCamera(fitRect(box, this.width, this.height, 1.6, 8))
   }
 
   close(): void {
@@ -996,6 +1342,7 @@ export class Stage {
     this.tiles.free()
     this.layer?.bitmap.close()
     this.overview?.bitmap.close()
+    this.textEditor.remove()
     this.overlay.remove()
     this.canvas.remove()
   }

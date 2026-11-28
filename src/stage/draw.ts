@@ -176,8 +176,8 @@ export const drawElement = (ctx: Context2D, element: Element, assets: Assets, sc
       if (element.text === "") return
       setFill(ctx, element.fill)
       if (element.fontSize * scale < 3) {
-        ctx.globalAlpha = 0.35
-        ctx.fillRect(element.x, element.y, element.width, Math.min(element.height, element.fontSize))
+        ctx.globalAlpha = 0.18
+        ctx.fillRect(element.x, element.y + element.fontSize * 0.3, element.width, Math.min(element.height, element.fontSize * 0.55))
         ctx.globalAlpha = 1
         return
       }

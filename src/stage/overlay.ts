@@ -1,11 +1,27 @@
-import { shapeRect } from "../domain/geometry.ts"
-import type { Rect } from "../domain/model.ts"
+import { rectContains, shapeRect } from "../domain/geometry.ts"
+import type { Element, Id, Rect } from "../domain/model.ts"
+import { endSlot, forEachSegment, setPoint } from "../domain/path.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { Handle, View } from "../engine/session.ts"
+import { innerCornerMin, sideHandleMin } from "../engine/steps.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 const handles: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
 const outlineLimit = 200
+const vertexLimit = 600
+const handleSize = 8
+
+export interface VertexHandle {
+  readonly index: number
+  readonly slot: number
+  readonly x: number
+  readonly y: number
+}
+
+export interface OverlayState {
+  readonly editing: Id | null
+  readonly vertex: Id | null
+}
 
 const make = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
   const node = document.createElementNS(ns, tag)
@@ -25,16 +41,79 @@ const place = (node: SVGRectElement, rect: Rect | null, view: View): void => {
   node.setAttribute("height", String(Math.max(0, rect.height * view.zoom)))
 }
 
+const fmt = (value: number): string => String(Math.round(value * 100) / 100)
+
+export const shapeOutline = (element: Element, view: View): string => {
+  const zoom = view.zoom
+  const sx = (x: number) => fmt((x - view.x) * zoom)
+  const sy = (y: number) => fmt((y - view.y) * zoom)
+  switch (element.type) {
+    case "circle": {
+      const r = fmt(element.r * zoom)
+      const cx = (element.cx - view.x) * zoom
+      const cy = sy(element.cy)
+      return `M${fmt(cx - element.r * zoom)} ${cy}a${r} ${r} 0 1 0 ${fmt(element.r * zoom * 2)} 0a${r} ${r} 0 1 0 ${
+        fmt(-element.r * zoom * 2)
+      } 0Z`
+    }
+    case "path": {
+      const parts: Array<string> = []
+      const ox = element.x
+      const oy = element.y
+      forEachSegment(element.path, (code, coords, offset) => {
+        const p = (slot: number) => `${sx(ox + coords[offset + slot * 2]!)} ${sy(oy + coords[offset + slot * 2 + 1]!)}`
+        if (code === 0) parts.push(`M${p(0)}`)
+        else if (code === 1) parts.push(`L${p(0)}`)
+        else if (code === 2) parts.push(`C${p(0)} ${p(1)} ${p(2)}`)
+        else if (code === 3) parts.push(`Q${p(0)} ${p(1)}`)
+        else parts.push("Z")
+      })
+      return parts.join("")
+    }
+    default: {
+      const x = sx(element.x)
+      const y = sy(element.y)
+      const w = fmt(element.width * zoom)
+      const h = fmt(element.height * zoom)
+      return `M${x} ${y}h${w}v${h}h${-Number(w)}Z`
+    }
+  }
+}
+
+export const vertexHandles = (element: Element): ReadonlyArray<VertexHandle> => {
+  if (element.type !== "path") return []
+  const out: Array<VertexHandle> = []
+  let index = 0
+  forEachSegment(element.path, (code, coords, offset) => {
+    if (code !== 4 && out.length < vertexLimit) {
+      const slot = endSlot(code)
+      out.push({
+        index,
+        slot,
+        x: element.x + coords[offset + slot * 2]!,
+        y: element.y + coords[offset + slot * 2 + 1]!
+      })
+    }
+    index++
+  })
+  return out
+}
+
+const marqueeScratch: Array<Id> = []
+
 export class Overlay {
   readonly svg: SVGSVGElement
   private readonly selection: SVGRectElement
-  private readonly hover: SVGRectElement
+  private readonly hover: SVGPathElement
   private readonly marquee: SVGRectElement
   private readonly gestureBox: SVGRectElement
   private readonly handleNodes: Array<SVGRectElement>
   private readonly guides: SVGGElement
   private readonly outlines: SVGGElement
-  private outlineRevision = -1
+  private readonly hits: SVGGElement
+  private readonly vertices: SVGGElement
+  private outlineKey = ""
+  private hitsKey = ""
 
   constructor(host: HTMLElement) {
     this.svg = make("svg", { class: "stage-overlay" })
@@ -47,45 +126,79 @@ export class Overlay {
       overflow: "visible"
     })
     this.outlines = make("g", { class: "ov-outlines" })
-    this.hover = make("rect", { class: "ov-hover", visibility: "hidden" })
+    this.hits = make("g", { class: "ov-hits" })
+    this.hover = make("path", { class: "ov-hover", visibility: "hidden" })
     this.selection = make("rect", { class: "ov-selection", visibility: "hidden" })
     this.gestureBox = make("rect", { class: "ov-gesture", visibility: "hidden" })
     this.marquee = make("rect", { class: "ov-marquee", visibility: "hidden" })
     this.guides = make("g", { class: "ov-guides" })
+    this.vertices = make("g", { class: "ov-vertices" })
     this.handleNodes = handles.map((handle) =>
-      make("rect", { class: `ov-handle ov-handle-${handle}`, width: "8", height: "8", visibility: "hidden" })
+      make("rect", {
+        class: `ov-handle ov-handle-${handle}`,
+        width: String(handleSize),
+        height: String(handleSize),
+        rx: "1.5",
+        visibility: "hidden"
+      })
     )
-    this.svg.append(this.outlines, this.hover, this.selection, this.gestureBox, this.marquee, this.guides, ...this.handleNodes)
+    this.svg.append(
+      this.outlines,
+      this.hits,
+      this.hover,
+      this.selection,
+      this.gestureBox,
+      this.marquee,
+      this.guides,
+      ...this.handleNodes,
+      this.vertices
+    )
     host.append(this.svg)
   }
 
-  update(engine: EngineCore): void {
+  update(engine: EngineCore, state: OverlayState): void {
     const view = engine.camera
     const slices = engine.view()
     const gesture = engine.session.gesture
     const selection = slices.selection
     const moving = gesture !== null && gesture.preview.kind === "transform"
-    const hoveredId = gesture === null ? engine.session.hovered : null
+    const quiet = state.editing !== null || state.vertex !== null
+    const hoveredId = gesture === null && state.editing === null ? engine.session.hovered : null
     const hovered = hoveredId === null ? undefined : engine.document.byId.get(hoveredId)
-    place(this.hover, hovered === undefined || engine.session.selection.membership.has(hovered.id) ? null : shapeRect(hovered), view)
+    if (hovered === undefined || engine.session.selection.membership.has(hovered.id) || hovered.id === state.vertex) {
+      this.hover.setAttribute("visibility", "hidden")
+    } else {
+      this.hover.setAttribute("visibility", "visible")
+      this.hover.setAttribute("d", shapeOutline(hovered, view))
+    }
     const box = moving ? slices.gesture.box : selection.box
-    place(this.selection, gesture !== null && !moving ? null : box, view)
+    place(this.selection, (gesture !== null && !moving) || quiet ? null : box, view)
     place(this.gestureBox, moving ? slices.gesture.box : null, view)
-    const marquee = gesture !== null && gesture.preview.kind === "marquee" ? gesture.preview.rect : null
-    place(this.marquee, marquee, view)
-    const showHandles = box !== null && !selection.locked && gesture === null
+    const marquee = gesture !== null && gesture.preview.kind === "marquee" ? gesture.preview : null
+    place(this.marquee, marquee === null ? null : marquee.rect, view)
+    this.drawHits(engine, marquee, view)
+    const showHandles = box !== null && !selection.locked && gesture === null && !quiet && engine.access.mode === "ready"
+    const screenW = box === null ? 0 : box.width * view.zoom
+    const screenH = box === null ? 0 : box.height * view.zoom
+    const sides = screenW >= sideHandleMin && screenH >= sideHandleMin
+    const outward = screenW < innerCornerMin || screenH < innerCornerMin
     for (let i = 0; i < handles.length; i++) {
       const node = this.handleNodes[i]!
-      if (!showHandles) {
+      const h = handles[i]!
+      const side = h.length === 1
+      if (!showHandles || (side && !sides)) {
         node.setAttribute("visibility", "hidden")
         continue
       }
-      const h = handles[i]!
       const x = h.includes("w") ? box!.x : h.includes("e") ? box!.x + box!.width : box!.x + box!.width / 2
       const y = h.includes("n") ? box!.y : h.includes("s") ? box!.y + box!.height : box!.y + box!.height / 2
+      const half = handleSize / 2
+      const push = outward && !side ? half : 0
+      const px = h.includes("w") ? -push : h.includes("e") ? push : 0
+      const py = h.includes("n") ? -push : h.includes("s") ? push : 0
       node.setAttribute("visibility", "visible")
-      node.setAttribute("x", String((x - view.x) * view.zoom - 4))
-      node.setAttribute("y", String((y - view.y) * view.zoom - 4))
+      node.setAttribute("x", String((x - view.x) * view.zoom - half + px))
+      node.setAttribute("y", String((y - view.y) * view.zoom - half + py))
     }
     this.guides.replaceChildren()
     if (gesture !== null) {
@@ -106,22 +219,77 @@ export class Overlay {
         this.guides.append(line)
       }
     }
-    const key = moving ? -2 : engine.session.selection.revision * 1_000_003 + engine.document.revision +
-      view.x * 7 + view.y * 13 + view.zoom * 17
-    if (key !== this.outlineRevision) {
-      this.outlineRevision = key
+    const ref = engine.session.selection
+    const key = moving || quiet
+      ? "-"
+      : `${ref.revision}|${engine.document.revision}|${view.x}|${view.y}|${view.zoom}`
+    if (key !== this.outlineKey) {
+      this.outlineKey = key
       this.outlines.replaceChildren()
-      const ref = engine.session.selection
-      if (!moving && ref.size > 1 && ref.size <= outlineLimit) {
+      if (key !== "-" && ref.size > 1 && ref.size <= outlineLimit) {
         for (const id of ref.ids) {
           const element = engine.document.byId.get(id)
           if (element === undefined) continue
-          const node = make("rect", {})
-          place(node, shapeRect(element), view)
-          this.outlines.append(node)
+          this.outlines.append(make("path", { d: shapeOutline(element, view) }))
         }
       }
     }
+    this.drawVertices(engine, state.vertex, view)
+  }
+
+  private drawHits(engine: EngineCore, marquee: { readonly rect: Rect; readonly inside: boolean; readonly add: boolean } | null, view: View): void {
+    const key = marquee === null
+      ? ""
+      : `${marquee.rect.x}|${marquee.rect.y}|${marquee.rect.width}|${marquee.rect.height}|${marquee.inside}|${view.x}|${view.y}|${view.zoom}`
+    if (key === this.hitsKey) return
+    this.hitsKey = key
+    this.hits.replaceChildren()
+    if (marquee === null || marquee.rect.width === 0 || marquee.rect.height === 0) return
+    marqueeScratch.length = 0
+    const count = engine.queryRect(marquee.rect, marqueeScratch)
+    if (count > outlineLimit * 4) {
+      marqueeScratch.length = 0
+      return
+    }
+    const nodes: Array<SVGPathElement> = []
+    for (const id of marqueeScratch) {
+      const element = engine.document.byId.get(id)
+      if (element === undefined || element.locked || !element.visible) continue
+      if (marquee.inside) {
+        const shape = shapeRect(element)
+        if (!rectContains(marquee.rect, shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)) continue
+      }
+      nodes.push(make("path", { d: shapeOutline(element, view) }))
+      if (nodes.length > outlineLimit) break
+    }
+    marqueeScratch.length = 0
+    if (nodes.length <= outlineLimit) this.hits.replaceChildren(...nodes)
+  }
+
+  private drawVertices(engine: EngineCore, id: Id | null, view: View): void {
+    this.vertices.replaceChildren()
+    if (id === null) return
+    const element = engine.document.byId.get(id)
+    if (element === undefined || element.type !== "path") return
+    const gesture = engine.session.gesture
+    const preview = gesture !== null && gesture.preview.kind === "vertex" ? gesture.preview : null
+    const shown = preview === null
+      ? element
+      : { ...element, path: setPoint(element.path, preview.index, preview.point, preview.to.x - element.x, preview.to.y - element.y) }
+    const outline = make("path", { class: "ov-vertex-line", d: shapeOutline(shown, view) })
+    const nodes: Array<SVGElement> = [outline]
+    for (const handle of vertexHandles(element)) {
+      const moved = preview !== null && preview.index === handle.index && preview.point === handle.slot
+      const x = moved ? preview.to.x : handle.x
+      const y = moved ? preview.to.y : handle.y
+      nodes.push(make("circle", {
+        class: moved ? "ov-vertex active" : "ov-vertex",
+        cx: String((x - view.x) * view.zoom),
+        cy: String((y - view.y) * view.zoom),
+        r: "4"
+      }))
+    }
+    this.vertices.replaceChildren(...nodes)
   }
 
   remove(): void {
