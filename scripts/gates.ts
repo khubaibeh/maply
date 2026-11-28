@@ -848,6 +848,7 @@ const appGates = async (browser: Browser, port: number) => {
 
   const before = await page.evaluate("document.documentElement.dataset.theme ?? ''")
   await page.click("[aria-label='Use dark theme'], [aria-label='Use light theme']")
+  await waitFor(page, `(document.documentElement.dataset.theme ?? '') !== ${JSON.stringify(before)}`, 2000).catch(() => 0)
   const flipped = await page.evaluate("document.documentElement.dataset.theme ?? ''")
   await page.reload()
   await waitFor(page, "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null", 30_000)
