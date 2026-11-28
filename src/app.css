@@ -1,5 +1,8 @@
 :root {
   --stage: #ffffff;
+  --canvas: #ececec;
+  --sel: #2563eb;
+  --sel-halo: rgba(37, 99, 235, 0.18);
   --band: #f0f0f0;
   --rule: #d9d9d9;
   --fr: #8a8a8a;
@@ -37,6 +40,9 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --stage: #1c1c1c;
+    --canvas: #1c1c1c;
+    --sel: #3b7bff;
+    --sel-halo: rgba(59, 123, 255, 0.28);
     --band: #141414;
     --rule: #333333;
     --fr: #6a6a6a;
@@ -59,6 +65,9 @@
 
 :root[data-theme="dark"] {
   --stage: #1c1c1c;
+  --canvas: #1c1c1c;
+  --sel: #3b7bff;
+  --sel-halo: rgba(59, 123, 255, 0.28);
   --band: #141414;
   --rule: #333333;
   --fr: #6a6a6a;
@@ -904,7 +913,7 @@ button {
   position: relative;
   min-width: 0;
   min-height: 0;
-  background: var(--stage);
+  background: var(--canvas);
   overflow: hidden;
 }
 
@@ -952,54 +961,81 @@ button {
   pointer-events: none;
 }
 
+.stage.space,
+.stage.space * {
+  cursor: grab;
+}
+
 .stage-overlay .ov-outlines {
   fill: none;
-  stroke: var(--acc);
+  stroke: var(--sel);
   stroke-width: 1;
-  opacity: 0.5;
+  opacity: 0.7;
+}
+
+.stage-overlay .ov-hits {
+  fill: var(--sel-halo);
+  stroke: var(--sel);
+  stroke-width: 1.5;
 }
 
 .stage-overlay .ov-hover {
   fill: none;
-  stroke: var(--acc);
+  stroke: var(--sel);
   stroke-width: 1.5;
 }
 
 .stage-overlay .ov-selection {
   fill: none;
-  stroke: var(--acc);
+  stroke: var(--sel);
   stroke-width: 1;
 }
 
 .stage-overlay .ov-gesture {
   fill: none;
-  stroke: var(--acc);
+  stroke: var(--sel);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
 
 .stage-overlay .ov-marquee {
-  fill: color-mix(in srgb, var(--acc) 6%, transparent);
-  stroke: var(--acc);
+  fill: color-mix(in srgb, var(--sel) 7%, transparent);
+  stroke: var(--sel);
   stroke-width: 1;
-  stroke-dasharray: 2 2;
 }
 
 .stage-overlay .ov-guides {
-  stroke: var(--acc);
+  stroke: #e5484d;
   stroke-width: 1;
-  stroke-dasharray: 1 2;
 }
 
 .stage-overlay .ov-handle {
-  fill: var(--stage);
-  stroke: var(--acc);
+  fill: #ffffff;
+  stroke: var(--sel);
+  stroke-width: 1.25;
+  filter: drop-shadow(0 0 1.5px var(--sel-halo)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
+}
+
+.stage-overlay .ov-vertex-line {
+  fill: none;
+  stroke: var(--sel);
   stroke-width: 1;
 }
 
+.stage-overlay .ov-vertex {
+  fill: #ffffff;
+  stroke: var(--sel);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.2));
+}
+
+.stage-overlay .ov-vertex.active {
+  fill: var(--sel);
+}
+
 .stage-overlay .draft {
-  fill: color-mix(in srgb, var(--acc) 6%, transparent);
-  stroke: var(--acc);
+  fill: color-mix(in srgb, var(--sel) 7%, transparent);
+  stroke: var(--sel);
   stroke-width: 1;
 }
 
@@ -1009,13 +1045,67 @@ button {
 }
 
 .stage-overlay .draft-anchor {
-  fill: var(--stage);
-  stroke: var(--acc);
-  stroke-width: 1;
+  fill: #ffffff;
+  stroke: var(--sel);
+  stroke-width: 1.25;
 }
 
 .stage-overlay .draft-anchor.first {
-  fill: var(--acc);
+  fill: var(--sel);
+}
+
+.stage-text {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  padding: 0 2px 0 0;
+  border: 0;
+  outline: 1px solid var(--sel);
+  outline-offset: 2px;
+  border-radius: 1px;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  caret-color: var(--sel);
+  font-kerning: normal;
+  letter-spacing: 0;
+  tab-size: 4;
+}
+
+.stage-text[hidden] {
+  display: none;
+}
+
+.stage-menu {
+  position: absolute;
+  z-index: 30;
+  width: 232px;
+}
+
+.stage-menu .menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.stage-menu .menu-item:hover:not(:disabled),
+.stage-menu .menu-item:focus-visible {
+  background: var(--bar);
+}
+
+.stage-menu .menu-item:disabled {
+  opacity: 0.45;
+}
+
+.menu-keys {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--mute);
+  font: 11px var(--mono);
 }
 
 .float {
@@ -1267,6 +1357,16 @@ button {
   color: var(--mute);
   font: 500 11px var(--mono);
   user-select: none;
+}
+
+.field-tag.scrub {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.field-tag.scrub:hover,
+.field-tag.scrubbing {
+  color: var(--ink);
 }
 
 .field input,
