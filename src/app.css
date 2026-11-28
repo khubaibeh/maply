@@ -774,13 +774,16 @@ button {
 }
 
 .row.selected {
-  background: var(--acc);
-  color: var(--on);
+  background: color-mix(in srgb, var(--sel) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--sel);
 }
 
-.row.selected .row-type,
-.row.selected .row-tool {
-  color: var(--on);
+.row.selected:hover {
+  background: color-mix(in srgb, var(--sel) 20%, transparent);
+}
+
+.row.selected .row-type {
+  color: var(--sel);
 }
 
 .row.hidden-el .row-name,
@@ -808,7 +811,7 @@ button {
 }
 
 .row.selected:has(.row-main:focus-visible) {
-  box-shadow: inset 0 0 0 2px var(--on), inset 0 0 0 3px var(--acc);
+  box-shadow: inset 2px 0 0 var(--sel), inset 0 0 0 2px var(--acc);
 }
 
 .row-type {
@@ -829,10 +832,6 @@ button {
 .row-issue {
   display: inline-flex;
   color: var(--warn);
-}
-
-.row.selected .row-issue {
-  color: var(--on);
 }
 
 .row-issue .icon {
@@ -867,11 +866,6 @@ button {
 .row-tool:hover {
   color: var(--ink);
   background: var(--bar2);
-}
-
-.row.selected .row-tool:hover {
-  background: color-mix(in srgb, var(--on) 18%, transparent);
-  color: var(--on);
 }
 
 .row-skeleton {

@@ -116,7 +116,7 @@ Number fields take sums such as `200+50`. A value that does not parse goes back 
 
 ## Theme
 
-Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--rule` for the canvas, so the stage follows the theme. The light canvas is grey, so the white frame stands out. Content outside the frame shows dimmed. Selection chrome uses one blue (`--sel`) in both themes. Handles have a white fill, a blue border and a halo, so they show on any fill. The choice is kept in `localStorage` under `mappd:theme`. An inline script in `index.html` sets it before the first paint.
+Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--rule` for the canvas, so the stage follows the theme. The light canvas is grey, so the white frame stands out. Content outside the frame shows dimmed. Selection uses one blue (`--sel`) in both themes, on the canvas and in the element list. A selected row gets a 14% blue tint and a 2 px blue left bar. Ink (`--acc`) marks pressed buttons only. Handles have a white fill, a blue border and a halo, so they show on any fill. The choice is kept in `localStorage` under `mappd:theme`. An inline script in `index.html` sets it before the first paint.
 
 ## Measured
 
