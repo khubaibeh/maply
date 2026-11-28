@@ -1,5 +1,5 @@
-import { shapeRect, translateElement } from "../domain/geometry.ts"
-import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid } from "../domain/model.ts"
+import { scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
+import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, Rect } from "../domain/model.ts"
 import { keyBetween, keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, lockedIn, newId, topKey } from "./steps.ts"
@@ -176,10 +176,16 @@ export const align = (to: Alignment): Command => (context) => {
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
   const byId = context.document.byId
   const rects = selection.ids.map((id) => shapeRect(byId.get(id)!))
-  const minX = Math.min(...rects.map((r) => r.x))
-  const minY = Math.min(...rects.map((r) => r.y))
-  const maxX = Math.max(...rects.map((r) => r.x + r.width))
-  const maxY = Math.max(...rects.map((r) => r.y + r.height))
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const r of rects) {
+    if (r.x < minX) minX = r.x
+    if (r.y < minY) minY = r.y
+    if (r.x + r.width > maxX) maxX = r.x + r.width
+    if (r.y + r.height > maxY) maxY = r.y + r.height
+  }
   const elements: Array<ElementChange> = []
   selection.ids.forEach((id, i) => {
     const r = rects[i]!
@@ -195,6 +201,30 @@ export const align = (to: Alignment): Command => (context) => {
   })
   if (elements.length === 0) return UNCHANGED
   return planned({ changeSet: { label: "Align", elements } })
+}
+
+export const resizeSelection = (box: Rect, size: { readonly width?: number; readonly height?: number }, coalesce?: string): Command =>
+(context) => {
+  const selection = context.selection
+  if (selection.size === 0) return UNCHANGED
+  const locked = lockedIn(selection, context.indexes.locked)
+  if (locked.length > 0) return reject({ kind: "locked", ids: locked })
+  const width = size.width ?? box.width
+  const height = size.height ?? box.height
+  if (!(width > 0) || !(height > 0)) return invalid("size must be positive")
+  const sx = box.width > 0 ? width / box.width : 1
+  const sy = box.height > 0 ? height / box.height : 1
+  if (sx === 1 && sy === 1) return UNCHANGED
+  const matrix = scaling(sx, sy, box.x, box.y)
+  const byId = context.document.byId
+  const elements: Array<ElementChange> = selection.ids.map((id) => {
+    const before = byId.get(id)!
+    return { kind: "update", before, after: transformElement(before, matrix) }
+  })
+  return planned({
+    changeSet: { label: "Resize", elements },
+    ...(coalesce !== undefined ? { coalesce } : {})
+  })
 }
 
 export const setCanvas = (frame: CanvasFrame): Command => (context) => {

@@ -89,6 +89,7 @@ export class EngineCore {
   readonly projections: Projections
   readonly publisher: Publisher
   readonly sceneRead: SceneRead
+  snapping = true
   private readonly report: (error: unknown) => void
 
   constructor(options: EngineOptions = {}) {
@@ -267,7 +268,7 @@ export class EngineCore {
     const context = this.context()
     const failed = gestureCheck(intent, context)
     if (failed !== null) return reject(failed)
-    const snap = snapsFor(intent) ? this.indexes.snapTargets(this.session.selection) : null
+    const snap = this.snapping && snapsFor(intent) ? this.indexes.snapTargets(this.session.selection) : null
     const box = intent.kind === "move" || intent.kind === "resize" ? this.projections.get("selection").box : null
     const gesture = this.session.start(intent, this.document.revision, {
       document: this.document,
@@ -407,6 +408,12 @@ export class EngineCore {
     return this.indexes.installSnap(snap)
   }
 
+  setSnap(on: boolean): void {
+    if (this.snapping === on) return
+    this.snapping = on
+    this.publisher.mark(Topic.access)
+  }
+
   setResources(resources: Partial<Resources>): void {
     Object.assign(this.resources, resources)
     this.publisher.mark(Topic.resources)
@@ -508,6 +515,7 @@ export const engineKeys = [
   "indexInput",
   "replayIndex",
   "installSnap",
+  "setSnap",
   "setResources"
 ] as const
 

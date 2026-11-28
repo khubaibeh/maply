@@ -5,7 +5,6 @@ import type { Handle, View } from "../engine/session.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 const handles: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
-const accent = "#2f6bff"
 const outlineLimit = 200
 
 const make = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
@@ -47,25 +46,14 @@ export class Overlay {
       pointerEvents: "none",
       overflow: "visible"
     })
-    this.outlines = make("g", { fill: "none", stroke: accent, "stroke-width": "1", opacity: "0.6" })
-    this.hover = make("rect", { fill: "none", stroke: accent, "stroke-width": "1.5", visibility: "hidden" })
-    this.selection = make("rect", { fill: "none", stroke: accent, "stroke-width": "1", visibility: "hidden" })
-    this.gestureBox = make("rect", {
-      fill: "none",
-      stroke: accent,
-      "stroke-width": "1",
-      "stroke-dasharray": "4 3",
-      visibility: "hidden"
-    })
-    this.marquee = make("rect", {
-      fill: "rgba(47,107,255,0.08)",
-      stroke: accent,
-      "stroke-width": "1",
-      visibility: "hidden"
-    })
-    this.guides = make("g", { stroke: "#ff3d7f", "stroke-width": "1" })
-    this.handleNodes = handles.map(() =>
-      make("rect", { fill: "#ffffff", stroke: accent, "stroke-width": "1", width: "8", height: "8", visibility: "hidden" })
+    this.outlines = make("g", { class: "ov-outlines" })
+    this.hover = make("rect", { class: "ov-hover", visibility: "hidden" })
+    this.selection = make("rect", { class: "ov-selection", visibility: "hidden" })
+    this.gestureBox = make("rect", { class: "ov-gesture", visibility: "hidden" })
+    this.marquee = make("rect", { class: "ov-marquee", visibility: "hidden" })
+    this.guides = make("g", { class: "ov-guides" })
+    this.handleNodes = handles.map((handle) =>
+      make("rect", { class: `ov-handle ov-handle-${handle}`, width: "8", height: "8", visibility: "hidden" })
     )
     this.svg.append(this.outlines, this.hover, this.selection, this.gestureBox, this.marquee, this.guides, ...this.handleNodes)
     host.append(this.svg)

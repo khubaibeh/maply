@@ -1,0 +1,288 @@
+import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Menu } from "@effect/ui-kit"
+import { Effect, Schedule, Schema, Stream } from "effect"
+import { EngineInstance } from "../engine/service.ts"
+import { Persistence } from "../persistence/service.ts"
+import { DocView } from "../queries/views.ts"
+import { applyAction, EngineAction } from "./actions.ts"
+import { Icon } from "./Icon.ts"
+import { FocusInput } from "./mounts.ts"
+
+const ProjectEntry = Schema.Struct({ project: Schema.String, name: Schema.String, savedAt: Schema.Number })
+
+export class ProjectList extends Query.StreamService<ProjectList>()("views/ProjectList", {
+  success: Schema.Array(ProjectEntry),
+  idleTimeToLive: "5 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () =>
+      Stream.fromEffectSchedule(
+        persistence.list.pipe(
+          Effect.map((list) => [...list].sort((a, b) => b.savedAt - a.savedAt).slice(0, 8)),
+          Effect.orElseSucceed(() => [])
+        ),
+        Schedule.spaced("2 seconds")
+      )
+  }))
+}
+
+export class RunTopStripAction extends Command.Service<RunTopStripAction>()("app/RunTopStripAction", {
+  args: { action: EngineAction }
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return ({ action }) => Effect.sync(() => applyAction(core, action))
+  }))
+}
+
+export const TopStripProps = Schema.Struct({
+  theme: Schema.Literals(["light", "dark"]),
+  opening: Schema.Boolean,
+  project: Schema.NullOr(Schema.String),
+  lock: Schema.Literals(["owner", "reader", "waiting", "moved", "none"])
+})
+
+export const TopStripMessage = UiSchema.TaggedEnum({
+  RequestedOpenProjectMenu: {},
+  RequestedCloseProjectMenu: {},
+  PickedProjectMenuItem: { value: Schema.String },
+  ClickedProjectName: {},
+  UpdatedNameDraft: { value: Schema.String },
+  PressedNameKey: { key: Schema.String },
+  BlurredNameInput: {},
+  ClickedUndo: {},
+  ClickedRedo: {},
+  ClickedTheme: {},
+  ClickedHelp: {},
+  ClickedTakeOver: {},
+  ClickedCancelTakeover: {}
+})
+
+export const TopStripEvents = UiSchema.TaggedEnum({
+  RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
+  RequestedOpenProject: { project: Schema.String },
+  RequestedTheme: { theme: Schema.Literals(["light", "dark"]) },
+  RequestedHelp: {},
+  RequestedTakeOver: {},
+  RequestedCancelTakeover: {}
+})
+
+const run = (action: EngineAction) => RunTopStripAction.make({ action })
+
+const ago = (at: number): string => {
+  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000))
+  if (seconds < 60) return "just now"
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  return new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" })
+}
+
+const TopStripDef = Html.component({
+  name: "TopStrip",
+  props: TopStripProps,
+  model: Schema.Struct({ menu: Schema.Boolean, editing: Schema.Boolean, draft: Schema.String }),
+  message: TopStripMessage,
+  events: TopStripEvents,
+  queries: {
+    doc: { query: DocView, args: () => ({}) },
+    projects: { query: ProjectList, args: ({ model }) => model.menu ? {} : undefined }
+  }
+})
+
+const commitName = TopStripDef.update(($) => {
+  const doc = $.queries.doc
+  const name = $.model.draft.trim()
+  const step = $.evolve({ editing: false })
+  if (doc._tag !== "Success" || name === "" || name === doc.value.name) return step
+  return step.run(run(EngineAction.RenameProject({ name })))
+})
+
+const startEditing = TopStripDef.update(($) => {
+  const doc = $.queries.doc
+  if (doc._tag !== "Success" || doc.value.mode !== "ready") return $.model
+  return $.evolve({ editing: true, menu: false, draft: doc.value.name })
+})
+
+export const TopStripNoDeps = TopStripDef.make({
+  init: () => ({ menu: false, editing: false, draft: "" }),
+  update: {
+    RequestedOpenProjectMenu: ($) => $.evolve({ menu: true }),
+    RequestedCloseProjectMenu: ($) => $.evolve({ menu: false }),
+    PickedProjectMenuItem: ($, { value }) => {
+      const closed = $.evolve({ menu: false })
+      if (value === "new") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "blank" }))
+      if (value === "demo") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "demo" }))
+      if (value === "rename") return $.combine(startEditing)
+      if (value.startsWith("open:")) {
+        return closed.emit(TopStripEvents.RequestedOpenProject({ project: value.slice(5) }))
+      }
+      return closed
+    },
+    ClickedProjectName: ($) => $.combine(startEditing),
+    UpdatedNameDraft: ($, { value }) => $.evolve({ draft: value }),
+    PressedNameKey: ($, { key }) => key === "Enter" ? $.combine(commitName) : $.evolve({ editing: false }),
+    BlurredNameInput: ($) => $.model.editing ? $.combine(commitName) : $.model,
+    ClickedUndo: ($) => $.evolve({}).run(run(EngineAction.Undo())),
+    ClickedRedo: ($) => $.evolve({}).run(run(EngineAction.Redo())),
+    ClickedTheme: ($) =>
+      $.evolve({}).emit(TopStripEvents.RequestedTheme({ theme: $.props.theme === "dark" ? "light" : "dark" })),
+    ClickedHelp: ($) => $.evolve({}).emit(TopStripEvents.RequestedHelp()),
+    ClickedTakeOver: ($) => $.evolve({}).emit(TopStripEvents.RequestedTakeOver()),
+    ClickedCancelTakeover: ($) => $.evolve({}).emit(TopStripEvents.RequestedCancelTakeover())
+  },
+  view: (h, model) => {
+    const props = h.props
+    const doc = h.queries.doc
+    const info = doc._tag === "Success" ? doc.value : null
+    const name = props.opening || info === null ? "Opening…" : info.name
+    const editable = info !== null && info.mode === "ready"
+    const projects = h.queries.projects
+    const recent = projects._tag === "Success" ? projects.value.filter((entry) => entry.project !== props.project) : []
+    const items = [
+      { value: "new", label: "New project" },
+      { value: "demo", label: "New 50k demo" },
+      { value: "rename", label: "Rename", disabled: !editable },
+      ...recent.map((entry) => ({ value: `open:${entry.project}`, label: entry.name }))
+    ]
+    const undoLabel = info?.undo ?? null
+    const redoLabel = info?.redo ?? null
+    const readOnly = props.lock === "reader" || props.lock === "waiting" || props.lock === "moved"
+    return h.header.class("top").attr("aria-label", "Project").children(
+      h.div.class("brand").children(h.span.class("brand-mark").attr("aria-hidden", "true"), "mappd"),
+      h.span.class("crumb").attr("aria-hidden", "true").children("/"),
+      h.div.class("project").children(
+        model.editing
+          ? h.input
+            .class("project-input")
+            .attrs({ type: "text", "aria-label": "Project name", spellcheck: "false", maxlength: "120" })
+            .value(model.draft)
+            .on("input", ({ value }) => TopStripMessage.UpdatedNameDraft({ value }))
+            .on("keydown", ({ key }) =>
+              key === "Enter" || key === "Escape" ? TopStripMessage.PressedNameKey({ key }) : undefined, {
+              preventDefault: true
+            })
+            .on("blur", TopStripMessage.BlurredNameInput())
+            .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
+          : h.button
+            .class("btn project-name")
+            .attrs({ type: "button", "data-tip": editable ? "Rename project" : name })
+            .disabled(!editable && info === null)
+            .on("click", TopStripMessage.ClickedProjectName())
+            .children(name),
+        Menu(h, {
+          props: { open: model.menu, items, side: "bottom", align: "start", sideOffset: 6 },
+          onEmit: {
+            RequestedOpen: () => TopStripMessage.RequestedOpenProjectMenu(),
+            RequestedClose: () => TopStripMessage.RequestedCloseProjectMenu(),
+            Picked: ({ value }) => TopStripMessage.PickedProjectMenuItem({ value }),
+            Highlighted: () => undefined,
+            RequestedQuery: () => undefined,
+            Settled: () => undefined
+          },
+          view: (projectMenu) =>
+            h.div.children(
+              projectMenu.trigger({ element: h.button })
+                .class("btn small icon-only project-trigger")
+                .attrs({ type: "button", "aria-label": "Project menu", "data-tip": "Project menu" })
+                .children(Icon(h, "chevron")),
+              projectMenu.positioner(h.div).class("menu-positioner").children(
+                projectMenu.popup(h.div).class("menu-popup").children(
+                  projectMenu.item({ element: h.div, value: "new" }).class("menu-item").children(
+                    Icon(h, "file"),
+                    "New project"
+                  ),
+                  projectMenu.item({ element: h.div, value: "demo" }).class("menu-item").children(
+                    Icon(h, "grid"),
+                    "New 50k demo",
+                    h.span.class("hint").children("50,000")
+                  ),
+                  projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
+                    Icon(h, "text"),
+                    "Rename"
+                  ),
+                  recent.length > 0 && projectMenu.separator(h.div).class("menu-sep"),
+                  recent.length > 0 && h.div.class("menu-label").attr("role", "presentation").children("Recent"),
+                  ...recent.map((entry) =>
+                    projectMenu.item({ element: h.div.key(entry.project), value: `open:${entry.project}` })
+                      .class("menu-item")
+                      .children(
+                        Icon(h, "tab"),
+                        entry.name,
+                        h.span.class("hint").children(ago(entry.savedAt))
+                      )
+                  )
+                )
+              )
+            )
+        })
+      ),
+      h.div.class("top-gap"),
+      h.div.class("top-center").attr("aria-live", "polite").children(
+        props.lock === "reader" &&
+          h.div.class("notice").attr("role", "status").children(
+            Icon(h, "lock"),
+            "Open in another tab. You can look but not edit.",
+            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
+              .children("Take over")
+          ),
+        props.lock === "waiting" &&
+          h.div.class("notice").attr("role", "status").children(
+            h.span.class("pulse").attr("aria-hidden", "true"),
+            "Asking the other tab to let go…",
+            h.button.class("btn").attr("type", "button").on("click", TopStripMessage.ClickedCancelTakeover())
+              .children("Cancel")
+          ),
+        props.lock === "moved" &&
+          h.div.class("notice").attr("role", "status").children(
+            Icon(h, "tab"),
+            "Editing moved to another tab.",
+            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
+              .children("Take back")
+          )
+      ),
+      h.div.class("top-gap"),
+      h.button
+        .class("btn icon-only")
+        .attrs({
+          type: "button",
+          "aria-label": undoLabel === null ? "Undo" : `Undo ${undoLabel}`,
+          "data-tip": undoLabel === null ? "Undo  ⌘Z" : `Undo ${undoLabel}  ⌘Z`
+        })
+        .disabled(undoLabel === null || readOnly)
+        .on("click", TopStripMessage.ClickedUndo())
+        .children(Icon(h, "undo")),
+      h.button
+        .class("btn icon-only")
+        .attrs({
+          type: "button",
+          "aria-label": redoLabel === null ? "Redo" : `Redo ${redoLabel}`,
+          "data-tip": redoLabel === null ? "Redo  ⇧⌘Z" : `Redo ${redoLabel}  ⇧⌘Z`
+        })
+        .disabled(redoLabel === null || readOnly)
+        .on("click", TopStripMessage.ClickedRedo())
+        .children(Icon(h, "redo")),
+      h.span.class("sep").attr("aria-hidden", "true"),
+      h.button
+        .class("btn icon-only")
+        .attrs({ type: "button", "aria-label": "Keyboard shortcuts", "data-tip": "Shortcuts  ?", "data-tip-side": "down-end" })
+        .on("click", TopStripMessage.ClickedHelp())
+        .children(Icon(h, "keyboard")),
+      h.button
+        .class("btn icon-only")
+        .attrs({
+          type: "button",
+          "aria-label": props.theme === "dark" ? "Use light theme" : "Use dark theme",
+          "data-tip": props.theme === "dark" ? "Light theme" : "Dark theme",
+          "data-tip-side": "down-end"
+        })
+        .on("click", TopStripMessage.ClickedTheme())
+        .children(Icon(h, props.theme === "dark" ? "sun" : "moon"))
+    )
+  }
+})
+
+export const TopStrip = Component.provide(TopStripNoDeps, [RunTopStripAction.layer, ProjectList.layer])

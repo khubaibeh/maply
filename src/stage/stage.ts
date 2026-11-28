@@ -1,8 +1,8 @@
-import type { Id } from "../domain/model.ts"
-import { duplicate, moveBy, removeElements } from "../engine/edits.ts"
+import type { Id, Point, Rect, Tool } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { GestureId, GestureSample, View } from "../engine/session.ts"
 import { Overlay } from "./overlay.ts"
+import { Tools } from "./tools.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
@@ -13,11 +13,25 @@ export interface AssetSource {
   load(id: string): Promise<{ readonly bytes: ArrayBuffer; readonly type: string } | null>
 }
 
+export interface StageTheme {
+  readonly background: string
+  readonly marks: string
+  readonly edge: string
+}
+
+export type StageEvent =
+  | { readonly kind: "tool-done" }
+  | { readonly kind: "place-image"; readonly rect: Rect | null; readonly at: Point }
+
 export interface StageOptions {
   readonly worker?: boolean
   readonly assets?: AssetSource
-  readonly background?: string
+  readonly theme?: StageTheme
+  readonly onEvent?: (event: StageEvent) => void
+  readonly onPointer?: (at: Point | null) => void
 }
+
+const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
 
 export interface StageStats {
   frames: number
@@ -64,7 +78,7 @@ interface Hold {
 
 interface Pointer {
   readonly id: number
-  readonly kind: "gesture" | "pan"
+  readonly kind: "gesture" | "pan" | "tool"
   gesture: GestureId | null
   sample: GestureSample | null
   released: boolean
@@ -74,6 +88,16 @@ interface Pointer {
 }
 
 const now = (): number => performance.now()
+const handleCursors = {
+  nw: "nwse-resize",
+  se: "nwse-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize"
+} as const
 const overviewPx = 1024
 const layerReach = 1
 
@@ -89,7 +113,10 @@ export class Stage {
   private readonly port: RasterPort
   private readonly tiles = new TileCache()
   private readonly cleanups: Array<() => void> = []
-  private readonly background: string
+  private theme: StageTheme
+  private readonly tools: Tools
+  private toolKey = ""
+  private readonly onPointer: ((at: Point | null) => void) | null
   private readonly assets: AssetSource | null
   private readonly sentAssets = new Set<string>()
   private readonly requested = new Map<string, number>()
@@ -123,7 +150,8 @@ export class Stage {
   constructor(host: HTMLElement, engine: EngineCore, options: StageOptions = {}) {
     this.host = host
     this.engine = engine
-    this.background = options.background ?? "#eceef2"
+    this.theme = options.theme ?? defaultTheme
+    this.onPointer = options.onPointer ?? null
     this.assets = options.assets ?? null
     if (getComputedStyle(host).position === "static") host.style.position = "relative"
     host.style.overflow = "hidden"
@@ -136,6 +164,11 @@ export class Stage {
     if (ctx === null) throw new Error("no 2d context")
     this.ctx = ctx
     this.overlay = new Overlay(host)
+    const onEvent = options.onEvent ?? (() => {})
+    this.tools = new Tools(host, this.overlay.svg, engine, {
+      finished: () => onEvent({ kind: "tool-done" }),
+      placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at })
+    })
     this.mirror = new Mirror(() => engine.document)
     this.port = new RasterPort((message) => this.received(message), options.worker ?? true)
     this.stats = {
@@ -184,6 +217,7 @@ export class Stage {
     this.listen(this.host, "pointercancel", () => this.pointerCancel())
     this.listen(this.host, "pointerleave", () => {
       this.hoverPoint = null
+      this.onPointer?.(null)
       if (this.pointer === null) engine.hover(null)
     })
     this.listen(this.host, "wheel", (event) => this.wheel(event as WheelEvent), { passive: false })
@@ -237,7 +271,9 @@ export class Stage {
     this.host.focus({ preventScroll: true })
     const engine = this.engine
     const at = this.worldAt(event)
-    if (event.button === 1 || (event.button === 0 && this.spaceDown)) {
+    const tools = this.tools
+    if (event.button === 1 || (event.button === 0 && (this.spaceDown || tools.tool === "hand"))) {
+      this.host.classList.add("panning")
       this.host.setPointerCapture(event.pointerId)
       this.pointer = {
         id: event.pointerId,
@@ -252,6 +288,24 @@ export class Stage {
       return
     }
     if (event.button !== 0) return
+    if (tools.creating) {
+      if (engine.access.mode !== "ready") return
+      tools.down(at, event.shiftKey, event.altKey, event.detail >= 2)
+      if (tools.tool !== "path") {
+        this.host.setPointerCapture(event.pointerId)
+        this.pointer = {
+          id: event.pointerId,
+          kind: "tool",
+          gesture: null,
+          sample: null,
+          released: false,
+          shown: false,
+          lastX: event.clientX,
+          lastY: event.clientY
+        }
+      }
+      return
+    }
     let started: ReturnType<EngineCore["startGesture"]> | null = null
     const handle = engine.pickHandle(at)
     if (handle !== null) started = engine.startGesture({ kind: "resize", at, handle })
@@ -287,11 +341,18 @@ export class Stage {
   private pointerMove(event: PointerEvent): void {
     const pointer = this.pointer
     this.stats.lastInputAt = event.timeStamp
+    const at = this.worldAt(event)
+    this.onPointer?.(at)
     if (pointer === null) {
-      this.hoverPoint = this.worldAt(event)
+      if (this.tools.creating) this.tools.move(at, event.shiftKey, event.altKey)
+      else this.hoverPoint = at
       return
     }
     if (pointer.id !== event.pointerId) return
+    if (pointer.kind === "tool") {
+      this.tools.move(at, event.shiftKey, event.altKey)
+      return
+    }
     if (pointer.kind === "pan") {
       const view = this.engine.camera
       const dx = event.clientX - pointer.lastX
@@ -309,7 +370,14 @@ export class Stage {
     if (pointer === null || pointer.id !== event.pointerId) return
     this.stats.releaseAt = event.timeStamp
     if (pointer.kind === "pan") {
+      this.host.classList.remove("panning")
       this.pointer = null
+      return
+    }
+    if (pointer.kind === "tool") {
+      this.pointer = null
+      this.tools.move(this.worldAt(event), event.shiftKey, event.altKey)
+      this.tools.up()
       return
     }
     pointer.sample = this.sampleOf(event)
@@ -320,6 +388,8 @@ export class Stage {
     const pointer = this.pointer
     if (pointer === null) return
     if (pointer.gesture !== null) this.engine.cancelGesture(pointer.gesture)
+    if (pointer.kind === "tool") this.tools.cancel()
+    this.host.classList.remove("panning")
     this.pointer = null
   }
 
@@ -328,11 +398,9 @@ export class Stage {
     const view = this.engine.camera
     if (event.ctrlKey || event.metaKey) {
       const at = this.worldAt(event)
-      const zoom = Math.min(64, Math.max(0.02, view.zoom * Math.exp(-event.deltaY * 0.01)))
       const rect = this.canvas.getBoundingClientRect()
-      const sx = event.clientX - rect.left
-      const sy = event.clientY - rect.top
-      this.engine.moveCamera({ x: at.x - sx / zoom, y: at.y - sy / zoom, zoom })
+      void at
+      this.zoomAround(view.zoom * Math.exp(-event.deltaY * 0.01), event.clientX - rect.left, event.clientY - rect.top)
       return
     }
     this.engine.moveCamera({ x: view.x + event.deltaX / view.zoom, y: view.y + event.deltaY / view.zoom, zoom: view.zoom })
@@ -340,33 +408,52 @@ export class Stage {
 
   private keyDown(event: KeyboardEvent): void {
     const engine = this.engine
-    const mod = event.metaKey || event.ctrlKey
     if (event.code === "Space") {
       this.spaceDown = true
       event.preventDefault()
       return
     }
-    if (event.key === "Escape") {
-      if (this.pointer?.gesture != null) {
-        engine.cancelGesture(this.pointer.gesture)
-        this.pointer = null
-      } else engine.select({ kind: "none" })
+    if (this.tools.key(event.key)) {
+      event.preventDefault()
       return
     }
-    if (this.pointer !== null) return
-    const key = event.key.toLowerCase()
-    if (mod && key === "z") engine[event.shiftKey ? "redo" : "undo"]()
-    else if (mod && key === "y") engine.redo()
-    else if (mod && key === "a") engine.select({ kind: "all" })
-    else if (mod && key === "d") engine.run(duplicate())
-    else if (event.key === "Delete" || event.key === "Backspace") engine.run(removeElements())
-    else if (event.key.startsWith("Arrow")) {
-      const step = event.shiftKey ? 10 : 1
-      const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0
-      const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0
-      engine.run(moveBy(dx, dy, "nudge"))
-    } else return
-    event.preventDefault()
+    if (event.key === "Escape" && this.pointer !== null) {
+      if (this.pointer.gesture !== null) engine.cancelGesture(this.pointer.gesture)
+      if (this.pointer.kind === "tool") this.tools.cancel()
+      this.pointer = null
+      event.preventDefault()
+    }
+  }
+
+  setTool(tool: Tool): void {
+    if (this.pointer?.kind === "tool") this.pointer = null
+    this.tools.set(tool)
+    if (tool !== "select") this.engine.hover(null)
+  }
+
+  get tool(): Tool {
+    return this.tools.tool
+  }
+
+  setTheme(theme: StageTheme): void {
+    this.theme = theme
+  }
+
+  zoomBy(factor: number): void {
+    const view = this.engine.camera
+    this.zoomAround(view.zoom * factor, this.width / 2, this.height / 2)
+  }
+
+  zoomTo(zoom: number): void {
+    this.zoomAround(zoom, this.width / 2, this.height / 2)
+  }
+
+  private zoomAround(next: number, sx: number, sy: number): void {
+    const view = this.engine.camera
+    const zoom = Math.min(64, Math.max(0.02, next))
+    const ax = view.x + sx / view.zoom
+    const ay = view.y + sy / view.zoom
+    this.engine.moveCamera({ x: ax - sx / zoom, y: ay - sy / zoom, zoom })
   }
 
   private resetLift(): void {
@@ -470,7 +557,9 @@ export class Stage {
     } else if (this.hoverPoint !== null && pointer === null) {
       const point = this.hoverPoint
       this.hoverPoint = null
-      engine.hover(engine.pickAt(point, 3 / engine.camera.zoom))
+      const handle = this.tools.tool === "select" ? engine.pickHandle(point) : null
+      this.host.style.cursor = handle === null ? "" : handleCursors[handle]
+      engine.hover(handle === null ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
       this.stats.lastInputFrameAt = now()
     }
     engine.flush()
@@ -479,6 +568,12 @@ export class Stage {
     this.tiles.process(this.liftIds, this.liftVariant)
     this.compose()
     this.updateOverlay()
+    const view = engine.camera
+    const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}`
+    if (toolKey !== this.toolKey) {
+      this.toolKey = toolKey
+      this.tools.render()
+    }
     const elapsed = now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
@@ -521,13 +616,15 @@ export class Stage {
     const k = view.zoom * dpr
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.imageSmoothingEnabled = true
-    ctx.fillStyle = this.background
+    ctx.fillStyle = this.theme.background
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
     const frame = engine.document.canvas
     const fx = Math.round((frame.x - view.x) * k)
     const fy = Math.round((frame.y - view.y) * k)
+    const fw = Math.round((frame.x + frame.width - view.x) * k) - fx
+    const fh = Math.round((frame.y + frame.height - view.y) * k) - fy
     ctx.fillStyle = frame.color
-    ctx.fillRect(fx, fy, Math.round((frame.x + frame.width - view.x) * k) - fx, Math.round((frame.y + frame.height - view.y) * k) - fy)
+    ctx.fillRect(fx, fy, fw, fh)
     const range = visibleRange(view, this.width, this.height, dpr)
     const drag = this.dragOffset()
     const layerReady = drag !== null && drag.plan === "lift" && this.layer !== null && this.layer.variant === drag.variant
@@ -572,11 +669,39 @@ export class Stage {
         return
       }
     }
+    this.drawMarks(fx, fy, fw, fh)
     this.stats.exact = exact && this.tiles.settled && this.tiles.revision === engine.document.revision
     if (this.stats.exact && this.stats.exactAt === 0) this.stats.exactAt = now()
     this.stats.holding = this.hold !== null
     this.stats.plan = this.plan
     this.stats.tiles = this.tiles.entries.size
+  }
+
+  private drawMarks(x: number, y: number, width: number, height: number): void {
+    const ctx = this.ctx
+    const dpr = this.dpr
+    const line = Math.max(1, Math.round(dpr))
+    const half = line / 2
+    ctx.save()
+    ctx.lineWidth = line
+    ctx.strokeStyle = this.theme.edge
+    ctx.strokeRect(x - half, y - half, width + line, height + line)
+    const gap = Math.round(6 * dpr)
+    const reach = Math.round(16 * dpr)
+    ctx.strokeStyle = this.theme.marks
+    ctx.beginPath()
+    for (const [cx, sx] of [[x, -1], [x + width, 1]] as const) {
+      for (const [cy, sy] of [[y, -1], [y + height, 1]] as const) {
+        const lx = cx - sx * half
+        const ly = cy - sy * half
+        ctx.moveTo(cx + sx * gap, ly)
+        ctx.lineTo(cx + sx * (gap + reach), ly)
+        ctx.moveTo(lx, cy + sy * gap)
+        ctx.lineTo(lx, cy + sy * (gap + reach))
+      }
+    }
+    ctx.stroke()
+    ctx.restore()
   }
 
   private drawOverview(ox: number, oy: number): void {
@@ -836,6 +961,20 @@ export class Stage {
     engine.moveCamera({
       x: frame.x + frame.width / 2 - this.width / 2 / zoom,
       y: frame.y + frame.height / 2 - this.height / 2 / zoom,
+      zoom
+    })
+  }
+
+  fitSelection(): void {
+    const engine = this.engine
+    const box = engine.view().selection.box
+    if (box === null) return
+    const width = Math.max(box.width, 1)
+    const height = Math.max(box.height, 1)
+    const zoom = Math.min(8, Math.max(0.02, Math.min(this.width / (width * 1.6), this.height / (height * 1.6))))
+    engine.moveCamera({
+      x: box.x + box.width / 2 - this.width / 2 / zoom,
+      y: box.y + box.height / 2 - this.height / 2 / zoom,
       zoom
     })
   }

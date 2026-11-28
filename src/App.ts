@@ -1,32 +1,46 @@
-import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Command, Component, Mount, UiSchema } from "@effect/ui"
+import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Effect, Layer, Schema } from "effect"
+import { applyAction, EngineAction } from "./components/actions.ts"
+import { BottomStrip } from "./components/BottomStrip.ts"
+import { Icon, type IconName } from "./components/Icon.ts"
+import { LeftPanel } from "./components/LeftPanel.ts"
+import { RightPanel } from "./components/RightPanel.ts"
+import { TopStrip } from "./components/TopStrip.ts"
 import { defaultCanvas, emptyGrid } from "./engine/document.ts"
-import { addElements, removeElements } from "./engine/edits.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
-import { DrawStage } from "./stage/DrawStage.ts"
+import { DocView, SelectionView, viewLayers } from "./queries/views.ts"
+import { DrawStage, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
+const themeKey = "mappd:theme"
 
-const SaveState = Schema.Literals(["saved", "saving", "unsaved", "read-only", "none"])
+const Theme = Schema.Literals(["light", "dark"])
+type Theme = typeof Theme.Type
+
+const ViewKind = Schema.Literals(["fit", "in", "out", "actual", "selection"])
 
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number },
   FailedOpenWorkspace: { reason: Schema.String },
-  ClickedAddRect: {},
-  ClickedAddText: {},
-  ClickedDelete: {},
-  ClickedUndo: {},
-  ClickedRedo: {},
-  ClickedDemo: {},
-  ClickedBlank: {},
-  ChangedSaveState: { state: SaveState, total: Schema.Number },
-  StartedStage: { mode: Schema.String }
+  StartedStage: { mode: Schema.String },
+  FinishedTool: {},
+  FailedImage: { reason: Schema.String },
+  PickedTool: { tool: StageTool },
+  RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
+  RequestedOpenProject: { project: Schema.String },
+  RequestedTheme: { theme: Theme },
+  RequestedHelp: {},
+  RequestedView: { kind: ViewKind },
+  RequestedFocusSelection: {},
+  ClickedReplaceImage: { element: Schema.String },
+  ClickedDismissToast: {},
+  CompletedWaitBeforeDismissal: { id: Schema.Number },
+  PressedShortcut: { action: EngineAction },
+  PressedEscape: {}
 })
-
-const Edit = Schema.Literals(["rect", "text", "delete", "undo", "redo"])
 
 const services = Persistence.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(Database.layer, EngineInstance.layer))
@@ -50,7 +64,7 @@ const lastProject = Effect.sync(() => {
 })
 
 export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWorkspace", {
-  args: { fresh: Schema.NullOr(Schema.Literals(["blank", "demo"])) },
+  args: { fresh: Schema.NullOr(Schema.Literals(["blank", "demo"])), project: Schema.NullOr(Schema.String) },
   success: AppMessage,
   mode: "switch"
 }) {
@@ -68,20 +82,22 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
           })
           yield* rememberProject(id)
         })
-      return ({ fresh }) =>
+      const reopen = Effect.gen(function*() {
+        const list = yield* persistence.list
+        const newest = list.slice().sort((a, b) => b.savedAt - a.savedAt)[0]
+        const reopened = newest === undefined ? null : yield* persistence.open(newest.project)
+        if (reopened !== null && reopened.kind === "opened") yield* rememberProject(newest!.project)
+        else yield* create(0)
+      })
+      return ({ fresh, project }) =>
         Effect.gen(function*() {
           if (fresh === "blank") yield* create(0)
           else if (fresh === "demo") yield* create(50_000)
           else {
-            const last = yield* lastProject
-            const opened = last === null ? null : yield* persistence.open(last)
-            if (opened === null || opened.kind !== "opened") {
-              const list = yield* persistence.list
-              const newest = list.slice().sort((a, b) => b.savedAt - a.savedAt)[0]
-              const reopened = newest === undefined ? null : yield* persistence.open(newest.project)
-              if (reopened !== null && reopened.kind === "opened") yield* rememberProject(newest!.project)
-              else yield* create(0)
-            }
+            const target = project ?? (yield* lastProject)
+            const opened = target === null ? null : yield* persistence.open(target)
+            if (opened !== null && opened.kind === "opened") yield* rememberProject(target!)
+            else yield* reopen
           }
           return AppMessage.SucceededOpenWorkspace({ name: core.document.name, total: core.document.byId.size })
         }).pipe(Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: error.reason }))))
@@ -89,150 +105,313 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
   )
 }
 
-export class RunEdit extends Command.Service<RunEdit>()("app/RunEdit", {
-  args: { edit: Edit }
+export class RunAppAction extends Command.Service<RunAppAction>()("app/RunAppAction", {
+  args: { action: EngineAction },
+  mode: "queue"
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const core = yield* EngineInstance
-      return ({ edit }) =>
-        Effect.sync(() => {
-          const view = core.camera
-          const x = view.x + 80 / view.zoom
-          const y = view.y + 80 / view.zoom
-          const base = { locked: false, visible: true }
-          switch (edit) {
-            case "rect":
-              core.run(addElements([{
-                ...base,
-                type: "rect",
-                name: "rect",
-                x,
-                y,
-                width: 160,
-                height: 100,
-                fill: "#7aa2ff",
-                stroke: "#1f3b8a",
-                strokeWidth: 2,
-                bindable: true
-              }]))
-              return
-            case "text":
-              core.run(addElements([{
-                ...base,
-                type: "text",
-                name: "text",
-                x,
-                y,
-                width: 220,
-                height: 40,
-                text: "Text",
-                fontSize: 24,
-                fill: "#1d2230",
-                bindable: false
-              }]))
-              return
-            case "delete":
-              core.run(removeElements())
-              return
-            case "undo":
-              core.undo()
-              return
-            case "redo":
-              core.redo()
-              return
-          }
-        })
-    })
-  )
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return ({ action }) => Effect.sync(() => applyAction(core, action))
+  }))
 }
 
-const saveStates = Stream.tick("500 millis").pipe(
-  Stream.mapEffect(() =>
-    Effect.gen(function*() {
-      const persistence = yield* Persistence
-      const core = yield* EngineInstance
-      const status = persistence.status()
-      const state = status.project === null
-        ? "none" as const
-        : status.state !== "owner"
-        ? "read-only" as const
-        : status.saving
-        ? "saving" as const
-        : status.dirty
-        ? "unsaved" as const
-        : "saved" as const
-      return AppMessage.ChangedSaveState({ state, total: core.document.byId.size })
+export class ApplyTheme extends Command.Service<ApplyTheme>()("app/ApplyTheme", {
+  args: { theme: Theme }
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ theme }: { readonly theme: Theme }) =>
+    Effect.sync(() => {
+      document.documentElement.dataset["theme"] = theme
+      try {
+        localStorage.setItem(themeKey, theme)
+      } catch {
+        return
+      }
     })
-  ),
-  Stream.changes
-)
+  ))
+}
+
+export class WaitBeforeDismissal extends Command.Service<WaitBeforeDismissal>()("app/WaitBeforeDismissal", {
+  args: { id: Schema.Number },
+  success: AppMessage,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ id }: { readonly id: number }) =>
+    Effect.sleep("4 seconds").pipe(Effect.as(AppMessage.CompletedWaitBeforeDismissal({ id })))
+  ))
+}
+
+export const initialTheme = (): Theme => {
+  const set = document.documentElement.dataset["theme"]
+  if (set === "light" || set === "dark") return set
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+}
+
+const tools: ReadonlyArray<{ readonly tool: typeof StageTool.Type; readonly icon: IconName; readonly label: string; readonly key: string }> = [
+  { tool: "select", icon: "select", label: "Select", key: "V" },
+  { tool: "hand", icon: "hand", label: "Hand", key: "H" },
+  { tool: "rect", icon: "rect", label: "Rectangle", key: "R" },
+  { tool: "circle", icon: "circle", label: "Circle", key: "O" },
+  { tool: "path", icon: "path", label: "Path", key: "P" },
+  { tool: "text", icon: "text", label: "Text", key: "T" },
+  { tool: "image", icon: "image", label: "Image", key: "I" }
+]
+
+const toolKeys: Record<string, typeof StageTool.Type> = {
+  v: "select",
+  h: "hand",
+  r: "rect",
+  o: "circle",
+  e: "circle",
+  p: "path",
+  t: "text",
+  i: "image"
+}
 
 const AppDef = Html.component({
   name: "App",
+  props: Schema.Struct({ initialTheme: Theme }),
   model: Schema.Struct({
     phase: Schema.Literals(["opening", "ready", "failed"]),
-    name: Schema.String,
-    total: Schema.Number,
-    save: SaveState,
-    mode: Schema.String,
-    error: Schema.NullOr(Schema.String)
+    project: Schema.NullOr(Schema.String),
+    tool: StageTool,
+    theme: Theme,
+    help: Schema.Boolean,
+    view: Schema.NullOr(ViewRequest),
+    replace: Schema.NullOr(ReplaceRequest),
+    seq: Schema.Number,
+    toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
+    error: Schema.NullOr(Schema.String),
+    mode: Schema.String
   }),
-  message: AppMessage
+  message: AppMessage,
+  queries: {
+    doc: { query: DocView, args: () => ({}) },
+    selection: { query: SelectionView, args: () => ({}) }
+  }
 })
 
-const edit = (kind: typeof Edit.Type) => RunEdit.make({ edit: kind })
+const run = (action: EngineAction) => RunAppAction.make({ action })
+
+const requestView = AppDef.update("RequestedView", ($, { kind }) =>
+  $.evolve({ view: { kind, id: $.model.seq + 1 }, seq: (n) => n + 1 }))
+
+const showToast = (text: string) =>
+  AppDef.update(($) =>
+    $.evolve({ toast: { id: $.model.seq + 1, text }, seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
+  )
+
+const open = (fresh: "blank" | "demo" | null, project: string | null) =>
+  AppDef.update(($) =>
+    $.evolve({ phase: "opening", tool: "select", error: null }).run(OpenWorkspace.make({ fresh, project }))
+  )
 
 export const AppNoDeps = AppDef.make({
   init: ($) =>
-    $.set({ phase: "opening", name: "", total: 0, save: "none", mode: "", error: null })
-      .run(OpenWorkspace.make({ fresh: null })),
+    $.set({
+      phase: "opening",
+      project: null,
+      tool: "select",
+      theme: $.props.initialTheme,
+      help: false,
+      view: null,
+      replace: null,
+      seq: 0,
+      toast: null,
+      error: null,
+      mode: ""
+    }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
-    SucceededOpenWorkspace: ($, { name, total }) => $.evolve({ phase: "ready", name, total, error: null }),
+    SucceededOpenWorkspace: ($) =>
+      $.evolve({ phase: "ready", error: null, view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
-    ClickedAddRect: ($) => $.model.phase === "ready" ? $.evolve({}).run(edit("rect")) : $.model,
-    ClickedAddText: ($) => $.model.phase === "ready" ? $.evolve({}).run(edit("text")) : $.model,
-    ClickedDelete: ($) => $.evolve({}).run(edit("delete")),
-    ClickedUndo: ($) => $.evolve({}).run(edit("undo")),
-    ClickedRedo: ($) => $.evolve({}).run(edit("redo")),
-    ClickedDemo: ($) => $.evolve({ phase: "opening" }).run(OpenWorkspace.make({ fresh: "demo" })),
-    ClickedBlank: ($) => $.evolve({ phase: "opening" }).run(OpenWorkspace.make({ fresh: "blank" })),
-    ChangedSaveState: ($, { state, total }) => $.evolve({ save: state, total }),
-    StartedStage: ($, { mode }) => $.evolve({ mode })
+    StartedStage: ($, { mode }) => $.evolve({ mode }),
+    FinishedTool: ($) => $.evolve({ tool: "select" }),
+    FailedImage: ($, { reason }) => $.combine(showToast(reason)),
+    PickedTool: ($, { tool }) => $.evolve({ tool }),
+    RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
+    RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
+    RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
+    RequestedHelp: ($) => $.evolve({ help: true }),
+    RequestedView: requestView,
+    RequestedFocusSelection: ($) =>
+      $.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    ClickedReplaceImage: ($, { element }) =>
+      $.evolve({ replace: { element, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    ClickedDismissToast: ($) => $.evolve({ toast: null }),
+    CompletedWaitBeforeDismissal: ($, { id }) => $.model.toast?.id === id ? $.evolve({ toast: null }) : $.model,
+    PressedShortcut: ($, { action }) => $.evolve({}).run(run(action)),
+    PressedEscape: ($) =>
+      $.model.help
+        ? $.evolve({ help: false })
+        : $.model.tool !== "select"
+        ? $.evolve({ tool: "select" })
+        : $.evolve({}).run(run(EngineAction.SelectNone()))
   },
-  subscriptions: () => [Subscription.make("save-state", null, () => saveStates)],
-  view: (h, model) =>
-    h.div.class("app").children(
-      h.header.class("bar").children(
-        h.strong.class("brand").children("mappd"),
-        h.span.class("name").children(model.phase === "opening" ? "Opening…" : model.name),
-        h.span.class("count").children(`${model.total.toLocaleString("en")} elements`),
-        h.span.class(`save save-${model.save}`).children(
-          model.save === "none" ? "" : model.save === "unsaved" ? "Unsaved" : model.save === "saving" ? "Saving…" :
-          model.save === "read-only" ? "Read only" : "Saved"
+  subscriptions: ($) => [
+    $.model.phase === "ready" &&
+    HtmlSubscription.onDocument("keydown", (key) => {
+      if (key.defaultPrevented || key.composing) return undefined
+      if (key.key === "Escape") return key.editable ? undefined : AppMessage.PressedEscape()
+      if (key.editable || key.modal) return undefined
+      const mod = key.ctrl || key.meta
+      const lower = key.key.toLowerCase()
+      if (mod && !key.alt) {
+        if (lower === "z") return AppMessage.PressedShortcut({ action: key.shift ? EngineAction.Redo() : EngineAction.Undo() })
+        if (lower === "y") return AppMessage.PressedShortcut({ action: EngineAction.Redo() })
+        if (lower === "a") return AppMessage.PressedShortcut({ action: EngineAction.SelectAll() })
+        if (lower === "d") return AppMessage.PressedShortcut({ action: EngineAction.Duplicate() })
+        return undefined
+      }
+      if (key.alt) return undefined
+      if (key.key === "Delete" || key.key === "Backspace") return AppMessage.PressedShortcut({ action: EngineAction.Remove() })
+      if (key.key.startsWith("Arrow")) {
+        const step = key.shift ? 10 : 1
+        const dx = key.key === "ArrowLeft" ? -step : key.key === "ArrowRight" ? step : 0
+        const dy = key.key === "ArrowUp" ? -step : key.key === "ArrowDown" ? step : 0
+        return AppMessage.PressedShortcut({ action: EngineAction.MoveBy({ dx, dy, coalesce: "nudge" }) })
+      }
+      const tool = key.shift ? undefined : toolKeys[lower]
+      if (tool !== undefined) return AppMessage.PickedTool({ tool })
+      return undefined
+    }, { preventDefault: true })
+  ],
+  view: (h, model) => {
+    const doc = h.queries.doc
+    const selection = h.queries.selection
+    const info = doc._tag === "Success" ? doc.value : null
+    const selected = selection._tag === "Success" ? selection.value : null
+    const readOnly = info === null || info.mode !== "ready"
+    const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
+    return h.div.class("root").children(
+      h.div.class("shell").children(
+        TopStrip(h, {
+          props: { theme: model.theme, opening: model.phase === "opening", project: model.project, lock: "owner" },
+          onEmit: {
+            RequestedNewProject: ({ kind }) => AppMessage.RequestedNewProject({ kind }),
+            RequestedOpenProject: ({ project }) => AppMessage.RequestedOpenProject({ project }),
+            RequestedTheme: ({ theme }) => AppMessage.RequestedTheme({ theme }),
+            RequestedHelp: () => AppMessage.RequestedHelp(),
+            RequestedTakeOver: () => undefined,
+            RequestedCancelTakeover: () => undefined
+          }
+        }),
+        LeftPanel(h, {
+          props: { readOnly },
+          onEmit: { RequestedFocusSelection: () => AppMessage.RequestedFocusSelection() }
+        }),
+        h.main.class("stage-wrap").attr("aria-label", "Canvas").children(
+          h.div
+            .class("stage")
+            .attrs({ role: "application", "aria-label": "Drawing canvas", "aria-roledescription": "canvas" })
+            .onMount(
+              DrawStage({ tool: model.tool, view: model.view, replace: model.replace }).pipe(
+                Mount.map((report) =>
+                  report.kind === "mode"
+                    ? AppMessage.StartedStage({ mode: report.mode })
+                    : report.kind === "tool-done"
+                    ? AppMessage.FinishedTool()
+                    : AppMessage.FailedImage({ reason: report.reason })
+                )
+              )
+            ),
+          imageSelected && !readOnly &&
+            h.div.class("float image-bar").attrs({ role: "toolbar", "aria-label": "Image" }).children(
+              h.span.class("label").children("Image"),
+              h.button
+                .class("btn small")
+                .attr("type", "button")
+                .on("click", AppMessage.ClickedReplaceImage({ element: selected!.primary! }))
+                .children(Icon(h, "replace"), "Replace"),
+              h.button
+                .class("btn small")
+                .attr("type", "button")
+                .on("click", AppMessage.RequestedFocusSelection())
+                .children(Icon(h, "fit"), "Zoom to")
+            ),
+          model.phase === "ready" && info !== null && info.total === 0 && model.tool === "select" &&
+            h.div.class("stage-hint").children(
+              "Press ",
+              h.span.class("kbd").children("R"),
+              " for a rectangle, ",
+              h.span.class("kbd").children("T"),
+              " for text, or drop an image here"
+            ),
+          model.tool === "path" &&
+            h.div.class("stage-hint").children(
+              "Click to add points. ",
+              h.span.class("kbd").children("↵"),
+              " to finish, click the first point to close, ",
+              h.span.class("kbd").children("Esc"),
+              " to stop"
+            ),
+          model.phase === "opening" &&
+            h.div.class("loading").attr("role", "status").children(
+              h.div.class("loading-card").children(
+                h.div.class("bar-track").children(h.span),
+                h.span("Opening project…")
+              )
+            ),
+          model.phase === "failed" &&
+            h.div.class("fatal").attr("role", "alert").children(
+              h.div.class("fatal-card").children(
+                h.h2("This project could not open"),
+                h.p(model.error ?? "Storage is not available."),
+                h.div.class("row-line").children(
+                  h.button.class("btn solid").attr("type", "button")
+                    .on("click", AppMessage.RequestedNewProject({ kind: "blank" })).children("Start a new project")
+                )
+              )
+            ),
+          model.toast !== null &&
+            h.div.class("toast").attr("role", "alert").children(
+              model.toast.text,
+              h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Dismiss" })
+                .on("click", AppMessage.ClickedDismissToast()).children(Icon(h, "close"))
+            )
         ),
-        h.span.class("spacer"),
-        h.button.on("click", AppMessage.ClickedAddRect()).children("Rectangle"),
-        h.button.on("click", AppMessage.ClickedAddText()).children("Text"),
-        h.button.on("click", AppMessage.ClickedDelete()).children("Delete"),
-        h.button.on("click", AppMessage.ClickedUndo()).children("Undo"),
-        h.button.on("click", AppMessage.ClickedRedo()).children("Redo"),
-        h.button.on("click", AppMessage.ClickedBlank()).children("New"),
-        h.button.on("click", AppMessage.ClickedDemo()).children("50k demo")
+        h.nav.class("rail").attrs({ "aria-label": "Tools", role: "toolbar", "aria-orientation": "vertical" }).children(
+          tools.flatMap((entry, index) => [
+            ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
+            h.button
+              .key(entry.tool)
+              .class("btn")
+              .attrs({
+                type: "button",
+                "aria-pressed": model.tool === entry.tool ? "true" : "false",
+                "aria-label": `${entry.label} (${entry.key})`,
+                "data-tip": `${entry.label}  ${entry.key}`,
+                "data-tip-side": "left"
+              })
+              .disabled(entry.tool !== "select" && entry.tool !== "hand" && readOnly)
+              .on("click", AppMessage.PickedTool({ tool: entry.tool }))
+              .children(Icon(h, entry.icon))
+          ])
+        ),
+        RightPanel(h, { props: { readOnly } }),
+        BottomStrip(h, {
+          onEmit: { RequestedView: ({ kind }) => AppMessage.RequestedView({ kind }) }
+        })
       ),
-      model.error !== null && h.p.class("error").attr("role", "alert").children(model.error),
-      h.main.class("stage").onMount(DrawStage().pipe(Mount.map((mode) => AppMessage.StartedStage({ mode }))))
+      h.div.class("too-small").attr("role", "alert").children(
+        h.div.class("too-small-card").children(
+          Icon(h, "fit"),
+          h.h1("Your window is too small"),
+          h.p("mappd needs room for its panels and canvas. Make the window bigger or zoom the page out."),
+          h.p.children("It needs at least ", h.span.class("mono").children("1100 × 660"), " pixels.")
+        )
+      )
     )
+  }
 })
 
-export const App = Component.provide(
-  AppNoDeps,
-  [
-    OpenWorkspace.layer.pipe(Layer.provide(services)),
-    RunEdit.layer.pipe(Layer.provide(services)),
-    services
-  ],
-  {
-    onFailure: () => AppMessage.FailedOpenWorkspace({ reason: "Storage is not available in this browser." })
-  }
-)
+const appLayer = Layer.mergeAll(
+  OpenWorkspace.layer,
+  RunAppAction.layer,
+  ApplyTheme.layer,
+  WaitBeforeDismissal.layer,
+  ...viewLayers
+).pipe(Layer.provideMerge(services))
+
+export const App = Component.provide(AppNoDeps, [appLayer], {
+  onFailure: () => AppMessage.FailedOpenWorkspace({ reason: "Storage is not available in this browser." })
+})

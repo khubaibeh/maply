@@ -1,0 +1,228 @@
+import { Query } from "@effect/ui"
+import { Effect, Queue, Schedule, Schema, Stream } from "effect"
+import { elementTypes, type ElementType } from "../domain/model.ts"
+import type { EngineCore } from "../engine/engine.ts"
+import type { RowFilter } from "../engine/projections.ts"
+import { EngineInstance } from "../engine/service.ts"
+import { Topic, type TopicMask } from "../engine/topics.ts"
+import { Persistence, type PersistenceStatus } from "../persistence/service.ts"
+
+export const ElementKind = Schema.Literals(["rect", "circle", "path", "text", "image"])
+
+export const Box = Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })
+
+export const EngineMode = Schema.Literals(["loading", "ready", "read-only", "closed"])
+
+export const DocInfo = Schema.Struct({
+  generation: Schema.Number,
+  name: Schema.String,
+  total: Schema.Number,
+  types: Schema.Struct({
+    rect: Schema.Number,
+    circle: Schema.Number,
+    path: Schema.Number,
+    text: Schema.Number,
+    image: Schema.Number
+  }),
+  issueCount: Schema.Number,
+  canvas: Schema.Struct({ ...Box.fields, color: Schema.String }),
+  minWidth: Schema.Number,
+  minHeight: Schema.Number,
+  undo: Schema.NullOr(Schema.String),
+  redo: Schema.NullOr(Schema.String),
+  mode: EngineMode,
+  snap: Schema.Boolean
+})
+export type DocInfo = typeof DocInfo.Type
+
+export const FieldValue = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("same"), value: Schema.Union([Schema.String, Schema.Number, Schema.Boolean]) }),
+  Schema.Struct({ kind: Schema.Literal("mixed") })
+])
+export type FieldValue = typeof FieldValue.Type
+
+export const SelectionInfo = Schema.Struct({
+  generation: Schema.Number,
+  revision: Schema.Number,
+  size: Schema.Number,
+  primary: Schema.NullOr(Schema.String),
+  types: Schema.Array(ElementKind),
+  box: Schema.NullOr(Box),
+  locked: Schema.Boolean,
+  fields: Schema.Record(Schema.String, FieldValue),
+  asset: Schema.NullOr(Schema.String)
+})
+export type SelectionInfo = typeof SelectionInfo.Type
+
+export const CameraInfo = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
+export type CameraInfo = typeof CameraInfo.Type
+
+export const RowInfo = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  type: ElementKind,
+  issues: Schema.Array(Schema.String),
+  visible: Schema.Boolean,
+  locked: Schema.Boolean,
+  selected: Schema.Boolean
+})
+export type RowInfo = typeof RowInfo.Type
+
+export const RowsPage = Schema.Struct({
+  generation: Schema.Number,
+  total: Schema.Number,
+  start: Schema.Number,
+  rows: Schema.Array(RowInfo)
+})
+export type RowsPage = typeof RowsPage.Type
+
+export const RowsArgs = Schema.Struct({
+  search: Schema.String,
+  types: Schema.Array(ElementKind),
+  issuesOnly: Schema.Boolean,
+  page: Schema.Number
+})
+export type RowsArgs = typeof RowsArgs.Type
+
+export const SaveState = Schema.Literals(["none", "saved", "saving", "unsaved", "read-only", "failed"])
+export type SaveState = typeof SaveState.Type
+
+export const rowsPageSize = 64
+
+const follow = <A>(core: EngineCore, topics: TopicMask, read: () => A): Stream.Stream<A> =>
+  Stream.callback<A>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        Queue.offerUnsafe(queue, read())
+        return core.onFrame(topics, () => Queue.offerUnsafe(queue, read()))
+      }),
+      (off) => Effect.sync(off)
+    ), { bufferSize: 1, strategy: "sliding" })
+
+const lastLabel = (entries: ReadonlyArray<{ readonly label: string }>): string | null =>
+  entries.length === 0 ? null : entries[entries.length - 1]!.label
+
+export const readDoc = (core: EngineCore): DocInfo => {
+  const doc = core.projections.get("doc")
+  return {
+    generation: doc.generation,
+    name: doc.name,
+    total: doc.total,
+    types: { ...doc.types },
+    issueCount: doc.issueCount,
+    canvas: { ...doc.canvas },
+    minWidth: doc.minSize.width,
+    minHeight: doc.minSize.height,
+    undo: lastLabel(core.history.undo),
+    redo: lastLabel(core.history.redo),
+    mode: core.access.mode,
+    snap: core.snapping
+  }
+}
+
+export const readSelection = (core: EngineCore): SelectionInfo => {
+  const selection = core.projections.get("selection")
+  const summary = core.projections.get("summary")
+  const ref = core.session.selection
+  const seen = new Set<ElementType>()
+  let asset: string | null = null
+  const byId = core.document.byId
+  for (const id of ref.ids) {
+    const element = byId.get(id)
+    if (element === undefined) continue
+    seen.add(element.type)
+    if (ref.size === 1 && element.type === "image") asset = element.assetId
+    if (seen.size === elementTypes.length) break
+  }
+  return {
+    generation: selection.generation,
+    revision: selection.selectionRevision,
+    size: selection.size,
+    primary: selection.primary,
+    types: elementTypes.filter((type) => seen.has(type)),
+    box: selection.box === null ? null : { ...selection.box },
+    locked: selection.locked,
+    fields: { ...summary.fields },
+    asset
+  }
+}
+
+export const readRows = (core: EngineCore, args: RowsArgs): RowsPage => {
+  const filter: RowFilter = { search: args.search, types: args.types, issuesOnly: args.issuesOnly }
+  const window = core.projections.rows({
+    generation: core.document.generation,
+    filter,
+    start: args.page * rowsPageSize,
+    count: rowsPageSize
+  })
+  return {
+    generation: window.generation,
+    total: window.total,
+    start: window.start,
+    rows: window.rows.map((row) => ({ ...row, issues: [...row.issues] }))
+  }
+}
+
+export class DocView extends Query.StreamService<DocView>()("views/DocView", {
+  success: DocInfo,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () => follow(core, Topic.doc | Topic.access | Topic.grid, () => readDoc(core))
+  }))
+}
+
+export class SelectionView extends Query.StreamService<SelectionView>()("views/SelectionView", {
+  success: SelectionInfo,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () =>
+      follow(core, Topic.selection | Topic.summary | Topic.doc | Topic.access, () => readSelection(core))
+  }))
+}
+
+export class CameraView extends Query.StreamService<CameraView>()("views/CameraView", {
+  success: CameraInfo,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () => follow(core, Topic.camera, () => ({ x: core.camera.x, y: core.camera.y, zoom: core.camera.zoom }))
+  }))
+}
+
+export class ElementRows extends Query.StreamService<ElementRows>()("views/ElementRows", {
+  args: RowsArgs,
+  success: RowsPage,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return (args) => follow(core, Topic.rows | Topic.selection | Topic.doc, () => readRows(core, args))
+  }))
+}
+
+const saveStateOf = (status: PersistenceStatus): SaveState => {
+  if (status.project === null) return "none"
+  if (status.state !== "owner") return "read-only"
+  if (status.saving) return "saving"
+  if (status.last !== null && status.last.kind === "failed" && status.dirty) return "failed"
+  return status.dirty ? "unsaved" : "saved"
+}
+
+export class SaveView extends Query.StreamService<SaveView>()("views/SaveView", {
+  success: SaveState,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () =>
+      Stream.fromEffectSchedule(Effect.sync(() => saveStateOf(persistence.status())), Schedule.spaced("250 millis"))
+        .pipe(Stream.changes)
+  }))
+}
+
+export const viewLayers = [DocView.layer, SelectionView.layer, CameraView.layer, ElementRows.layer, SaveView.layer] as const
