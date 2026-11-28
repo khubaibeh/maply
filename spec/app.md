@@ -64,6 +64,8 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - A press on empty space inside the selection box moves the selection. A click there without a drag clears it.
 - A press on a locked shape starts a marquee. Locked and hidden shapes never get a hover outline.
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
+- A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
+- A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units.
 - Double click on text edits it in place. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
 - A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
@@ -133,6 +135,9 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Draw gives whole sizes | Integer X, W and H | Pass |
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
+| Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |
+| Size pill on draw and move | `W × H`, then the final `X, Y`, hidden after | Pass |
+| Marquee overlay follows every step | Rect width matches each sample | Pass |
 | Marquee starts on a locked shape | Selects the shape inside | Pass |
 | Double click finishes a path | One more element, Select tool | Pass |
 | Text tool types in place | Tool keys stay quiet | Pass |

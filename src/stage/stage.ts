@@ -2,7 +2,7 @@ import { shapeRect } from "../domain/geometry.ts"
 import type { Id, Point, Rect, Tool } from "../domain/model.ts"
 import { addElements, removeElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import type { GestureId, GestureSample, Preview, View } from "../engine/session.ts"
+import { emptySelection, type GestureId, type GestureSample, type Preview, type View } from "../engine/session.ts"
 import {
   clampView,
   doubleClickMs,
@@ -445,7 +445,7 @@ export class Stage {
     if (event.button !== 0) return
     if (tools.creating) {
       if (engine.access.mode !== "ready") return
-      tools.down(at, event.shiftKey, event.altKey, double)
+      tools.down(at, event.shiftKey, event.altKey, double, event.metaKey || event.ctrlKey)
       if (tools.tool !== "path") {
         this.capture(event.pointerId)
         this.pointer = pointerOf(event, "tool", null)
@@ -639,7 +639,7 @@ export class Stage {
     this.onPointer?.(at)
     if (pointer === null) {
       if (this.deferred !== null) return
-      if (this.tools.creating) this.tools.move(at, event.shiftKey, event.altKey)
+      if (this.tools.creating) this.tools.move(at, event.shiftKey, event.altKey, event.metaKey || event.ctrlKey)
       else this.hoverPoint = at
       return
     }
@@ -659,7 +659,7 @@ export class Stage {
     pointer.alt = event.altKey
     pointer.mod = event.metaKey || event.ctrlKey
     if (pointer.kind === "tool") {
-      this.tools.move(at, event.shiftKey, event.altKey)
+      this.tools.move(at, event.shiftKey, event.altKey, pointer.mod)
       return
     }
     pointer.sample = this.sampleOf(event)
@@ -681,7 +681,7 @@ export class Stage {
     }
     if (pointer.kind === "tool") {
       this.pointer = null
-      this.tools.move(this.worldAt(event), event.shiftKey, event.altKey)
+      this.tools.move(this.worldAt(event), event.shiftKey, event.altKey, event.metaKey || event.ctrlKey)
       this.tools.up()
       return
     }
@@ -935,10 +935,14 @@ export class Stage {
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${this.vertexTarget}|${
       this.textEditor.open
-    }|${engine.access.mode}`
+    }|${engine.access.mode}|${this.tools.revision}`
     if (key === this.overlayKey) return
     this.overlayKey = key
-    this.overlay.update(engine, { editing: this.textEditor.open ? editing ?? "new" : null, vertex: this.vertexTarget })
+    this.overlay.update(engine, {
+      editing: this.textEditor.open ? editing ?? "new" : null,
+      vertex: this.vertexTarget,
+      draft: this.tools.draft()
+    })
   }
 
   private sampleAt(pointer: Pointer): GestureSample {
@@ -957,7 +961,7 @@ export class Stage {
     const view = this.engine.camera
     this.moveView({ x: view.x + push.dx / view.zoom, y: view.y + push.dy / view.zoom, zoom: view.zoom })
     if (pointer.kind === "tool") {
-      this.tools.move(this.worldAt({ clientX: pointer.lastX, clientY: pointer.lastY }), pointer.shift, pointer.alt)
+      this.tools.move(this.worldAt({ clientX: pointer.lastX, clientY: pointer.lastY }), pointer.shift, pointer.alt, pointer.mod)
     }
   }
 
@@ -1199,11 +1203,15 @@ export class Stage {
     }
     const selection = engine.session.selection
     if (this.plan === "lift" && this.hold === null) this.requestLayer()
-    const snapKey = `${selection.revision}|${engine.document.revision}`
-    if (selection.size > 0 && this.snapJob === 0 && snapKey !== this.snapFor && engine.session.gesture === null) {
+    const drawing = this.tools.creating
+    const snapRevision = drawing ? emptySelection.revision : selection.revision
+    const snapKey = `${snapRevision}|${engine.document.revision}`
+    if (
+      (drawing || selection.size > 0) && this.snapJob === 0 && snapKey !== this.snapFor && engine.session.gesture === null
+    ) {
       this.snapFor = snapKey
       this.snapJob = this.job++
-      this.port.send({ kind: "snap", job: this.snapJob, selectionRevision: selection.revision })
+      this.port.send({ kind: "snap", job: this.snapJob, selectionRevision: snapRevision })
     }
     this.requestTiles()
   }

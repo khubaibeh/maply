@@ -146,6 +146,41 @@ const interactionGates = async (page: Page) => {
   const drawn = { w: await field(page, "Width"), h: await field(page, "Height") }
   const whole = Number.isInteger(await field(page, "X position")) && Number.isInteger(drawn.w) && Number.isInteger(drawn.h)
   gate("draw gives whole sizes", `${drawn.w} × ${drawn.h}`, whole && drawn.w > 90 && drawn.h > 90)
+  const first = { y: await field(page, "Y position"), h: drawn.h }
+
+  await page.keyboard.press("r")
+  await page.mouse.move(at(430, 203).x, at(430, 203).y)
+  await page.mouse.down()
+  await page.mouse.move(at(470, 250).x, at(470, 250).y, { steps: 4 })
+  await settle()
+  const drawPill = String(await page.evaluate("(() => { const n = document.querySelector('.stage-pill'); return n === null || n.hidden ? '' : n.textContent })()"))
+  await page.mouse.move(at(500, 298).x, at(500, 298).y, { steps: 4 })
+  await page.mouse.up()
+  await settle()
+  const snapped = { y: await field(page, "Y position"), h: await field(page, "Height") }
+  gate(
+    "draw snaps to nearby edges",
+    `top ${snapped.y} to ${first.y}, bottom ${snapped.y + snapped.h} to ${first.y + first.h}`,
+    snapped.y === first.y && snapped.y + snapped.h === first.y + first.h
+  )
+  await page.mouse.move(at(465, 250).x, at(465, 250).y)
+  await page.mouse.down()
+  await page.mouse.move(at(485, 262).x, at(485, 262).y, { steps: 4 })
+  await settle()
+  const movePill = String(await page.evaluate("(() => { const n = document.querySelector('.stage-pill'); return n === null || n.hidden ? '' : n.textContent })()"))
+  await page.mouse.up()
+  await settle()
+  const moved = { x: await field(page, "X position"), y: await field(page, "Y position") }
+  const pillHidden = await page.evaluate("document.querySelector('.stage-pill')?.hidden === true")
+  gate(
+    "size pill on draw and move",
+    `draw "${drawPill}", move "${movePill}" at ${moved.x}, ${moved.y}, hidden after ${pillHidden}`,
+    /^\d+ × \d+$/.test(drawPill) && movePill === `${moved.x}, ${moved.y}` && pillHidden === true
+  )
+  await page.keyboard.press("Delete")
+  await settle()
+  await page.mouse.click(at(350, 250).x, at(350, 250).y)
+  await settle()
 
   await page.click("[aria-label='X position']")
   await page.fill("[aria-label='X position']", "333")
@@ -179,8 +214,18 @@ const interactionGates = async (page: Page) => {
   await dragTo(at(300, 450), at(340, 490))
   await settle()
   await page.keyboard.press("Escape")
-  await dragTo(at(280, 430), at(360, 510))
+  await page.mouse.move(at(280, 430).x, at(280, 430).y)
+  await page.mouse.down()
+  const lags: Array<string> = []
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(at(280 + i * 10, 430 + i * 10).x, at(280 + i * 10, 430 + i * 10).y)
+    await page.waitForTimeout(40)
+    const width = Number(await page.getAttribute(".ov-marquee", "width"))
+    if (i > 1 && Math.abs(width - i * 10) > 1) lags.push(`step ${i}: ${width}`)
+  }
+  await page.mouse.up()
   await settle()
+  gate("marquee overlay follows every step", lags.length === 0 ? "all 7 steps match" : lags.join(", "), lags.length === 0)
   const marquee = await counts(page)
   const marqueeX = marquee.selected === 1 ? await field(page, "X position") : NaN
   gate(

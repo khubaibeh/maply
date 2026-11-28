@@ -161,7 +161,8 @@ The code in `src/stage` follows this spec with the changes below.
 | Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
 | Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open |
 | Clipboard | `clipboard.ts` keeps the clip in memory. Paste adds new ids, fresh names and unlocked copies |
-| Overlay | Hover and multi-select outlines draw the real shape. Path points show while editing points |
+| Overlay | Hover and multi-select outlines draw the real shape. Path points show while editing points. A size pill follows the gesture or draft box |
+| Draw snap | A draw tool asks the worker for snap targets with selection revision 0, so no shape is left out |
 
 ## Running the gates
 

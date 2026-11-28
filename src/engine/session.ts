@@ -182,6 +182,32 @@ const snapAxis = (
   return best
 }
 
+export interface PointSnap {
+  readonly x: number
+  readonly y: number
+  readonly snappedX: boolean
+  readonly snappedY: boolean
+}
+
+const frameTargets = (canvas: Rect | undefined, axis: "x" | "y"): ReadonlyArray<number> => {
+  if (canvas === undefined) return []
+  return axis === "x"
+    ? [canvas.x, canvas.x + canvas.width / 2, canvas.x + canvas.width]
+    : [canvas.y, canvas.y + canvas.height / 2, canvas.y + canvas.height]
+}
+
+export const snapPoint = (snap: SnapIndex | null, canvas: Rect | undefined, at: Point, zoom: number): PointSnap => {
+  const reach = snapReach / zoom
+  const sx = snapAxis(snap?.xs ?? null, frameTargets(canvas, "x"), [at.x], reach)
+  const sy = snapAxis(snap?.ys ?? null, frameTargets(canvas, "y"), [at.y], reach)
+  return {
+    x: sx === null ? at.x : sx.at,
+    y: sy === null ? at.y : sy.at,
+    snappedX: sx !== null,
+    snappedY: sy !== null
+  }
+}
+
 export class Session {
   selection: SelectionRef = emptySelection
   anchor: Id | null = null

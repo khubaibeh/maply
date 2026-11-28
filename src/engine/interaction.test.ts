@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Element, Rect } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
 import { duplicate } from "./edits.ts"
-import { resizeBox } from "./session.ts"
+import { resizeBox, snapPoint } from "./session.ts"
 import { freshName, handleAt, nameBase } from "./steps.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -195,5 +195,34 @@ describe("copy names", () => {
     const names = [...engine.document.byId.values()].map((element) => element.name)
     expect(new Set(names).size).toBe(names.length)
     expect(names.length).toBe(4)
+  })
+})
+
+describe("draw snap", () => {
+  const snap = {
+    revision: 1,
+    selectionRevision: 0,
+    xs: Float64Array.from([100, 150, 200]),
+    ys: Float64Array.from([40, 90, 140]),
+    owners: new Int32Array(3)
+  }
+  const frame = { x: 0, y: 0, width: 1000, height: 800 }
+
+  it("pulls a point within reach onto the nearest edge", () => {
+    const hit = snapPoint(snap, frame, { x: 203, y: 88 }, 1)
+    expect(hit).toEqual({ x: 200, y: 90, snappedX: true, snappedY: true })
+  })
+
+  it("leaves a point out of reach alone", () => {
+    const hit = snapPoint(snap, frame, { x: 120, y: 60 }, 1)
+    expect(hit).toEqual({ x: 120, y: 60, snappedX: false, snappedY: false })
+  })
+
+  it("scales the reach with zoom", () => {
+    expect(snapPoint(snap, frame, { x: 203, y: 60 }, 4).snappedX).toBe(false)
+  })
+
+  it("snaps to the frame centre", () => {
+    expect(snapPoint(null, frame, { x: 497, y: 403 }, 1)).toEqual({ x: 500, y: 400, snappedX: true, snappedY: true })
   })
 })

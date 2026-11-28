@@ -2,6 +2,7 @@ import type { Element, Point, Rect, Tool } from "../domain/model.ts"
 import { PathBuilder } from "../domain/path.ts"
 import { addElements } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
+import { emptySelection, type Guide, snapPoint } from "../engine/session.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 
@@ -41,11 +42,21 @@ export const uniqueName = (core: EngineCore, base: string): string => uniqueName
 interface Drag {
   readonly x0: number
   readonly y0: number
+  readonly startX: boolean
+  readonly startY: boolean
   x1: number
   y1: number
+  endX: boolean
+  endY: boolean
   shift: boolean
   alt: boolean
   moved: boolean
+}
+
+export interface DraftView {
+  readonly rect: Rect
+  readonly guides: ReadonlyArray<Guide>
+  readonly sized: boolean
 }
 
 export class Tools {
@@ -103,7 +114,13 @@ export class Tools {
     this.revision++
   }
 
-  down(at: Point, shift: boolean, alt: boolean, double: boolean): void {
+  private snapped(at: Point, mod: boolean): { readonly x: number; readonly y: number; readonly snappedX: boolean; readonly snappedY: boolean } {
+    const engine = this.engine
+    if (mod || !engine.snapping) return { x: at.x, y: at.y, snappedX: false, snappedY: false }
+    return snapPoint(engine.indexes.snapTargets(emptySelection), engine.document.canvas, at, engine.camera.zoom)
+  }
+
+  down(at: Point, shift: boolean, alt: boolean, double: boolean, mod = false): void {
     if (this.tool === "path") {
       const first = this.points[0]
       const zoom = this.engine.camera.zoom
@@ -120,11 +137,24 @@ export class Tools {
       this.revision++
       return
     }
-    this.drag = { x0: at.x, y0: at.y, x1: at.x, y1: at.y, shift, alt, moved: false }
+    const start = this.snapped(at, mod)
+    this.drag = {
+      x0: start.x,
+      y0: start.y,
+      startX: start.snappedX,
+      startY: start.snappedY,
+      x1: start.x,
+      y1: start.y,
+      endX: false,
+      endY: false,
+      shift,
+      alt,
+      moved: false
+    }
     this.revision++
   }
 
-  move(at: Point, shift: boolean, alt: boolean): void {
+  move(at: Point, shift: boolean, alt: boolean, mod = false): void {
     if (this.tool === "path") {
       const last = this.points[this.points.length - 1]
       this.ghost = this.points.length === 0 ? null : shift && last !== undefined ? constrain(last, at) : at
@@ -133,8 +163,11 @@ export class Tools {
     }
     const drag = this.drag
     if (drag === null) return
-    drag.x1 = at.x
-    drag.y1 = at.y
+    const end = this.snapped(at, mod)
+    drag.x1 = end.x
+    drag.y1 = end.y
+    drag.endX = end.snappedX
+    drag.endY = end.snappedY
     drag.shift = shift
     drag.alt = alt
     const zoom = this.engine.camera.zoom
@@ -170,6 +203,26 @@ export class Tools {
     }
     this.engine.run(addElements([this.draftFor(tool, box)], "Add"))
     this.callbacks.finished()
+  }
+
+  draft(): DraftView | null {
+    const drag = this.drag
+    const tool = this.tool
+    if (drag === null || !drag.moved || tool === "select" || tool === "hand" || tool === "path") return null
+    const rect = this.rectOf(drag)
+    const shown = tool === "circle" ? circleBox(rect) : rect
+    const guides: Array<Guide> = []
+    const xs = [drag.startX ? Math.round(drag.x0) : null, drag.endX ? Math.round(drag.x1) : null]
+    const ys = [drag.startY ? Math.round(drag.y0) : null, drag.endY ? Math.round(drag.y1) : null]
+    for (const at of new Set(xs)) {
+      if (at === null || (at !== rect.x && at !== rect.x + rect.width)) continue
+      guides.push({ axis: "x", at, from: rect.y, to: rect.y + rect.height })
+    }
+    for (const at of new Set(ys)) {
+      if (at === null || (at !== rect.y && at !== rect.y + rect.height)) continue
+      guides.push({ axis: "y", at, from: rect.x, to: rect.x + rect.width })
+    }
+    return { rect: shown, guides, sized: tool !== "text" }
   }
 
   key(key: string): boolean {
@@ -309,6 +362,16 @@ export class Tools {
       node.setAttribute("height", "7")
       return node
     }))
+  }
+}
+
+const circleBox = (rect: Rect): Rect => {
+  const side = Math.min(rect.width, rect.height)
+  return {
+    x: rect.x + (rect.width - side) / 2,
+    y: rect.y + (rect.height - side) / 2,
+    width: side,
+    height: side
   }
 }
 

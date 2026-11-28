@@ -1017,6 +1017,20 @@ button {
   stroke-width: 1;
 }
 
+.stage-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--sel);
+  color: #ffffff;
+  font: 500 11px/16px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .stage-overlay .ov-handle {
   fill: #ffffff;
   stroke: var(--sel);

@@ -2,7 +2,7 @@ import { rectContains, shapeRect } from "../domain/geometry.ts"
 import type { Element, Id, Rect } from "../domain/model.ts"
 import { endSlot, forEachSegment, setPoint } from "../domain/path.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import type { Handle, View } from "../engine/session.ts"
+import type { Guide, Handle, View } from "../engine/session.ts"
 import { innerCornerMin, sideHandleMin } from "../engine/steps.ts"
 
 const ns = "http://www.w3.org/2000/svg"
@@ -22,7 +22,15 @@ export interface VertexHandle {
 export interface OverlayState {
   readonly editing: Id | null
   readonly vertex: Id | null
+  readonly draft: { readonly rect: Rect; readonly guides: ReadonlyArray<Guide>; readonly sized: boolean } | null
 }
+
+const pillGap = 8
+
+export const pillText = (kind: "move" | "size", box: Rect): string =>
+  kind === "move"
+    ? `${Math.round(box.x)}, ${Math.round(box.y)}`
+    : `${Math.round(box.width)} × ${Math.round(box.height)}`
 
 const make = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
   const node = document.createElementNS(ns, tag)
@@ -113,8 +121,10 @@ export class Overlay {
   private readonly outlines: SVGGElement
   private readonly hits: SVGGElement
   private readonly vertices: SVGGElement
+  private readonly pill: HTMLDivElement
   private outlineKey = ""
   private hitsKey = ""
+  private pillShown = ""
 
   constructor(host: HTMLElement) {
     this.svg = make("svg", { class: "stage-overlay" })
@@ -154,7 +164,10 @@ export class Overlay {
       ...this.handleNodes,
       this.vertices
     )
-    host.append(this.svg)
+    this.pill = document.createElement("div")
+    this.pill.className = "stage-pill"
+    this.pill.hidden = true
+    host.append(this.svg, this.pill)
   }
 
   update(engine: EngineCore, state: OverlayState): void {
@@ -202,23 +215,22 @@ export class Overlay {
       node.setAttribute("y", String((y - view.y) * view.zoom - half + py))
     }
     this.guides.replaceChildren()
-    if (gesture !== null) {
-      for (const guide of gesture.guides) {
-        const line = guide.axis === "x"
-          ? make("line", {
-            x1: String((guide.at - view.x) * view.zoom),
-            x2: String((guide.at - view.x) * view.zoom),
-            y1: String((guide.from - view.y) * view.zoom),
-            y2: String((guide.to - view.y) * view.zoom)
-          })
-          : make("line", {
-            y1: String((guide.at - view.y) * view.zoom),
-            y2: String((guide.at - view.y) * view.zoom),
-            x1: String((guide.from - view.x) * view.zoom),
-            x2: String((guide.to - view.x) * view.zoom)
-          })
-        this.guides.append(line)
-      }
+    const guides = gesture !== null ? gesture.guides : state.draft?.guides ?? []
+    for (const guide of guides) {
+      const line = guide.axis === "x"
+        ? make("line", {
+          x1: String((guide.at - view.x) * view.zoom),
+          x2: String((guide.at - view.x) * view.zoom),
+          y1: String((guide.from - view.y) * view.zoom),
+          y2: String((guide.to - view.y) * view.zoom)
+        })
+        : make("line", {
+          y1: String((guide.at - view.y) * view.zoom),
+          y2: String((guide.at - view.y) * view.zoom),
+          x1: String((guide.from - view.x) * view.zoom),
+          x2: String((guide.to - view.x) * view.zoom)
+        })
+      this.guides.append(line)
     }
     const ref = engine.session.selection
     const key = moving || quiet
@@ -236,6 +248,30 @@ export class Overlay {
       }
     }
     this.drawVertices(engine, state.vertex, view)
+    const intent = gesture?.intent.kind
+    const gestureBox = moving ? slices.gesture.box : null
+    const pillBox = gestureBox !== null ? gestureBox : state.draft !== null && state.draft.sized ? state.draft.rect : null
+    const kind = gestureBox !== null && intent === "move" ? "move" : "size"
+    this.placePill(pillBox === null || (gestureBox !== null && !gesture!.moved) ? null : pillBox, kind, view)
+  }
+
+  private placePill(box: Rect | null, kind: "move" | "size", view: View): void {
+    if (box === null) {
+      if (this.pillShown !== "") {
+        this.pillShown = ""
+        this.pill.hidden = true
+      }
+      return
+    }
+    const text = pillText(kind, box)
+    const x = (box.x + box.width / 2 - view.x) * view.zoom
+    const y = (box.y + box.height - view.y) * view.zoom + pillGap
+    const shown = `${text}|${x}|${y}`
+    if (shown === this.pillShown) return
+    this.pillShown = shown
+    this.pill.hidden = false
+    this.pill.textContent = text
+    this.pill.style.transform = `translate(${x}px, ${y}px) translateX(-50%)`
   }
 
   private drawHits(engine: EngineCore, marquee: { readonly rect: Rect; readonly inside: boolean; readonly add: boolean } | null, view: View): void {
@@ -295,5 +331,6 @@ export class Overlay {
 
   remove(): void {
     this.svg.remove()
+    this.pill.remove()
   }
 }
