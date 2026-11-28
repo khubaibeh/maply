@@ -25,12 +25,18 @@ const defaults = {
   circle: { width: 100, height: 100 }
 } as const
 
-export const uniqueName = (core: EngineCore, base: string): string => {
+export const uniqueNames = (core: EngineCore, base: string, count: number): Array<string> => {
   const names = core.indexes.core.names
+  const out: Array<string> = []
   let n = 1
-  while (names.has(`${base}_${n}`)) n++
-  return `${base}_${n}`
+  while (out.length < count) {
+    if (!names.has(`${base}_${n}`)) out.push(`${base}_${n}`)
+    n++
+  }
+  return out
 }
+
+export const uniqueName = (core: EngineCore, base: string): string => uniqueNames(core, base, 1)[0]!
 
 interface Drag {
   readonly x0: number

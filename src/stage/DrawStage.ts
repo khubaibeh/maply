@@ -8,7 +8,7 @@ import { Persistence } from "../persistence/service.ts"
 import { clipText, copySelection, cutSelection, pasteClip } from "./clipboard.ts"
 import { pointerFeed } from "./pointer.ts"
 import { Stage, type StageTheme } from "./stage.ts"
-import { uniqueName } from "./tools.ts"
+import { uniqueNames } from "./tools.ts"
 
 export const StageTool = Schema.Literals(["select", "hand", "rect", "circle", "path", "text", "image"])
 export type StageTool = typeof StageTool.Type
@@ -51,16 +51,30 @@ const measureImage = async (file: Blob): Promise<{ width: number; height: number
   return size
 }
 
-const placement = (core: EngineCore, host: HTMLElement, natural: { width: number; height: number }, rect: Rect | null, at: Point): Rect => {
-  if (rect !== null && rect.width > 1 && rect.height > 1) return rect
-  const view = core.camera
-  const box = host.getBoundingClientRect()
-  const room = Math.min((box.width * 0.6) / view.zoom, (box.height * 0.6) / view.zoom)
-  const scale = Math.min(1, room / Math.max(natural.width, natural.height))
-  const width = Math.max(1, natural.width * scale)
-  const height = Math.max(1, natural.height * scale)
-  return { x: at.x - width / 2, y: at.y - height / 2, width, height }
+const imageGap = 16
+
+const naturalSize = (core: EngineCore, natural: { width: number; height: number }): { width: number; height: number } => {
+  const frame = core.document.canvas
+  const scale = Math.min(1, frame.width / natural.width, frame.height / natural.height)
+  return { width: Math.max(1, Math.round(natural.width * scale)), height: Math.max(1, Math.round(natural.height * scale)) }
 }
+
+export const placeImages = (
+  sizes: ReadonlyArray<{ width: number; height: number }>,
+  rect: Rect | null,
+  at: Point
+): Array<Rect> => {
+  if (sizes.length === 1 && rect !== null && rect.width > 1 && rect.height > 1) return [rect]
+  const total = sizes.reduce((sum, size) => sum + size.width, 0) + imageGap * (sizes.length - 1)
+  let x = Math.round(at.x - total / 2)
+  return sizes.map((size) => {
+    const box = { x, y: Math.round(at.y - size.height / 2), width: size.width, height: size.height }
+    x += size.width + imageGap
+    return box
+  })
+}
+
+const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true
 
 export const DrawStage = Mount.makeStream(
   "DrawStage",
@@ -88,19 +102,20 @@ export const DrawStage = Mount.makeStream(
           kind: "image-failed",
           reason: error instanceof Error && error.message !== "" ? error.message : "This image could not be read."
         })
-      const insert = (file: File, rect: Rect | null, at: Point) =>
-        store(file).then((asset) => {
-          const box = placement(core, node, asset, rect, at)
-          core.run(addElements([{
-            type: "image",
-            name: uniqueName(core, "image"),
+      const insert = (files: ReadonlyArray<File>, rect: Rect | null, at: Point) =>
+        Promise.all(files.map(store)).then((assets) => {
+          const boxes = placeImages(assets.map((asset) => naturalSize(core, asset)), rect, at)
+          const names = uniqueNames(core, "image", assets.length)
+          core.run(addElements(assets.map((asset, i) => ({
+            type: "image" as const,
+            name: names[i]!,
             locked: false,
             visible: true,
-            ...box,
+            ...boxes[i]!,
             assetId: asset.id,
             crop: { x: 0, y: 0, width: 1, height: 1 },
             bindable: false
-          }], "Add image"))
+          })), assets.length > 1 ? "Add images" : "Add image"))
         }, failed)
       const stage = yield* Effect.acquireRelease(
         Effect.sync(() =>
@@ -113,7 +128,7 @@ export const DrawStage = Mount.makeStream(
               else if (event.kind === "context-menu") Queue.offerUnsafe(queue, { kind: "menu", x: event.x, y: event.y, width: event.width, height: event.height })
               else {
                 void pickImage().then((file) => {
-                  if (file !== null) void insert(file, event.rect, event.at)
+                  if (file !== null) void insert([file], event.rect, event.at)
                 })
               }
             }
@@ -138,37 +153,58 @@ export const DrawStage = Mount.makeStream(
             observer.disconnect()
           })
       )
-      const onDragOver = (event: DragEvent) => {
-        if (event.dataTransfer?.types.includes("Files")) {
-          event.preventDefault()
-          node.classList.add("dropping")
-        }
+      let depth = 0
+      const onDragEnter = (event: DragEvent) => {
+        if (!hasFiles(event)) return
+        depth++
+        node.classList.add("dropping")
       }
-      const onDragLeave = () => node.classList.remove("dropping")
-      const onDrop = (event: DragEvent) => {
-        node.classList.remove("dropping")
-        const file = event.dataTransfer?.files[0]
-        if (file === undefined || !file.type.startsWith("image/")) return
+      const onDragOver = (event: DragEvent) => {
+        if (!hasFiles(event)) return
         event.preventDefault()
-        if (core.access.mode !== "ready") return
+        if (event.dataTransfer !== null) event.dataTransfer.dropEffect = core.access.mode === "ready" ? "copy" : "none"
+      }
+      const onDragLeave = (event: DragEvent) => {
+        if (!hasFiles(event)) return
+        depth = Math.max(0, depth - 1)
+        if (depth === 0) node.classList.remove("dropping")
+      }
+      const onDrop = (event: DragEvent) => {
+        depth = 0
+        node.classList.remove("dropping")
+        if (!hasFiles(event)) return
+        event.preventDefault()
+        const all = Array.from(event.dataTransfer?.files ?? [])
+        const images = all.filter((file) => file.type.startsWith("image/"))
+        if (images.length < all.length) Queue.offerUnsafe(queue, { kind: "image-failed", reason: "Only images can be dropped" })
+        if (images.length === 0 || core.access.mode !== "ready") return
         const rect = node.getBoundingClientRect()
         const view = core.camera
-        void insert(file, null, {
+        void insert(images, null, {
           x: view.x + (event.clientX - rect.left) / view.zoom,
           y: view.y + (event.clientY - rect.top) / view.zoom
         })
       }
+      const guard = (event: DragEvent) => {
+        if (hasFiles(event)) event.preventDefault()
+      }
       yield* Effect.acquireRelease(
         Effect.sync(() => {
+          node.addEventListener("dragenter", onDragEnter)
           node.addEventListener("dragover", onDragOver)
           node.addEventListener("dragleave", onDragLeave)
           node.addEventListener("drop", onDrop)
+          window.addEventListener("dragover", guard)
+          window.addEventListener("drop", guard)
         }),
         () =>
           Effect.sync(() => {
+            node.removeEventListener("dragenter", onDragEnter)
             node.removeEventListener("dragover", onDragOver)
             node.removeEventListener("dragleave", onDragLeave)
             node.removeEventListener("drop", onDrop)
+            window.removeEventListener("dragover", guard)
+            window.removeEventListener("drop", guard)
           })
       )
       const typing = (event: Event) => {
@@ -192,7 +228,7 @@ export const DrawStage = Mount.makeStream(
           event.preventDefault()
           const view = core.camera
           const box = node.getBoundingClientRect()
-          void insert(file, null, { x: view.x + box.width / 2 / view.zoom, y: view.y + box.height / 2 / view.zoom })
+          void insert([file], null, { x: view.x + box.width / 2 / view.zoom, y: view.y + box.height / 2 / view.zoom })
           return
         }
         const text = data?.getData("text/plain") ?? ""
