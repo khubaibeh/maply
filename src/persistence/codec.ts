@@ -110,6 +110,9 @@ class Bytes {
   }
 }
 
+const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+const shortUnits = Array.from({ length: 25 }, (_, n) => new Array<number>(n).fill(0))
+
 class Reader {
   readonly buffer: ArrayBuffer
   readonly view: DataView
@@ -166,11 +169,32 @@ class Reader {
       this.fail("string")
       return ""
     }
-    const units = new Uint16Array(n)
-    for (let i = 0; i < n; i++) units[i] = this.view.getUint16(this.at + i * 2, true)
+    const at = this.at
     this.at += n * 2
+    if (n <= 24) {
+      const view = this.view
+      switch (n) {
+        case 0:
+          return ""
+        case 1:
+          return String.fromCharCode(view.getUint16(at, true))
+        case 2:
+          return String.fromCharCode(view.getUint16(at, true), view.getUint16(at + 2, true))
+        case 3:
+          return String.fromCharCode(view.getUint16(at, true), view.getUint16(at + 2, true), view.getUint16(at + 4, true))
+      }
+      const units = shortUnits[n]!
+      for (let i = 0; i < n; i++) units[i] = view.getUint16(at + i * 2, true)
+      return String.fromCharCode.apply(null, units)
+    }
+    let units: Uint16Array
+    if (littleEndian && (at & 1) === 0) units = new Uint16Array(this.buffer, at, n)
+    else {
+      units = new Uint16Array(n)
+      for (let i = 0; i < n; i++) units[i] = this.view.getUint16(at + i * 2, true)
+    }
     let out = ""
-    for (let i = 0; i < n; i += 4096) out += String.fromCharCode(...units.subarray(i, Math.min(n, i + 4096)))
+    for (let i = 0; i < n; i += 4096) out += String.fromCharCode.apply(null, units.subarray(i, Math.min(n, i + 4096)) as unknown as Array<number>)
     return out
   }
 }

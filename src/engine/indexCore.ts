@@ -10,7 +10,7 @@ export class IndexCore {
   readonly slotOf = new Map<Id, number>()
   readonly idOf: Array<Id> = []
   readonly elementAt: Array<Element | null> = []
-  readonly names = new Map<string, Set<Id>>()
+  readonly names = new Map<string, Id | Set<Id>>()
   readonly nameRows = new Map<string, Array<number>>()
   readonly withIssues = new Set<Id>()
   readonly locked = new Set<Id>()
@@ -44,7 +44,9 @@ export class IndexCore {
   }
 
   private isDuplicate(name: string): boolean {
-    return name !== "" && (this.names.get(name)?.size ?? 0) > 1
+    if (name === "") return false
+    const holders = this.names.get(name)
+    return holders !== undefined && typeof holders !== "string" && holders.size > 1
   }
 
   private refreshIssue(id: Id, name: string): void {
@@ -53,23 +55,37 @@ export class IndexCore {
   }
 
   private addName(id: Id, name: string): void {
-    let holders = this.names.get(name)
-    if (holders === undefined) {
-      holders = new Set()
-      this.names.set(name, holders)
+    const holders = this.names.get(name)
+    if (holders === undefined || holders === id) {
+      this.names.set(name, id)
+      this.refreshIssue(id, name)
+      return
+    }
+    if (typeof holders === "string") {
+      this.names.set(name, new Set([holders, id]))
+      if (name !== "") this.refreshIssue(holders, name)
+      this.refreshIssue(id, name)
+      return
     }
     holders.add(id)
-    if (holders.size === 2 && name !== "") for (const other of holders) this.refreshIssue(other, name)
-    else this.refreshIssue(id, name)
+    this.refreshIssue(id, name)
   }
 
   private removeName(id: Id, name: string): void {
     const holders = this.names.get(name)
     if (holders === undefined) return
-    holders.delete(id)
     this.withIssues.delete(id)
+    if (typeof holders === "string") {
+      if (holders === id) this.names.delete(name)
+      return
+    }
+    holders.delete(id)
     if (holders.size === 0) this.names.delete(name)
-    else if (holders.size === 1 && name !== "") for (const other of holders) this.refreshIssue(other, name)
+    else if (holders.size === 1) {
+      const other = holders.values().next().value!
+      this.names.set(name, other)
+      if (name !== "") this.refreshIssue(other, name)
+    }
   }
 
   private asset(element: Element, delta: number): void {

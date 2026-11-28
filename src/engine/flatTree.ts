@@ -19,8 +19,25 @@ export const emptyTree = (revision: number): FlatTree => ({
 })
 
 const sortBy = (order: Uint32Array, keys: Float64Array, from: number, to: number): void => {
-  const part = order.subarray(from, to)
-  part.sort((a, b) => keys[a]! - keys[b]!)
+  const n = to - from
+  if (n < 2) return
+  let min = Infinity
+  let max = -Infinity
+  for (let i = from; i < to; i++) {
+    const key = keys[order[i]!]!
+    if (key < min) min = key
+    if (key > max) max = key
+  }
+  const radix = Math.pow(2, Math.ceil(Math.log2(order.length + 1)))
+  const top = Math.floor(Math.pow(2, 52) / radix) - 1
+  const scale = max > min ? top / (max - min) : 0
+  const part = new Float64Array(n)
+  for (let j = 0; j < n; j++) {
+    const index = order[from + j]!
+    part[j] = Math.floor((keys[index]! - min) * scale) * radix + index
+  }
+  part.sort()
+  for (let j = 0; j < n; j++) order[from + j] = part[j]! % radix
 }
 
 export const buildTree = (

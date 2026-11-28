@@ -122,6 +122,29 @@ class OpenProject {
   }
 }
 
+interface TaskScheduler {
+  readonly yield: () => Promise<void>
+}
+
+const nextTask: Effect.Effect<void> = Effect.callback<void>((resume) => {
+  const scheduler = (globalThis as { scheduler?: TaskScheduler }).scheduler
+  if (scheduler !== undefined && typeof scheduler.yield === "function") {
+    scheduler.yield().then(() => resume(Effect.void), () => resume(Effect.void))
+    return
+  }
+  if (typeof MessageChannel === "undefined") {
+    const timer = setTimeout(() => resume(Effect.void), 0)
+    return Effect.sync(() => clearTimeout(timer))
+  }
+  const channel = new MessageChannel()
+  channel.port1.onmessage = () => {
+    channel.port1.close()
+    resume(Effect.void)
+  }
+  channel.port2.postMessage(null)
+  return Effect.sync(() => channel.port1.close())
+})
+
 const sameView = (a: View | null, b: View): boolean => a !== null && a.x === b.x && a.y === b.y && a.zoom === b.zoom
 
 const metaOf = (core: EngineCore, project: ProjectId): MetaSource => ({
@@ -232,7 +255,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const install = (project: LoadedProject, view: View | null) =>
       Effect.gen(function*() {
         const prepared = core.prepare({ kind: "load", project }, "fresh")
-        while (!prepared.step(sliceMs)) yield* Effect.sleep(0)
+        while (!prepared.step(sliceMs)) yield* nextTask
         const installed = core.install(prepared)
         if (typeof installed !== "number") {
           return yield* Effect.fail(new StorageError({ reason: "install rejected" }))

@@ -320,8 +320,10 @@ export const readSnapshot = (
       const start = yield* readStart(db, project)
       if (start === null) return REMOVED
       const staging = new Staging()
-      yield* readAll<PayloadRecord>(db, stores.payloads, start.head, (records) => staging.addPayloads(records))
-      yield* readAll<PageRecord>(db, stores.pages, start.head, (records) => staging.addPages(records))
+      yield* Effect.all([
+        readAll<PayloadRecord>(db, stores.payloads, start.head, (records) => staging.addPayloads(records)),
+        readAll<PageRecord>(db, stores.pages, start.head, (records) => staging.addPages(records))
+      ], { concurrency: 2, discard: true })
       let at = start.head
       let rounds = 0
       let gridChanged = false
