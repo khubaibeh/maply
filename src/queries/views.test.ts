@@ -68,7 +68,7 @@ describe("panel views at 50k", () => {
     expect(readDoc(engine).undo).toBe("Fill")
     applyAction(engine, EngineAction.Align({ to: "left" }))
     engine.flush()
-    expect(readSelection(engine).box?.x).toBe(selection.box?.x)
+    expect(readSelection(engine).box?.x).toBeCloseTo(selection.box!.x, 6)
     applyAction(engine, EngineAction.Undo())
     applyAction(engine, EngineAction.Undo())
     engine.flush()

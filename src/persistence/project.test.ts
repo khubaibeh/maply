@@ -4,11 +4,13 @@ import { IDBFactory } from "fake-indexeddb"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Element, PathElement } from "../domain/model.ts"
 import { modeName, PathBuilder } from "../domain/path.ts"
+import { closedOf } from "../domain/pathEdit.ts"
 import { moveBy, removeElements, rename, setProjectName } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { makeElements, project } from "../engine/testing.ts"
 import type { LockOptions, Locks } from "./ownership.ts"
+import { repairElement } from "./reads.ts"
 import { type Channel, Database, Persistence, type PersistenceClient } from "./service.ts"
 
 class FakeLocks implements Locks {
@@ -394,4 +396,16 @@ describe("project tabs", () => {
     for (const reader of readers) expect(positions(reader.core)).toEqual(positions(owner.core))
     expect(followed).toBeLessThan(alone + 50 + alone * 0.5)
   }, 180_000)
+})
+
+describe("demo fixtures", () => {
+  it("mixes straight, curved and closed paths that need no repair", () => {
+    const elements = makeElements(3000, 11)
+    const paths = elements.filter((element): element is PathElement => element.type === "path")
+    const tags = new Set(paths.flatMap((element) => Array.from(element.path.records().tags)))
+    expect(tags).toEqual(new Set([0, 1, 2, 3, 4]))
+    expect(paths.some((element) => element.closed && element.fill !== "none")).toBe(true)
+    expect(paths.every((element) => element.closed === closedOf(element.path))).toBe(true)
+    expect(paths.reduce((sum, element) => sum + repairElement(element).repaired, 0)).toBe(0)
+  })
 })
