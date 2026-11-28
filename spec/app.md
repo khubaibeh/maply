@@ -32,6 +32,19 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 
 Panels send edits as `EngineAction` values to `applyAction`. Edits do nothing unless the engine mode is `ready`. Selection and snap still work in read-only mode.
 
+## Element list
+
+The list shows the top of the stack first. A drag on a row moves it in the stack:
+
+- The drag starts after the pointer moves 4 px. A line shows where the rows will land.
+- Near the top or bottom 28 px of the list, the list scrolls by itself. It goes faster closer to the edge.
+- A drag on a selected row moves every selected row, and they keep their order. A drag on another row moves only that row.
+- The drop selects the moved rows and makes one undo step. Locked rows move too.
+- Escape cancels the drag. The click after a drag does not change the selection.
+- The list is virtual, so the line only lands next to rows on screen. With a filter on, the rows land next to the row under the line, and rows the filter hides keep their place.
+
+`RowDrag` in `src/components/rowDrag.ts` is a mount on the list. It reads row boxes from the DOM through `data-index` and `data-id`, and sends one drop with the pressed row, the target row and the side. `EngineAction.Restack` takes the selection when the pressed row is in it. `restack` in `src/engine/edits.ts` gives the rows new order keys between the target and its neighbour, skipping the moved rows. A drop that keeps the order changes nothing.
+
 ## Lock notices
 
 `ProjectView` turns the persistence status into one lock state. The top strip shows a notice for each state:
@@ -194,6 +207,11 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Rename a closed project from the list | New name listed, old name gone | Pass |
 | Delete a project from the list | Confirm names it, row gone | Pass |
 | Delete the open project and open another | Confirm warns, another project opens and can be edited | Pass |
+| List drag moves a locked row | Drop line shown, the row lands on top | Pass |
+| One undo puts a dragged row back | Order as before | Pass |
+| List drag keeps the order of several rows | Two selected rows land at the bottom in order and stay selected | Pass |
+| Escape cancels a list drag | Order as before | Pass |
+| List drag scrolls by itself and drops at 50k | Scrolls over 200 px, drop shows ≤ 1 s | 480 px, 137 ms |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

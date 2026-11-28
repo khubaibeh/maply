@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema } from "effect"
@@ -6,6 +6,7 @@ import { EngineInstance } from "../engine/service.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon, type IconName } from "./Icon.ts"
+import { RowDrag } from "./rowDrag.ts"
 
 export class RunListAction extends Command.Service<RunListAction>()("app/RunListAction", {
   args: { action: EngineAction }
@@ -56,7 +57,8 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   DoubleClickedRow: { id: Schema.String },
   ClickedVisibility: { id: Schema.String, visible: Schema.Boolean },
   ClickedLock: { id: Schema.String, locked: Schema.Boolean },
-  ScrolledList: { first: Schema.Number, last: Schema.Number }
+  ScrolledList: { first: Schema.Number, last: Schema.Number },
+  DroppedRows: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) }
 })
 
 export const LeftPanelEvents = UiSchema.TaggedEnum({
@@ -142,7 +144,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         ? $.model
         : $.evolve({}).run(run(EngineAction.Patch({ ids: [id], patch: { locked }, label: locked ? "Lock" : "Unlock" }))),
     ScrolledList: ($, { first, last }) =>
-      first === $.model.first && last === $.model.last ? $.model : $.evolve({ first, last })
+      first === $.model.first && last === $.model.last ? $.model : $.evolve({ first, last }),
+    DroppedRows: ($, { id, target, side }) =>
+      $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.Restack({ id, target, side })))
   },
   view: (h, model) => {
     const doc = h.queries.doc
@@ -179,6 +183,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       return h.li
         .key(row.id)
         .class("row", row.selected && "selected", !row.visible && "hidden-el")
+        .attr("data-id", row.id)
         .children(
           h.button
             .class("row-main")
@@ -282,7 +287,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("click", LeftPanelMessage.ToggledIssues())
           .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en")))
       ),
-      h.div.class("list-wrap").children(
+      h.div.class("list-wrap").onMount(
+        RowDrag({ readOnly }).pipe(Mount.map((drop) => LeftPanelMessage.DroppedRows(drop)))
+      ).children(
         empty
           ? h.div.class("list-empty").children(
             Icon(h, filtering ? "search" : "rect"),

@@ -86,7 +86,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Bring forward", keys: ["]"] },
       { label: "Send backward", keys: ["["] },
       { label: "Bring to front", keys: [modKey, "]"] },
-      { label: "Send to back", keys: [modKey, "["] }
+      { label: "Send to back", keys: [modKey, "["] },
+      { label: "Move in the stack", keys: ["Drag a list row"] }
     ]
   },
   {

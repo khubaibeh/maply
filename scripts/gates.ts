@@ -430,6 +430,89 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("Escape")
 }
 
+const listNames = (page: Page): Promise<Array<string>> =>
+  page.evaluate(
+    "Array.from(document.querySelectorAll('.panel-left li.row')).sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index)).map((row) => row.querySelector('.row-name')?.textContent ?? '')"
+  )
+
+const rowBox = async (page: Page, index: number) =>
+  (await page.locator(`.panel-left li.row[data-index='${index}']`).boundingBox())!
+
+const dragRow = async (page: Page, from: number, to: { x: number; y: number }, beforeUp?: () => Promise<void>) => {
+  const box = await rowBox(page, from)
+  await page.mouse.move(box.x + 60, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 60, box.y + box.height / 2 + 6, { steps: 2 })
+  await page.mouse.move(to.x, to.y, { steps: 6 })
+  const line = Boolean(await page.evaluate("document.querySelector('.drop-line:not([hidden])') !== null"))
+  if (beforeUp !== undefined) await beforeUp()
+  await page.mouse.up()
+  return line
+}
+
+const listDragGates = async (page: Page) => {
+  const stage = (await page.locator(".stage").boundingBox())!
+  const settle = () => page.waitForTimeout(150)
+  await page.bringToFront()
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Escape")
+  for (const unlock of await page.locator(".panel-left [aria-label^='Unlock ']").all()) await unlock.click({ force: true })
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  if ((await counts(page)).total > 0) {
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Delete")
+    await settle()
+  }
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("r")
+    await page.mouse.move(stage.x + 80 + i * 30, stage.y + 80)
+    await page.mouse.down()
+    await page.mouse.move(stage.x + 100 + i * 30, stage.y + 110, { steps: 3 })
+    await page.mouse.up()
+    await settle()
+    await page.keyboard.press("Escape")
+    await settle()
+  }
+  await waitFor(page, "document.querySelectorAll('.panel-left li.row').length === 6")
+  const start = await listNames(page)
+
+  await page.locator(".panel-left li.row[data-index='3'] .row-tool[aria-label^='Lock ']").click({ force: true })
+  await waitFor(page, "document.querySelector(\".panel-left li.row[data-index='3'] [aria-label^='Unlock ']\") !== null")
+  const top = await rowBox(page, 0)
+  const line = await dragRow(page, 3, { x: top.x + 60, y: top.y + 4 })
+  await settle()
+  const moved = await listNames(page)
+  gate(
+    "list drag moves a locked row with a drop line",
+    moved.join(" "),
+    line && moved[0] === start[3] && moved.slice(1).join(" ") === start.filter((_, i) => i !== 3).join(" ")
+  )
+  await page.keyboard.press("Control+z")
+  await settle()
+  gate("one undo puts a dragged row back", (await listNames(page)).join(" "), (await listNames(page)).join(" ") === start.join(" "))
+
+  await page.locator(".panel-left li.row[data-index='1'] .row-main").click()
+  await page.locator(".panel-left li.row[data-index='4'] .row-main").click({ modifiers: ["Control"] })
+  await settle()
+  const last = await rowBox(page, 5)
+  await dragRow(page, 1, { x: last.x + 60, y: last.y + last.height - 3 })
+  await settle()
+  const group = await listNames(page)
+  const kept = start.filter((_, i) => i !== 1 && i !== 4)
+  gate(
+    "list drag keeps the order of several rows",
+    group.join(" "),
+    group.join(" ") === [...kept, start[1], start[4]].join(" ") && (await counts(page)).selected === 2
+  )
+  await page.keyboard.press("Control+z")
+  await settle()
+
+  const before = await listNames(page)
+  await dragRow(page, 0, { x: last.x + 60, y: last.y + last.height - 3 }, () => page.keyboard.press("Escape"))
+  await settle()
+  gate("Escape cancels a list drag", (await listNames(page)).join(" "), (await listNames(page)).join(" ") === before.join(" "))
+}
+
 const raceGates = async (page: Page) => {
   const rounds = 10
   const stage = (await page.locator(".stage").boundingBox())!
@@ -835,6 +918,7 @@ const appGates = async (browser: Browser, port: number) => {
   await interactionGates(page)
   await clipboardGates(context, page, url)
   await raceGates(page)
+  await listDragGates(page)
   await projectGates(page)
 
   await page.click("[aria-label='Project menu']")
@@ -845,6 +929,23 @@ const appGates = async (browser: Browser, port: number) => {
   gate(`${count >= 50_000 ? "50k" : count} demo create, save and panels`, demoMs, demoMs <= 4000)
   const rows = await waitFor(page, "document.querySelectorAll('.panel-left .row .row-name').length > 5")
   gate("element list rows at 50k", rows, rows <= 500)
+
+  const viewport = page.locator(".panel-left .list-viewport")
+  const view = (await viewport.boundingBox())!
+  const firstName = (await listNames(page))[0]
+  let scrolled = 0
+  await dragRow(page, 0, { x: view.x + 60, y: view.y + view.height - 4 }, async () => {
+    await page.waitForTimeout(800)
+    scrolled = Number(await page.evaluate("document.querySelector('.panel-left .list-viewport').scrollTop"))
+    await page.mouse.move(view.x + 60, view.y + view.height / 2, { steps: 3 })
+  })
+  const dropStart = performance.now()
+  const name = JSON.stringify(firstName)
+  await waitFor(page, `Array.from(document.querySelectorAll(".panel-left li.row")).some((row) => Number(row.dataset.index) > 0 && row.querySelector(".row-name")?.textContent === ${name})`)
+  const dropMs = performance.now() - dropStart
+  gate("list drag scrolls by itself and drops at 50k", `${scrolled}px, ${dropMs.toFixed(0)} ms`, scrolled > 200 && dropMs <= 1000)
+  await page.keyboard.press("Control+z")
+  await waitFor(page, `(() => { const view = document.querySelector(".panel-left .list-viewport"); view.scrollTop = 0; return view.querySelector("li.row[data-index='0'] .row-name")?.textContent === ${name} })()`)
 
   const searchStart = performance.now()
   await page.fill("[aria-label='Search element names']", "el_4999")

@@ -1,6 +1,6 @@
 import { UiSchema } from "@effect/ui"
 import { Schema } from "effect"
-import { align, duplicate, type FieldPatch, moveBy, removeElements, reorder, resizeSelection, setCanvas, setFields, setProjectName } from "../engine/edits.ts"
+import { align, duplicate, type FieldPatch, moveBy, removeElements, reorder, resizeSelection, restack, setCanvas, setFields, setProjectName } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { ElementKind } from "../queries/views.ts"
 import { type ClipOut, copySelection, cutSelection, sendToSystem } from "../stage/clipboard.ts"
@@ -45,6 +45,7 @@ export const EngineAction = UiSchema.TaggedEnum({
   Resize: { width: Schema.NullOr(Schema.Number), height: Schema.NullOr(Schema.Number), coalesce: Schema.NullOr(Schema.String) },
   Align: { to: Schema.Literals(["left", "center", "right", "top", "middle", "bottom"]) },
   Reorder: { where: Schema.Literals(["front", "back", "forward", "backward"]) },
+  Restack: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) },
   Duplicate: {},
   Remove: {},
   Canvas: { width: Schema.NullOr(Schema.Number), height: Schema.NullOr(Schema.Number), color: Schema.NullOr(Schema.String) },
@@ -139,6 +140,12 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
     case "Reorder":
       core.run(reorder(action.where))
       return
+    case "Restack": {
+      const selection = core.session.selection
+      const ids = selection.membership.has(action.id) ? selection.ids : [action.id]
+      core.run(restack(ids, action.target, action.side))
+      return
+    }
     case "Duplicate":
       core.run(duplicate())
       return

@@ -1,7 +1,7 @@
 import { it as effectIt } from "@effect/vitest"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { addElements, moveBy, removeElements, rename, reorder, setFields } from "./edits.ts"
+import { addElements, moveBy, removeElements, rename, reorder, restack, setFields } from "./edits.ts"
 import { EngineCore } from "./engine.ts"
 import { Engine, EngineController, engineLayerWith } from "./service.ts"
 import { loadedEngine, makeElements, project } from "./testing.ts"
@@ -145,6 +145,27 @@ describe("engine", () => {
     expect(engine.document.order[engine.document.order.length - 1]).toBe("e0")
     engine.undo()
     expect(engine.document.order[0]).toBe("e0")
+  })
+
+  it("restacks a group next to a target in one undo step", () => {
+    const engine = loadedEngine(makeElements(6, 8))
+    const start = [...engine.document.order]
+    const [a, b, c, d, e, f] = start as [string, string, string, string, string, string]
+    engine.run(setFields([b], { locked: true }))
+    const outcome = engine.run(restack([e, b], f, "above"))
+    expect(outcome.kind).toBe("applied")
+    expect(engine.document.order).toEqual([a, c, d, f, b, e])
+    expect(engine.session.selection.ids).toEqual([b, e])
+    engine.undo()
+    expect(engine.document.order).toEqual(start)
+    engine.run(restack([d, f], a, "below"))
+    expect(engine.document.order).toEqual([d, f, a, b, c, e])
+    engine.undo()
+    engine.run(restack([b, c], c, "above"))
+    expect(engine.document.order).toEqual(start)
+    expect(engine.run(restack([b, c], a, "above")).kind).toBe("unchanged")
+    expect(engine.run(restack([b, c], d, "below")).kind).toBe("unchanged")
+    expect(engine.run(restack([b], "nope", "above")).kind).toBe("rejected")
   })
 
   it("applies remote patches only when read-only, and reconciles selection", () => {

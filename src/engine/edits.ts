@@ -1,6 +1,6 @@
 import { scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, Rect } from "../domain/model.ts"
-import { keyBetween, keysBetween } from "../domain/order.ts"
+import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, lockedIn, newId, topKey } from "./steps.ts"
 
@@ -155,17 +155,44 @@ export const reorder = (where: "front" | "back" | "forward" | "backward"): Comma
   return planned({ changeSet: { label: "Reorder", elements } })
 }
 
-export const moveTo = (id: Id, below: Id | null): Command => (context) => {
+export type StackSide = "above" | "below"
+
+export const restack = (ids: ReadonlyArray<Id>, target: Id, side: StackSide): Command => (context) => {
   const { byId, order, rank } = context.document
-  const before = byId.get(id)
-  if (before === undefined) return reject({ kind: "invalid", reason: `missing ${id}` })
-  const at = below === null ? order.length : rank.get(below)
-  if (at === undefined) return reject({ kind: "invalid", reason: `missing ${below}` })
-  const lo = at > 0 ? byId.get(order[at - 1]!)!.orderKey : null
-  const hi = at < order.length ? byId.get(order[at]!)!.orderKey : null
-  if (order[at - 1] === id || order[at] === id) return UNCHANGED
-  const orderKey = keyBetween(lo, hi)
-  return planned({ changeSet: { label: "Reorder", elements: [{ kind: "update", before, after: { ...before, orderKey } }] } })
+  const lost = missing(ids, context)
+  if (lost !== undefined) return reject({ kind: "invalid", reason: `missing ${lost}` })
+  const at = rank.get(target)
+  if (at === undefined) return reject({ kind: "invalid", reason: `missing ${target}` })
+  if (ids.length === 0) return UNCHANGED
+  const moving = new Set(ids)
+  const sorted = [...moving].sort((a, b) => rank.get(a)! - rank.get(b)!)
+  let place = 0
+  for (let i = 0; i < at; i++) if (!moving.has(order[i]!)) place++
+  if (side === "above" && !moving.has(target)) place++
+  const first = rank.get(sorted[0]!)!
+  let still = first === place
+  for (let i = 1; still && i < sorted.length; i++) still = rank.get(sorted[i]!) === first + i
+  if (still) return UNCHANGED
+  let lo: string | null = null
+  let hi: string | null = null
+  let seen = 0
+  for (let i = 0; i < order.length; i++) {
+    const id = order[i]!
+    if (moving.has(id)) continue
+    if (seen === place) {
+      hi = byId.get(id)!.orderKey
+      break
+    }
+    lo = byId.get(id)!.orderKey
+    seen++
+  }
+  if (lo !== null && hi !== null && lo >= hi) return invalid("order keys collide")
+  const keys = keysBetween(lo, hi, sorted.length)
+  const elements: Array<ElementChange> = sorted.map((id, i) => {
+    const before = byId.get(id)!
+    return { kind: "update", before, after: { ...before, orderKey: keys[i]! } }
+  })
+  return planned({ changeSet: { label: "Reorder", elements }, selectionAfter: { kind: "set", ids: sorted } })
 }
 
 export type Alignment = "left" | "center" | "right" | "top" | "middle" | "bottom"
