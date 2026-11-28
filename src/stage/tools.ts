@@ -149,6 +149,7 @@ export class Tools {
   private pen: PenDraft | null = null
   private penBase: PenBase | null = null
   private penGeneration = -1
+  drafts = 0
   private rings: PenRings | null = null
   private finishedHere = new Set<Id>()
   private mods: PenMods = { shift: false, alt: false, mod: false }
@@ -367,6 +368,7 @@ export class Tools {
 
   private startPen(state: PenState | null, base: PenBase | null): void {
     this.pen = state === null ? new PenDraft() : new PenDraft(state)
+    this.drafts++
     this.pen.independent = this.independent
     this.penBase = base
     this.penGeneration = this.engine.document.generation
@@ -376,6 +378,7 @@ export class Tools {
 
   private dropPen(): void {
     this.pen = null
+    this.drafts++
     this.penBase = null
     this.revision++
   }

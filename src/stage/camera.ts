@@ -107,6 +107,17 @@ export const edgePan = (x: number, y: number, width: number, height: number): { 
 export const doubleClickMs = 400
 export const doubleClickPx = 5
 
+export interface PressMark {
+  readonly time: number
+  readonly x: number
+  readonly y: number
+  readonly context: string
+}
+
+export const doublePress = (last: PressMark | null, next: PressMark): boolean =>
+  last !== null && last.context === next.context && next.time - last.time < doubleClickMs &&
+  Math.hypot(next.x - last.x, next.y - last.y) < doubleClickPx
+
 export const zoomLabel = (zoom: number): string => {
   const percent = zoom * 100
   return percent < 10 ? `${Math.round(percent * 10) / 10}%` : `${Math.round(percent)}%`

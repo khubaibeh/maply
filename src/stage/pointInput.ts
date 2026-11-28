@@ -118,7 +118,7 @@ export const pressPoints = (engine: EngineCore, input: PressInput): PointPress =
     const part = found.part
     if (part.kind === "anchor") {
       const node = part.node
-      if (input.double) return { kind: "done" }
+      if (input.double && (input.alt || input.shift)) return { kind: "done" }
       const point = editor.world(topo.point(node))
       if (input.alt) {
         return {

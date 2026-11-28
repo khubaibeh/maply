@@ -5,11 +5,11 @@ import type { EngineCore } from "../engine/engine.ts"
 import { emptySelection, type GestureId, type GestureSample, type Preview, type View } from "../engine/session.ts"
 import {
   clampView,
-  doubleClickMs,
-  doubleClickPx,
+  doublePress,
   edgePan,
   fitRect,
   nextZoom,
+  type PressMark,
   unionRect,
   wheelPixels,
   wheelZoomFactor,
@@ -259,7 +259,7 @@ export class Stage {
   private client: { x: number; y: number } | null = null
   private spaceHeld = false
   private overStage = false
-  private lastDown: { time: number; x: number; y: number } | null = null
+  private lastDown: PressMark | null = null
   private deferred: { down: PointerEvent; up: PointerEvent | null } | null = null
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
@@ -528,12 +528,15 @@ export class Stage {
   }
 
   private doubleOf(event: PointerEvent): boolean {
-    const last = this.lastDown
-    const time = event.timeStamp
-    this.lastDown = { time, x: event.clientX, y: event.clientY }
-    if (last === null) return false
-    const double = time - last.time < doubleClickMs && Math.hypot(event.clientX - last.x, event.clientY - last.y) < doubleClickPx
-    if (double) this.lastDown = null
+    const points = this.engine.session.points
+    const next = {
+      time: event.timeStamp,
+      x: event.clientX,
+      y: event.clientY,
+      context: `${this.tools.tool}|${points.active ? points.session : 0}|${this.tools.drafts}`
+    }
+    const double = doublePress(this.lastDown, next)
+    this.lastDown = double ? null : next
     return double
   }
 

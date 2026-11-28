@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clampView, edgePan, fitRect, nextZoom, wheelPixels, wheelZoomFactor, zoomAt, zoomLabel, zoomLadder, zoomMax, zoomMin } from "./camera.ts"
+import { clampView, doublePress, edgePan, fitRect, nextZoom, wheelPixels, wheelZoomFactor, zoomAt, zoomLabel, zoomLadder, zoomMax, zoomMin } from "./camera.ts"
 
 describe("zoom steps", () => {
   it("walks the ladder up and down", () => {
@@ -81,5 +81,22 @@ describe("edge pan", () => {
     expect(edgePan(2, 300, 800, 600).dx).toBeLessThan(0)
     expect(edgePan(798, 300, 800, 600).dx).toBeGreaterThan(0)
     expect(Math.abs(edgePan(-20, 300, 800, 600).dx)).toBeGreaterThan(Math.abs(edgePan(10, 300, 800, 600).dx))
+  })
+})
+
+describe("double press", () => {
+  const mark = (time: number, x = 10, context = "select|0|0") => ({ time, x, y: 10, context })
+
+  it("pairs two near presses in one context", () => {
+    expect(doublePress(mark(0), mark(300))).toBe(true)
+    expect(doublePress(null, mark(300))).toBe(false)
+    expect(doublePress(mark(0), mark(450))).toBe(false)
+    expect(doublePress(mark(0), mark(100, 20))).toBe(false)
+  })
+
+  it("never pairs across a tool, point session or draft change", () => {
+    expect(doublePress(mark(0, 10, "path|0|3"), mark(100, 10, "select|0|4"))).toBe(false)
+    expect(doublePress(mark(0, 10, "select|0|4"), mark(100, 10, "select|7|4"))).toBe(false)
+    expect(doublePress(mark(0, 10, "path|0|4"), mark(100, 10, "path|0|5"))).toBe(false)
   })
 })
