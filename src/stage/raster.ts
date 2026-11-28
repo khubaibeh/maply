@@ -19,6 +19,7 @@ export class RasterCore {
   readonly scene = new RasterScene()
   private readonly assets = new Map<string, LoadedAsset>()
   private lift: { readonly variant: number; readonly ids: ReadonlySet<Id> } = { variant: 0, ids: new Set() }
+  private split: { readonly variant: number; readonly key: string; readonly id: Id } | null = null
   private canvas: OffscreenCanvas | null = null
   private ctx: OffscreenCanvasRenderingContext2D | null = null
   private readonly scratch: Array<number> = []
@@ -46,6 +47,14 @@ export class RasterCore {
 
   private filterFor(variant: number, inside: boolean): ((element: Element) => boolean) | null {
     if (variant <= 0) return null
+    const split = this.split
+    if (split !== null && split.variant === variant) {
+      const above = (element: Element) =>
+        element.orderKey > split.key || (element.orderKey === split.key && element.id > split.id)
+      return inside
+        ? (element) => element.id !== split.id && above(element)
+        : (element) => element.id !== split.id && !above(element)
+    }
     const ids = this.lift.variant === variant ? this.lift.ids : null
     if (ids === null || ids.size === 0) return inside ? () => false : null
     return inside ? (element) => ids.has(element.id) : (element) => !ids.has(element.id)
@@ -80,6 +89,9 @@ export class RasterCore {
       }
       case "lift":
         this.lift = { variant: message.variant, ids: new Set(message.ids ?? []) }
+        return
+      case "split":
+        this.split = { variant: message.variant, key: message.key, id: message.id }
         return
       case "tiles": {
         const filter = this.filterFor(message.variant, false)

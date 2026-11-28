@@ -1,7 +1,9 @@
 import { normalizeRect, translation } from "../domain/geometry.ts"
 import type { Affine, ChangeSet, Id, Point, Rect } from "../domain/model.ts"
 import type { Direction, DocumentRead } from "./document.ts"
+import type { EditResult } from "../domain/pathEdit.ts"
 import type { SnapIndex } from "./indexes.ts"
+import { type PointBaseline, PointEditor, type PointIntent, type PointMarks, type Readout } from "./points.ts"
 import type { RowFilter } from "./projections.ts"
 import { Topic, type TopicMask } from "./topics.ts"
 
@@ -29,8 +31,9 @@ export type GestureId = number
 export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
-  | { readonly kind: "vertex"; readonly at: Point; readonly id: Id; readonly index: number; readonly point?: number }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
+  | { readonly kind: "point-marquee"; readonly at: Point }
+  | PointIntent
 
 export interface GestureSample {
   readonly x: number
@@ -44,8 +47,16 @@ export interface GestureSample {
 export type Preview =
   | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
   | { readonly kind: "style"; readonly field: string; readonly value: string | number | null }
-  | { readonly kind: "vertex"; readonly id: Id; readonly index: number; readonly point: number; readonly to: Point }
   | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
+  | {
+    readonly kind: "points"
+    readonly result: EditResult
+    readonly reach: ReadonlyArray<number>
+    readonly readout: Readout | null
+    readonly marks: PointMarks
+    readonly seq: number
+  }
+  | { readonly kind: "point-marquee"; readonly rect: Rect; readonly add: boolean }
 
 export interface Guide {
   readonly axis: "x" | "y"
@@ -67,6 +78,7 @@ export interface GestureState {
   readonly moved: boolean
   readonly uniform: boolean
   readonly snapping: boolean
+  readonly points: PointBaseline | null
 }
 
 export interface SessionKeep {
@@ -88,10 +100,12 @@ export interface GestureStart {
   readonly zoom: number
   readonly uniform?: boolean
   readonly snapping?: boolean
+  readonly points?: PointBaseline | null
 }
 
 let nextSelection = 1
 let nextGesture = 1
+let nextPreview = 1
 
 export const emptySelection: SelectionRef = {
   revision: 0,
@@ -211,6 +225,7 @@ export class Session {
   anchor: Id | null = null
   hovered: Id | null = null
   gesture: GestureState | null = null
+  readonly points = new PointEditor()
   private document: DocumentRead | null = null
   private zoom = 1
 
@@ -275,7 +290,8 @@ export class Session {
       snap: start.snap,
       moved: false,
       uniform: start.uniform ?? false,
-      snapping: start.snapping ?? true
+      snapping: start.snapping ?? true,
+      points: start.points ?? null
     }
     this.gesture = gesture
     return gesture
@@ -289,6 +305,19 @@ export class Session {
       if (Math.hypot(sample.x - intent.at.x, sample.y - intent.at.y) * this.zoom < dragThreshold) return
     }
     gesture.moved = true
+    if (gesture.points !== null) {
+      const out = gesture.points.evaluate(sample)
+      gesture.guides = out.guides
+      gesture.preview = {
+        kind: "points",
+        result: out.result,
+        reach: out.reach,
+        readout: out.readout,
+        marks: out.marks,
+        seq: nextPreview++
+      }
+      return
+    }
     switch (intent.kind) {
       case "move": {
         let dx = sample.x - intent.at.x
@@ -350,17 +379,6 @@ export class Session {
         gesture.preview = { kind: "transform", matrix: result.matrix, copy: false }
         return
       }
-      case "vertex": {
-        const origin = gesture.origin ?? intent.at
-        gesture.preview = {
-          kind: "vertex",
-          id: intent.id,
-          index: intent.index,
-          point: intent.point ?? 0,
-          to: { x: origin.x + sample.x - intent.at.x, y: origin.y + sample.y - intent.at.y }
-        }
-        return
-      }
       case "marquee":
         gesture.preview = {
           kind: "marquee",
@@ -371,6 +389,11 @@ export class Session {
         return
       case "style":
         gesture.preview = { kind: "style", field: intent.field, value: sample.value ?? null }
+        return
+      case "point-marquee":
+        gesture.preview = { kind: "point-marquee", rect: normalizeRect(intent.at.x, intent.at.y, sample.x, sample.y), add: sample.shift }
+        return
+      default:
         return
     }
   }
@@ -386,6 +409,7 @@ export class Session {
     this.anchor = null
     this.hovered = null
     this.gesture = null
+    this.points.end()
   }
 
   keep(): SessionKeep {
@@ -407,12 +431,21 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
     case "move":
     case "resize":
       return { kind: "transform", matrix: translation(0, 0), copy: false }
-    case "vertex":
-      return { kind: "vertex", id: intent.id, index: intent.index, point: intent.point ?? 0, to: start.origin ?? intent.at }
     case "marquee":
       return { kind: "marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, inside: true, add: false }
     case "style":
       return { kind: "style", field: intent.field, value: null }
+    case "point-marquee":
+      return { kind: "point-marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, add: false }
+    default:
+      return {
+        kind: "points",
+        result: { kind: "unchanged" },
+        reach: [],
+        readout: null,
+        marks: start.points?.marks ?? { anchors: [], segments: [], focus: null },
+        seq: nextPreview++
+      }
   }
 }
 
@@ -432,7 +465,8 @@ export const resizeBox = (
   at: Point,
   sample: GestureSample,
   keepRatio: boolean,
-  snap: EdgeSnap | null
+  snap: EdgeSnap | null,
+  round = true
 ): ResizeResult => {
   const west = handle === "w" || handle === "nw" || handle === "sw"
   const east = handle === "e" || handle === "ne" || handle === "se"
@@ -503,12 +537,17 @@ export const resizeBox = (
     if (corner && Math.abs(sx) < Math.abs(sy) && snappedX) guides.splice(0, 1)
     if (corner && Math.abs(sy) < Math.abs(sx) && snappedY) guides.splice(guides.length - 1, 1)
   }
-  x0 = roundEdge(x0, b.x)
-  x1 = roundEdge(x1, b.x + b.width)
-  y0 = roundEdge(y0, b.y)
-  y1 = roundEdge(y1, b.y + b.height)
-  if (b.width > 0 && Math.abs(x1 - x0) < 1) x1 = x0 + (x1 >= x0 ? 1 : -1)
-  if (b.height > 0 && Math.abs(y1 - y0) < 1) y1 = y0 + (y1 >= y0 ? 1 : -1)
+  if (round) {
+    x0 = roundEdge(x0, b.x)
+    x1 = roundEdge(x1, b.x + b.width)
+    y0 = roundEdge(y0, b.y)
+    y1 = roundEdge(y1, b.y + b.height)
+    if (b.width > 0 && Math.abs(x1 - x0) < 1) x1 = x0 + (x1 >= x0 ? 1 : -1)
+    if (b.height > 0 && Math.abs(y1 - y0) < 1) y1 = y0 + (y1 >= y0 ? 1 : -1)
+  } else {
+    if (b.width > 0 && x1 === x0) return { matrix: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }, box: b, guides: [] }
+    if (b.height > 0 && y1 === y0) return { matrix: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }, box: b, guides: [] }
+  }
   const sx = b.width > 0 ? (x1 - x0) / b.width : 1
   const sy = b.height > 0 ? (y1 - y0) / b.height : 1
   const matrix: Affine = {

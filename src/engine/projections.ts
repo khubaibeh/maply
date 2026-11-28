@@ -3,6 +3,7 @@ import type { CanvasFrame, ElementType, Id, NameIssue, Rect } from "../domain/mo
 import type { Access, EngineMode } from "./access.ts"
 import type { Document } from "./document.ts"
 import type { Indexes } from "./indexes.ts"
+import { type PointsInfo, pointsInfo } from "./points.ts"
 import type { Camera, Guide, Session, View } from "./session.ts"
 import { Topic, type TopicMask, type TopicName } from "./topics.ts"
 
@@ -52,6 +53,7 @@ export interface Slices {
     readonly pendingImages: number
   }
   readonly access: Versioned & { readonly mode: EngineMode }
+  readonly points: Versioned & PointsInfo & { readonly editorRevision: number }
 }
 
 export interface SliceRequest<T extends SliceTopic> {
@@ -137,7 +139,8 @@ const topicBits: Record<SliceTopic, TopicMask> = {
   gesture: Topic.gesture,
   grid: Topic.grid,
   resources: Topic.resources,
-  access: Topic.access
+  access: Topic.access,
+  points: Topic.points | Topic.doc | Topic.access
 }
 
 const sliceTopics: ReadonlyArray<SliceTopic> = [
@@ -149,7 +152,8 @@ const sliceTopics: ReadonlyArray<SliceTopic> = [
   "gesture",
   "grid",
   "resources",
-  "access"
+  "access",
+  "points"
 ]
 
 const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i])) as Record<SliceTopic, number>
@@ -239,6 +243,8 @@ export class Projections implements RowOrder {
         return { ...base, ...this.resources } as Slices[T]
       case "access":
         return { ...base, mode: this.access.mode } as Slices[T]
+      case "points":
+        return { ...base, ...pointsInfo(this.session.points), editorRevision: this.session.points.revision } as Slices[T]
     }
     throw new Error(`unknown topic ${topic}`)
   }
@@ -317,7 +323,8 @@ export class Projections implements RowOrder {
       gesture: this.get("gesture"),
       grid: this.get("grid"),
       resources: this.get("resources"),
-      access: this.get("access")
+      access: this.get("access"),
+      points: this.get("points")
     }
   }
 

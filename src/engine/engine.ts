@@ -1,4 +1,4 @@
-import type { ChangeSet, Id, Point, Rect } from "../domain/model.ts"
+import type { ChangeSet, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { Access, type EngineMode, Errors, type Need } from "./access.ts"
 import {
   type Applied,
@@ -15,6 +15,7 @@ import {
   type Moved,
   MOVED,
   type PlanOutcome,
+  type PointsPlan,
   reject,
   type Rejected,
   type Selected,
@@ -39,6 +40,22 @@ import {
   type Slices,
   type SliceTopic
 } from "./projections.ts"
+import {
+  fieldEdit,
+  fitCandidate,
+  marksAfter,
+  nudgePoints,
+  pointAction,
+  pointBaseline,
+  type PointCommandOut,
+  type PointEditName,
+  type PointField,
+  type PointEditor,
+  type PointKeep,
+  type PointPart,
+  type PointSelect,
+  selectMarks
+} from "./points.ts"
 import { animationFrames, type Commit, type FrameScheduler, Publisher, type SceneChange } from "./publisher.ts"
 import {
   Camera,
@@ -47,6 +64,7 @@ import {
   type GestureIntent,
   type GestureSample,
   type Handle,
+  resizeBox,
   type SelectIntent,
   type SelectionRef,
   Session,
@@ -60,6 +78,8 @@ import {
   handleAt,
   needOf,
   planGesture,
+  planPoints,
+  pointIntent,
   selectionFor,
   snapsFor
 } from "./steps.ts"
@@ -77,6 +97,15 @@ export type MoveOutcome = Moved | Rejected
 export type CancelOutcome = Cancelled | Rejected
 export type SelectOutcome = Selected | Rejected
 export type RemoteOutcome = Installed | Rejected
+export type EnterOutcome = { readonly kind: "entered" } | Rejected
+
+export type PointCommand = (editor: PointEditor) => PointCommandOut
+
+export interface PointFlags {
+  readonly boxOn?: boolean
+  readonly independent?: boolean
+  readonly independentBend?: boolean
+}
 
 const clock = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now())
 
@@ -174,6 +203,7 @@ export class EngineCore {
   private commitPlan(plan: EditPlan, selectionBefore: SelectionRef): RunOutcome {
     if (isEmpty(plan.changeSet)) {
       if (plan.selectionAfter !== undefined) this.changeSelection(plan.selectionAfter)
+      if (plan.points !== undefined) this.applyPoints(plan.points)
       return UNCHANGED
     }
     const failed = this.verify(plan.changeSet)
@@ -182,14 +212,19 @@ export class EngineCore {
     if (measured.largestPayload > historyLimits.payload) {
       return invalid(`payload of ${measured.largestPayload} bytes is over the ${historyLimits.payload} byte limit`)
     }
+    const pointsBefore = this.session.points.keep()
     let invalidated = this.apply(plan.changeSet, "forward")
     if (plan.selectionAfter !== undefined) invalidated |= this.session.replace(this.resolve(plan.selectionAfter))
+    if (plan.points !== undefined) this.applyPoints(plan.points)
+    else this.syncPoints()
     this.history.record({
       label: plan.changeSet.label,
       changeSet: plan.changeSet,
       selectionBefore,
       selectionAfter: this.session.selection,
-      coalesce: plan.coalesce ?? null
+      coalesce: plan.coalesce ?? null,
+      pointsBefore,
+      pointsAfter: this.session.points.keep()
     }, measured)
     const commit = this.publish(plan.changeSet, "forward", invalidated)
     return { kind: "applied", commit }
@@ -233,6 +268,70 @@ export class EngineCore {
     const anchor = this.session.anchor
     this.publisher.mark(this.session.replace(this.resolve(intent)))
     if (intent.kind === "range" && anchor !== null) this.session.anchor = anchor
+    this.syncPoints()
+  }
+
+  private pointTarget(): PathElement | null {
+    const editor = this.session.points
+    if (editor.target === null) return null
+    const element = this.document.byId.get(editor.target)
+    if (element === undefined || element.type !== "path" || !element.visible || element.locked) return null
+    if (this.access.mode !== "ready") return null
+    const selection = this.session.selection
+    if (selection.size !== 1 || selection.primary !== editor.target) return null
+    return element
+  }
+
+  private leavePoints(): void {
+    const gesture = this.session.gesture
+    if (gesture !== null && pointIntent(gesture.intent)) {
+      this.session.end()
+      this.publisher.mark(Topic.gesture)
+    }
+    if (this.session.points.end()) this.publisher.mark(Topic.points | Topic.gesture)
+  }
+
+  private syncPoints(): void {
+    const editor = this.session.points
+    if (editor.target === null) return
+    const element = this.pointTarget()
+    if (element === null) {
+      this.leavePoints()
+      return
+    }
+    if (element !== editor.element) {
+      editor.bind(element)
+      this.publisher.mark(Topic.points)
+    }
+  }
+
+  private applyPoints(plan: PointsPlan): void {
+    if (plan.exit === true) {
+      this.leavePoints()
+      return
+    }
+    const editor = this.session.points
+    const element = this.pointTarget()
+    if (element === null) {
+      this.leavePoints()
+      return
+    }
+    if (plan.topology === true) editor.lineage++
+    editor.bind(element, plan.marks ?? null)
+    if (plan.select !== undefined) editor.setMarks(selectMarks(editor, plan.select))
+    this.publisher.mark(Topic.points)
+  }
+
+  private restorePoints(keep: PointKeep | null | undefined): void {
+    const editor = this.session.points
+    const element = this.pointTarget()
+    if (element === null) {
+      this.leavePoints()
+      return
+    }
+    if (keep !== undefined && keep !== null && editor.matches(keep, element)) editor.bind(element, keep.marks)
+    else if (element !== editor.element) editor.bind(element)
+    this.publisher.mark(Topic.points)
   }
 
   run(command: Command): RunOutcome {
@@ -249,6 +348,7 @@ export class EngineCore {
     const entry = this.history.takeUndo()
     if (entry === undefined) return UNCHANGED
     const invalidated = this.apply(entry.changeSet, "backward") | this.session.replace(entry.selectionBefore)
+    if (this.session.points.target !== null) this.restorePoints(entry.pointsBefore)
     this.history.putRedo(entry)
     const commit = this.publish(entry.changeSet, "backward", invalidated)
     return { kind: "applied", commit }
@@ -260,6 +360,7 @@ export class EngineCore {
     const entry = this.history.takeRedo()
     if (entry === undefined) return UNCHANGED
     const invalidated = this.apply(entry.changeSet, "forward") | this.session.replace(entry.selectionAfter)
+    if (this.session.points.target !== null) this.restorePoints(entry.pointsAfter)
     this.history.putUndo(entry)
     const commit = this.publish(entry.changeSet, "forward", invalidated)
     return { kind: "applied", commit }
@@ -272,6 +373,34 @@ export class EngineCore {
     const failed = gestureCheck(intent, context)
     if (failed !== null) return reject(failed)
     const snap = this.snapping && snapsFor(intent) ? this.indexes.snapTargets(this.session.selection) : null
+    if (pointIntent(intent)) {
+      this.syncPoints()
+      const editor = this.session.points
+      if (!editor.active) return invalid("Not editing points")
+      let baseline = null
+      if (intent.kind !== "point-marquee") {
+        const built = pointBaseline(editor, intent, {
+          index: snap,
+          canvas: this.document.canvas,
+          zoom: this.camera.zoom,
+          snapping: this.snapping
+        }, (box, handle, at, sample, snapper) =>
+          resizeBox(box, handle, at, sample, false, snapper, false))
+        if (typeof built === "string") return invalid(built)
+        baseline = built
+      }
+      const gesture = this.session.start(intent, this.document.revision, {
+        document: this.document,
+        bounds: null,
+        origin: null,
+        snap,
+        zoom: this.camera.zoom,
+        snapping: this.snapping,
+        points: baseline
+      })
+      this.publisher.mark(Topic.gesture | Topic.points)
+      return { kind: "started", id: gesture.id }
+    }
     const box = intent.kind === "move" || intent.kind === "resize" ? this.projections.get("selection").box : null
     const gesture = this.session.start(intent, this.document.revision, {
       document: this.document,
@@ -291,7 +420,7 @@ export class EngineCore {
     if (denied !== null) return reject(denied)
     this.session.preview(sample)
     const gesture = this.session.gesture
-    if (gesture !== null && gesture.guides.length > 0) {
+    if (gesture !== null && gesture.points === null && gesture.intent.kind !== "point-marquee" && gesture.guides.length > 0) {
       ;(gesture as { guides: ReadonlyArray<Guide> }).guides = extendGuides(
         gesture.guides,
         this.document.canvas,
@@ -310,7 +439,7 @@ export class EngineCore {
     if (denied !== null) return reject(denied)
     if (sample !== undefined) this.session.preview(sample)
     const gesture = this.session.end()
-    this.publisher.mark(Topic.gesture)
+    this.publisher.mark(Topic.gesture | (gesture !== null && pointIntent(gesture.intent) ? Topic.points : 0))
     if (gesture === null) return UNCHANGED
     const planned = this.plan(needOf(gesture.intent), (context) => planGesture(gesture, context))
     if (planned.kind !== "planned") return planned
@@ -320,9 +449,124 @@ export class EngineCore {
   cancelGesture(id: GestureId): CancelOutcome {
     const denied = this.tokenBlock(id)
     if (denied !== null) return reject(denied)
-    this.session.end()
-    this.publisher.mark(Topic.gesture)
+    const ended = this.session.end()
+    this.publisher.mark(Topic.gesture | (ended !== null && pointIntent(ended.intent) ? Topic.points : 0))
     return CANCELLED
+  }
+
+  enterPoints(id: Id): EnterOutcome {
+    const denied = this.gate("edit")
+    if (denied !== null) return reject(denied)
+    const element = this.document.byId.get(id)
+    if (element === undefined || element.type !== "path") return invalid("Only paths have points")
+    if (element.locked) return reject({ kind: "locked", ids: [id] })
+    if (!element.visible) return invalid("Show this path to edit its points")
+    const editor = this.session.points
+    if (editor.target !== null && editor.target !== id) this.leavePoints()
+    const selection = this.session.selection
+    if (selection.size !== 1 || selection.primary !== id) this.changeSelection({ kind: "set", ids: [id] })
+    if (editor.target !== id) editor.begin(element)
+    this.publisher.mark(Topic.points | Topic.gesture)
+    return { kind: "entered" }
+  }
+
+  exitPoints(): void {
+    this.leavePoints()
+  }
+
+  selectPoints(intent: PointSelect): SelectOutcome {
+    const denied = this.gate("select")
+    if (denied !== null) return reject(denied)
+    this.syncPoints()
+    const editor = this.session.points
+    if (!editor.active) return invalid("Not editing points")
+    if (editor.setMarks(selectMarks(editor, intent))) this.publisher.mark(Topic.points)
+    return SELECTED
+  }
+
+  hoverPart(part: PointPart | null): void {
+    const editor = this.session.points
+    if (!editor.active) return
+    const same = part === null || editor.hover === null
+      ? part === editor.hover
+      : part.kind === editor.hover.kind && JSON.stringify(part) === JSON.stringify(editor.hover)
+    if (same) return
+    editor.hover = part
+    editor.revision++
+    this.publisher.mark(Topic.points)
+  }
+
+  setPointFlags(flags: PointFlags): void {
+    const editor = this.session.points
+    if (!editor.active) return
+    if (flags.boxOn !== undefined) editor.boxOn = flags.boxOn && editor.marks.anchors.length >= 2
+    if (flags.independent !== undefined) editor.independent = flags.independent
+    if (flags.independentBend !== undefined) editor.independentBend = flags.independentBend
+    editor.revision++
+    this.publisher.mark(Topic.points)
+  }
+
+  runPoints(command: PointCommand): RunOutcome {
+    const denied = this.gate("edit")
+    if (denied !== null) return reject(denied)
+    this.syncPoints()
+    const editor = this.session.points
+    const element = editor.element
+    if (!editor.active || element === null) return invalid("Not editing points")
+    const out = command(editor)
+    if (out.result.kind === "rejected") return invalid(out.result.reason)
+    if (out.result.kind === "unchanged") return UNCHANGED
+    const changed = out.result
+    const after = out.marks ?? marksAfter(editor.marks, changed)
+    editor.fit = null
+    return this.run((context) => planPoints(context, element, changed, out.label, after, out.coalesce))
+  }
+
+  pointAction(name: PointEditName): RunOutcome {
+    return this.runPoints((editor) => pointAction(editor, name))
+  }
+
+  nudgePoints(dx: number, dy: number): RunOutcome {
+    return this.runPoints((editor) => nudgePoints(editor, dx, dy))
+  }
+
+  setPointField(field: PointField): RunOutcome {
+    return this.runPoints((editor) => fieldEdit(editor, field))
+  }
+
+  openFit(): RunOutcome {
+    const denied = this.gate("edit")
+    if (denied !== null) return reject(denied)
+    this.syncPoints()
+    const editor = this.session.points
+    if (!editor.active || editor.element === null) return invalid("Not editing points")
+    const { result, marks } = fitCandidate(editor)
+    if (result.kind === "rejected") return invalid(result.reason)
+    if (result.kind === "unchanged") return UNCHANGED
+    editor.fit = { element: editor.element, result, marks }
+    editor.revision++
+    this.publisher.mark(Topic.points)
+    return UNCHANGED
+  }
+
+  applyFit(): RunOutcome {
+    const editor = this.session.points
+    const fit = editor.fit
+    if (fit === null) return UNCHANGED
+    editor.fit = null
+    editor.revision++
+    this.publisher.mark(Topic.points)
+    if (editor.element !== fit.element) return reject(Errors.stale)
+    return this.runPoints(() => ({ result: fit.result, label: "Delete and fit", marks: fit.marks }))
+  }
+
+  cancelFit(): boolean {
+    const editor = this.session.points
+    if (editor.fit === null) return false
+    editor.fit = null
+    editor.revision++
+    this.publisher.mark(Topic.points)
+    return true
   }
 
   select(intent: SelectIntent): SelectOutcome {
@@ -465,6 +709,7 @@ export class EngineCore {
     if (this.document.generation !== expectedGeneration) return reject(Errors.stale)
     const changeSet = this.document.changesFrom(patch)
     this.publisher.mark(this.apply(changeSet, "forward"))
+    this.syncPoints()
     this.publisher.remote(this.document.revision, changeSet)
     return INSTALLED
   }
@@ -480,12 +725,14 @@ export class EngineCore {
       this.session.end()
       this.publisher.mark(Topic.gesture)
     }
+    this.syncPoints()
     this.publisher.mark(Topic.access)
   }
 
   close(): void {
     this.access.close()
     this.session.end()
+    this.session.points.end()
     this.history.clear()
     this.publisher.close()
   }
@@ -508,6 +755,18 @@ export const engineKeys = [
   "moveGesture",
   "commitGesture",
   "cancelGesture",
+  "enterPoints",
+  "exitPoints",
+  "selectPoints",
+  "hoverPart",
+  "setPointFlags",
+  "runPoints",
+  "pointAction",
+  "nudgePoints",
+  "setPointField",
+  "openFit",
+  "applyFit",
+  "cancelFit",
   "select",
   "hover",
   "moveCamera",

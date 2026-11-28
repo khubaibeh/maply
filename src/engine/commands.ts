@@ -2,6 +2,7 @@ import type { ChangeSet, Id } from "../domain/model.ts"
 import type { DocumentRead } from "./document.ts"
 import type { IndexRead } from "./indexes.ts"
 import type { Commit } from "./publisher.ts"
+import type { PointMarks, PointSelect } from "./points.ts"
 import type { GestureId, SelectIntent, SelectionRef } from "./session.ts"
 
 export type EditError =
@@ -19,10 +20,18 @@ export interface CommandContext {
   readonly selection: SelectionRef
 }
 
+export interface PointsPlan {
+  readonly marks?: PointMarks
+  readonly select?: PointSelect
+  readonly topology?: boolean
+  readonly exit?: boolean
+}
+
 export interface EditPlan {
   readonly changeSet: ChangeSet
   readonly selectionAfter?: SelectIntent
   readonly coalesce?: string
+  readonly points?: PointsPlan
 }
 
 export interface Unchanged {

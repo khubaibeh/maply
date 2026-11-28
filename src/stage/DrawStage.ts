@@ -25,6 +25,7 @@ import {
 } from "./clipboard.ts"
 import { CameraSaver, readCamera } from "./cameraStore.ts"
 import { pointerFeed } from "./pointer.ts"
+import { cutPathHint } from "./pointInput.ts"
 import { Stage, type StageTheme } from "./stage.ts"
 import { uniqueNames } from "./tools.ts"
 
@@ -280,6 +281,11 @@ export const DrawStage = Mount.makeStream(
       }
       const onCopy = (event: ClipboardEvent) => {
         if (typing(event) || document.querySelector("dialog[open]") !== null) return
+        if (event.type === "cut" && core.session.points.active) {
+          event.preventDefault()
+          notice(cutPathHint)
+          return
+        }
         const out = event.type === "cut" ? cutSelection(core) : copySelection(core)
         if (out === null || event.clipboardData === null) return
         event.preventDefault()

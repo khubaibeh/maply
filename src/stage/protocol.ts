@@ -17,6 +17,7 @@ export type ToWorker =
   }
   | { readonly kind: "tiles"; readonly job: number; readonly variant: number; readonly tiles: ReadonlyArray<TileSpec> }
   | { readonly kind: "lift"; readonly variant: number; readonly ids: ReadonlyArray<Id> | null }
+  | { readonly kind: "split"; readonly variant: number; readonly key: string; readonly id: Id }
   | {
     readonly kind: "layer"
     readonly job: number

@@ -1542,3 +1542,41 @@ export const nodeCount = (topo: Topology): number => topo.allNodes().length
 
 export const repairNotice = (count: number): string =>
   count === 1 ? "1 point link repaired" : `${count.toLocaleString("en")} point links repaired`
+
+const chain = (first: Changed, next: EditResult): EditResult => {
+  if (next.kind === "rejected") return next
+  if (next.kind === "unchanged") return first
+  return {
+    ...next,
+    remap: (key) => {
+      const at = first.remap(key)
+      return at === null ? null : next.remap(at)
+    }
+  }
+}
+
+export const pullPair = (topo: Topology, node: number, target: Vec): EditResult => {
+  if (!topo.isNode(node)) return rejected("That point is gone")
+  const incident = [topo.incoming(node), topo.outgoing(node)].filter((segment) => segment >= 0)
+  if (incident.length === 0) return rejected("That point has no segment")
+  const p = topo.point(node)
+  if (p.x === target.x && p.y === target.y) return unchanged
+  const curved = curveSegments(topo, incident)
+  const base = curved.kind === "changed" ? new Topology(curved.path) : topo
+  const at = curved.kind === "changed" ? curved.remap(node)! : node
+  const patch = new Patch(base)
+  for (const segment of [patch.incoming(at), patch.outgoing(at)]) {
+    if (segment >= 0) ensureCurve(patch, segment)
+  }
+  const mirror = { x: 2 * p.x - target.x, y: 2 * p.y - target.y }
+  const out = patch.outgoing(at)
+  const into = patch.incoming(at)
+  if (out >= 0) patch.setControl(out, 0, target)
+  if (into >= 0) patch.setControl(into, 1, out >= 0 ? mirror : target)
+  patch.setMode(at, symmetric)
+  patch.reconcile(neighbours(patch, [at]))
+  const result = patched(patch, [at], [], at)
+  if (curved.kind !== "changed") return result
+  if (result.kind !== "changed") return { ...curved, nodes: [at], focus: at }
+  return chain(curved, result)
+}

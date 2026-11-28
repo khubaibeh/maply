@@ -9,6 +9,7 @@ export type TopicName =
   | "grid"
   | "resources"
   | "access"
+  | "points"
 
 export type TopicMask = number
 
@@ -22,10 +23,11 @@ export const Topic = {
   rows: 64,
   grid: 128,
   resources: 256,
-  access: 512
+  access: 512,
+  points: 1024
 } as const satisfies Record<TopicName, TopicMask>
 
-export const allTopics: TopicMask = 1023
+export const allTopics: TopicMask = 2047
 
 export const topicNames: ReadonlyArray<TopicName> = [
   "doc",
@@ -37,5 +39,6 @@ export const topicNames: ReadonlyArray<TopicName> = [
   "rows",
   "grid",
   "resources",
-  "access"
+  "access",
+  "points"
 ]

@@ -44,6 +44,29 @@ export const comboParts = (row: Shortcut): ReadonlyArray<string | null> =>
 export const comboLabel = (row: Shortcut): string =>
   row.alt === undefined ? row.keys.join(" ") : `${row.keys.join(" ")} or ${row.alt.join(" ")}`
 
+export interface KeyHint {
+  readonly key: string
+  readonly text: string
+}
+
+export const pointHints = {
+  independent: { key: altKey, text: "independent handle" },
+  angle: { key: shiftKey, text: "45°" },
+  segment: { key: altKey, text: "this segment only" },
+  axis: { key: shiftKey, text: "one axis" },
+  noSnap: { key: modKey, text: "no snap" },
+  ratio: { key: shiftKey, text: "keep ratio" },
+  centre: { key: altKey, text: "from centre" },
+  pull: { key: altKey, text: "pull handles" }
+} as const satisfies Record<string, KeyHint>
+
+export const hintText = (...hints: ReadonlyArray<KeyHint>): string => hints.map((hint) => `${hint.key}: ${hint.text}`).join(" · ")
+
+const heldRow = (hint: KeyHint, what: string): Shortcut => ({
+  label: hint.text[0]!.toUpperCase() + hint.text.slice(1),
+  keys: [hint.key, what]
+})
+
 export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
   {
     title: "Tools",
@@ -108,6 +131,27 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Draw from the centre", keys: [altKey, "drag"] },
       { label: "Snap off while dragging", keys: [modKey, "drag"] },
       { label: "Finish a path", keys: ["↵"] }
+    ]
+  },
+  {
+    title: "Points",
+    rows: [
+      { label: "Edit points", keys: ["↵"], alt: ["Double-click a path"] },
+      { label: "Finish editing points", keys: ["Esc"], alt: ["↵"] },
+      { label: "Add to the point selection", keys: [shiftKey, "Click"] },
+      { label: "Select all points", keys: [modKey, "A"] },
+      { label: "Next or previous part", keys: ["Tab"], alt: [shiftKey, "Tab"] },
+      { label: "Select or clear the focused point", keys: [shiftKey, "↵"] },
+      { label: "Nudge points or the focused handle", keys: ["←", "→", "↑", "↓"] },
+      { label: "Delete points", keys: ["⌫"] },
+      { label: "Delete and fit", keys: [shiftKey, "⌫"] },
+      { label: "Add a point", keys: ["Double-click a segment"] },
+      { label: "Curve a segment", keys: ["Drag a segment"] },
+      heldRow(pointHints.segment, "drag a segment"),
+      heldRow(pointHints.independent, "drag a handle"),
+      heldRow(pointHints.pull, "drag a point"),
+      heldRow(pointHints.axis, "drag"),
+      heldRow(pointHints.noSnap, "drag")
     ]
   },
   {

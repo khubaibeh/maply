@@ -8,9 +8,10 @@ import {
   shapeRect,
   transformElement
 } from "../domain/geometry.ts"
-import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, Point, Rect } from "../domain/model.ts"
+import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
-import { setPoint } from "../domain/path.ts"
+import { stampPath } from "../domain/path.ts"
+import { type Changed, closedOf, sameKeys } from "../domain/pathEdit.ts"
 import type { Need } from "./access.ts"
 import {
   type CommandContext,
@@ -22,6 +23,7 @@ import {
   UNCHANGED
 } from "./commands.ts"
 import type { RowOrder, Slices } from "./projections.ts"
+import type { PointIntent, PointMarks } from "./points.ts"
 import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
 import { makeSelection } from "./session.ts"
 
@@ -30,10 +32,17 @@ const idBase = Math.random().toString(36).slice(2, 8)
 
 export const newId = (): Id => `${idBase}${(idCounter++).toString(36)}`
 
-export const needOf = (intent: GestureIntent): Need => intent.kind === "marquee" ? "select" : "edit"
+export const needOf = (intent: GestureIntent): Need =>
+  intent.kind === "marquee" || intent.kind === "point-marquee" ? "select" : "edit"
 
 export const snapsFor = (intent: GestureIntent): boolean =>
-  intent.kind === "move" || intent.kind === "resize" || intent.kind === "vertex"
+  intent.kind === "move" || intent.kind === "resize" || intent.kind === "anchors" || intent.kind === "point-box"
+
+export const pointIntent = (
+  intent: GestureIntent
+): intent is PointIntent | { readonly kind: "point-marquee"; readonly at: Point } =>
+  intent.kind === "anchors" || intent.kind === "handle" || intent.kind === "bend" || intent.kind === "point-box" ||
+  intent.kind === "point-marquee"
 
 export const lockedIn = (selection: SelectionRef, locked: ReadonlySet<Id>): ReadonlyArray<Id> => {
   if (locked.size === 0 || selection.size === 0) return []
@@ -56,22 +65,12 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
       const locked = lockedIn(context.selection, context.indexes.locked)
       return locked.length > 0 ? { kind: "locked", ids: locked } : null
     }
-    case "vertex": {
-      const target = context.document.byId.get(intent.id)
-      if (target === undefined || target.type !== "path") return { kind: "invalid", reason: "no path" }
-      if (intent.index < 0 || intent.index >= target.path.count) return { kind: "invalid", reason: "no vertex" }
-      return target.locked ? { kind: "locked", ids: [target.id] } : null
-    }
+    default:
+      return null
   }
 }
 
-export const gestureOrigin = (intent: GestureIntent, context: CommandContext): Point | null => {
-  if (intent.kind !== "vertex") return null
-  const target = context.document.byId.get(intent.id)
-  if (target === undefined || target.type !== "path") return null
-  const point = target.path.pointAt(intent.index, intent.point ?? 0)
-  return { x: target.x + point.x, y: target.y + point.y }
-}
+export const gestureOrigin = (_intent: GestureIntent, _context: CommandContext): Point | null => null
 
 
 const translateAll = (
@@ -229,12 +228,16 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
         : { label: "Resize", elements }
       return planned({ changeSet })
     }
-    case "vertex": {
-      const target = byId.get(preview.id)
-      if (target === undefined || target.type !== "path") return reject({ kind: "stale" })
-      const path = setPoint(target.path, preview.index, preview.point, preview.to.x - target.x, preview.to.y - target.y)
+    case "points": {
+      const baseline = gesture.points
+      if (baseline === null || !gesture.moved || preview.result.kind !== "changed") return UNCHANGED
+      return planPoints(context, baseline.element, preview.result, baseline.label, preview.marks)
+    }
+    case "point-marquee": {
+      if (!gesture.moved) return UNCHANGED
       return planned({
-        changeSet: { label: "Edit point", elements: [{ kind: "update", before: target, after: { ...target, path } }] }
+        changeSet: { label: "Select points", elements: [] },
+        points: { select: { kind: "rect", rect: preview.rect, add: preview.add } }
       })
     }
     case "style": {
@@ -252,6 +255,32 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
       return planned({ changeSet: { label: "Style", elements } })
     }
   }
+}
+
+export const planPoints = (
+  context: CommandContext,
+  element: PathElement,
+  result: Changed,
+  label: string,
+  marks: PointMarks,
+  coalesce?: string
+): PlanOutcome => {
+  if (context.document.byId.get(element.id) !== element) return reject({ kind: "stale" })
+  if (element.locked || !element.visible) return reject({ kind: "locked", ids: [element.id] })
+  const topology = result.remap !== sameKeys
+  if (result.path.count === 0) {
+    return planned({
+      changeSet: { label, elements: [{ kind: "remove", before: element }] },
+      selectionAfter: { kind: "none" },
+      points: { exit: true }
+    })
+  }
+  const after: PathElement = { ...element, path: stampPath(result.path), closed: closedOf(result.path) }
+  return planned({
+    changeSet: { label, elements: [{ kind: "update", before: element, after }] },
+    points: { marks, topology },
+    ...(coalesce === undefined ? {} : { coalesce })
+  })
 }
 
 const handleNames: ReadonlyArray<readonly [Handle, number, number]> = [

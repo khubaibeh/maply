@@ -1,5 +1,6 @@
 import type { ChangeSet, Element, ElementChange, NameGrid } from "../domain/model.ts"
 import { PathData } from "../domain/path.ts"
+import type { PointKeep } from "./points.ts"
 import type { SelectionRef } from "./session.ts"
 
 export interface HistoryRecord {
@@ -8,6 +9,8 @@ export interface HistoryRecord {
   readonly selectionBefore: SelectionRef
   readonly selectionAfter: SelectionRef
   readonly coalesce: string | null
+  readonly pointsBefore?: PointKeep | null
+  readonly pointsAfter?: PointKeep | null
 }
 
 export interface HistoryEntry extends HistoryRecord {
@@ -86,6 +89,9 @@ const gridBytes = (grid: NameGrid): number => {
 
 export const selectionBytes = (selection: SelectionRef): number =>
   objectCost * 2 + selection.ids.length * 40 + selection.slots.byteLength
+
+export const pointBytes = (keep: PointKeep | null | undefined): number =>
+  keep === null || keep === undefined ? 0 : objectCost * 2 + (keep.marks.anchors.length + keep.marks.segments.length) * 8 + 32
 
 const movedFieldBytes = 32
 
@@ -254,7 +260,8 @@ export class History {
 
   entryOf(record: HistoryRecord, measured: Measured = measure(record.changeSet)): HistoryEntry {
     const sel = selectionBytes(record.selectionBefore) +
-      (record.selectionAfter === record.selectionBefore ? 0 : selectionBytes(record.selectionAfter))
+      (record.selectionAfter === record.selectionBefore ? 0 : selectionBytes(record.selectionAfter)) +
+      pointBytes(record.pointsBefore) + pointBytes(record.pointsAfter)
     return {
       ...record,
       beforeBytes: measured.beforeBytes,
@@ -280,7 +287,9 @@ export class History {
         changeSet: mergeChanges(top.changeSet, record.changeSet),
         selectionBefore: top.selectionBefore,
         selectionAfter: record.selectionAfter,
-        coalesce: record.coalesce
+        coalesce: record.coalesce,
+        pointsBefore: top.pointsBefore ?? null,
+        pointsAfter: record.pointsAfter ?? null
       }
       this.push(this.entryOf(merged))
     } else this.push(this.entryOf(record, measured))

@@ -240,7 +240,7 @@ button {
   transition: background-color 120ms var(--ease), color 120ms var(--ease);
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bar);
 }
 
@@ -248,9 +248,14 @@ button {
   background: var(--bar2);
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled="true"] {
   color: var(--mute);
   opacity: 0.45;
+}
+
+.btn[aria-disabled="true"] {
+  cursor: default;
 }
 
 .btn.icon-only {
@@ -272,6 +277,12 @@ button {
 .btn.on {
   background: var(--acc);
   color: var(--on);
+}
+
+.btn[aria-pressed="true"]:hover:not(:disabled, [aria-disabled="true"]),
+.btn.on:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--acc);
+  opacity: 0.86;
 }
 
 .btn.solid {
@@ -1171,21 +1182,131 @@ button {
   filter: drop-shadow(0 0 1.5px var(--sel-halo)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
 }
 
-.stage-overlay .ov-vertex-line {
+.stage-overlay .ov-pt-line {
   fill: none;
   stroke: var(--sel);
   stroke-width: 1;
 }
 
-.stage-overlay .ov-vertex {
-  fill: #ffffff;
+.stage-overlay .ov-pt-lit {
+  fill: none;
   stroke: var(--sel);
-  stroke-width: 1.5;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.2));
+  stroke-width: 2.5;
 }
 
-.stage-overlay .ov-vertex.active {
+.stage-overlay .ov-pt-hover {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 2;
+  stroke-opacity: 0.6;
+}
+
+.stage-overlay .ov-pt-arm {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 1;
+  stroke-opacity: 0.7;
+}
+
+.stage-overlay .ov-pt-knob {
+  fill: var(--stage);
+  stroke: var(--sel);
+  stroke-width: 1.25;
+}
+
+.stage-overlay .ov-pt-knob.hover {
+  stroke-width: 2;
+}
+
+.stage-overlay .ov-pt-knob.focus {
   fill: var(--sel);
+  stroke: var(--stage);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 0 var(--sel)) drop-shadow(0 0 1.5px var(--sel));
+}
+
+.stage-overlay .ov-pt-anchor {
+  fill: var(--stage);
+  stroke: var(--sel);
+  stroke-width: 1.25;
+}
+
+.stage-overlay .ov-pt-anchor.on {
+  fill: var(--sel);
+}
+
+.stage-overlay .ov-pt-anchor.hover {
+  stroke-width: 2.25;
+}
+
+.stage-overlay .ov-pt-anchor.focus {
+  outline: none;
+  stroke: var(--ink);
+  stroke-width: 1.75;
+}
+
+.stage-overlay .ov-pt-box {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.stage-points {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 6px;
+  background: var(--bar);
+  color: var(--ink);
+  box-shadow: var(--shade);
+  font: 500 12px/20px var(--sans);
+  white-space: nowrap;
+}
+
+.stage-points[hidden],
+.stage-points-fit[hidden] {
+  display: none;
+}
+
+.stage-points button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--bar2);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.stage-points button:hover {
+  background: var(--rule);
+}
+
+.stage-points button:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: 1px;
+}
+
+.stage-points .stage-points-done {
+  background: var(--acc);
+  color: var(--on);
+}
+
+.stage-points-fit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--rule);
+  color: var(--mute);
 }
 
 .stage-overlay .draft {
@@ -1647,7 +1768,7 @@ button {
   border-radius: 3px;
 }
 
-.seg .btn:hover:not(:disabled) {
+.seg .btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--stage);
 }
 
@@ -1677,6 +1798,36 @@ button {
 
 .swatch[aria-pressed="true"] {
   box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3px var(--acc);
+}
+
+.pt-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+}
+
+.pt-actions .btn {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.pt-handle {
+  display: grid;
+  gap: 4px;
+}
+
+.pt-caption {
+  color: var(--mute);
+  font-size: 11px;
+}
+
+.pt-fit {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 5px;
+  background: var(--bar);
+  font-size: 12px;
 }
 
 .hint-text {

@@ -1,5 +1,5 @@
 import { shapeRect } from "../domain/geometry.ts"
-import type { Id, Point, Rect, Tool } from "../domain/model.ts"
+import { changeId, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
 import { addElements, removeElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { emptySelection, type GestureId, type GestureSample, type Preview, type View } from "../engine/session.ts"
@@ -17,7 +17,11 @@ import {
 } from "./camera.ts"
 import { setViewport, textSpot } from "./clipboard.ts"
 import { focusQuietly } from "./focus.ts"
-import { Overlay, vertexHandles } from "./overlay.ts"
+import { beginDraw, drawElement, noAssets } from "./draw.ts"
+import { Overlay } from "./overlay.ts"
+import { hintText, pointHints } from "../components/keys.ts"
+import { PointChip } from "./pointChip.ts"
+import { hoverPoints, pointKey, type PointPress, pressPoints, touchRadius } from "./pointInput.ts"
 import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
@@ -56,8 +60,10 @@ const previewKey = (preview: Preview): string => {
   switch (preview.kind) {
     case "marquee":
       return `m${preview.rect.x},${preview.rect.y},${preview.rect.width},${preview.rect.height},${preview.inside},${preview.add}`
-    case "vertex":
-      return `v${preview.index},${preview.point},${preview.to.x},${preview.to.y}`
+    case "points":
+      return `p${preview.seq}`
+    case "point-marquee":
+      return `q${preview.rect.x},${preview.rect.y},${preview.rect.width},${preview.rect.height},${preview.add}`
     case "transform": {
       const m = preview.matrix
       return `t${m.a},${m.d},${m.e},${m.f},${preview.copy}`
@@ -133,8 +139,10 @@ interface Hold {
 
 interface Pointer {
   readonly id: number
-  readonly kind: "gesture" | "pan" | "tool" | "crop"
+  readonly kind: "gesture" | "pan" | "tool" | "crop" | "pending"
   gesture: GestureId | null
+  after: (() => void) | null
+  pending: { readonly press: Extract<PointPress, { kind: "start" }>; readonly x: number; readonly y: number } | null
   sample: GestureSample | null
   released: boolean
   shown: boolean
@@ -153,6 +161,8 @@ const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureI
   id: event.pointerId,
   kind,
   gesture,
+  after: null,
+  pending: null,
   sample: null,
   released: false,
   shown: false,
@@ -182,6 +192,18 @@ const handleCursors = {
 } as const
 const overviewPx = 1024
 const layerReach = 1
+const aboveReach = 0.5
+const candidateCap = 40_000
+const splitBase = 1 << 30
+
+interface Split {
+  readonly variant: number
+  readonly key: string
+  readonly target: Id
+  readonly ids: ReadonlySet<Id>
+  others: number
+  leaving: boolean
+}
 
 export class Stage {
   readonly canvas: HTMLCanvasElement
@@ -226,6 +248,10 @@ export class Stage {
   private layerJob = 0
   private layerAskedFor = ""
   private hold: Hold | null = null
+  private split: Split | null = null
+  private splits = 0
+  private above: Layer | null = null
+  private aboveAsked = ""
   private pointer: Pointer | null = null
   private hoverPoint: { x: number; y: number } | null = null
   private client: { x: number; y: number } | null = null
@@ -236,7 +262,8 @@ export class Stage {
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
   private readonly frameLabel: FrameLabel
-  private vertexTarget: Id | null = null
+  private readonly chip: PointChip
+  private touchy = false
   private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
   private readonly onEvent: (event: StageEvent) => void
   private overlayKey = ""
@@ -267,6 +294,7 @@ export class Stage {
     this.onEvent = onEvent
     this.textEditor = new TextEditor(host, (result) => this.textDone(result))
     this.cropper = new Cropper(host, (id) => this.assets?.load(id) ?? Promise.resolve(null))
+    this.chip = new PointChip(host, engine, () => this.wake())
     this.frameLabel = new FrameLabel(host, () => {
       if (this.cropper.open) this.finishCrop()
       engine.select({ kind: "none" })
@@ -312,6 +340,7 @@ export class Stage {
       this.mirror.enqueue(change)
       this.tiles.invalidate(change)
       if (change.kind === "load") this.resetLift()
+      this.splitChanged(change)
       this.wake()
     }))
     this.mirror.snapshot()
@@ -491,7 +520,7 @@ export class Stage {
   private pointerDown(event: PointerEvent): void {
     this.settle()
     if (this.pointer !== null || this.deferred !== null) return
-    if (event.target === this.textEditor.node || event.target === this.frameLabel.node) return
+    if (event.target === this.textEditor.node || event.target === this.frameLabel.node || this.chip.owns(event.target)) return
     const selected = document.getSelection()
     if (selected !== null && selected.rangeCount > 0 && !selected.isCollapsed) selected.removeAllRanges()
     const active = document.activeElement
@@ -506,6 +535,7 @@ export class Stage {
     const engine = this.engine
     const at = this.worldAt(event)
     const tools = this.tools
+    this.touchy = event.pointerType !== "mouse"
     const double = event.button === 0 && this.doubleOf(event)
     if (event.button === 1 || (event.button === 0 && (this.spaceHeld || tools.tool === "hand"))) {
       this.host.classList.add("panning")
@@ -535,9 +565,30 @@ export class Stage {
       }
       return
     }
-    if (this.vertexTarget !== null) {
-      if (this.startVertex(event, at)) return
-      this.vertexTarget = null
+    if (engine.session.points.active) {
+      engine.cancelFit()
+      const press = pressPoints(engine, { at, touch: this.touchy, shift: event.shiftKey, alt: event.altKey, double })
+      if (press.kind === "done") {
+        event.preventDefault()
+        return
+      }
+      if (press.kind === "click") {
+        press.before()
+        return
+      }
+      if (press.kind === "start") {
+        event.preventDefault()
+        if (this.touchy && press.candidate !== null) {
+          engine.hoverPart(press.intent.kind === "anchors" ? { kind: "anchor", node: press.intent.node } : null)
+          this.capture(event.pointerId)
+          const pointer = pointerOf(event, "pending", null)
+          pointer.pending = { press, x: event.clientX, y: event.clientY }
+          this.pointer = pointer
+          return
+        }
+        this.startPoints(event, press)
+        return
+      }
     }
     const pointer = pointerOf(event, "gesture", null)
     let started: ReturnType<EngineCore["startGesture"]> | null = null
@@ -602,40 +653,42 @@ export class Stage {
     if (moved && outcome.kind === "applied") {
       this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision }
     }
-    if (!dragged && pointer.toggle !== null) engine.select({ kind: "toggle", id: pointer.toggle })
+    if (!dragged && pointer.after !== null) pointer.after()
+    else if (!dragged && pointer.toggle !== null) engine.select({ kind: "toggle", id: pointer.toggle })
     else if (!dragged && pointer.narrow !== null) engine.select({ kind: "set", ids: [pointer.narrow] })
     else if (!dragged && pointer.clearOnClick) engine.select({ kind: "none" })
   }
 
-  private startVertex(event: PointerEvent, at: Point): boolean {
+  private startPoints(event: { readonly pointerId: number; readonly clientX: number; readonly clientY: number; readonly shiftKey: boolean; readonly altKey: boolean; readonly metaKey: boolean; readonly ctrlKey: boolean }, press: Extract<PointPress, { kind: "start" }>): void {
     const engine = this.engine
-    const id = this.vertexTarget
-    if (id === null) return false
-    const element = engine.document.byId.get(id)
-    if (element === undefined || element.type !== "path") {
-      this.vertexTarget = null
-      return false
+    press.before()
+    const started = engine.startGesture(press.intent)
+    if (started.kind !== "started") {
+      press.after?.()
+      return
     }
-    const reach = 7 / engine.camera.zoom
-    let best: { index: number; slot: number } | null = null
-    let gap = Infinity
-    for (const handle of vertexHandles(element)) {
-      const d = Math.hypot(handle.x - at.x, handle.y - at.y)
-      if (d <= reach && d < gap) {
-        gap = d
-        best = { index: handle.index, slot: handle.slot }
-      }
-    }
-    if (best === null) {
-      return engine.pickAt(at, 4 / engine.camera.zoom) === id
-    }
-    const started = engine.startGesture({ kind: "vertex", at, id, index: best.index, point: best.slot })
-    if (started.kind !== "started") return true
     this.capture(event.pointerId)
-    const pointer = pointerOf(event, "gesture", started.id)
+    const pointer = pointerOf(event as PointerEvent, "gesture", started.id)
+    pointer.after = press.after
     pointer.viewKey = viewKeyOf(engine.camera)
     this.pointer = pointer
-    return true
+  }
+
+  private movePending(pointer: Pointer, event: PointerEvent): void {
+    const pending = pointer.pending
+    if (pending === null) return
+    if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 3) return
+    const candidate = pending.press.candidate
+    const view = this.engine.camera
+    const at = this.worldAt(event)
+    this.pointer = null
+    if (candidate === null || Math.hypot(candidate.x - at.x, candidate.y - at.y) * view.zoom > touchRadius) {
+      this.engine.hoverPart(null)
+      return
+    }
+    this.startPoints(event, pending.press)
+    const next = this.pointer as Pointer | null
+    if (next !== null) next.sample = this.sampleOf(event)
   }
 
   settle(): void {
@@ -689,16 +742,16 @@ export class Stage {
       return true
     }
     if (element.type === "path") {
-      engine.select({ kind: "set", ids: [id] })
-      this.vertexTarget = id
+      if (!element.visible) return false
+      const entered = engine.enterPoints(id).kind === "entered"
       this.overlayKey = ""
-      return true
+      return entered
     }
     if (element.type === "image") {
       if (this.pointer !== null) return false
       engine.select({ kind: "set", ids: [id] })
       this.planLayers()
-      this.vertexTarget = null
+      engine.exitPoints()
       this.cropper.start(element)
       focusQuietly(this.host)
       this.host.style.cursor = ""
@@ -769,6 +822,30 @@ export class Stage {
     const engine = this.engine
     const at = this.worldAt(event)
     const hit = engine.pickAt(at, 4 / engine.camera.zoom)
+    const editor = engine.session.points
+    if (editor.active) {
+      engine.cancelFit()
+      const press = pressPoints(engine, { at, touch: event instanceof PointerEvent && event.pointerType !== "mouse", shift: false, alt: false, double: false })
+      if (editor.active) {
+        if (press.kind === "start" && press.intent.kind !== "point-marquee" && press.intent.kind !== "point-box") {
+          const marks = editor.marks
+          const keep = press.intent.kind === "anchors" ? marks.anchors.includes(press.intent.node)
+            : press.intent.kind === "bend" ? marks.segments.includes(press.intent.segment)
+            : false
+          if (!keep) press.before()
+        } else if (press.kind === "click") press.before()
+        const rect = this.host.getBoundingClientRect()
+        this.onEvent({
+          kind: "context-menu",
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+          width: rect.width,
+          height: rect.height,
+          target: editor.target
+        })
+        return
+      }
+    }
     if (hit !== null && !engine.session.selection.membership.has(hit)) engine.select({ kind: "set", ids: [hit] })
     if (hit === null) {
       const box = engine.view().selection.box
@@ -800,6 +877,10 @@ export class Stage {
       return
     }
     if (pointer.id !== event.pointerId) return
+    if (pointer.kind === "pending") {
+      this.movePending(pointer, event)
+      return
+    }
     if (pointer.kind === "gesture" && (pointer.released || (event.pointerType === "mouse" && event.buttons === 0))) {
       pointer.released = true
       this.hoverPoint = at
@@ -842,6 +923,12 @@ export class Stage {
     if (pointer.kind === "pan") {
       this.host.classList.remove("panning")
       this.pointer = null
+      return
+    }
+    if (pointer.kind === "pending") {
+      this.pointer = null
+      pointer.pending?.press.before()
+      pointer.pending?.press.after?.()
       return
     }
     if (pointer.kind === "crop") {
@@ -933,11 +1020,20 @@ export class Stage {
       event.preventDefault()
       return
     }
-    if (this.vertexTarget !== null && (event.key === "Escape" || event.key === "Enter")) {
-      this.vertexTarget = null
-      this.overlayKey = ""
-      event.preventDefault()
-      return
+    if (engine.session.points.active && this.pointer === null) {
+      const outcome = pointKey(engine, {
+        key: event.key,
+        shift: event.shiftKey,
+        mod: event.metaKey || event.ctrlKey,
+        alt: event.altKey
+      })
+      if (outcome.kind === "hint") this.chip.showHint(outcome.text, () => this.wake())
+      if (outcome.kind !== "ignored") {
+        event.preventDefault()
+        this.overlayKey = ""
+        return
+      }
+      if (event.key === "Tab") return
     }
     if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && this.pointer === null) {
       const selection = engine.session.selection
@@ -952,13 +1048,13 @@ export class Stage {
       this.finishCrop()
     }
     if (this.pointer?.kind === "tool") this.pointer = null
-    if (tool !== this.tools.tool) this.vertexTarget = null
+    if (tool !== this.tools.tool) this.engine.exitPoints()
     this.tools.set(tool)
     if (tool !== "select") this.engine.hover(null)
   }
 
   get editing(): boolean {
-    return this.textEditor.open || this.vertexTarget !== null || this.cropper.open
+    return this.textEditor.open || this.engine.session.points.active || this.cropper.open
   }
 
   get tool(): Tool {
@@ -992,13 +1088,185 @@ export class Stage {
     this.layerAskedFor = ""
   }
 
+  private splitChanged(change: Parameters<Parameters<EngineCore["onScene"]>[0]>[0]): void {
+    const split = this.split
+    if (split === null) return
+    if (change.kind === "load") {
+      this.dropSplit()
+      return
+    }
+    const changeSet = change.kind === "commit" ? change.commit.changeSet : change.changeSet
+    const revision = change.kind === "commit" ? change.commit.revision : change.revision
+    if (changeSet.canvas !== undefined || changeSet.elements.some((element) => changeId(element) !== split.target)) {
+      split.others = revision
+    }
+  }
+
+  private dropSplit(): void {
+    const split = this.split
+    if (split === null) return
+    this.split = null
+    this.tiles.dropVariant(split.variant)
+    this.above?.bitmap.close()
+    this.above = null
+    this.aboveAsked = ""
+  }
+
+  private splitTarget(): PathElement | null {
+    const engine = this.engine
+    const editor = engine.session.points
+    const id = editor.active ? editor.target : this.split?.target ?? null
+    if (id === null) return null
+    const element = engine.document.byId.get(id)
+    return element !== undefined && element.type === "path" && element.visible ? element : null
+  }
+
+  private syncSplit(): void {
+    const engine = this.engine
+    const editor = engine.session.points
+    const element = this.splitTarget()
+    const split = this.split
+    if (element === null || (!editor.active && split === null)) {
+      this.dropSplit()
+      return
+    }
+    if (!editor.active) {
+      const range = visibleRange(engine.camera, this.width, this.height, this.dpr)
+      if (!this.splitReady(range) || (this.tiles.settled && this.tilesExact(range, 0))) this.dropSplit()
+      else if (split !== null) split.leaving = true
+      return
+    }
+    const key = `${engine.document.generation}|${element.id}|${element.orderKey}`
+    if (split !== null && split.key === key) {
+      split.leaving = false
+      return
+    }
+    this.dropSplit()
+    const variant = splitBase + ++this.splits
+    this.split = { variant, key, target: element.id, ids: new Set([element.id]), others: engine.document.revision, leaving: false }
+    this.port.send({ kind: "split", variant, key: element.orderKey, id: element.id })
+  }
+
+  private aboveRect(): { x0: number; y0: number; x1: number; y1: number; scale: number } {
+    const view = this.engine.camera
+    const w = this.width / view.zoom
+    const h = this.height / view.zoom
+    let scale = bucketFor(view.zoom, this.dpr)
+    const x0 = view.x - w * aboveReach
+    const y0 = view.y - h * aboveReach
+    const x1 = view.x + w * (1 + aboveReach)
+    const y1 = view.y + h * (1 + aboveReach)
+    while ((x1 - x0) * scale > 4096 || (y1 - y0) * scale > 4096) scale /= 2
+    return { x0, y0, x1, y1, scale }
+  }
+
+  private requestAbove(): void {
+    const split = this.split
+    if (split === null || split.leaving) return
+    const r = this.aboveRect()
+    const above = this.above
+    const view = this.engine.camera
+    const covered = above !== null && above.variant === split.variant && above.revision >= split.others &&
+      above.scale === r.scale && above.x <= view.x && above.y <= view.y &&
+      above.x + above.bitmap.width / above.scale >= view.x + this.width / view.zoom &&
+      above.y + above.bitmap.height / above.scale >= view.y + this.height / view.zoom
+    if (covered) return
+    const key = `${split.variant}|${split.others}|${r.scale}|${Math.round(r.x0 * r.scale)}|${Math.round(r.y0 * r.scale)}`
+    if (key === this.aboveAsked) return
+    this.aboveAsked = key
+    this.port.send({
+      kind: "layer",
+      job: this.job++,
+      variant: split.variant,
+      x: r.x0,
+      y: r.y0,
+      scale: r.scale,
+      width: (r.x1 - r.x0) * r.scale,
+      height: (r.y1 - r.y0) * r.scale
+    })
+  }
+
+  private splitReady(range: VisibleRange): boolean {
+    const split = this.split
+    const above = this.above
+    if (split === null || above === null || above.variant !== split.variant || above.revision < split.others) return false
+    const view = this.engine.camera
+    if (
+      above.x > view.x || above.y > view.y ||
+      above.x + above.bitmap.width / above.scale < view.x + this.width / view.zoom ||
+      above.y + above.bitmap.height / above.scale < view.y + this.height / view.zoom
+    ) return false
+    return this.tilesExact(range, split.variant)
+  }
+
+  private candidate(): PathElement | null {
+    const engine = this.engine
+    const element = this.splitTarget()
+    if (element === null) return null
+    const editor = engine.session.points
+    const gesture = engine.session.gesture
+    if (editor.active && gesture !== null && gesture.preview.kind === "points" && gesture.preview.result.kind === "changed") {
+      return { ...element, path: gesture.preview.result.path }
+    }
+    if (editor.active && editor.fit !== null && editor.fit.element === element) return { ...element, path: editor.fit.result.path }
+    return element
+  }
+
+  private drawCandidate(element: PathElement, outline: boolean): void {
+    const ctx = this.ctx
+    const view = this.engine.camera
+    const k = view.zoom * this.dpr
+    ctx.save()
+    ctx.setTransform(k, 0, 0, k, -view.x * k, -view.y * k)
+    beginDraw(ctx)
+    if (outline) {
+      const painted = element.stroke !== "none" && element.strokeWidth > 0
+      drawElement(ctx, {
+        ...element,
+        fill: "none",
+        stroke: painted ? element.stroke : element.fill !== "none" ? element.fill : this.theme.marks,
+        strokeWidth: painted ? Math.max(element.strokeWidth, 1 / view.zoom) : 1 / view.zoom
+      }, noAssets, k)
+    } else drawElement(ctx, element, noAssets, k)
+    ctx.restore()
+    beginDraw(ctx)
+  }
+
+  private composeSplit(range: VisibleRange): boolean {
+    const split = this.split
+    const element = this.candidate()
+    if (split === null || element === null) return false
+    const huge = element.path.count > candidateCap
+    if (!huge && this.splitReady(range)) {
+      this.drawTiles(range, split.variant, 0, 0)
+      this.drawCandidate(element, false)
+      const above = this.above!
+      const view = this.engine.camera
+      const k = view.zoom * this.dpr
+      const s = k / above.scale
+      this.ctx.drawImage(
+        above.bitmap,
+        Math.round((above.x - view.x) * k),
+        Math.round((above.y - view.y) * k),
+        above.bitmap.width * s,
+        above.bitmap.height * s
+      )
+      return true
+    }
+    this.drawOverview(0, 0)
+    const exact = this.drawTiles(range, 0, 0, 0)
+    const committed = this.engine.document.byId.get(split.target)
+    if (!exact || element !== committed) this.drawCandidate(element, true)
+    return true
+  }
+
   private planLayers(): void {
     const engine = this.engine
     const selection = engine.session.selection
     if (selection.revision === this.liftVariant && this.plan !== "none") return
     if (this.hold !== null) return
     const previous = this.liftVariant
-    if (selection.size === 0) {
+    if (selection.size === 0 || engine.session.points.active) {
       this.plan = "none"
       this.liftVariant = 0
       this.liftIds = null
@@ -1090,16 +1358,25 @@ export class Stage {
           : this.cropper.cursorAt(view, (point.x - view.x) * view.zoom, (point.y - view.y) * view.zoom)
         engine.hover(null)
       } else {
-        const handle = this.tools.tool === "select" && this.vertexTarget === null && !this.spaceHeld ? engine.pickHandle(point) : null
-        this.host.style.cursor = handle === null ? "" : handleCursors[handle]
-        engine.hover(handle === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+        if (engine.session.points.active && this.tools.tool === "select") {
+          this.host.style.cursor = this.spaceHeld ? "" : hoverPoints(engine, point, this.touchy)
+          const hit = this.spaceHeld ? null : engine.pickAt(point, 3 / engine.camera.zoom)
+          engine.hover(hit === engine.session.points.target ? null : hit)
+        } else {
+          const handle = this.tools.tool === "select" && !this.spaceHeld ? engine.pickHandle(point) : null
+          this.host.style.cursor = handle === null ? "" : handleCursors[handle]
+          engine.hover(handle === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+        }
       }
       this.stats.lastInputFrameAt = now()
     }
     engine.flush()
     if (engine.session.gesture === null && this.hold === null) this.planLayers()
     this.tiles.frame++
-    this.tiles.process(this.liftIds, this.liftVariant)
+    this.syncSplit()
+    const split = this.split
+    if (split !== null) this.tiles.process(split.ids, split.variant)
+    else this.tiles.process(this.liftIds, this.liftVariant)
     this.compose()
     this.updateOverlay()
     const view = engine.camera
@@ -1122,6 +1399,7 @@ export class Stage {
       this.overlayKey = ""
     }
     this.cropper.render(view)
+    this.chip.render(engine, this.pointHint())
     this.frameLabel.render(engine.document.canvas, view)
     const elapsed = now() - start
     this.stats.frames++
@@ -1142,18 +1420,30 @@ export class Stage {
     const cropping = this.cropper.target?.id ?? null
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${engine.session.hovered}|${
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
-    }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${this.vertexTarget}|${
+    }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
     }|${engine.access.mode}|${this.tools.revision}|${cropping}`
     if (key === this.overlayKey) return
     this.overlayKey = key
     this.overlay.update(engine, {
       editing: this.textEditor.open ? editing ?? "new" : cropping,
-      vertex: this.vertexTarget,
+      points: engine.session.points.active,
       draft: this.tools.draft(),
       width: this.width,
       height: this.height
     })
+  }
+
+  private pointHint(): string {
+    const gesture = this.engine.session.gesture
+    if (gesture === null) return ""
+    if (gesture.intent.kind === "handle") return hintText(pointHints.independent, pointHints.angle)
+    if (gesture.intent.kind === "bend") return hintText(pointHints.segment)
+    if (gesture.intent.kind === "anchors") {
+      return gesture.intent.pull ? hintText(pointHints.angle) : hintText(pointHints.axis, pointHints.noSnap)
+    }
+    if (gesture.intent.kind === "point-box") return hintText(pointHints.ratio, pointHints.centre)
+    return ""
   }
 
   private sampleAt(pointer: Pointer): GestureSample {
@@ -1210,7 +1500,9 @@ export class Stage {
     const ox = drag === null ? 0 : Math.round(drag.dx * k)
     const oy = drag === null ? 0 : Math.round(drag.dy * k)
     let exact: boolean
-    if (drag !== null && drag.plan === "all" && !drag.copy) {
+    if (drag === null && this.split !== null && this.composeSplit(range)) {
+      exact = false
+    } else if (drag !== null && drag.plan === "all" && !drag.copy) {
       this.drawOverview(ox, oy)
       this.drawTiles(range, 0, ox, oy)
       exact = false
@@ -1418,6 +1710,7 @@ export class Stage {
     }
     const selection = engine.session.selection
     if (this.plan === "lift" && this.hold === null) this.requestLayer()
+    this.requestAbove()
     const drawing = this.tools.creating
     const snapRevision = drawing ? emptySelection.revision : selection.revision
     const snapKey = `${snapRevision}|${engine.document.revision}`
@@ -1452,7 +1745,10 @@ export class Stage {
     const view = engine.camera
     const range = visibleRange(view, this.width, this.height, this.dpr)
     const lift = this.plan === "lift" && this.liftVariant !== 0 ? [this.liftVariant] : []
-    const variants: Array<number> = this.hold !== null
+    const split = this.split
+    const variants: Array<number> = split !== null
+      ? split.leaving ? [0] : [split.variant, 0]
+      : this.hold !== null
       ? this.hold.plan === "all" ? [-1] : [0, ...lift]
       : engine.session.gesture !== null
       ? [...lift, 0]
@@ -1504,7 +1800,7 @@ export class Stage {
         for (const tile of message.tiles) {
           const key = tileKey(message.variant, tile.spec.scale, tile.spec.col, tile.spec.row)
           if (this.requested.get(key) !== undefined && this.requested.get(key)! <= message.revision) this.requested.delete(key)
-          const fresh = message.variant <= 0 || message.variant === this.liftVariant
+          const fresh = message.variant <= 0 || message.variant === this.liftVariant || message.variant === this.split?.variant
           if (!fresh || !this.tiles.put(message.variant, message.generation, message.revision, tile.spec, tile.bitmap)) {
             tile.bitmap.close()
           }
@@ -1512,6 +1808,22 @@ export class Stage {
         return
       }
       case "layer": {
+        if (this.split !== null && message.variant === this.split.variant && message.generation === engine.document.generation) {
+          if (this.above !== null && this.above.variant === message.variant && this.above.revision > message.revision) {
+            message.bitmap.close()
+            return
+          }
+          this.above?.bitmap.close()
+          this.above = {
+            variant: message.variant,
+            revision: message.revision,
+            x: message.x,
+            y: message.y,
+            scale: message.scale,
+            bitmap: message.bitmap
+          }
+          return
+        }
         if (message.variant !== this.liftVariant || message.generation !== engine.document.generation) {
           message.bitmap.close()
           return
@@ -1564,6 +1876,11 @@ export class Stage {
         this.snapJob = 0
         this.overviewJob = 0
         this.layerAskedFor = ""
+        this.aboveAsked = ""
+        if (this.split !== null) {
+          const target = engine.document.byId.get(this.split.target)
+          if (target !== undefined) this.port.send({ kind: "split", variant: this.split.variant, key: target.orderKey, id: target.id })
+        }
         this.stats.mode = this.port.mode
         if (this.plan === "lift") {
           const selection = engine.session.selection
@@ -1606,10 +1923,12 @@ export class Stage {
     this.port.close()
     this.tiles.free()
     this.layer?.bitmap.close()
+    this.above?.bitmap.close()
     this.overview?.bitmap.close()
     this.textEditor.remove()
     this.cropper.remove()
     this.frameLabel.remove()
+    this.chip.remove()
     this.overlay.remove()
     this.canvas.remove()
   }
