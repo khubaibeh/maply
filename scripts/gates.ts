@@ -779,6 +779,29 @@ const projectGates = async (page: Page) => {
       tally === `1 of ${listed.length} projects` && pencil
   )
 
+  const dialogOpen = "document.querySelector('.projects-dialog')?.open === true"
+  const openFromList = async (name: string) => {
+    if (!(await page.evaluate(dialogOpen))) {
+      await page.click("[aria-label='Project menu']")
+      await page.getByRole("menuitem", { name: /All projects/ }).click()
+    }
+    await page.click(`[aria-label='Open ${name}']`)
+    await waitFor(page, `${ready} && (document.querySelector('.top .project-name')?.textContent ?? '') === ${JSON.stringify(name)}`, 10_000).catch(() => -1)
+    await settle()
+    return { name: await title(), shut: !(await page.evaluate(dialogOpen)) }
+  }
+  const away = await openFromList(other)
+  const back = await openFromList(ownName)
+  gate(
+    "open from all projects closes the dialog",
+    `${away.name} closed ${away.shut}, ${back.name} closed ${back.shut}`,
+    away.name === other && away.shut && back.name === ownName && back.shut
+  )
+  await page.click("[aria-label='Project menu']")
+  await page.getByRole("menuitem", { name: /All projects/ }).click()
+  await page.fill("[aria-label='Search projects']", other)
+  await settle()
+
   await page.click(`[aria-label='Rename ${other}']`)
   await page.fill(`[aria-label='New name for ${other}']`, "renamed_project")
   await page.keyboard.press("Enter")

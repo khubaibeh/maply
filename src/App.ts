@@ -444,7 +444,7 @@ const reopenAfterDelete = (name: string) =>
 
 const open = (fresh: Fresh, project: string | null) =>
   AppDef.update(($) =>
-    $.evolve({ phase: "opening", tool: "select", toolLock: false, error: null }).run(OpenWorkspace.make({ fresh, project }))
+    $.evolve({ phase: "opening", tool: "select", toolLock: false, error: null, projects: null }).run(OpenWorkspace.make({ fresh, project }))
   )
 
 export const AppNoDeps = AppDef.make({
