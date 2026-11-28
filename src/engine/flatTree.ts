@@ -114,6 +114,7 @@ export const entryPositions = (tree: FlatTree, capacity: number): Int32Array => 
 export class TreeWalker {
   private stack = new Int32Array(256)
   visits = 0
+  stop = false
 
   each(
     tree: FlatTree,
@@ -123,6 +124,7 @@ export class TreeWalker {
     maxY: number,
     visit: (position: number, slot: number) => void
   ): void {
+    this.stop = false
     if (tree.count === 0) return
     const boxes = tree.boxes
     const entries = tree.entries
@@ -138,8 +140,10 @@ export class TreeWalker {
         this.visits++
         const b = pos * 4
         if (maxX < boxes[b]! || maxY < boxes[b + 1]! || minX > boxes[b + 2]! || minY > boxes[b + 3]!) continue
-        if (node < count) visit(pos, entries[pos]!)
-        else {
+        if (node < count) {
+          visit(pos, entries[pos]!)
+          if (this.stop) return
+        } else {
           if (top + 2 > stack.length) {
             const grown = new Int32Array(stack.length * 2)
             grown.set(stack)

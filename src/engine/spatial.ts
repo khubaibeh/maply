@@ -50,6 +50,7 @@ export class Spatial {
   private nextTree = 1
   private records = new WeakMap<ChangeSet, GroupRecord>()
   private walker = new TreeWalker()
+  private halted = false
   private counts = new Int32Array(groupLimit + 1)
   private targets = new Int32Array(groupLimit + 1)
   private box = new Float64Array(4)
@@ -148,6 +149,7 @@ export class Spatial {
       }
     }
     for (const tree of this.forest) {
+      if (this.halted) return
       if (tree.live === 0) continue
       if (tree.live <= n) absorb(tree)
       else keep.push(tree)
@@ -295,8 +297,14 @@ export class Spatial {
     return true
   }
 
+  halt(): void {
+    this.halted = true
+    this.walker.stop = true
+  }
+
   each(minX: number, minY: number, maxX: number, maxY: number, visit: (slot: number) => void): void {
     const groupOf = this.groupOf
+    this.halted = false
     if (this.base.count > 0) {
       this.walker.each(this.base, minX, minY, maxX, maxY, (pos, slot) => {
         if (groupOf[pos] === 0) visit(slot)
@@ -310,6 +318,7 @@ export class Spatial {
           box[1] = minY - group.margin
           box[2] = maxX + group.margin
           box[3] = maxY + group.margin
+          if (this.halted) return
           const m = mapBox(group.inverse, box, this.mapped)
           this.walker.each(this.base, m[0]!, m[1]!, m[2]!, m[3]!, (pos, slot) => {
             if (groupOf[pos] === g) visit(slot)

@@ -2,7 +2,7 @@ import { shapeRect } from "../domain/geometry.ts"
 import type { Id, Point, Rect, Tool } from "../domain/model.ts"
 import { addElements, removeElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import type { GestureId, GestureSample, View } from "../engine/session.ts"
+import type { GestureId, GestureSample, Preview, View } from "../engine/session.ts"
 import {
   clampView,
   doubleClickMs,
@@ -16,6 +16,7 @@ import {
   zoomAt
 } from "./camera.ts"
 import { setViewport } from "./clipboard.ts"
+import { focusQuietly } from "./focus.ts"
 import { Overlay, vertexHandles } from "./overlay.ts"
 import { newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
@@ -46,6 +47,21 @@ export interface StageOptions {
   readonly theme?: StageTheme
   readonly onEvent?: (event: StageEvent) => void
   readonly onPointer?: (at: Point | null) => void
+}
+
+const previewKey = (preview: Preview): string => {
+  switch (preview.kind) {
+    case "marquee":
+      return `m${preview.rect.x},${preview.rect.y},${preview.rect.width},${preview.rect.height},${preview.inside},${preview.add}`
+    case "vertex":
+      return `v${preview.index},${preview.point},${preview.to.x},${preview.to.y}`
+    case "transform": {
+      const m = preview.matrix
+      return `t${m.a},${m.d},${m.e},${m.f},${preview.copy}`
+    }
+    default:
+      return preview.kind
+  }
 }
 
 const outsideDim = 0.55
@@ -404,17 +420,18 @@ export class Stage {
   }
 
   private pointerDown(event: PointerEvent): void {
+    if (this.pointer !== null && this.pointer.kind === "gesture" && this.pointer.released) this.finishRelease(this.pointer)
     if (this.pointer !== null || this.deferred !== null) return
     if (event.target === this.textEditor.node) return
     const active = document.activeElement
     if (active !== null && active !== this.host && !this.host.contains(active) && editable(active)) {
       ;(active as HTMLElement).blur()
-      this.host.focus({ preventScroll: true })
+      focusQuietly(this.host)
       this.deferred = { down: event, up: null }
       setTimeout(() => this.flushDeferred(), 16)
       return
     }
-    this.host.focus({ preventScroll: true })
+    focusQuietly(this.host)
     const engine = this.engine
     const at = this.worldAt(event)
     const tools = this.tools
@@ -474,6 +491,30 @@ export class Stage {
     pointer.gesture = started.id
     pointer.viewKey = viewKeyOf(engine.camera)
     this.pointer = pointer
+  }
+
+  private finishRelease(pointer: Pointer): void {
+    const engine = this.engine
+    if (pointer.gesture === null) {
+      this.pointer = null
+      return
+    }
+    if (pointer.sample !== null) engine.moveGesture(pointer.gesture, pointer.sample)
+    pointer.sample = null
+    const gesture = engine.session.gesture
+    const preview = gesture?.preview
+    const dragged = gesture?.moved === true
+    const moved = preview?.kind === "transform" && !preview.copy && this.plan !== "none" &&
+      preview.matrix.a === 1 && preview.matrix.d === 1
+    const dx = moved ? preview.matrix.e : 0
+    const dy = moved ? preview.matrix.f : 0
+    const outcome = engine.commitGesture(pointer.gesture)
+    this.pointer = null
+    if (moved && outcome.kind === "applied") {
+      this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision }
+    }
+    if (!dragged && pointer.narrow !== null) engine.select({ kind: "set", ids: [pointer.narrow] })
+    else if (!dragged && pointer.clearOnClick) engine.select({ kind: "none" })
   }
 
   private startVertex(event: PointerEvent, at: Point): boolean {
@@ -847,20 +888,7 @@ export class Stage {
         pointer.shown = true
         released = true
       } else if (pointer.released) {
-        const gesture = engine.session.gesture
-        const preview = gesture?.preview
-        const dragged = gesture?.moved === true
-        const moved = preview?.kind === "transform" && !preview.copy && this.plan !== "none" &&
-          preview.matrix.a === 1 && preview.matrix.d === 1
-        const dx = moved ? preview.matrix.e : 0
-        const dy = moved ? preview.matrix.f : 0
-        const outcome = engine.commitGesture(pointer.gesture)
-        this.pointer = null
-        if (moved && outcome.kind === "applied") {
-          this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision }
-        }
-        if (!dragged && pointer.narrow !== null) engine.select({ kind: "set", ids: [pointer.narrow] })
-        else if (!dragged && pointer.clearOnClick) engine.select({ kind: "none" })
+        this.finishRelease(pointer)
       } else if (sample !== null) {
         engine.moveGesture(pointer.gesture, sample)
         pointer.sample = null
@@ -904,7 +932,7 @@ export class Stage {
     const view = engine.camera
     const editing = this.textEditor.target?.id ?? null
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${engine.session.hovered}|${
-      engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}`
+      engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${this.vertexTarget}|${
       this.textEditor.open
     }|${engine.access.mode}`
@@ -985,6 +1013,8 @@ export class Stage {
         layer.bitmap.height * s
       )
       exact = false
+    } else if (this.editsAlone()) {
+      exact = false
     } else if (this.hidesEdited(range)) {
       this.drawOverview(0, 0)
       this.drawTiles(range, this.liftVariant, 0, 0)
@@ -1016,6 +1046,13 @@ export class Stage {
     this.stats.holding = this.hold !== null
     this.stats.plan = this.plan
     this.stats.tiles = this.tiles.entries.size
+  }
+
+  private editsAlone(): boolean {
+    const id = this.textEditor.target?.id ?? null
+    if (id === null || this.plan !== "all") return false
+    const selection = this.engine.session.selection
+    return selection.size === 1 && selection.primary === id
   }
 
   private hidesEdited(range: VisibleRange): boolean {

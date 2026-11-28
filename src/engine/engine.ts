@@ -357,8 +357,8 @@ export class EngineCore {
     return handleAt(this.projections.get("selection"), this.camera.zoom, point)
   }
 
-  queryRect(rect: Rect, into: Array<Id>): number {
-    return this.indexes.search(rect, into)
+  queryRect(rect: Rect, into: Array<Id>, limit?: number): number {
+    return this.indexes.search(rect, into, limit)
   }
 
   slice<T extends SliceTopic>(request: SliceRequest<T>): Slices[T] | null {

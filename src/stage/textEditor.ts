@@ -1,6 +1,7 @@
 import type { Id } from "../domain/model.ts"
 import type { View } from "../engine/session.ts"
 import { fontFor, textLines } from "./draw.ts"
+import { focusQuietly } from "./focus.ts"
 
 export interface TextTarget {
   readonly id: Id | null
@@ -67,7 +68,7 @@ export class TextEditor {
       if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
         event.preventDefault()
         this.commit()
-        host.focus({ preventScroll: true })
+        focusQuietly(host)
       }
     })
     node.addEventListener("keyup", (event) => event.stopPropagation())

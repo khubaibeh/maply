@@ -8,6 +8,7 @@ import { innerCornerMin, sideHandleMin } from "../engine/steps.ts"
 const ns = "http://www.w3.org/2000/svg"
 const handles: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
 const outlineLimit = 200
+const hitSearchLimit = outlineLimit * 4
 const vertexLimit = 600
 const handleSize = 8
 
@@ -246,8 +247,8 @@ export class Overlay {
     this.hits.replaceChildren()
     if (marquee === null || marquee.rect.width === 0 || marquee.rect.height === 0) return
     marqueeScratch.length = 0
-    const count = engine.queryRect(marquee.rect, marqueeScratch)
-    if (count > outlineLimit * 4) {
+    const count = engine.queryRect(marquee.rect, marqueeScratch, hitSearchLimit + 1)
+    if (count > hitSearchLimit) {
       marqueeScratch.length = 0
       return
     }

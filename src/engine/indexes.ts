@@ -56,7 +56,7 @@ export interface IndexRead {
   minWidth(): number
   minHeight(): number
   issuesOf(id: Id): ReadonlyArray<NameIssue>
-  search(rect: Rect, into: Array<Id>): number
+  search(rect: Rect, into: Array<Id>, limit?: number): number
   pick(point: Point, tolerance: number): Id | null
 }
 
@@ -104,6 +104,7 @@ export class Indexes implements IndexRead {
   private box = new Float64Array(4)
   private hits: Array<Id> = []
   private searchInto: Array<Id> = this.hits
+  private searchLimit = Infinity
   private searchMinX = 0
   private searchMinY = 0
   private searchMaxX = 0
@@ -196,10 +197,12 @@ export class Indexes implements IndexRead {
       box[3]! < this.searchMinY
     ) return
     this.searchInto.push(element.id)
+    if (this.searchInto.length >= this.searchLimit) this.spatial.halt()
   }
 
-  search(rect: Rect, into: Array<Id>): number {
+  search(rect: Rect, into: Array<Id>, limit = Infinity): number {
     into.length = 0
+    this.searchLimit = limit
     this.searchInto = into
     this.searchMinX = rect.x
     this.searchMinY = rect.y

@@ -170,3 +170,15 @@ describe("indexes", () => {
     console.log(`50k STR build: ${(performance.now() - start).toFixed(1)} ms`)
   })
 })
+
+describe("search limit", () => {
+  it("stops once the limit is reached and resets for the next search", () => {
+    const engine = loadedEngine(makeElements(3000, 5))
+    const all = { x: -1000, y: -1000, width: 20_000, height: 20_000 }
+    const into: Array<Id> = []
+    engine.queryRect(all, into, 50)
+    expect(into.length).toBe(50)
+    engine.queryRect(all, into)
+    expect(into.length).toBe(3000)
+  })
+})
