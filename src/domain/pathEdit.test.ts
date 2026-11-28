@@ -16,6 +16,7 @@ import {
   editablePath,
   insertPoint,
   joinEnds,
+  modesNeedRepair,
   moveNodes,
   openAt,
   pullHandle,
@@ -575,5 +576,63 @@ describe("random invariants", () => {
       }
     }
     expect(path.records().meta.every((value) => (value & ~(aliasBit | 3)) === 0)).toBe(true)
+  })
+})
+
+describe("mode repair check", () => {
+  const modes = ["unspecified", "corner", "smooth", "symmetric"] as const
+
+  const randomPath = (rand: () => number): PathData => {
+    const builder = new PathBuilder()
+    const contours = 1 + Math.floor(rand() * 3)
+    const at = () => Math.round(rand() * 40) - 20
+    for (let c = 0; c < contours; c++) {
+      const mode = () => modes[Math.floor(rand() * 4)]!
+      let x = at()
+      let y = at()
+      const sx = x
+      const sy = y
+      builder.moveTo(x, y, mode())
+      const spans = Math.floor(rand() * 5)
+      let lastOut = { x: x + at(), y: y + at() }
+      for (let k = 0; k < spans; k++) {
+        const nx = at()
+        const ny = at()
+        const kind = rand()
+        const mirror = rand() < 0.5
+        const c1 = mirror ? lastOut : { x: x + at(), y: y + at() }
+        const c2 = { x: nx + at(), y: ny + at() }
+        if (kind < 0.3) builder.lineTo(nx, ny, mode())
+        else if (kind < 0.55) builder.quadTo(c1.x, c1.y, nx, ny, mode())
+        else builder.cubicTo(c1.x, c1.y, c2.x, c2.y, nx, ny, mode())
+        lastOut = { x: 2 * nx - c2.x, y: 2 * ny - c2.y }
+        x = nx
+        y = ny
+      }
+      const end = rand()
+      if (spans > 0 && end < 0.3) builder.close()
+      else if (spans > 0 && end < 0.6) builder.cubicHome(lastOut.x, lastOut.y, sx + at(), sy + at(), sx, sy).close()
+    }
+    return builder.build()
+  }
+
+  const slow = (path: PathData): boolean => {
+    const topo = new Topology(path)
+    return topo.allNodes().some((node) => topo.fittedMode(node) !== topo.mode(node))
+  }
+
+  it("agrees with the topology on random mixed paths", () => {
+    const rand = random(23)
+    let needed = 0
+    for (let i = 0; i < 4000; i++) {
+      const path = randomPath(rand)
+      expect(pathFault(path)).toBeNull()
+      const fast = modesNeedRepair(path)
+      expect(fast).toBe(slow(path))
+      expect(repairModes(path).repaired > 0).toBe(fast)
+      if (fast) needed++
+    }
+    expect(needed).toBeGreaterThan(400)
+    expect(needed).toBeLessThan(3600)
   })
 })
