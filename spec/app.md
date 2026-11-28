@@ -55,6 +55,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - Path takes one point per click. Enter or a double click ends it. A click near the first point closes it. A tool switch keeps a draft with 2 or more points.
 - Image opens a file picker. A drop or a paste of an image file also adds one.
 - Escape cancels a draft. After a draft, the tool goes back to Select.
+- Shift-click or double-click on a rail draw tool locks it. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
 
 ## Canvas interaction
 
@@ -142,6 +143,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Double click finishes a path | One more element, Select tool | Pass |
 | Text tool types in place | Tool keys stay quiet | Pass |
 | Double click opens a selected text | Editor has focus, at the centre and at the edge | Pass |
+| Tool lock keeps the tool | Two drafts, dot shown, Escape frees it | Pass |
 | Space pans without stage focus, then lets go | Pan matches the drag | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

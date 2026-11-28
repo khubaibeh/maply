@@ -48,7 +48,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Circle", keys: ["O"] },
       { label: "Path", keys: ["P"] },
       { label: "Text", keys: ["T"] },
-      { label: "Image", keys: ["I"] }
+      { label: "Image", keys: ["I"] },
+      { label: "Keep the tool after a draw", keys: [shiftKey, "Click"] }
     ]
   },
   {

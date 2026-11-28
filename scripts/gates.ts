@@ -280,6 +280,24 @@ const interactionGates = async (page: Page) => {
   gate("double-click opens a selected text", `centre ${opens[0]}, edge ${opens[1]}`, opens.every((open) => open === "true"))
   await page.keyboard.press("Escape")
 
+  const lockStart = await counts(page)
+  await page.click("[aria-label='Rectangle (R)']", { modifiers: ["Shift"] })
+  await dragTo(at(60, 500), at(110, 540))
+  await dragTo(at(130, 500), at(180, 540))
+  await settle()
+  const lockKept = await pressedTool(page, "Rectangle (R)")
+  const lockDot = await page.evaluate("document.querySelector(\"[aria-label='Rectangle (R)']\")?.classList.contains('locked') === true")
+  await page.keyboard.press("Escape")
+  await settle()
+  const lockFreed = await pressedTool(page, "Select (V)")
+  const lockEnd = await counts(page)
+  gate(
+    "tool lock keeps the tool",
+    `${lockEnd.total - lockStart.total} drawn, kept ${lockKept}, dot ${lockDot}, select after Escape ${lockFreed}`,
+    lockEnd.total === lockStart.total + 2 && lockKept && lockDot === true && lockFreed
+  )
+  await page.keyboard.press("Escape")
+
   await page.mouse.move(at(540, 680).x, at(540, 680).y)
   await settle()
   const left = await cursorAt(page)

@@ -32,6 +32,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   FinishedTool: {},
   FailedImage: { reason: Schema.String },
   PickedTool: { tool: StageTool },
+  LockedTool: { tool: StageTool },
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
   RequestedOpenProject: { project: Schema.String },
   RequestedTheme: { theme: Theme },
@@ -300,6 +301,8 @@ export const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean
   return undefined
 }
 
+const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && tool !== "hand"
+
 const menuActions: Record<string, EngineAction> = {
   cut: EngineAction.Cut(),
   copy: EngineAction.Copy(),
@@ -386,6 +389,7 @@ const AppDef = Html.component({
     phase: Schema.Literals(["opening", "ready", "failed"]),
     project: Schema.NullOr(Schema.String),
     tool: StageTool,
+    toolLock: Schema.Boolean,
     theme: Theme,
     help: Schema.Boolean,
     view: Schema.NullOr(ViewRequest),
@@ -416,7 +420,7 @@ const showToast = (text: string) =>
 
 const open = (fresh: Fresh, project: string | null) =>
   AppDef.update(($) =>
-    $.evolve({ phase: "opening", tool: "select", error: null }).run(OpenWorkspace.make({ fresh, project }))
+    $.evolve({ phase: "opening", tool: "select", toolLock: false, error: null }).run(OpenWorkspace.make({ fresh, project }))
   )
 
 export const AppNoDeps = AppDef.make({
@@ -425,6 +429,7 @@ export const AppNoDeps = AppDef.make({
       phase: "opening",
       project: null,
       tool: "select",
+      toolLock: false,
       theme: $.props.initialTheme,
       help: false,
       view: null,
@@ -440,9 +445,10 @@ export const AppNoDeps = AppDef.make({
       $.evolve({ phase: "ready", error: null, view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
     StartedStage: ($, { mode }) => $.evolve({ mode }),
-    FinishedTool: ($) => $.evolve({ tool: "select" }),
+    FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     FailedImage: ($, { reason }) => $.combine(showToast(reason)),
-    PickedTool: ($, { tool }) => $.evolve({ tool }),
+    PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }),
+    LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
@@ -468,7 +474,7 @@ export const AppNoDeps = AppDef.make({
     ClickedDismissToast: ($) => $.evolve({ toast: null }),
     CompletedWaitBeforeDismissal: ($, { id }) => $.model.toast?.id === id ? $.evolve({ toast: null }) : $.model,
     PressedShortcut: ($, { action }) => $.evolve({}).run(run(action)),
-    RequestedTakeOver: ($) => $.evolve({ tool: "select" }).run(TakeOver.make()),
+    RequestedTakeOver: ($) => $.evolve({ tool: "select", toolLock: false }).run(TakeOver.make()),
     RequestedCancelTakeover: ($) => $.evolve({}).run(CancelTakeover.make()),
     RequestedSaveCopy: ($) => $.combine(open("copy", null)),
     RequestedReload: ($) => $.evolve({}).run(ReloadPage.make()),
@@ -506,7 +512,7 @@ export const AppNoDeps = AppDef.make({
         : $.model.help
         ? $.evolve({ help: false })
         : $.model.tool !== "select"
-        ? $.evolve({ tool: "select" })
+        ? $.evolve({ tool: "select", toolLock: false })
         : $.evolve({}).run(run(EngineAction.SelectNone()))
   },
   subscriptions: ($) => [
@@ -643,16 +649,18 @@ export const AppNoDeps = AppDef.make({
             ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
             h.button
               .key(entry.tool)
-              .class("btn")
+              .class("btn", model.toolLock && tool === entry.tool && "locked")
               .attrs({
                 type: "button",
                 "aria-pressed": tool === entry.tool ? "true" : "false",
+                "aria-description": model.toolLock && tool === entry.tool ? "Tool lock on" : "",
                 "aria-label": `${entry.label} (${entry.key})`,
                 "data-tip": `${entry.label}  ${entry.key}`,
                 "data-tip-side": "left"
               })
               .disabled(entry.tool !== "select" && entry.tool !== "hand" && readOnly)
-              .on("click", AppMessage.PickedTool({ tool: entry.tool }))
+              .on("click", ({ shift }) => shift ? AppMessage.LockedTool({ tool: entry.tool }) : AppMessage.PickedTool({ tool: entry.tool }))
+              .on("dblclick", AppMessage.LockedTool({ tool: entry.tool }))
               .children(Icon(h, entry.icon))
           ])
         ),

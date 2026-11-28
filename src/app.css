@@ -1293,6 +1293,21 @@ button {
   padding: 0;
 }
 
+.rail .btn.locked {
+  position: relative;
+}
+
+.rail .btn.locked::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sel);
+}
+
 .rail .rail-sep {
   width: 18px;
   height: 1px;
