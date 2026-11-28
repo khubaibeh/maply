@@ -539,6 +539,67 @@ const raceGates = async (page: Page) => {
   await settle()
 }
 
+const projectGates = async (page: Page) => {
+  const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
+  const rows = () =>
+    page.evaluate("Array.from(document.querySelectorAll('.projects-dialog .project-title')).map((node) => node.textContent ?? '')") as Promise<Array<string>>
+  const title = () => page.evaluate("document.querySelector('.top .project-name')?.textContent ?? ''") as Promise<string>
+  const settle = () => page.waitForTimeout(200)
+  await page.bringToFront()
+  await page.keyboard.press("Escape")
+  const ownName = await title()
+  await page.click("[aria-label='Project menu']")
+  await page.getByRole("menuitem", { name: /All projects/ }).click()
+  await waitFor(page, "document.querySelectorAll('.projects-dialog .project-row').length >= 2", 5000).catch(() => -1)
+  const listed = await rows()
+  const meta = String(await page.evaluate("document.querySelector('.projects-dialog .project-meta')?.textContent ?? ''"))
+  const other = listed.find((name) => name !== ownName) ?? ""
+  await page.fill("[aria-label='Search projects']", other)
+  await settle()
+  const found = await rows()
+  gate(
+    "all projects lists and searches",
+    `${listed.length} listed, meta "${meta}", search "${other}" shows ${found.join(", ")}`,
+    listed.length >= 2 && listed.includes(ownName) && /shape/.test(meta) && found.length === 1 && found[0] === other
+  )
+
+  await page.click(`[aria-label='Rename ${other}']`)
+  await page.fill(`[aria-label='New name for ${other}']`, "renamed_project")
+  await page.keyboard.press("Enter")
+  await page.fill("[aria-label='Search projects']", "")
+  await waitFor(page, "Array.from(document.querySelectorAll('.projects-dialog .project-title')).some((node) => node.textContent === 'renamed_project')", 5000)
+    .catch(() => -1)
+  const renamed = await rows()
+  gate("rename a closed project from the list", renamed.join(", "), renamed.includes("renamed_project") && !renamed.includes(other))
+
+  await page.click("[aria-label='Delete renamed_project']")
+  const asked = String(await page.evaluate("document.querySelector('.projects-dialog h2')?.textContent ?? ''"))
+  await page.getByRole("button", { name: "Delete project" }).click()
+  await waitFor(page, `(() => { const names = Array.from(document.querySelectorAll('.projects-dialog .project-title')).map((node) => node.textContent); return names.includes(${JSON.stringify(ownName)}) && !names.includes('renamed_project') })()`, 5000)
+    .catch(() => -1)
+  const left = await rows()
+  gate("delete a project from the list", `asked "${asked}", left ${left.join(", ")}`, asked.includes("renamed_project") && left.includes(ownName) && !left.includes("renamed_project"))
+  await page.keyboard.press("Escape")
+  await settle()
+  const closed = await page.evaluate("document.querySelector('.projects-dialog')?.open === false")
+
+  await page.click("[aria-label='Project menu']")
+  await page.getByRole("menuitem", { name: /Delete project/ }).click()
+  await settle()
+  const confirm = String(await page.evaluate("document.querySelector('.projects-dialog h2')?.textContent ?? ''"))
+  const warned = String(await page.evaluate("document.querySelector('.projects-dialog .confirm-text')?.textContent ?? ''"))
+  await page.getByRole("button", { name: "Delete project" }).click()
+  await waitFor(page, `${ready} && (document.querySelector('.toast')?.textContent ?? '').includes('Deleted')`, 10_000).catch(() => -1)
+  await settle()
+  const next = await title()
+  const editable = await page.evaluate("document.querySelector(\"[aria-label='Rectangle (R)']\")?.disabled === false")
+  gate(
+    "delete the open project and open another",
+    `closed ${closed}, asked "${confirm}", warns ${warned.includes("cannot undo")}, now "${next}", editable ${editable}`,
+    closed === true && confirm.includes(ownName) && warned.includes("cannot undo") && next !== "" && next !== "Opening…" && editable === true
+  )
+}
+
 const clipboardGates = async (context: BrowserContext, page: Page, url: string) => {
   const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
   const names = (tab: Page) =>
@@ -716,10 +777,10 @@ const appGates = async (browser: Browser, port: number) => {
   await page.keyboard.press("Escape")
   const back = await page.getAttribute("[aria-label='Select (V)']", "aria-pressed")
   await page.keyboard.press("Shift+?")
-  const helpOpen = await page.evaluate("document.querySelector('dialog.dialog')?.open === true")
+  const helpOpen = await page.evaluate("document.querySelector('dialog.help-dialog')?.open === true")
   await page.keyboard.press("Escape")
   await page.waitForTimeout(100)
-  const helpClosed = await page.evaluate("document.querySelector('dialog.dialog')?.open === false")
+  const helpClosed = await page.evaluate("document.querySelector('dialog.help-dialog')?.open === false")
   gate("keymap tools and help", `rect ${rect}, select ${back}, help ${helpOpen}/${helpClosed}`, rect === "true" && back === "true" && helpOpen === true && helpClosed === true)
 
   const audit = await page.evaluate<Audit>(`(() => {
@@ -774,6 +835,7 @@ const appGates = async (browser: Browser, port: number) => {
   await interactionGates(page)
   await clipboardGates(context, page, url)
   await raceGates(page)
+  await projectGates(page)
 
   await page.click("[aria-label='Project menu']")
   const demoStart = performance.now()

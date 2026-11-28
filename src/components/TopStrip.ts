@@ -9,8 +9,11 @@ import { applyAction, EngineAction } from "./actions.ts"
 import { Icon } from "./Icon.ts"
 import { combo, modKey, shiftKey } from "./keys.ts"
 import { FocusInput } from "./mounts.ts"
+import { ago } from "./projects.ts"
 
 const ProjectEntry = Schema.Struct({ project: Schema.String, name: Schema.String, savedAt: Schema.Number })
+
+const recentLimit = 8
 
 export class ProjectList extends Query.StreamService<ProjectList>()("views/ProjectList", {
   success: Schema.Array(ProjectEntry),
@@ -21,7 +24,7 @@ export class ProjectList extends Query.StreamService<ProjectList>()("views/Proje
     return () =>
       Stream.fromEffectSchedule(
         persistence.list.pipe(
-          Effect.map((list) => [...list].sort((a, b) => b.savedAt - a.savedAt).slice(0, 8)),
+          Effect.map((list) => [...list].sort((a, b) => b.savedAt - a.savedAt).slice(0, recentLimit + 1)),
           Effect.orElseSucceed(() => [])
         ),
         Schedule.spaced("2 seconds")
@@ -66,6 +69,8 @@ export const TopStripMessage = UiSchema.TaggedEnum({
 export const TopStripEvents = UiSchema.TaggedEnum({
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
   RequestedOpenProject: { project: Schema.String },
+  RequestedAllProjects: {},
+  RequestedDeleteProject: {},
   RequestedTheme: { theme: Schema.Literals(["light", "dark"]) },
   RequestedHelp: {},
   RequestedTakeOver: {},
@@ -75,16 +80,6 @@ export const TopStripEvents = UiSchema.TaggedEnum({
 })
 
 const run = (action: EngineAction) => RunTopStripAction.make({ action })
-
-const ago = (at: number): string => {
-  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000))
-  if (seconds < 60) return "just now"
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  return new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" })
-}
 
 const TopStripDef = Html.component({
   name: "TopStrip",
@@ -122,6 +117,8 @@ export const TopStripNoDeps = TopStripDef.make({
       if (value === "new") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "blank" }))
       if (value === "demo") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "demo" }))
       if (value === "rename") return $.combine(startEditing)
+      if (value === "all") return closed.emit(TopStripEvents.RequestedAllProjects())
+      if (value === "delete") return closed.emit(TopStripEvents.RequestedDeleteProject())
       if (value.startsWith("open:")) {
         return closed.emit(TopStripEvents.RequestedOpenProject({ project: value.slice(5) }))
       }
@@ -148,11 +145,13 @@ export const TopStripNoDeps = TopStripDef.make({
     const name = props.opening || info === null ? "Opening…" : info.name
     const editable = info !== null && info.mode === "ready"
     const projects = h.queries.projects
-    const recent = projects._tag === "Success" ? projects.value.filter((entry) => entry.project !== props.project) : []
+    const recent = projects._tag === "Success" ? projects.value.filter((entry) => entry.project !== props.project).slice(0, recentLimit) : []
     const items = [
       { value: "new", label: "New project" },
       { value: "demo", label: "New 50k demo" },
       { value: "rename", label: "Rename", disabled: !editable },
+      { value: "all", label: "All projects…" },
+      { value: "delete", label: "Delete project…", disabled: info === null || props.project === null },
       ...recent.map((entry) => ({ value: `open:${entry.project}`, label: entry.name }))
     ]
     const undoLabel = info?.undo ?? null
@@ -210,6 +209,14 @@ export const TopStripNoDeps = TopStripDef.make({
                   projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
                     Icon(h, "text"),
                     "Rename"
+                  ),
+                  projectMenu.item({ element: h.div, value: "all" }).class("menu-item").children(
+                    Icon(h, "grid"),
+                    "All projects…"
+                  ),
+                  projectMenu.item({ element: h.div, value: "delete" }).class("menu-item danger").children(
+                    Icon(h, "trash"),
+                    "Delete project…"
                   ),
                   recent.length > 0 && projectMenu.separator(h.div).class("menu-sep"),
                   recent.length > 0 && h.div.class("menu-label").attr("role", "presentation").children("Recent"),

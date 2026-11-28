@@ -10,7 +10,7 @@ export interface KeyStore {
   setItem(key: string, value: string): void
 }
 
-const browserStore = (): KeyStore | null => {
+const browserStore = (): Storage | null => {
   try {
     return typeof localStorage === "undefined" ? null : localStorage
   } catch {
@@ -42,6 +42,15 @@ export const writeCamera = (project: string, view: View, store: KeyStore | null 
   if (store === null) return
   try {
     store.setItem(cameraKey(project), JSON.stringify({ x: view.x, y: view.y, zoom: view.zoom }))
+  } catch {
+    return
+  }
+}
+
+export const forgetCamera = (project: string, store: (KeyStore & { removeItem(key: string): void }) | null = browserStore()): void => {
+  if (store === null) return
+  try {
+    store.removeItem(cameraKey(project))
   } catch {
     return
   }

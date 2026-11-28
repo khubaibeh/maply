@@ -48,9 +48,17 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 
 ## Projects
 
-The project menu holds New project, New 50k demo, Rename and the 8 newest other projects under Recent.
+The project menu holds New project, New 50k demo, Rename, All projects…, Delete project… and the 8 newest other projects under Recent. Recent leaves out the open project.
 
 - "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/components/projects.ts` picks it.
+- "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
+  - A search field filters names without case.
+  - Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine. A closed one renames its stored meta.
+  - Delete asks first, in the same dialog.
+- "Delete project…" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
+- A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
+- After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.
+- `ProjectsDialog` in `src/components/ProjectsDialog.ts` holds the list, the search, the rename draft and the confirm. `AllProjects` reads the list again after each rename or delete.
 
 ## Stage tools
 
@@ -182,6 +190,10 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
 | Huge text paste is cut and starts at the pointer | Toast shown, top-left at the pointer | Pass |
 | A new project gets a numbered name | `Untitled 2` | Pass |
+| All projects lists and searches | Both projects listed with a shape count, search leaves one | Pass |
+| Rename a closed project from the list | New name listed, old name gone | Pass |
+| Delete a project from the list | Confirm names it, row gone | Pass |
+| Delete the open project and open another | Confirm warns, another project opens and can be edited | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

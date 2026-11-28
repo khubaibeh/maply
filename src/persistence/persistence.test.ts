@@ -340,7 +340,10 @@ describe("persistence", () => {
     await run(factory, Effect.gen(function*() {
       const persistence = yield* Persistence
       const id = yield* persistence.create({ ...project(makeElements(10, 37)), name: "first" })
-      expect((yield* persistence.list).map((summary) => summary.name)).toEqual(["first"])
+      expect((yield* persistence.list).map((summary) => [summary.name, summary.count])).toEqual([["first", 10]])
+      expect(yield* persistence.rename(id, "second")).toBe(true)
+      expect((yield* persistence.list).map((summary) => summary.name)).toEqual(["second"])
+      expect(yield* persistence.rename("missing", "x")).toBe(false)
       yield* persistence.remove(id)
       expect(yield* persistence.list).toEqual([])
       expect((yield* persistence.open(id)).kind).toBe("removed")

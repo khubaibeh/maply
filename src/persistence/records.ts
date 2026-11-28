@@ -25,6 +25,7 @@ export interface MetaRecord {
   readonly view: View
   readonly assets: ReadonlyArray<string>
   readonly savedAt: number
+  readonly count?: number
 }
 
 export interface PageRecord {

@@ -5,6 +5,7 @@ import { applyAction, EngineAction } from "./components/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
 import { untitledName } from "./components/projects.ts"
+import { ProjectsDialog } from "./components/ProjectsDialog.ts"
 import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { MenuKeys } from "./components/mounts.ts"
@@ -51,6 +52,10 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedReload: {},
   CompletedTakeOver: { kind: Schema.String, reason: Schema.String },
   ClosedHelp: {},
+  RequestedAllProjects: {},
+  RequestedDeleteProject: {},
+  ClosedProjects: {},
+  DeletedOpenProject: { name: Schema.String },
   PressedSave: {},
   CompletedSave: { ok: Schema.Boolean, reason: Schema.String },
   PressedToggle: { field: Schema.Literals(["locked", "visible"]) },
@@ -394,6 +399,7 @@ const AppDef = Html.component({
     toolLock: Schema.Boolean,
     theme: Theme,
     help: Schema.Boolean,
+    projects: Schema.NullOr(Schema.Literals(["all", "delete"])),
     view: Schema.NullOr(ViewRequest),
     replace: Schema.NullOr(ReplaceRequest),
     paste: Schema.NullOr(PasteRequest),
@@ -421,6 +427,21 @@ const showToast = (text: string) =>
     $.evolve({ toast: { id: $.model.seq + 1, text }, seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
   )
 
+const reopenAfterDelete = (name: string) =>
+  AppDef.update(($) =>
+    $.evolve({
+      projects: null,
+      phase: "opening",
+      tool: "select",
+      toolLock: false,
+      error: null,
+      toast: { id: $.model.seq + 1, text: `Deleted “${name}”.` },
+      seq: (n) => n + 1
+    })
+      .run(OpenWorkspace.make({ fresh: null, project: null }))
+      .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
+  )
+
 const open = (fresh: Fresh, project: string | null) =>
   AppDef.update(($) =>
     $.evolve({ phase: "opening", tool: "select", toolLock: false, error: null }).run(OpenWorkspace.make({ fresh, project }))
@@ -435,6 +456,7 @@ export const AppNoDeps = AppDef.make({
       toolLock: false,
       theme: $.props.initialTheme,
       help: false,
+      projects: null,
       view: null,
       replace: null,
       paste: null,
@@ -458,6 +480,10 @@ export const AppNoDeps = AppDef.make({
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
     RequestedHelp: ($) => $.evolve({ help: true }),
     ClosedHelp: ($) => $.evolve({ help: false }),
+    RequestedAllProjects: ($) => $.evolve({ projects: "all", help: false, menu: null }),
+    RequestedDeleteProject: ($) => $.evolve({ projects: "delete", help: false, menu: null }),
+    ClosedProjects: ($) => $.evolve({ projects: null }),
+    DeletedOpenProject: ($, { name }) => $.combine(reopenAfterDelete(name)),
     PressedSave: ($) => $.evolve({}).run(SaveNow.make()),
     CompletedSave: ($, { ok, reason }) =>
       $.combine(showToast(ok ? "Saved." : reason === "not-owner" ? "This tab cannot save. Take over first." : "Save failed. Your work is still here.")),
@@ -534,10 +560,12 @@ export const AppNoDeps = AppDef.make({
     return h.div.class("root").children(
       h.div.class("shell").children(
         TopStrip(h, {
-          props: { theme: model.theme, opening: model.phase === "opening", project: model.project, lock },
+          props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock },
           onEmit: {
             RequestedNewProject: ({ kind }) => AppMessage.RequestedNewProject({ kind }),
             RequestedOpenProject: ({ project }) => AppMessage.RequestedOpenProject({ project }),
+            RequestedAllProjects: () => AppMessage.RequestedAllProjects(),
+            RequestedDeleteProject: () => AppMessage.RequestedDeleteProject(),
             RequestedTheme: ({ theme }) => AppMessage.RequestedTheme({ theme }),
             RequestedHelp: () => AppMessage.RequestedHelp(),
             RequestedTakeOver: () => AppMessage.RequestedTakeOver(),
@@ -666,8 +694,21 @@ export const AppNoDeps = AppDef.make({
           onEmit: { RequestedView: ({ kind }) => AppMessage.RequestedView({ kind }) }
         })
       ),
+      ProjectsDialog(h, {
+        props: {
+          open: model.projects,
+          current: status?.id != null && info !== null ? { project: status.id, name: info.name } : null,
+          readOnly
+        },
+        onEmit: {
+          RequestedClose: () => AppMessage.ClosedProjects(),
+          RequestedOpen: ({ project }) => AppMessage.RequestedOpenProject({ project }),
+          DeletedOpenProject: ({ name }) => AppMessage.DeletedOpenProject({ name }),
+          Noticed: ({ text }) => AppMessage.Noticed({ text })
+        }
+      }),
       h.dialog
-        .class("dialog")
+        .class("dialog help-dialog")
         .attr("aria-labelledby", "help-title")
         .modal(model.help)
         .on("cancel", AppMessage.ClosedHelp())

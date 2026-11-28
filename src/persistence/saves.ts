@@ -99,12 +99,16 @@ export class Dirty {
     const changeSet = commit.changeSet
     const elements = changeSet.elements
     let images = false
+    let counted = false
     for (let i = 0; i < elements.length; i++) {
       const change = elements[i]!
       this.ids.set(changeId(change), generation)
-      if (!images && (changeBefore(change)?.type === "image" || changeAfter(change)?.type === "image")) images = true
+      const before = changeBefore(change)
+      const after = changeAfter(change)
+      if (!images && (before?.type === "image" || after?.type === "image")) images = true
+      if (!counted && (before === null || after === null)) counted = true
     }
-    if (changeSet.canvas !== undefined || changeSet.name !== undefined || images) this.metaMark = generation
+    if (changeSet.canvas !== undefined || changeSet.name !== undefined || images || counted) this.metaMark = generation
     if (changeSet.grid !== undefined) {
       this.gridMark = generation
       this.metaMark = generation

@@ -258,26 +258,31 @@ export class SaveView extends Query.StreamService<SaveView>()("views/SaveView", 
 export const LockState = Schema.Literals(["owner", "reader", "waiting", "moved", "removed", "closed", "none"])
 export type LockState = typeof LockState.Type
 
-export const ProjectInfo = Schema.Struct({ lock: LockState, updating: Schema.Boolean })
+export const ProjectInfo = Schema.Struct({ lock: LockState, updating: Schema.Boolean, id: Schema.NullOr(Schema.String) })
 export type ProjectInfo = typeof ProjectInfo.Type
 
-export const readProject = (status: PersistenceStatus): ProjectInfo => {
-  const updating = status.updating
-  if (status.closed) return { lock: "closed", updating }
+const lockOf = (status: PersistenceStatus): typeof LockState.Type => {
+  if (status.closed) return "closed"
   switch (status.role) {
     case null:
-      return { lock: "none", updating }
+      return "none"
     case "owner":
     case "handing-off":
-      return { lock: "owner", updating }
+      return "owner"
     case "taking-over":
-      return { lock: "waiting", updating }
+      return "waiting"
     case "removed":
-      return { lock: "removed", updating }
+      return "removed"
     case "follower":
-      return { lock: status.moved ? "moved" : "reader", updating }
+      return status.moved ? "moved" : "reader"
   }
 }
+
+export const readProject = (status: PersistenceStatus): ProjectInfo => ({
+  lock: lockOf(status),
+  updating: status.updating,
+  id: status.project
+})
 
 export class ProjectView extends Query.StreamService<ProjectView>()("views/ProjectView", {
   success: ProjectInfo,
@@ -287,7 +292,7 @@ export class ProjectView extends Query.StreamService<ProjectView>()("views/Proje
     const persistence = yield* Persistence
     return () =>
       Stream.fromEffectSchedule(Effect.sync(() => readProject(persistence.status())), Schedule.spaced("120 millis"))
-        .pipe(Stream.changesWith((a, b) => a.lock === b.lock && a.updating === b.updating))
+        .pipe(Stream.changesWith((a, b) => a.lock === b.lock && a.updating === b.updating && a.id === b.id))
   }))
 }
 

@@ -116,7 +116,8 @@ The code in `src/persistence` follows this spec with the changes below.
 | Save result lists splits | Splits happen at the freeze, so the result has none |
 | Slot keys | Page and grid keys carry `deleted` |
 | Head | Also stores `nextPage` and `nextPayloadPage` |
-| Meta | Also holds assets, grid block count and `savedAt` |
+| Meta | Also holds assets, grid block count, `savedAt` and the shape `count`. An add or a remove marks the meta for the next save. Old records have no count, and the list shows none for them |
+| Rename | `rename(project, name)` writes the meta name of a closed project. The open project renames through the engine. A tab that owns the project writes its own name on its next save |
 | Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it |
 | Load read | Payload pages and element pages read in parallel transactions |
 | Prepare slices | Each 4 ms slice yields through `scheduler.yield`, or a MessageChannel when that is missing |

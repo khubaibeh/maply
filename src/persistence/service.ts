@@ -84,6 +84,7 @@ export interface ProjectSummary {
   readonly project: ProjectId
   readonly name: string
   readonly savedAt: number
+  readonly count: number | null
 }
 
 export interface PersistenceStatus {
@@ -115,6 +116,7 @@ export interface PersistenceClient {
   readonly page: (event: PageEvent) => Effect.Effect<void>
   readonly list: Effect.Effect<ReadonlyArray<ProjectSummary>, StorageError>
   readonly remove: (project: ProjectId) => Effect.Effect<void, StorageError>
+  readonly rename: (project: ProjectId, name: string) => Effect.Effect<boolean, StorageError>
   readonly putBlob: (bytes: ArrayBuffer, type: string) => Effect.Effect<string, StorageError>
   readonly getBlob: (hash: string) => Effect.Effect<BlobRecord | null, StorageError>
   readonly collect: Effect.Effect<number, StorageError>
@@ -203,7 +205,8 @@ const metaOf = (core: EngineCore, project: ProjectId): MetaSource => ({
     blocks: Math.ceil(document.grid.rows.length / storeLimits.gridRows),
     view: { x: core.camera.x, y: core.camera.y, zoom: core.camera.zoom },
     assets: Array.from(core.indexes.docAssetRefs.keys()),
-    savedAt: Date.now()
+    savedAt: Date.now(),
+    count: document.byId.size
   })
 })
 
@@ -660,9 +663,24 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         set((request.result as Array<MetaRecord>).map((meta) => ({
           project: meta.project,
           name: meta.name,
-          savedAt: meta.savedAt
+          savedAt: meta.savedAt,
+          count: meta.count ?? null
         })))
     })
+
+    const rename = (projectId: ProjectId, name: string) =>
+      lock.withPermits(1)(transactWrite(db, [stores.meta], (tx) => {
+        const store = tx.objectStore(stores.meta)
+        const request = store.get(projectId)
+        const result = { found: false }
+        request.onsuccess = () => {
+          const meta = request.result as MetaRecord | undefined
+          if (meta === undefined) return
+          result.found = true
+          store.put({ ...meta, name } satisfies MetaRecord)
+        }
+        return result
+      }).pipe(Effect.map((result) => result.found)))
 
     const remove = (projectId: ProjectId) =>
       lock.withPermits(1)(Effect.gen(function*() {
@@ -801,6 +819,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       page,
       list,
       remove,
+      rename,
       putBlob: (bytes, type) => putBlob(db, bytes, type, Date.now()),
       getBlob: (hash) => getBlob(db, hash),
       collect: Effect.suspend(() => collectBlobs(db, liveAssets(), Date.now()))
