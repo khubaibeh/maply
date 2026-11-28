@@ -309,6 +309,31 @@ export const sendToSystem = (out: ClipOut): void => {
   navigator.clipboard.writeText(out.text).catch(() => undefined)
 }
 
+export const textPasteLimit = 50_000
+
+export const textCutNotice = "Pasted the first 50,000 characters."
+
+export const capPastedText = (text: string): { readonly text: string; readonly cut: boolean } => {
+  const clean = text.replace(/\r\n?/g, "\n")
+  return clean.length > textPasteLimit ? { text: clean.slice(0, textPasteLimit), cut: true } : { text: clean, cut: false }
+}
+
+const textTopGap = 24
+
+export const textSpot = (
+  size: { readonly width: number; readonly height: number },
+  at: { readonly x: number; readonly y: number } | null,
+  view: { readonly x: number; readonly y: number; readonly zoom: number },
+  width: number,
+  height: number
+): { x: number; y: number } => {
+  const tall = size.height * view.zoom > height
+  if (at !== null) return tall ? { x: Math.round(at.x), y: Math.round(at.y) } : { x: Math.round(at.x - size.width / 2), y: Math.round(at.y - size.height / 2) }
+  const cx = view.x + width / 2 / view.zoom
+  const cy = view.y + height / 2 / view.zoom
+  return { x: Math.round(cx - size.width / 2), y: Math.round(tall ? view.y + textTopGap / view.zoom : cy - size.height / 2) }
+}
+
 export const pasteOffset = (box: Rect, view: { x: number; y: number; zoom: number }, width: number, height: number): { dx: number; dy: number } => {
   const vx0 = view.x
   const vy0 = view.y

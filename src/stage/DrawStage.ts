@@ -8,6 +8,7 @@ import { Persistence } from "../persistence/service.ts"
 import {
   type ClipPayload,
   clipFromHtml,
+  capPastedText,
   clipPlain,
   clipType,
   copySelection,
@@ -18,6 +19,7 @@ import {
   pasteClip,
   pasteElements,
   rememberAsset,
+  textCutNotice,
   writeClipData
 } from "./clipboard.ts"
 import { CameraSaver, readCamera } from "./cameraStore.ts"
@@ -301,6 +303,12 @@ export const DrawStage = Mount.makeStream(
           pasteElements(core, elements, payload.box, at)
         }, () => notice("This paste could not be read."))
       }
+      const pasteText = (text: string, at: Point | null): boolean => {
+        const capped = capPastedText(text)
+        const pasted = stage.pasteText(capped.text, at)
+        if (pasted && capped.cut) notice(textCutNotice)
+        return pasted
+      }
       const readPayload = (data: DataTransfer): ClipPayload | null => {
         const json = data.getData(clipType)
         if (json !== "") return decodeClip(json)
@@ -326,7 +334,7 @@ export const DrawStage = Mount.makeStream(
         const text = data.getData("text/plain")
         if (text.trim() !== "" && text !== clipPlain()) {
           event.preventDefault()
-          stage.pasteText(text, pointer)
+          pasteText(text, pointer)
           return
         }
         if (pasteClip(core)) event.preventDefault()
@@ -368,7 +376,7 @@ export const DrawStage = Mount.makeStream(
           }
           const plain = await readType(items, "text/plain")
           const text = plain === null ? "" : await plain.text()
-          if (text.trim() !== "" && text !== clipPlain() && stage.pasteText(text, worldOf(at))) return
+          if (text.trim() !== "" && text !== clipPlain() && pasteText(text, worldOf(at))) return
         }
         if (!pasteClip(core, at)) notice(nothingToPaste)
       }

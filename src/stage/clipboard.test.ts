@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Element } from "../domain/model.ts"
 import { pathFromArrays } from "../domain/path.ts"
-import { clipFromHtml, decodeClip, encodeClip, importAssets, plainText, rememberAsset } from "./clipboard.ts"
+import { capPastedText, clipFromHtml, decodeClip, encodeClip, importAssets, plainText, rememberAsset, textSpot } from "./clipboard.ts"
 
 const base = { locked: false, visible: true }
 
@@ -113,5 +113,22 @@ describe("clip codec", () => {
     })
     expect(stored).toEqual([1, 2, 3])
     expect(elements[0]).toMatchObject({ type: "image", assetId: "hash-2" })
+  })
+})
+
+describe("text paste", () => {
+  const view = { x: 0, y: 0, zoom: 1 }
+
+  it("cuts a huge paste and keeps line breaks", () => {
+    expect(capPastedText("a\r\nb\rc")).toEqual({ text: "a\nb\nc", cut: false })
+    const big = capPastedText("x".repeat(60_000))
+    expect(big.cut).toBe(true)
+    expect(big.text.length).toBe(50_000)
+  })
+
+  it("centres a short text and puts a tall one's top-left at the pointer", () => {
+    expect(textSpot({ width: 100, height: 40 }, { x: 300, y: 200 }, view, 800, 600)).toEqual({ x: 250, y: 180 })
+    expect(textSpot({ width: 100, height: 4000 }, { x: 300, y: 200 }, view, 800, 600)).toEqual({ x: 300, y: 200 })
+    expect(textSpot({ width: 100, height: 4000 }, null, view, 800, 600)).toEqual({ x: 350, y: 24 })
   })
 })

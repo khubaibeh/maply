@@ -74,6 +74,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - The wheel pans. Ctrl or ⌘ with the wheel, and a pinch, zoom by at most 1.2× per event. Line and page wheel modes turn into pixels.
 - Shift with the wheel pans across.
 - A drag near the stage edge pans the camera, and the gesture follows the new camera.
+- The stage keeps the last pointer spot while the mouse is over it. On every camera change, such as a wheel pan, a zoom key or a fit, it maps that spot to the new world point. The bottom strip, the hover hit test and the paste spot then use the fresh point.
 - The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
 - Right click opens the canvas menu. It selects the shape under the pointer first.
@@ -87,6 +88,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
 - An image file pastes as an image at the pointer, or at the view centre.
 - Plain text from outside pastes as one text shape at the pointer, or at the view centre. It keeps its line breaks and wraps at 640 px. The new shape gets the selection. Text equal to this tab's own copy pastes the clip instead.
+- A text paste keeps the first 50,000 characters and shows a toast when it cuts. A text taller than the view puts its top-left at the pointer. With no pointer it starts 24 px below the top of the view.
 - The canvas menu keeps Paste on. It reads `navigator.clipboard.read()` in the same order: the HTML clip, then an image, then plain text. With no access or no content it uses the clip in memory. With nothing at all it shows "Nothing to paste".
 - An engine action in the same tick as a mouse release still lands. The engine commits the released gesture before it checks for `busy`. Lock and hide read the selection inside the engine, after that commit.
 - The camera saves per project to `localStorage` under `mappd:camera:<project>`. It saves at most once per 500 ms while it moves, and again on `pagehide`. On open it comes back through the pan clamp. A project with no saved camera fits.
@@ -170,6 +172,9 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Plain text pastes as a selected text shape | One selected text with both lines | Pass |
 | Empty paste says so | Paste on, toast "Nothing to paste", no new shape | Pass |
 | Camera comes back after a reload | Same zoom and the same world point under the pointer | Pass |
+| Pointer follows a wheel pan | Readout moves with the wheel, and a text paste centres on the new point | Pass |
+| Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
+| Huge text paste is cut and starts at the pointer | Toast shown, top-left at the pointer | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

@@ -15,7 +15,7 @@ import {
   wheelZoomFactor,
   zoomAt
 } from "./camera.ts"
-import { setViewport } from "./clipboard.ts"
+import { setViewport, textSpot } from "./clipboard.ts"
 import { focusQuietly } from "./focus.ts"
 import { Overlay, vertexHandles } from "./overlay.ts"
 import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
@@ -226,6 +226,7 @@ export class Stage {
   private hold: Hold | null = null
   private pointer: Pointer | null = null
   private hoverPoint: { x: number; y: number } | null = null
+  private client: { x: number; y: number } | null = null
   private spaceHeld = false
   private overStage = false
   private lastDown: { time: number; x: number; y: number } | null = null
@@ -336,6 +337,7 @@ export class Stage {
     this.listen(this.host, "pointerleave", () => {
       this.overStage = false
       this.hoverPoint = null
+      this.client = null
       this.onPointer?.(null)
       if (this.pointer === null) engine.hover(null)
     })
@@ -408,6 +410,17 @@ export class Stage {
       this.frame(time)
       if (this.busy()) this.schedule()
     })
+  }
+
+  private followCamera(view: View): void {
+    const client = this.client
+    if (client === null) return
+    const at = { x: view.x + client.x / view.zoom, y: view.y + client.y / view.zoom }
+    this.onPointer?.(at)
+    if (this.pointer === null && this.deferred === null && !this.tools.creating) {
+      this.hoverPoint = at
+      this.wake()
+    }
   }
 
   private worldAt(event: { clientX: number; clientY: number }): { x: number; y: number } {
@@ -628,15 +641,14 @@ export class Stage {
     if (engine.access.mode !== "ready" || clean.trim() === "") return false
     const loose = measureText(clean, newTextSize, null)
     const size = loose.width > pastedTextWidth ? measureText(clean, newTextSize, pastedTextWidth) : loose
-    const view = engine.camera
-    const centre = at ?? { x: view.x + this.width / 2 / view.zoom, y: view.y + this.height / 2 / view.zoom }
+    const spot = textSpot(size, at, engine.camera, this.width, this.height)
     engine.run(addElements([{
       type: "text",
       name: uniqueName(engine, "text"),
       locked: false,
       visible: true,
-      x: Math.round(centre.x - size.width / 2),
-      y: Math.round(centre.y - size.height / 2),
+      x: spot.x,
+      y: spot.y,
       width: size.width,
       height: size.height,
       text: clean,
@@ -770,6 +782,8 @@ export class Stage {
     const pointer = this.pointer
     this.stats.lastInputAt = event.timeStamp
     const at = this.worldAt(event)
+    const rect = this.canvas.getBoundingClientRect()
+    this.client = { x: event.clientX - rect.left, y: event.clientY - rect.top }
     this.onPointer?.(at)
     if (pointer === null) {
       if (this.deferred !== null) return
@@ -1080,6 +1094,7 @@ export class Stage {
     if (cameraKey !== this.cameraKey) {
       this.cameraKey = cameraKey
       this.onCamera?.(view)
+      this.followCamera(view)
     }
     const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}`
     if (toolKey !== this.toolKey) {

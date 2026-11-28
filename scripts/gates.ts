@@ -522,6 +522,18 @@ const raceGates = async (page: Page) => {
     if ((await counts(page)).total === before + 1) copies++
   }
   gate("duplicate in the same tick as a click", `${copies}/${rounds}`, copies === rounds)
+  await page.keyboard.press("Escape")
+  await page.mouse.move(centre.x + 1, centre.y + 1)
+  await page.mouse.move(centre.x, centre.y)
+  await settle()
+  const hoverShown = "document.querySelector('.stage .ov-hover')?.getAttribute('visibility') === 'visible'"
+  const before = await page.evaluate(hoverShown)
+  await page.mouse.wheel(0, 600)
+  await page.waitForTimeout(250)
+  const after = await page.evaluate(hoverShown)
+  gate("hover clears when a wheel pan moves the shape away", `before ${before}, after ${after}`, before === true && after === false)
+  await page.mouse.wheel(0, -600)
+  await settle()
   await page.keyboard.press("Control+a")
   await page.keyboard.press("Delete")
   await settle()
@@ -604,6 +616,40 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   await other.getByRole("menuitem", { name: /^Paste/ }).click()
   const toast = await waitFor(other, "(document.querySelector('.toast')?.textContent ?? '').includes('Nothing to paste')", 3000).then(() => true, () => false)
   gate("empty paste says so", `enabled ${enabled}, toast ${toast}`, enabled && toast && (await counts(other)).total === 4)
+
+  await other.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await other.keyboard.press("Escape")
+  await other.mouse.move(box.x + 300, box.y + 300)
+  await settle(other)
+  const still = await cursorAt(other)
+  await other.mouse.wheel(0, 600)
+  await other.waitForTimeout(250)
+  const wheeled = await cursorAt(other)
+  await other.evaluate("navigator.clipboard.writeText('Hi')")
+  await other.keyboard.press("Control+v")
+  await settle(other)
+  const hi = { x: await field(other, "X position"), y: await field(other, "Y position"), w: await field(other, "Width"), h: await field(other, "Height") }
+  const hiCentre = { x: hi.x + hi.w / 2, y: hi.y + hi.h / 2 }
+  gate(
+    "pointer follows a wheel pan",
+    `${still.x},${still.y} to ${wheeled.x},${wheeled.y}; text centre ${hiCentre.x},${hiCentre.y}`,
+    wheeled.y > still.y + 100 && Math.abs(wheeled.x - still.x) <= 1 && Math.abs(hiCentre.x - wheeled.x) <= 2 && Math.abs(hiCentre.y - wheeled.y) <= 2
+  )
+  await other.keyboard.press("Delete")
+  await other.evaluate("navigator.clipboard.writeText('line of text\\n'.repeat(5000))")
+  const longStart = performance.now()
+  await other.keyboard.press("Control+v")
+  const cutToast = await waitFor(other, "(document.querySelector('.toast')?.textContent ?? '').includes('first 50,000')", 5000).then(() => true, () => false)
+  const longMs = performance.now() - longStart
+  await settle(other)
+  const top = { x: await field(other, "X position"), y: await field(other, "Y position") }
+  gate(
+    "huge text paste is cut and starts at the pointer",
+    `toast ${cutToast}, top-left ${top.x},${top.y} at pointer ${wheeled.x},${wheeled.y}, ${longMs.toFixed(0)} ms`,
+    cutToast && Math.abs(top.x - wheeled.x) <= 1 && Math.abs(top.y - wheeled.y) <= 1
+  )
+  await other.keyboard.press("Delete")
+  await settle(other)
 
   await other.locator(".stage").click({ position: { x: 20, y: 20 } })
   await other.keyboard.press("Escape")
