@@ -3,6 +3,7 @@ import {
   isSingular,
   isTranslation,
   rectContains,
+  resizeMember,
   shapeRect,
   transformElement
 } from "../domain/geometry.ts"
@@ -226,8 +227,13 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
         })
       }
       if (isSingular(matrix)) return invalid("singular transform")
-      const elements = translateAll(ids, byId, (element) => transformElement(element, matrix))
       const translation = isTranslation(matrix)
+      const group = ids.length > 1
+      const elements = translateAll(
+        ids,
+        byId,
+        translation ? (element) => transformElement(element, matrix) : (element) => resizeMember(element, matrix, group)
+      )
       const changeSet: ChangeSet = translation
         ? {
           label: "Move",

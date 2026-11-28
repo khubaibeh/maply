@@ -253,6 +253,31 @@ export const transformElement = (element: Element, m: Affine): Element => {
   }
 }
 
+export const roundElement = (element: Element): Element => {
+  switch (element.type) {
+    case "circle":
+      return { ...element, cx: Math.round(element.cx), cy: Math.round(element.cy), r: Math.max(1, Math.round(element.r)) }
+    case "path":
+      return { ...element, x: Math.round(element.x), y: Math.round(element.y) }
+    default: {
+      const x0 = Math.round(element.x)
+      const y0 = Math.round(element.y)
+      const x1 = Math.round(element.x + element.width)
+      const y1 = Math.round(element.y + element.height)
+      return { ...element, x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) }
+    }
+  }
+}
+
+export const resizeMember = (element: Element, m: Affine, inGroup: boolean): Element => {
+  if (element.type === "text" && inGroup) {
+    const cx = m.a * (element.x + element.width / 2) + m.e
+    const cy = m.d * (element.y + element.height / 2) + m.f
+    return { ...element, x: Math.round(cx - element.width / 2), y: Math.round(cy - element.height / 2) }
+  }
+  return roundElement(transformElement(element, m))
+}
+
 const segmentDistance = (px: number, py: number, x0: number, y0: number, x1: number, y1: number): number => {
   const dx = x1 - x0
   const dy = y1 - y0
