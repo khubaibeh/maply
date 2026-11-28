@@ -11,6 +11,7 @@ import { LeftPanel } from "./components/LeftPanel.ts"
 import { MenuKeys } from "./components/mounts.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
+import { repairNotice } from "./domain/pathEdit.ts"
 import { defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
@@ -27,7 +28,7 @@ type Theme = typeof Theme.Type
 const ViewKind = Schema.Literals(["fit", "in", "out", "actual", "selection"])
 
 export const AppMessage = UiSchema.TaggedEnum({
-  SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number },
+  SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number },
   FailedOpenWorkspace: { reason: Schema.String },
   StartedStage: { mode: Schema.String },
   FinishedTool: {},
@@ -138,21 +139,28 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
         const list = yield* persistence.list
         const newest = list.slice().sort((a, b) => b.savedAt - a.savedAt)[0]
         const reopened = newest === undefined ? null : yield* persistence.open(newest.project)
-        if (reopened !== null && reopened.kind === "opened") yield* rememberProject(newest!.project)
-        else yield* create(0)
+        if (reopened !== null && reopened.kind === "opened") {
+          yield* rememberProject(newest!.project)
+          return reopened.repaired
+        }
+        yield* create(0)
+        return 0
       })
       return ({ fresh, project }) =>
         Effect.gen(function*() {
+          let repaired = 0
           if (fresh === "blank") yield* create(0)
           else if (fresh === "demo") yield* create(50_000)
           else if (fresh === "copy") yield* copy
           else {
             const target = project ?? (yield* lastProject)
             const opened = target === null ? null : yield* persistence.open(target)
-            if (opened !== null && opened.kind === "opened") yield* rememberProject(target!)
-            else yield* reopen
+            if (opened !== null && opened.kind === "opened") {
+              yield* rememberProject(target!)
+              repaired = opened.repaired
+            } else repaired = yield* reopen
           }
-          return AppMessage.SucceededOpenWorkspace({ name: core.document.name, total: core.document.byId.size })
+          return AppMessage.SucceededOpenWorkspace({ name: core.document.name, total: core.document.byId.size, repaired })
         }).pipe(Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: error.reason }))))
     })
   )
@@ -483,8 +491,16 @@ export const AppNoDeps = AppDef.make({
       menu: null
     }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
-    SucceededOpenWorkspace: ($) =>
-      $.evolve({ phase: "ready", error: null, view: { kind: "open", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    SucceededOpenWorkspace: ($, { repaired }) =>
+      repaired === 0
+        ? $.evolve({ phase: "ready", error: null, view: { kind: "open", id: $.model.seq + 1 }, seq: (n) => n + 1 })
+        : $.evolve({
+          phase: "ready",
+          error: null,
+          view: { kind: "open", id: $.model.seq + 1 },
+          toast: { id: $.model.seq + 2, text: repairNotice(repaired) },
+          seq: (n) => n + 2
+        }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 })),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
     StartedStage: ($, { mode }) => $.evolve({ mode }),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),

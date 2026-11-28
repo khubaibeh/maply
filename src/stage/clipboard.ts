@@ -1,7 +1,8 @@
 import { shapeRect, translateElement } from "../domain/geometry.ts"
 import type { Element, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
-import { contourEnds, normalizePath, PathData, pathFault, pathFromArrays } from "../domain/path.ts"
+import { contourEnds, normalizePath, PathData, pathFault, pathFromArrays, stampPath } from "../domain/path.ts"
+import { repairModes } from "../domain/pathEdit.ts"
 import { type Command, planned, UNCHANGED } from "../engine/commands.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { freshName, newId, topKey } from "../engine/steps.ts"
@@ -25,6 +26,7 @@ export interface ClipPayload {
   readonly box: Rect
   readonly elements: ReadonlyArray<Element>
   readonly assets: Readonly<Record<string, ClipAsset>>
+  readonly repaired: number
 }
 
 export interface ClipOut {
@@ -234,10 +236,17 @@ export const decodeClip = (json: string): ClipPayload | null => {
   if (!isRecord(value.box) || !fieldsOk(value.box, ["x", "y", "width", "height"], [])) return null
   if (!Array.isArray(value.elements) || value.elements.length === 0) return null
   const elements: Array<Element> = []
+  let repaired = 0
   for (const item of value.elements) {
     const element = decodeElement(item, value.version as number)
     if (element === null) return null
-    elements.push(element)
+    if (element.type !== "path") {
+      elements.push(element)
+      continue
+    }
+    const fixed = repairModes(element.path)
+    repaired += fixed.repaired
+    elements.push(fixed.repaired === 0 ? element : { ...element, path: stampPath(fixed.path) })
   }
   const carried: Record<string, ClipAsset> = {}
   if (isRecord(value.assets)) {
@@ -247,7 +256,15 @@ export const decodeClip = (json: string): ClipPayload | null => {
       }
     }
   }
-  return { kind: "mappd-clip", version: clipVersion, token: value.token, box: value.box as unknown as Rect, elements, assets: carried }
+  return {
+    kind: "mappd-clip",
+    version: clipVersion,
+    token: value.token,
+    box: value.box as unknown as Rect,
+    elements,
+    assets: carried,
+    repaired
+  }
 }
 
 export const clipFromHtml = (html: string): ClipPayload | null => {

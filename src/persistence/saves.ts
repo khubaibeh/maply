@@ -80,6 +80,7 @@ export class Dirty {
   private readonly ids = new Map<Id, number>()
   private readonly pages = new Map<number, number>()
   private readonly removed = new Map<Id, number>()
+  private readonly repairs = new Set<Id>()
   private metaMark = 0
   private gridMark = 0
 
@@ -115,6 +116,14 @@ export class Dirty {
     }
   }
 
+  markRepairs(ids: Iterable<Id>): void {
+    for (const id of ids) this.repairs.add(id)
+  }
+
+  get pendingRepairs(): number {
+    return this.repairs.size
+  }
+
   markIds(ids: Iterable<Id>, now: number): void {
     const generation = this.touch(now)
     for (const id of ids) this.ids.set(id, generation)
@@ -138,6 +147,8 @@ export class Dirty {
   freeze(document: DocumentRead, locator: Locator, meta: MetaSource): SaveTarget {
     const generation = this.generation
     const byId = document.byId
+    for (const id of this.repairs) if (!this.ids.has(id)) this.ids.set(id, generation)
+    this.repairs.clear()
     for (const [id] of this.ids) {
       const element = byId.get(id)
       const page = locator.pageOf.get(id)

@@ -2,7 +2,8 @@ import "fake-indexeddb/auto"
 import { Effect, Layer, ManagedRuntime } from "effect"
 import { IDBFactory } from "fake-indexeddb"
 import { afterEach, describe, expect, it } from "vitest"
-import type { Element } from "../domain/model.ts"
+import type { Element, PathElement } from "../domain/model.ts"
+import { modeName, PathBuilder } from "../domain/path.ts"
 import { moveBy, removeElements, rename, setProjectName } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -149,7 +150,7 @@ const pair = async (elements: ReadonlyArray<Element> = makeElements(400, 3)) => 
 describe("project tabs", () => {
   it("opens a second tab read-only and follows the owner's saves", async () => {
     const { owner, reader, opened } = await pair()
-    expect(opened).toEqual({ kind: "opened", state: "follower" })
+    expect(opened).toEqual({ kind: "opened", state: "follower", repaired: 0 })
     expect(reader.core.access.mode).toBe("read-only")
     expect(reader.persistence.status().role).toBe("follower")
 
@@ -275,6 +276,59 @@ describe("project tabs", () => {
     expect(owner.persistence.status()).toMatchObject({ closed: true, project: null })
     expect(await reader.run(reader.persistence.takeOver)).toEqual({ kind: "granted" })
     expect(positions(reader.core)).toEqual(positions(owner.core))
+  })
+
+  it("repairs a contradictory mode once and saves it with the next real save", async () => {
+    const bent: PathElement = {
+      id: "bent",
+      name: "bent",
+      orderKey: "Zz",
+      locked: false,
+      visible: true,
+      type: "path",
+      x: 10,
+      y: 10,
+      path: new PathBuilder().moveTo(0, 0).cubicTo(0, 0, 10, 0, 20, 0, "symmetric").cubicTo(25, 0, 30, 10, 40, 0).build(),
+      closed: false,
+      fill: "none",
+      stroke: "#000000",
+      strokeWidth: 1,
+      bindable: true
+    }
+    const w = world()
+    const first = await tab(w)
+    const id = await first.run(first.persistence.create(project([...makeElements(20, 4), bent])))
+    await first.run(first.persistence.close)
+    await first.dispose()
+    open.splice(open.indexOf(first), 1)
+
+    const second = await tab(w)
+    const seq = await second.run(Effect.gen(function*() {
+      const opened = yield* second.persistence.open(id)
+      expect(opened).toMatchObject({ kind: "opened", state: "owner", repaired: 1 })
+      return second.persistence.status().seq
+    }))
+    const loaded = second.core.document.byId.get("bent")
+    if (loaded?.type !== "path") throw new Error("not a path")
+    expect(modeName(loaded.path.metaAt(1))).toBe("smooth")
+    expect(loaded.path.chunks[0]!.version).not.toBe(bent.path.chunks[0]!.version)
+    expect(second.persistence.status().dirty).toBe(false)
+    await second.run(second.persistence.save)
+    expect(second.persistence.status().seq).toBe(seq)
+
+    second.core.select({ kind: "set", ids: ["e2"] })
+    second.core.run(moveBy(5, 5))
+    await second.run(second.persistence.save)
+    expect(second.persistence.status().seq).toBeGreaterThan(seq)
+    await second.run(second.persistence.close)
+    await second.dispose()
+    open.splice(open.indexOf(second), 1)
+
+    const third = await tab(w)
+    expect(await third.run(third.persistence.open(id))).toMatchObject({ kind: "opened", repaired: 0 })
+    const saved = third.core.document.byId.get("bent")
+    if (saved?.type !== "path") throw new Error("not a path")
+    expect(modeName(saved.path.metaAt(1))).toBe("smooth")
   })
 
   it("marks a reader removed when the project goes away", async () => {

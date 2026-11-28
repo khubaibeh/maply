@@ -87,7 +87,7 @@ describe("clip codec", () => {
     const curved: Element = {
       ...path,
       path: new PathBuilder().moveTo(0, 0, "smooth").cubicTo(5, -5, 10, -5, 15, 0, "symmetric")
-        .cubicHome(10, 10, 5, 10, 0, 0).close().build(),
+        .cubicHome(20, 5, -5, 5, 0, 0).close().build(),
       closed: true
     }
     const out = encodeClip("t5", [curved], box, "")

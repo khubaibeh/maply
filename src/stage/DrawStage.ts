@@ -1,6 +1,7 @@
 import { Mount } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import type { Point, Rect } from "../domain/model.ts"
+import { repairNotice } from "../domain/pathEdit.ts"
 import { addElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -300,7 +301,7 @@ export const DrawStage = Mount.makeStream(
           return
         }
         void importAssets(payload, put).then((elements) => {
-          pasteElements(core, elements, payload.box, at)
+          if (pasteElements(core, elements, payload.box, at) && payload.repaired > 0) notice(repairNotice(payload.repaired))
         }, () => notice("This paste could not be read."))
       }
       const pasteText = (text: string, at: Point | null): boolean => {

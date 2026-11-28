@@ -1,6 +1,7 @@
 import { Data, Effect } from "effect"
 import type { Element, Id, NameGrid } from "../domain/model.ts"
-import { seenStamp } from "../domain/path.ts"
+import { seenStamp, stampPath } from "../domain/path.ts"
+import { repairModes } from "../domain/pathEdit.ts"
 import { defaultCanvas, type LoadedProject } from "../engine/document.ts"
 import type { View } from "../engine/session.ts"
 import { type Corrupt, decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./codec.ts"
@@ -27,6 +28,28 @@ export interface Snapshot {
   readonly project: LoadedProject
   readonly view: View | null
   readonly locator: Locator
+  readonly stored: ReadonlyArray<Element>
+  readonly repairs: ReadonlyArray<Id>
+  readonly repaired: number
+}
+
+export const repairElement = (element: Element): { readonly element: Element; readonly repaired: number } => {
+  if (element.type !== "path") return { element, repaired: 0 }
+  const fixed = repairModes(element.path)
+  return fixed.repaired === 0 ? { element, repaired: 0 } : { element: { ...element, path: stampPath(fixed.path) }, repaired: fixed.repaired }
+}
+
+const repairAll = (elements: ReadonlyArray<Element>) => {
+  const repairs: Array<Id> = []
+  let repaired = 0
+  const out = elements.map((element) => {
+    const fixed = repairElement(element)
+    if (fixed.repaired === 0) return element
+    repairs.push(element.id)
+    repaired += fixed.repaired
+    return fixed.element
+  })
+  return { elements: out, repairs, repaired }
 }
 
 export interface Removed {
@@ -280,6 +303,7 @@ export class Staging {
     const rows: Array<ReadonlyArray<string>> = []
     for (const block of blocks) for (const row of block.rows) rows.push(row)
     const nameGrid: NameGrid = { headers: meta?.headers ?? ["name"], rows }
+    const fixed = repairAll(elements)
     return {
       kind: "snapshot",
       at: head,
@@ -287,10 +311,13 @@ export class Staging {
         name: meta?.name ?? "Untitled",
         canvas: meta?.canvas ?? defaultCanvas,
         grid: nameGrid,
-        elements
+        elements: fixed.elements
       },
       view: meta?.view ?? null,
-      locator
+      locator,
+      stored: elements,
+      repairs: fixed.repairs,
+      repaired: fixed.repaired
     }
   }
 }

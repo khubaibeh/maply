@@ -55,7 +55,7 @@ export interface PersistenceOptions {
 }
 
 export type OpenOutcome =
-  | { readonly kind: "opened"; readonly state: OwnerState }
+  | { readonly kind: "opened"; readonly state: OwnerState; readonly repaired: number }
   | { readonly kind: "removed" }
   | Corrupt
 
@@ -405,7 +405,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         if (outcome !== "installed") return outcome
         project.head = snapshot.at
         project.locator = snapshot.locator
-        project.base = baseFrom(snapshot.at, snapshot.locator, snapshot.project.elements)
+        project.base = baseFrom(snapshot.at, snapshot.locator, snapshot.stored)
         synced = "reload"
         return "installed" as const
       })
@@ -555,6 +555,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           project.head = claimed
           project.locator = snapshot.locator
           project.savedView = snapshot.view
+          project.dirty.markRepairs(snapshot.repairs)
           return "installed" as const
         }))
         if (Result.isSuccess(result) && result.success === "installed") {
@@ -635,10 +636,11 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         const head = held.state === "owner" ? yield* claim(snapshot.at) : snapshot.at
         yield* install(snapshot.project, snapshot.view)
         const opened = new OpenProject(head, held, snapshot.locator, snapshot.view)
-        if (held.state !== "owner") opened.base = baseFrom(head, snapshot.locator, snapshot.project.elements)
+        if (held.state !== "owner") opened.base = baseFrom(head, snapshot.locator, snapshot.stored)
+        else opened.dirty.markRepairs(snapshot.repairs)
         current = opened
         core.setMode(held.state === "owner" ? "ready" : "read-only")
-        return { kind: "opened", state: held.state } as const
+        return { kind: "opened", state: held.state, repaired: snapshot.repaired } as const
       }))
 
     const create = (project: LoadedProject) =>

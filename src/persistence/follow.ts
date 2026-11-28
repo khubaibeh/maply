@@ -2,7 +2,7 @@ import type { Element, Id, NameGrid } from "../domain/model.ts"
 import type { RemotePatch } from "../engine/document.ts"
 import { decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./codec.ts"
 import { elementPayloads, type Locator } from "./locator.ts"
-import { transact } from "./reads.ts"
+import { repairElement, transact } from "./reads.ts"
 import {
   type GridRecord,
   type HeadRecord,
@@ -173,7 +173,7 @@ export const planChanges = (base: FollowBase, changes: Extract<Changes, { kind: 
     for (const element of decoded.elements) {
       ids.add(element.id)
       seen.add(element.id)
-      elements.push(element)
+      elements.push(repairElement(element).element)
     }
     members.set(page, ids)
   }
