@@ -18,7 +18,7 @@ import {
 } from "./parts.ts";
 import type { CellsRequest, RowsRequest, SliceRequest, Slices, SliceTopic } from "./projections.ts";
 import { type Commit, type SceneChange, Topic, type TopicMask } from "./publisher.ts";
-import type { GestureId, GestureIntent, GestureSample, SelectIntent, View } from "./session.ts";
+import type { GestureId, GestureIntent, GestureSample, PointSelect, SelectIntent, View } from "./session.ts";
 import {
   apply,
   CANCELLED,
@@ -29,13 +29,17 @@ import {
   gestureCheck,
   handleAt,
   INSTALLED,
+  leavePoints,
   MOVED,
   needOf,
   plan,
   planGesture,
   publish,
   reject,
+  restorePoints,
   SELECTED,
+  selectMarks,
+  syncPoints,
   snapsFor,
   tokenBlock,
   UNCHANGED,
@@ -61,6 +65,7 @@ class Engine {
     const entry = history.takeUndo();
     if (entry === undefined) return UNCHANGED;
     const invalidated = (yield* apply(entry.changeSet, "backward")) | session.replace(entry.selectionBefore);
+    yield* restorePoints(entry.pointsBefore);
     history.putRedo(entry);
     const commit = yield* publish(entry.changeSet, "backward", invalidated);
     return { kind: "applied", commit } as const;
@@ -75,9 +80,46 @@ class Engine {
     const entry = history.takeRedo();
     if (entry === undefined) return UNCHANGED;
     const invalidated = (yield* apply(entry.changeSet, "forward")) | session.replace(entry.selectionAfter);
+    yield* restorePoints(entry.pointsAfter);
     history.putUndo(entry);
     const commit = yield* publish(entry.changeSet, "forward", invalidated);
     return { kind: "applied", commit } as const;
+  }
+
+  static *enterPoints(id: Id) {
+    const document = yield* Document;
+    const session = yield* Session;
+    const publisher = yield* Publisher;
+
+    const denied = yield* gate("edit");
+    if (denied !== null) return reject(denied);
+    const element = document.byId.get(id);
+    if (element === undefined || element.type !== "path") return reject({ kind: "invalid", reason: "Only paths have points" });
+    if (element.locked) return reject({ kind: "locked", ids: [id] });
+    if (!element.visible) return reject({ kind: "invalid", reason: "Show this path to edit its points" });
+    const editor = session.points;
+    if (editor.target !== null && editor.target !== id) yield* leavePoints();
+    if (session.selection.size !== 1 || session.selection.primary !== id) yield* changeSelection({ kind: "set", ids: [id] });
+    if (editor.target !== id) editor.begin(element);
+    publisher.mark(Topic.points | Topic.gesture);
+    return { kind: "entered" } as const;
+  }
+
+  static *exitPoints() {
+    yield* leavePoints();
+  }
+
+  static *selectPoints(intent: PointSelect) {
+    const session = yield* Session;
+    const publisher = yield* Publisher;
+
+    const denied = yield* gate("select");
+    if (denied !== null) return reject(denied);
+    yield* syncPoints();
+    const editor = session.points;
+    if (!editor.active) return reject({ kind: "invalid", reason: "Not editing points" });
+    if (editor.setMarks(selectMarks(editor, intent))) publisher.mark(Topic.points);
+    return SELECTED;
   }
 
   static *startGesture(intent: GestureIntent) {

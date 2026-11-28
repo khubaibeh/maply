@@ -23,20 +23,25 @@ export interface Affine {
 
 export type SegmentTag = "M" | "L" | "C" | "Q" | "Z";
 
+export type NodeMode = "unspecified" | "corner" | "smooth" | "symmetric";
+
 export interface PathChunk {
   readonly id: number;
   readonly version: number;
   readonly count: number;
   readonly byteLength: number;
+  readonly meta: Uint8Array | null;
   tag(index: number): SegmentTag;
   x(index: number, slot: number): number;
   y(index: number, slot: number): number;
+  metaAt(index: number): number;
 }
 
 export interface PathData {
   readonly chunks: ReadonlyArray<PathChunk>;
   readonly count: number;
   readonly byteLength: number;
+  readonly hasMeta: boolean;
 }
 
 interface Base {
@@ -66,7 +71,7 @@ interface CircleElement extends Base, Stroked {
   readonly bindable: boolean;
 }
 
-interface PathElement extends Base, Point, Stroked {
+export interface PathElement extends Base, Point, Stroked {
   readonly type: "path";
   readonly path: PathData;
   readonly closed: boolean;

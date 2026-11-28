@@ -9,6 +9,7 @@ export type TopicName =
   | "camera"
   | "hover"
   | "gesture"
+  | "points"
   | "rows"
   | "grid"
   | "resources"

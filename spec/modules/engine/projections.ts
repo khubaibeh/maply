@@ -1,4 +1,4 @@
-import type { CanvasFrame, ElementType, Id, NameIssue, Rect } from "../model.ts";
+import type { CanvasFrame, ElementType, Id, NameIssue, Point, Rect } from "../model.ts";
 import type { EngineMode } from "./access.ts";
 import type { DocumentRead } from "./document.ts";
 import type { IndexRead } from "./indexes.ts";
@@ -37,6 +37,7 @@ export interface Slices {
   readonly hover: Versioned & { readonly id: Id | null };
   readonly gesture: Versioned & {
     readonly active: boolean;
+    readonly kind: string | null;
     readonly box: Rect | null;
     readonly guides: ReadonlyArray<Guide>;
   };
@@ -49,6 +50,47 @@ export interface Slices {
     readonly pendingImages: number;
   };
   readonly access: Versioned & { readonly mode: EngineMode };
+  readonly points: Versioned & PointsInfo & { readonly editorRevision: number };
+}
+
+export type PointActionName =
+  | "corner"
+  | "smooth"
+  | "symmetric"
+  | "retract"
+  | "pull-in"
+  | "pull-out"
+  | "add"
+  | "curve"
+  | "straighten"
+  | "delete"
+  | "delete-fit"
+  | "open"
+  | "join"
+  | "close"
+  | "continue"
+  | "delete-segments"
+  | "transform"
+  | "independent"
+  | "independent-bend";
+
+export interface PointsInfo {
+  readonly active: boolean;
+  readonly target: Id | null;
+  readonly total: number;
+  readonly anchors: number;
+  readonly segments: number;
+  readonly mode: "corner" | "smooth" | "symmetric" | "mixed" | null;
+  readonly point: Point | null;
+  readonly box: Rect | null;
+  readonly handle: (Point & { readonly side: "in" | "out" }) | null;
+  readonly disabled: Readonly<Record<PointActionName, string | null>>;
+  readonly deleteNote: string | null;
+  readonly fit: { readonly open: boolean; readonly fallback: boolean };
+  readonly boxOn: boolean;
+  readonly independent: boolean;
+  readonly independentBend: boolean;
+  readonly summary: string;
 }
 
 export interface SliceRequest<T extends SliceTopic> {

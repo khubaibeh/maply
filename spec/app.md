@@ -29,6 +29,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 | `CameraView` | camera | Bottom strip zoom |
 | `ElementRows` | rows for one filter and page | Left panel list |
 | `SaveView` | persistence status | Bottom strip |
+| `PointsView` | points, doc, access | Right panel, stage menu |
 
 `ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
 
@@ -83,10 +84,66 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 - Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units.
 - Text takes a click or a drag. It opens a text box in place (`src/stage/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing.
-- Path takes one point per click. Enter or a double click ends it. A click near the first point closes it. A tool switch keeps a draft with 2 or more points.
+- Path is the pen. The next section holds its rules.
 - Image opens a file picker. A drop or a paste of an image file also adds one.
-- Escape cancels a draft. After a draft, the tool goes back to Select.
+- Escape cancels a rect, circle or text draft. For the pen, see below. After a draft, the tool goes back to Select.
 - Shift-click or double-click on a rail draw tool locks it. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
+
+## Pen
+
+`src/stage/pen.ts` holds the draft as a pure model in Float64 world points. `tools.ts` feeds it pointer samples and draws it. `penBar.ts` shows the pen bar.
+
+- A click adds a Corner knot. A drag of 3 CSS px or more adds a Symmetric knot: the out-handle follows the pointer, and the in-handle mirrors it.
+- Only sides with a neighbour segment get handles. Two clicks make an `L`.
+- Live Alt during a pull frees the out-handle and keeps the in-handle. The knot then stores Corner. The Independent button in the pen bar does the same without Alt.
+- Shift gives 45° steps for handles, and for a click from the previous knot. Ctrl or ⌘ turns snapping off.
+- Anchors snap within 6 CSS px to the frame, to the box lines of other shapes, and to the draft's own knots. Under Shift, only targets on the 45° line snap. Handles never snap.
+- Each key change re-runs the last sample, and the release uses the final state.
+- A click on the last knot retracts its out-handle. A drag from it pulls a free out-handle. Neither adds a knot.
+- With 2 or more knots, the first knot shows a close ring within 8 CSS px. A click on it closes the path. A drag on it sets the first knot's in-handle under that knot's mode.
+- A closed pen path gets the creation fill. An open one gets fill `none`.
+- Enter, a double click or Finish ends a draft of 2 or more knots. A double click adds its knot on the first press and finishes on the second.
+- Escape during a press cancels only that press. Escape on an idle draft discards it. The bar reads "Enter to finish · Esc to discard".
+- Backspace or Delete removes the last knot. Ctrl or ⌘ Z and Shift Ctrl or ⌘ Z undo and redo draft steps. Draft steps never enter document history.
+- A tool switch cancels a pending press, then finishes a valid draft. A draft under 2 knots adds nothing.
+- A change of access, of document generation, or to a continued path drops the draft.
+- No context menu opens while a draft is open.
+
+**Continue.** When the pen starts with one open path selected, its open ends show Continue rings. A press on a ring resumes that path from that end.
+
+- The rings disarm on a new draft, a selection change, New path in the bar, or a path this pen finished. A press with Ctrl or ⌘ skips them.
+- The first new handle follows the end's stored mode. Symmetric mirrors the incoming handle. Smooth points the other way at chord/3. Corner starts collapsed.
+- "Continue path" in point mode, from the panel or the menu, does the same for one selected open end. It leaves point mode and switches to the pen.
+- The finish replaces the contour in place. A stale or locked path refuses with a notice.
+
+## Point editing
+
+`src/engine/points.ts` holds one `PointEditor` per target path. The stage routes input to it through `src/stage/pointInput.ts`.
+
+**Entry and exit**
+
+- Double click on a path, Enter with one selected path, or "Edit points" enters. Entry needs edit access, an unlocked path and a visible path.
+- Escape, Enter, Done, a tool pick, a press on another shape, a selection change, the loss of the target or of access, and a project switch all exit through one engine routine.
+- Escape first cancels a running gesture or the fit preview. Otherwise it exits at once.
+- The chip reads "Editing points · Esc to finish". Keys in point mode never reach the App keymap. Fields and IME keep theirs.
+
+**Picks**
+
+- Mouse picks reach 7 CSS px and touch picks 12 CSS px. Segments add 5 CSS px to the painted half stroke.
+- The press order is the focused handle, then anchors and handles by distance, then box handles, then segments, then a point marquee.
+- Glyphs draw for parts in view, at most 600. Focused, hovered and selected parts come first. A spatial query still reaches every part.
+
+**Edits**
+
+- A drag moves the selected anchors and their own handles. Shift locks one axis. The grabbed anchor snaps to the frame, to other shapes and to the path's own still anchors. A drop on another anchor never merges.
+- A handle drag follows the knot's mode. Alt moves one side and stores Corner.
+- A segment drag bends it. The linked default touches at most 3 spans. Alt, or Independent bend, bends only that span. A bend with a gain over 8 does not run.
+- A double click on a segment inserts one point, exactly, so the shape never moves.
+- The panel and the menu run Corner, Smooth, Symmetric, Retract handles, Pull in-handle, Pull out-handle, Add point, Curve, Straighten, Open path, Join, Close path, Continue path and Delete segment. A disabled action shows its reason.
+- Delete removes points, or the selected segments. "Delete and fit…" opens a preview named "Approximate curve fit", with Apply and Cancel. A note says when a contour or the whole path goes.
+- The X and Y fields use world points. With several points they move the point box.
+- Arrows nudge the points or the focused handle by 1, or 10 with Shift. Nudges coalesce until the selection changes.
+- Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing.
 
 ## Canvas interaction
 
@@ -101,7 +158,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
 - A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
 - Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
-- Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
+- Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, enters point editing. A double click needs both presses in the same tool, point session and pen draft.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
 - A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
 - The wheel pans. Ctrl or ⌘ with the wheel, and a pinch, zoom by at most 1.2× per event. Line and page wheel modes turn into pixels.
@@ -112,7 +169,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
 - Right click opens the canvas menu. It selects the shape under the pointer first.
 - Copy and cut write three types to the system clipboard:
-  - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag and coordinate lists.
+  - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.
   - `text/html` holds the same JSON in a `data-mappd-clip` attribute, so the async clipboard can read it back.
   - `text/plain` holds the text of the text shapes, or else the shape names.
 - The menu Copy and Cut run `execCommand("copy")` to reach the same copy handler. If that fails, they write plain text only.
@@ -141,6 +198,8 @@ The App keymap listens on the document. It skips keys typed in a field, keys dur
 | Order | `]` and `[` move one step. With Ctrl or ⌘ they move to the front or back |
 | Clipboard | Ctrl or ⌘ X, C and V. Copy works in read-only mode |
 | View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
+| Drawing | Shift, Alt and Ctrl or ⌘ while drawing. Pen keys: click, drag, Alt drag, Shift click, Enter or double click, Escape, Backspace, draft undo and redo, Ctrl or ⌘ click to skip rings |
+| Points | Enter or double click, Escape, Shift click, select all, Tab, Shift Enter, arrows, Delete, Shift Delete, and the held keys for segments, handles, pulls, axis lock and snap |
 | App | Ctrl or ⌘ S saves now. `?` shows the shortcuts |
 
 Zoom steps follow a ladder from 2% to 6400%. The strip shows whole percents, with one decimal under 10%.
@@ -226,5 +285,9 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Open from all projects closes the dialog | Dialog closed both ways | Pass |
 | Rename the open project in the list | Row shows the new name within 500 ms, dialog still open | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
+| Pen drag makes a curve | Three knots on one line give a selected path with height over 1 | Pass, H 161.84 |
+| Point mode moves an anchor | One point selected, X and W grow, one undo restores W | Pass |
+| Continue path | Pen pressed, no new element, W grows | Pass |
+| Escape leaves point mode | Points section shown, then gone | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

@@ -13,7 +13,7 @@ The engine runs in sync, and each open project has one. No part of it may cost s
 | `document.ts` | The document and its read view |
 | `indexes.ts` | Flat R-tree, affine groups, delta forest, names, locks, size heaps, snap targets |
 | `history.ts` | Undo and redo stacks, byte count, pins |
-| `session.ts` | Selection, gestures, preview, camera |
+| `session.ts` | Selection, gestures, preview, camera, the point editor |
 | `access.ts` | Modes, needs, phases |
 | `publisher.ts` | Topics, commits, the frame flush |
 | `projections.ts` | Slices, rows, cells, the stage read view |
@@ -141,8 +141,8 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 
 1. A gesture lives in the Session preview. The document, indexes, history and save queue stay untouched until commit.
 2. Each gesture call carries a `GestureId`. `commitGesture` takes the last sample first. `cancelGesture` writes nothing.
-3. Only move, resize and vertex gestures get snap targets. They come in O(1) from a cache built in idle time. If the cache is not ready, snapping uses the artboard only.
-4. Locks block move and resize. `pickHandle` returns null for a locked selection. Vertex gestures check their target at start. A pick skips locked elements, so a press on one starts a marquee or hits the element below.
+3. Only move, resize, `anchors` and `point-box` gestures get snap targets. They come in O(1) from a cache built in idle time. If the cache is not ready, snapping uses the artboard only.
+4. Locks block move and resize. `pickHandle` returns null for a locked selection. Point gestures check their target at start through `pointTarget`. A pick skips locked elements, so a press on one starts a marquee or hits the element below.
 5. A command reads the document, indexes and selection through read-only types. All checks that can fail run during planning, before any write.
 6. A write during planning or during commit listeners gets `busy`. There is no commit queue. Listener errors stay isolated.
 7. An edit runs in this order: document, indexes, selection, history, publish.
@@ -188,6 +188,36 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 47. `prepare(source, keep)` builds the next document in idle slices, and the worker builds its index. `"session"` keeps the surviving selection and anchor. A takeover uses `"fresh"`.
 48. `install(prepared)` swaps document and indexes in at most 2 ms. It returns `busy` during a phase or gesture. It returns `stale` when the selection or the patch base moved, and the caller prepares again.
 49. `onScene` fires for each commit, remote patch and install. It only hands over a ref.
+
+## Point mode
+
+The Session holds one `PointEditor`. Its target is a path id, or null outside point mode. Each entry starts a new `session` number, so old history marks never match a new session.
+
+| Call | Does |
+| --- | --- |
+| `enterPoints(id)` | Gates on `edit`. Refuses a missing, non-path, hidden or locked target. Selects the path alone, then calls `editor.begin` |
+| `exitPoints()` | Calls `leavePoints` |
+| `selectPoints(intent)` | Gates on `select`. Changes marks only |
+| `runPoints(command)` | Gates on `edit`, runs the command on the editor, then commits through `commitPlan` with `points` in the plan |
+| `openFit`, `applyFit`, `cancelFit` | Hold one Delete and fit preview. Apply checks that the element did not change |
+
+`pointTarget` returns the target element only when all of these hold:
+
+1. The element exists and is a path.
+2. It is visible and unlocked.
+3. The mode is `ready`.
+4. The selection holds that element alone.
+
+Rules:
+
+1. One routine, `leavePoints`, leaves point mode. It ends an open point gesture, then ends the editor. Every exit goes through it.
+2. `syncPoints` runs after each selection change, commit, remote patch and mode change. When `pointTarget` returns null, it calls `leavePoints`. When the element changed, it binds the editor to the new element and keeps valid marks.
+3. `applyPoints` runs a plan's `points` part. `exit` leaves point mode. `topology` bumps `lineage`, so a drag after a topology change never merges with the edit before it. `marks` and `select` set the marks after the bind.
+4. `commitPlan` stores `points.keep()` before and after the write as `pointsBefore` and `pointsAfter`.
+5. Undo and redo call `restorePoints` only while point mode is on. It restores the stored marks only when `editor.matches(keep, element)` holds: same target, same session, same `PathData` ref and same origin. In other cases it binds the editor afresh, or leaves point mode when the target fails.
+6. Undo and redo never enter point mode.
+7. A history admission failure writes nothing. The gesture ends, while the revision, the path, the undo stack and the marks stay as they were.
+8. `install` and `close` end the editor through `session.reset` and `points.end`.
 
 ## Owners
 
@@ -240,7 +270,8 @@ The code in `src/engine` follows this spec with the changes below.
 | `IndexRead` | Adds `elementAt` and `rowsRevision` |
 | `Slices.selection`, `Slices.gesture` | Add `selectionRevision` and `kind` |
 | `EditError` | Has no `owner` kind. `Errors.owner` stays read-only |
-| Vertex intent | Carries `point` |
+| Point intents | `anchors`, `handle`, `bend` and `point-box` build a baseline at start through `pointBaseline`. `point-marquee` has none |
+| Point coalesce | Point drags, nudges and field scrubs merge per `target:session:lineage:epoch` and node set |
 | Drag start | A gesture other than a style scrub stays still until the pointer goes 3 screen px (`dragThreshold`) |
 | Move | Snaps first. An axis with no snap rounds the new edge to a whole unit |
 | Resize | `resizeBox` moves only the dragged edges, snaps them and rounds them. Alt mirrors around the centre. Shift, or a selection of only circles, keeps the ratio. A side handle then grows the other axis around its centre |

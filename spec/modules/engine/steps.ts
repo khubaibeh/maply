@@ -1,4 +1,4 @@
-import type { ChangeSet, Id, Point } from "../model.ts";
+import type { ChangeSet, Id, PathElement, Point } from "../model.ts";
 import type { Need } from "./access.ts";
 import type {
   Cancelled,
@@ -8,6 +8,7 @@ import type {
   Installed,
   Moved,
   PlanOutcome,
+  PointsPlan,
   Rejected,
   Selected,
   Unchanged,
@@ -15,8 +16,19 @@ import type {
 import type { Direction } from "./document.ts";
 import { Access, Document, History, Indexes, Projections, Publisher, Session } from "./parts.ts";
 import type { RowOrder, Slices } from "./projections.ts";
-import type { Commit, TopicMask } from "./publisher.ts";
-import type { GestureId, GestureIntent, GestureState, Handle, SelectIntent, SelectionRef } from "./session.ts";
+import { type Commit, Topic, type TopicMask } from "./publisher.ts";
+import type {
+  GestureId,
+  GestureIntent,
+  GestureState,
+  Handle,
+  PointEditor,
+  PointKeep,
+  PointMarks,
+  PointSelect,
+  SelectIntent,
+  SelectionRef,
+} from "./session.ts";
 
 export function* gate(need: Need) {
   const access = yield* Access;
@@ -64,16 +76,22 @@ export function* commitPlan(plan: EditPlan, selectionBefore: SelectionRef) {
 
   if (isEmpty(plan.changeSet)) {
     if (plan.selectionAfter !== undefined) yield* changeSelection(plan.selectionAfter);
+    if (plan.points !== undefined) yield* applyPoints(plan.points);
     return UNCHANGED;
   }
+  const pointsBefore = session.points.keep();
   let invalidated = yield* apply(plan.changeSet, "forward");
   if (plan.selectionAfter !== undefined) invalidated |= session.replace(yield* resolve(plan.selectionAfter));
+  if (plan.points !== undefined) yield* applyPoints(plan.points);
+  else yield* syncPoints();
   history.record({
     label: plan.changeSet.label,
     changeSet: plan.changeSet,
     selectionBefore,
     selectionAfter: session.selection,
     coalesce: plan.coalesce ?? null,
+    pointsBefore,
+    pointsAfter: session.points.keep(),
   });
   const commit = yield* publish(plan.changeSet, "forward", invalidated);
   return { kind: "applied", commit } as const;
@@ -116,6 +134,74 @@ export function* changeSelection(intent: SelectIntent) {
   const publisher = yield* Publisher;
 
   publisher.mark(session.replace(yield* resolve(intent)));
+  yield* syncPoints();
+}
+
+function* pointTarget() {
+  const access = yield* Access;
+  const document = yield* Document;
+  const session = yield* Session;
+
+  const target = session.points.target;
+  if (target === null) return null;
+  const element = document.byId.get(target);
+  if (element === undefined || element.type !== "path" || !element.visible || element.locked) return null;
+  if (access.mode !== "ready") return null;
+  if (session.selection.size !== 1 || session.selection.primary !== target) return null;
+  return element as PathElement;
+}
+
+export function* leavePoints() {
+  const session = yield* Session;
+  const publisher = yield* Publisher;
+
+  const gesture = session.gesture;
+  if (gesture !== null && pointIntent(gesture.intent)) {
+    session.end();
+    publisher.mark(Topic.gesture);
+  }
+  if (session.points.end()) publisher.mark(Topic.points | Topic.gesture);
+}
+
+export function* syncPoints() {
+  const session = yield* Session;
+  const publisher = yield* Publisher;
+
+  const editor = session.points;
+  if (editor.target === null) return;
+  const element = yield* pointTarget();
+  if (element === null) return yield* leavePoints();
+  if (element !== editor.element) {
+    editor.bind(element);
+    publisher.mark(Topic.points);
+  }
+}
+
+export function* applyPoints(plan: PointsPlan) {
+  const session = yield* Session;
+  const publisher = yield* Publisher;
+
+  if (plan.exit === true) return yield* leavePoints();
+  const editor = session.points;
+  const element = yield* pointTarget();
+  if (element === null) return yield* leavePoints();
+  if (plan.topology === true) editor.lineage++;
+  editor.bind(element, plan.marks ?? null);
+  if (plan.select !== undefined) editor.setMarks(selectMarks(editor, plan.select));
+  publisher.mark(Topic.points);
+}
+
+export function* restorePoints(keep: PointKeep | null) {
+  const session = yield* Session;
+  const publisher = yield* Publisher;
+
+  const editor = session.points;
+  if (editor.target === null) return;
+  const element = yield* pointTarget();
+  if (element === null) return yield* leavePoints();
+  if (keep !== null && editor.matches(keep, element)) editor.bind(element, keep.marks);
+  else if (element !== editor.element) editor.bind(element);
+  publisher.mark(Topic.points);
 }
 
 function* resolve(intent: SelectIntent) {
@@ -151,5 +237,7 @@ export declare const snapsFor: (intent: GestureIntent) => boolean;
 export declare const gestureCheck: (intent: GestureIntent, context: CommandContext) => EditError | null;
 export declare const planGesture: (gesture: GestureState, context: CommandContext) => PlanOutcome;
 export declare const handleAt: (selection: Slices["selection"], zoom: number, point: Point) => Handle | null;
+export declare const pointIntent: (intent: GestureIntent) => boolean;
+export declare const selectMarks: (editor: PointEditor, intent: PointSelect) => PointMarks;
 declare const isEmpty: (changeSet: ChangeSet) => boolean;
 declare const selectionFor: (intent: SelectIntent, context: SelectContext) => SelectionRef;

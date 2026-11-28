@@ -152,7 +152,10 @@ The code in `src/stage` follows this spec with the changes below.
 | Mirror from a ref snapshot | `Mirror` keeps refs and sends plain elements in chunks of 2000. A certified move sends ids and the matrix |
 | Mirror from page buffers at load | Not built. A load resets the mirror from document refs |
 | Delta encode in idle slices | `pump` runs 4 ms slices. While the mirror has work, the next slice queues through a MessageChannel |
-| Run plan | Not built. One unbroken run uses the lift plan |
+| Run plan | Built for point mode only, as the split plan below. A drag selection with one unbroken run still uses the lift plan |
+| Split plan | While point mode is on, the stage sends `split` with a variant at or above `splitBase` (1 << 30), the path's order key and id. The worker draws that variant's tiles with the path and everything above it left out. A second `layer` job draws everything above the path over the view plus half a view on each side (`aboveReach` 0.5), at a scale that keeps each side at or below 4096 px. Each frame draws the split tiles, then the live candidate path, then the above layer, so the edit keeps its true stacking |
+| Split fallback | While the split tiles or the above layer are not ready, or are stale, or the path has more than 40,000 records (`candidateCap`), the frame draws the normal tiles and an outline of the candidate in its stroke or fill colour. On exit the split stays until the normal tiles are exact, then drops |
+| Candidate | The path under edit draws from the gesture preview, else from an open Delete and fit preview, else from the document |
 | All plan | Moves the base tiles. New tiles land as variant -1 and replace the old set at once |
 | Release | The release frame applies the last sample and draws it. The commit runs in the next frame, behind the held layers |
 | Scrub keys | Not built |
@@ -166,7 +169,12 @@ The code in `src/stage` follows this spec with the changes below.
 | Clipboard | `clipboard.ts` keeps the clip in memory and encodes it for the system clipboard as JSON, HTML and plain text. It checks every field of a foreign clip and builds clean shapes from it. Paste adds new ids, fresh names and unlocked copies |
 | Camera save | `cameraStore.ts` reads and writes the camera per project. `CameraSaver` throttles writes to one per 500 ms and flushes on `pagehide`, on a project switch and on close. The stage reports each camera change from the frame |
 | Frame label | `frameLabel.ts` puts a button above the frame's top-left corner, 4 px right of the corner tick. It follows the camera and keeps its screen size |
-| Overlay | Hover and multi-select outlines draw the real shape. Path points show while editing points. A size pill follows the gesture or draft box |
+| Overlay | Hover and multi-select outlines draw the real shape. A size pill follows the gesture or draft box |
+| Point overlay | `pointOverlay.ts` draws the path line, lit and hovered segments, handle arms and knobs, anchors and the point box. Glyph sizes stay fixed across zoom and DPR. Anchors come from a spatial query over the view plus a 16 px margin, with at most 600 shown (`glyphBudget`). Focus and hover go first, then selected anchors, then the rest. Handles show for selected anchors and the active segment, at most 400. Paths over 4000 records draw only the segments near the view |
+| Point input | `pointInput.ts` maps a press to a point intent. The hit radius is 7 px for a mouse and 12 px for touch, with 5 px of slack on segments. A double press on an anchor with Shift or Alt ends point mode; a plain one starts an anchor drag |
+| Pen | `pen.ts` keeps the draft path. A click places a corner knot, and a drag past 3 px pulls symmetric handles. The first knot closes the path within 8 px. Knots snap to targets within 6 px. `penBar.ts` shows the draft hints and the Independent, Close, New path and Finish buttons. `tools.ts` counts drafts, so a double press pairs only within one draft |
+| Point chip | `pointChip.ts` shows "Editing points" with the current hint, a Done button and the Delete and fit preview with Apply and Cancel |
+| Double press | `doublePress` in `camera.ts` pairs two presses only when they share the tool, the point session and the pen draft |
 | Draw snap | A draw tool asks the worker for snap targets with selection revision 0, so no shape is left out |
 
 ## Running the gates
@@ -179,16 +187,16 @@ The runner starts Vite, opens `gates.html` at 1280 × 800 and DPR 1, and drives 
 
 ## Measured
 
-These come from headless Chromium on 2 cores with a software canvas.
+These come from headless Chromium on 2 cores with a software canvas. Since format v2, the 50k fixture holds curved and closed paths, so exact tiles take longer to draw than with the old straight-line fixture.
 
 | Case | Gate | Measured |
 | --- | --- | --- |
 | Scattered drag of 500 at 0.5 zoom: release shown | ≤ 100 ms | 7 ms |
-| Scattered drag: exact after release | ≤ 1 s | 0.20–0.22 s |
-| Scattered drag: input lag p95 | One frame | 9–14 ms |
-| All 50k at 0.12 zoom: release shown | ≤ 100 ms | 13 ms |
+| Scattered drag: exact after release | ≤ 1 s | 0.35–0.40 s |
+| Scattered drag: input lag p95 | One frame | 14–15 ms |
+| All 50k at 0.12 zoom: release shown | ≤ 100 ms | 1–13 ms |
 | All 50k: exact after release | ≤ 1 s | 0.69–0.96 s |
-| All 50k: input lag p95 | One frame | 17–21 ms |
+| All 50k: input lag p95 | One frame | 16–21 ms |
 | Frame gaps over 50 ms | Zero | 1–2 per drag |
 | Idle stage: frames over 2 s after 1 s idle | ≤ 4 | 0 |
 | Marquee over ~114 at 0.5 zoom, live outlines: input lag p95 | ≤ 34 ms | 15 ms |

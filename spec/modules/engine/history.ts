@@ -1,5 +1,5 @@
 import type { ChangeSet } from "../model.ts";
-import type { SelectionRef } from "./session.ts";
+import type { PointKeep, SelectionRef } from "./session.ts";
 
 interface HistoryRecord {
   readonly label: string;
@@ -7,6 +7,8 @@ interface HistoryRecord {
   readonly selectionBefore: SelectionRef;
   readonly selectionAfter: SelectionRef;
   readonly coalesce: string | null;
+  readonly pointsBefore: PointKeep | null;
+  readonly pointsAfter: PointKeep | null;
 }
 
 interface HistoryEntry extends HistoryRecord {

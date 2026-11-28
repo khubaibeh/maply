@@ -78,6 +78,34 @@ flowchart TD
 19. First paint means coherent content at the saved camera. A head-tagged overview may show early, but it does not count.
 20. A v1 or object-page project upgrades under the project lock, with a marker. The new format goes live only when complete.
 
+## Path payloads
+
+`codec.ts` writes each path chunk as one payload entry. `path.ts` owns the record layout.
+
+| Bytes | Holds |
+| --- | --- |
+| 4 | Record count |
+| 4 | Flags. Bit 0 means a meta byte follows each record's tag |
+| count × 48 | Six Float64 coordinates per record |
+| count × 1 | Tags: 0 M, 1 L, 2 C, 3 Q, 4 Z |
+| count × 1 | Meta bytes, only when flag bit 0 is set |
+
+The meta byte holds the point mode and the seam alias:
+
+| Bits | Meaning |
+| --- | --- |
+| 0–1 | Mode: 0 unset (reads as Corner), 1 Corner, 2 Smooth, 3 Symmetric |
+| 2 | Alias: this end point is the contour start, and a Z follows at once |
+| 3–7 | Reserved, always 0 |
+
+1. A save always writes flag bit 0 and 50 bytes per record. A chunk then holds up to 327 records.
+2. A legacy payload has flags 0 and 49 bytes per record. It loads with every mode unset, so each point reads as Corner and the ends stay apart. Open writes nothing back.
+3. The decoder rejects the whole snapshot on any other flag bit, a wrong byte count, a reserved meta bit, meta on a Z, a bad alias, or bad contour grammar in new-format data.
+4. An alias record has no mode bits, ends on the contour start exactly, and comes just before its Z.
+5. Load, follow and paste run one mode repair. A mode that its geometry breaks drops to Smooth or Corner, with fresh chunk versions. The app shows one notice, such as "3 point links repaired".
+6. Open never saves a repair on its own. The repaired ids wait in the dirty marks' repair set. The next real save writes their payloads and page refs together.
+7. The database is version 2. An old tab that holds version 1 gets `versionchange`. It flushes its pending work as owner, releases its lock, turns read-only and closes. The new tab shows "An older tab of this app holds the storage" while it waits, then opens once.
+
 ## Costs
 
 All values are estimates until B4 and B5 run.
@@ -121,16 +149,17 @@ The code in `src/persistence` follows this spec with the changes below.
 | Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it |
 | Load read | Payload pages and element pages read in parallel transactions |
 | Prepare slices | Each 4 ms slice yields through `scheduler.yield`, or a MessageChannel when that is missing |
+| Repair set | `DirtyMarks.markRepairs` holds repaired ids. `freeze` folds them into the dirty ids at the current generation |
 
 ## Measured
 
-`pnpm gates` measures these in headless Chromium on 2 cores with a software canvas. The 50k project uses `makeElements(50000, 7)`.
+`pnpm gates` measures these in headless Chromium on 2 cores with a software canvas. The 50k project uses `makeElements(50000, 7)`, which holds open and closed curved paths.
 
 | Case | Gate | Measured |
 | --- | --- | --- |
-| Create, install and full save | ≤ 1 s for the save | 0.77–0.82 s, install included |
-| Move of 50k, header pages only | ≤ 0.6 s | 0.36–0.40 s, no long task |
-| Load to first exact paint | ≤ 1.5 s | 1.26–1.40 s |
-| Open alone: read, decode, prepare, install | — | 0.67–0.76 s |
+| Create, install and full save | ≤ 1 s for the save | 0.75–0.78 s, install included |
+| Move of 50k, header pages only | ≤ 0.6 s | 0.34–0.38 s, no long task |
+| Load to first exact paint | ≤ 1.5 s | 1.35–1.45 s |
+| Open alone: read, decode, prepare, install | — | 0.72–0.77 s, mode repair check included |
 
 In fake-indexeddb under vitest, the 50k save and the load each take about 0.9 s.
