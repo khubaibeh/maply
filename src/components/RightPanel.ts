@@ -579,13 +579,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .disabled(readOnly)
             .on("click", RightPanelMessage.ClickedDuplicate())
             .children(Icon(h, "copy"), "Duplicate"),
-          canEditPoints &&
-            h.button
-              .class("btn small outline")
-              .attrs({ type: "button", "data-tip": "Edit points  Enter" })
-              .disabled(frozen || hidden)
-              .on("click", RightPanelMessage.ClickedEditPoints())
-              .children(Icon(h, "path"), "Edit points"),
           h.button
             .class("btn small outline")
             .attrs({ type: "button", "data-tip": "Select all of this type" })
@@ -599,7 +592,16 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .disabled(readOnly || locked)
             .on("click", RightPanelMessage.ClickedDelete())
             .children(Icon(h, "trash"))
-        )
+        ),
+        canEditPoints &&
+          h.div.class("row-line").attr("style", "margin-top:6px").children(
+            h.button
+              .class("btn small outline")
+              .attrs({ type: "button", "data-tip": "Edit points  Enter", style: "flex:1;justify-content:center" })
+              .disabled(frozen || hidden)
+              .on("click", RightPanelMessage.ClickedEditPoints())
+              .children(Icon(h, "path"), "Edit points")
+          )
       ),
       points !== null && pointsSection(points),
       box !== null &&
