@@ -66,7 +66,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 - A press on a locked shape starts a marquee. Locked and hidden shapes never get a hover outline.
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
-- A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units.
+- A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
 - Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows dimmed behind the crop window. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
 - Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, shows its points to drag. Escape leaves point editing.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
@@ -140,6 +140,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
 | Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |
+| Size pill stays inside the stage | Pill box inside the stage near the bottom-right corner | Pass |
 | Size pill on draw and move | `W × H`, then the final `X, Y`, hidden after | Pass |
 | Marquee overlay follows every step | Rect width matches each sample | Pass |
 | Marquee starts on a locked shape | Selects the shape inside | Pass |

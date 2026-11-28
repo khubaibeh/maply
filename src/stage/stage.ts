@@ -1073,7 +1073,9 @@ export class Stage {
     this.overlay.update(engine, {
       editing: this.textEditor.open ? editing ?? "new" : cropping,
       vertex: this.vertexTarget,
-      draft: this.tools.draft()
+      draft: this.tools.draft(),
+      width: this.width,
+      height: this.height
     })
   }
 

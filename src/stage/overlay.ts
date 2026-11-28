@@ -23,9 +23,30 @@ export interface OverlayState {
   readonly editing: Id | null
   readonly vertex: Id | null
   readonly draft: { readonly rect: Rect; readonly guides: ReadonlyArray<Guide>; readonly sized: boolean } | null
+  readonly width: number
+  readonly height: number
 }
 
 const pillGap = 8
+const pillHeight = 20
+const pillMargin = 4
+const pillChar = 6.7
+const pillPad = 14
+
+export const pillSpot = (
+  text: string,
+  box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+  width: number,
+  height: number
+): { readonly x: number; readonly y: number } => {
+  const half = (text.length * pillChar + pillPad) / 2
+  const below = box.bottom + pillGap
+  const y = below + pillHeight <= height - pillMargin ? below : box.top - pillGap - pillHeight
+  return {
+    x: Math.min(Math.max((box.left + box.right) / 2, pillMargin + half), Math.max(pillMargin + half, width - pillMargin - half)),
+    y: Math.min(Math.max(y, pillMargin), Math.max(pillMargin, height - pillMargin - pillHeight))
+  }
+}
 
 export const pillText = (kind: "move" | "size", box: Rect): string =>
   kind === "move"
@@ -252,10 +273,10 @@ export class Overlay {
     const gestureBox = moving ? slices.gesture.box : null
     const pillBox = gestureBox !== null ? gestureBox : state.draft !== null && state.draft.sized ? state.draft.rect : null
     const kind = gestureBox !== null && intent === "move" ? "move" : "size"
-    this.placePill(pillBox === null || (gestureBox !== null && !gesture!.moved) ? null : pillBox, kind, view)
+    this.placePill(pillBox === null || (gestureBox !== null && !gesture!.moved) ? null : pillBox, kind, view, state)
   }
 
-  private placePill(box: Rect | null, kind: "move" | "size", view: View): void {
+  private placePill(box: Rect | null, kind: "move" | "size", view: View, state: OverlayState): void {
     if (box === null) {
       if (this.pillShown !== "") {
         this.pillShown = ""
@@ -264,8 +285,14 @@ export class Overlay {
       return
     }
     const text = pillText(kind, box)
-    const x = (box.x + box.width / 2 - view.x) * view.zoom
-    const y = (box.y + box.height - view.y) * view.zoom + pillGap
+    const left = (box.x - view.x) * view.zoom
+    const top = (box.y - view.y) * view.zoom
+    const { x, y } = pillSpot(text, {
+      left,
+      top,
+      right: left + box.width * view.zoom,
+      bottom: top + box.height * view.zoom
+    }, state.width, state.height)
     const shown = `${text}|${x}|${y}`
     if (shown === this.pillShown) return
     this.pillShown = shown

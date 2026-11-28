@@ -198,6 +198,26 @@ const interactionGates = async (page: Page) => {
   )
   await page.keyboard.press("Delete")
   await settle()
+
+  await page.keyboard.press("r")
+  await page.mouse.move(at(stage.width - 60, stage.height - 60).x, at(stage.width - 60, stage.height - 60).y)
+  await page.mouse.down()
+  await page.mouse.move(at(stage.width - 28, stage.height - 28).x, at(stage.width - 28, stage.height - 28).y, { steps: 4 })
+  await settle()
+  const edgePill = await page.locator(".stage-pill").boundingBox()
+  await page.mouse.up()
+  await settle()
+  const inside = edgePill !== null && edgePill.x >= stage.x && edgePill.y >= stage.y &&
+    edgePill.x + edgePill.width <= stage.x + stage.width && edgePill.y + edgePill.height <= stage.y + stage.height
+  gate(
+    "size pill stays inside the stage",
+    edgePill === null ? "no pill" : `pill ${Math.round(edgePill.x - stage.x)}..${Math.round(edgePill.x + edgePill.width - stage.x)}, ${
+      Math.round(edgePill.y - stage.y)
+    }..${Math.round(edgePill.y + edgePill.height - stage.y)} in ${stage.width} × ${stage.height}`,
+    inside
+  )
+  await page.keyboard.press("Delete")
+  await settle()
   await page.mouse.click(at(350, 250).x, at(350, 250).y)
   await settle()
 
