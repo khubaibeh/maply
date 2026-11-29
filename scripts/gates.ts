@@ -210,6 +210,128 @@ const curveGates = async (page: Page, at: At, dragTo: DragTo, settle: () => Prom
   gate("Escape leaves point mode", `entered ${inPoints}, left ${leftPoints}`, inPoints && leftPoints && cleared.total === start.total)
 }
 
+const chipText = (page: Page): Promise<string> =>
+  page.evaluate("document.querySelector('.stage-points-label')?.textContent ?? ''") as Promise<string>
+
+const pointKeyGates = async (page: Page, at: At, dragTo: DragTo, settle: () => Promise<void>) => {
+  const start = await counts(page)
+  await page.keyboard.press("p")
+  await page.mouse.click(at(300, 420).x, at(300, 420).y)
+  await dragTo(at(400, 420), at(400, 480))
+  await page.mouse.click(at(500, 420).x, at(500, 420).y)
+  await page.mouse.click(at(600, 420).x, at(600, 420).y)
+  await page.keyboard.press("Enter")
+  await settle()
+  await page.keyboard.press("p")
+  await settle()
+  const handles = String(await page.evaluate(
+    "Array.from(document.querySelectorAll('.ov-handle')).filter((n) => n.getAttribute('visibility') === 'visible').length"
+  ))
+  gate("pen hides the resize handles of the selected path", `${handles} visible`, handles === "0")
+  await page.keyboard.press("Escape")
+  await settle()
+  await page.keyboard.press("Enter")
+  await settle()
+
+  const left = await field(page, "X position")
+  await page.mouse.click(at(300, 420).x, at(300, 420).y)
+  await settle()
+  await page.mouse.move(at(400, 420).x, at(400, 420).y)
+  await page.mouse.down()
+  await page.mouse.move(at(400, 440).x, at(400, 440).y, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.press("ArrowRight")
+  await settle()
+  const afterArrow = { left: await field(page, "X position"), note: await pointsNote(page), total: (await counts(page)).total }
+  await page.mouse.move(at(400, 440).x, at(400, 440).y)
+  await page.mouse.down()
+  await page.mouse.move(at(400, 460).x, at(400, 460).y, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.press("Delete")
+  await settle()
+  const afterDelete = { note: await pointsNote(page), total: (await counts(page)).total }
+  gate(
+    "keys right after a point drag stay point commands",
+    `X ${left} to ${afterArrow.left}, "${afterArrow.note}", then "${afterDelete.note}", ${afterDelete.total - start.total} new`,
+    afterArrow.left === left && afterArrow.note.startsWith("1 point") && afterArrow.total === start.total + 1 &&
+      afterDelete.note !== "" && afterDelete.total === start.total + 1
+  )
+
+  await page.mouse.click(at(500, 420).x, at(500, 420).y)
+  await settle()
+  await page.keyboard.press("Shift+Delete")
+  await settle()
+  const fitChip = await chipText(page)
+  const fitState = String(await page.evaluate(`JSON.stringify({
+    apply: document.querySelector('.stage-points-fit button.stage-points-done')?.textContent ?? '',
+    done: document.querySelector('.stage-points > .stage-points-done')?.hidden === true,
+    ghost: (document.querySelector('.ov-pt-ghost')?.getAttribute('d') ?? '').length > 0,
+    field: document.querySelector("[aria-label='Point X']") !== null
+  })`))
+  const fit = JSON.parse(fitState) as { apply: string; done: boolean; ghost: boolean; field: boolean }
+  await page.keyboard.press("Escape")
+  await settle()
+  const afterFit = await chipText(page)
+  gate(
+    "fit preview reads as its own state",
+    `"${fitChip}", ${fitState}, then "${afterFit}"`,
+    fitChip.includes("Enter to apply") && fit.apply === "Apply" && fit.done && fit.ghost && !fit.field &&
+      afterFit.startsWith("Editing points")
+  )
+
+  await page.keyboard.press("Tab")
+  await settle()
+  const ring = String(await page.evaluate("document.querySelectorAll('.ov-pt-rings > *').length"))
+  const handleX = await field(page, "Handle X").catch(() => NaN)
+  await page.keyboard.press("ArrowRight")
+  await settle()
+  const handleMoved = await field(page, "Handle X").catch(() => NaN)
+  gate(
+    "a focused handle shows a ring and takes the arrows",
+    `${ring} ring parts, handle X ${handleX} to ${handleMoved}`,
+    Number(ring) > 0 && Number.isFinite(handleX) && handleMoved === handleX + 1
+  )
+
+  await page.mouse.click(at(640, 640).x, at(640, 640).y)
+  await settle()
+  await page.mouse.click(at(500, 420).x, at(500, 420).y)
+  await settle()
+  const width = await field(page, "Width")
+  const leftNow = await field(page, "X position")
+  await page.locator("[aria-label='Point type'] button", { hasText: /^Corner$/ }).click()
+  await settle()
+  await page.keyboard.press("ArrowRight")
+  await settle()
+  const nudged = { left: await field(page, "X position"), width: await field(page, "Width") }
+  await page.keyboard.press("Delete")
+  await settle()
+  const deleted = { note: await pointsNote(page), total: (await counts(page)).total }
+  const bend = page.locator("[aria-label='Point options'] button", { hasText: /^Bend one span$/ })
+  await bend.click()
+  await bend.click()
+  await page.keyboard.press("Control+a")
+  await settle()
+  const all = await pointsNote(page)
+  gate(
+    "keys from a Points panel button stay point commands",
+    `X ${leftNow} to ${nudged.left}, W ${width} to ${nudged.width}, "${deleted.note}", ${deleted.total - start.total} new, "${all}"`,
+    nudged.left === leftNow && nudged.width === width && deleted.note !== "" && deleted.total === start.total + 1 &&
+      all.startsWith("2 points")
+  )
+
+  await page.mouse.click(at(640, 640).x, at(640, 640).y)
+  await settle()
+  const cleared = await pointsNote(page)
+  await page.mouse.click(at(640, 640).x, at(640, 640).y)
+  await settle()
+  const exited = await pointsNote(page)
+  gate("empty clicks clear the points, then leave point mode", `"${cleared}", then "${exited}"`, cleared.startsWith("No points") && exited === "")
+  await page.mouse.click(at(300, 420).x, at(300, 420).y)
+  await settle()
+  await page.keyboard.press("Delete")
+  await settle()
+}
+
 const interactionGates = async (page: Page) => {
   const stage = (await page.locator(".stage").boundingBox())!
   const at = (x: number, y: number) => ({ x: stage.x + x, y: stage.y + y })
@@ -356,6 +478,7 @@ const interactionGates = async (page: Page) => {
   gate("double-click finishes a path", `${before.total} to ${path.total}, select tool ${backToSelect}`, path.total === before.total + 1 && backToSelect)
   await page.keyboard.press("Escape")
   await curveGates(page, at, dragTo, settle)
+  await pointKeyGates(page, at, dragTo, settle)
 
   await page.keyboard.press("t")
   await page.mouse.click(at(60, 80).x, at(60, 80).y)
