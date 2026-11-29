@@ -458,6 +458,17 @@ describe("pen tool", () => {
     expect(history(engine)).toBe(0)
   })
 
+  it("reads as idle after undo back to no knots, and redo brings the knot back", () => {
+    const { tools } = setup()
+    tools.set("path")
+    press(tools, 10, 10)
+    expect(tools.penState().drafting).toBe(true)
+    expect(tools.key("z", false, true)).toBe(true)
+    expect(tools.penState()).toMatchObject({ drafting: false, canFinish: false, canClose: false })
+    expect(tools.key("z", true, true)).toBe(true)
+    expect(tools.penState().drafting).toBe(true)
+  })
+
   it("arms continue rings for the path selected on entry", () => {
     const element = openPath()
     const { engine, tools } = setup([element])

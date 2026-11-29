@@ -482,7 +482,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         h.div.class("section-head").children(
           h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Points"),
           h.span.class("section-note").children(info.summary),
-          h.button
+          !info.fit.open && h.button
             .class("btn small outline")
             .attrs({ type: "button", "data-tip": "Finish editing points  Esc", "data-tip-side": "down-end" })
             .on("click", RightPanelMessage.ClickedDonePoints())

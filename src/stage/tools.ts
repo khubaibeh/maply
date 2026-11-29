@@ -225,7 +225,7 @@ export class Tools {
   } {
     const pen = this.pen
     return {
-      drafting: pen !== null,
+      drafting: pen !== null && pen.state.knots.length > 0,
       canFinish: pen?.canFinish ?? false,
       canClose: pen !== null && !pen.pressing && pen.canClose,
       armed: this.armed,
