@@ -19,6 +19,7 @@ export interface OverlayState {
   readonly draft: { readonly rect: Rect; readonly guides: ReadonlyArray<Guide>; readonly sized: boolean } | null
   readonly width: number
   readonly height: number
+  readonly live: boolean
 }
 
 const pillGap = 8
@@ -191,7 +192,7 @@ export class Overlay {
     }
     const box = moving ? slices.gesture.box : selection.box
     place(this.selection, (gesture !== null && !moving) || quiet ? null : box, view)
-    place(this.gestureBox, moving ? slices.gesture.box : null, view)
+    place(this.gestureBox, moving && !state.live ? slices.gesture.box : null, view)
     const marquee = gesture !== null && gesture.preview.kind === "marquee" ? gesture.preview : null
     const pointMarquee = gesture !== null && gesture.preview.kind === "point-marquee" ? gesture.preview : null
     place(this.marquee, marquee?.rect ?? pointMarquee?.rect ?? null, view)

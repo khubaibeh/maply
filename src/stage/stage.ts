@@ -1,5 +1,5 @@
-import { shapeRect } from "../domain/geometry.ts"
-import { changeId, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
+import { isTranslation, resizeMember, shapeRect, transformElement, translation } from "../domain/geometry.ts"
+import { type Affine, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
 import { addElements, removeElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointBlock } from "../engine/points.ts"
@@ -40,6 +40,8 @@ import { FrameLabel } from "./frameLabel.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
+import { type PaintPlan, type Placement, planSet, runPlan } from "./painter.ts"
+import { MainImages } from "./mainImages.ts"
 import type { TileSpec } from "./scene.ts"
 import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./tiles.ts"
 
@@ -86,7 +88,6 @@ const previewKey = (preview: Preview): string => {
 }
 
 const outsideDim = 0.55
-const fallbackScales: ReadonlyArray<number> = [0.5, 2, Math.SQRT1_2, Math.SQRT2]
 
 const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
 
@@ -113,6 +114,7 @@ export interface StageStats {
   exact: boolean
   holding: boolean
   plan: Plan
+  shown: Shown
   mode: PortMode
   tiles: number
   lastInputAt: number
@@ -123,6 +125,10 @@ export interface StageStats {
 }
 
 type Plan = "none" | "all" | "lift"
+
+type Shown = "tiles" | "split" | "moved" | "live" | "layer" | "lifted"
+
+const liveCap = { elements: 400, records: 40_000 } as const
 
 interface Layer {
   readonly variant: number
@@ -147,6 +153,7 @@ interface Hold {
   readonly plan: Plan
   readonly variant: number
   readonly revision: number
+  readonly live: boolean
 }
 
 interface Pointer {
@@ -286,6 +293,9 @@ export class Stage {
   private layerJob = 0
   private layerAskedFor = ""
   private hold: Hold | null = null
+  private readonly fronts = new Map<number, number>()
+  private liveCache: { readonly selection: number; readonly revision: number; readonly elements: ReadonlyArray<Element> } | null = null
+  private readonly images: MainImages
   private split: Split | null = null
   private splits = 0
   private above: Layer | null = null
@@ -320,6 +330,7 @@ export class Stage {
     this.onPointer = options.onPointer ?? null
     this.onCamera = options.onCamera ?? null
     this.assets = options.assets ?? null
+    this.images = new MainImages((id) => this.assets?.load(id) ?? Promise.resolve(null), () => this.wake())
     if (getComputedStyle(host).position === "static") host.style.position = "relative"
     host.style.overflow = "hidden"
     host.style.touchAction = "none"
@@ -365,6 +376,7 @@ export class Stage {
       exact: false,
       holding: false,
       plan: "none",
+      shown: "tiles",
       mode: this.port.mode,
       tiles: 0,
       lastInputAt: 0,
@@ -383,6 +395,7 @@ export class Stage {
       this.mirror.enqueue(change)
       this.tiles.invalidate(change)
       if (change.kind === "load") this.resetLift()
+      else this.holdLive(change)
       this.splitChanged(change)
       this.wake()
     }))
@@ -727,8 +740,8 @@ export class Stage {
     const dy = moved ? preview.matrix.f : 0
     const outcome = engine.commitGesture(pointer.gesture)
     this.pointer = null
-    if (moved && outcome.kind === "applied") {
-      this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision }
+    if (moved && outcome.kind === "applied" && (this.plan === "all" || this.hold === null)) {
+      this.hold = { dx, dy, plan: this.plan, variant: this.liftVariant, revision: engine.document.revision, live: false }
     }
     if (!dragged && pointer.after !== null) pointer.after()
     else if (!dragged && pointer.toggle !== null) engine.select({ kind: "toggle", id: pointer.toggle })
@@ -1225,6 +1238,27 @@ export class Stage {
     this.moveView(zoomAt(this.engine.camera, next, sx, sy))
   }
 
+  private holdLive(change: Exclude<Parameters<Parameters<EngineCore["onScene"]>[0]>[0], { readonly kind: "load" }>): void {
+    if (change.kind !== "commit" || this.plan === "none" || this.liftVariant === 0) {
+      if (this.hold?.live === true) this.hold = null
+      return
+    }
+    const selection = this.engine.session.selection
+    const elements = change.commit.changeSet.elements
+    let inside = elements.length > 0 && change.commit.changeSet.canvas === undefined
+    for (const element of elements) {
+      const before = changeBefore(element)
+      const after = changeAfter(element)
+      if (before === null || after === null || !selection.membership.has(changeId(element))) inside = false
+    }
+    const live = inside && selection.revision === this.liftVariant ? this.liveSet() : null
+    if (live === null || !this.liveReady(live)) {
+      if (this.hold?.live === true) this.hold = null
+      return
+    }
+    this.hold = { dx: 0, dy: 0, plan: this.plan, variant: this.liftVariant, revision: change.commit.revision, live: true }
+  }
+
   private resetLift(): void {
     this.plan = "none"
     this.liftVariant = 0
@@ -1385,7 +1419,7 @@ export class Stage {
     if (split === null || element === null) return false
     const huge = element.path.count > candidateCap
     if (!huge && this.splitReady(range)) {
-      this.drawTiles(range, split.variant, 0, 0)
+      this.drawSet(range, split.variant, 0, 0)
       this.drawCandidate(element, false)
       const above = this.above!
       const view = this.engine.camera
@@ -1400,8 +1434,7 @@ export class Stage {
       )
       return true
     }
-    this.drawOverview(0, 0)
-    const exact = this.drawTiles(range, 0, 0, 0)
+    const exact = this.drawSet(range, 0, 0, 0).full
     const committed = this.engine.document.byId.get(split.target)
     if (!exact || element !== committed) this.drawCandidate(element, true)
     return true
@@ -1411,7 +1444,10 @@ export class Stage {
     const engine = this.engine
     const selection = engine.session.selection
     if (selection.revision === this.liftVariant && this.plan !== "none") return
-    if (this.hold !== null) return
+    if (this.hold !== null) {
+      if (!this.hold.live) return
+      this.hold = null
+    }
     const previous = this.liftVariant
     if (selection.size === 0 || engine.session.points.active) {
       this.plan = "none"
@@ -1572,7 +1608,7 @@ export class Stage {
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
-    }|${engine.access.mode}|${this.tools.revision}|${this.tools.tool}|${cropping}`
+    }|${engine.access.mode}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}`
     if (key === this.overlayKey) return
     this.overlayKey = key
     this.overlay.update(engine, {
@@ -1581,7 +1617,8 @@ export class Stage {
       pen: this.tools.tool === "path",
       draft: this.tools.draft(),
       width: this.width,
-      height: this.height
+      height: this.height,
+      live: this.stats.shown === "live" || this.stats.shown === "moved" || (this.stats.shown === "layer" && this.transformPreview()?.moves === true)
     })
   }
 
@@ -1653,15 +1690,89 @@ export class Stage {
     this.compose()
   }
 
-  private dragOffset(): { dx: number; dy: number; plan: Plan; variant: number; copy: boolean } | null {
+  private transformPreview(): { readonly matrix: Affine; readonly copy: boolean; readonly moves: boolean } | null {
     const gesture = this.engine.session.gesture
-    if (gesture !== null && gesture.preview.kind === "transform") {
-      const m = gesture.preview.matrix
-      if (m.a !== 1 || m.b !== 0 || m.c !== 0 || m.d !== 1) return null
-      return { dx: m.e, dy: m.f, plan: this.plan, variant: this.liftVariant, copy: gesture.preview.copy }
+    if (gesture === null || gesture.preview.kind !== "transform" || gesture.points !== null) return null
+    const matrix = gesture.preview.matrix
+    return { matrix, copy: gesture.preview.copy, moves: isTranslation(matrix) }
+  }
+
+  private liveSet(): ReadonlyArray<Element> | null {
+    const engine = this.engine
+    const selection = engine.session.selection
+    if (selection.size === 0 || selection.size > liveCap.elements) return null
+    if (this.liveCache !== null && this.liveCache.selection === selection.revision && this.liveCache.revision === engine.document.revision) {
+      return this.liveCache.elements
     }
-    if (this.hold !== null) return { dx: this.hold.dx, dy: this.hold.dy, plan: this.hold.plan, variant: this.hold.variant, copy: false }
-    return null
+    const out: Array<Element> = []
+    let records = 0
+    for (const id of selection.ids) {
+      const element = engine.document.byId.get(id)
+      if (element === undefined) continue
+      if (element.type === "path") {
+        records += element.path.count
+        if (records > liveCap.records) return null
+      }
+      out.push(element)
+    }
+    out.sort((a, b) => a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : 1)
+    this.liveCache = { selection: selection.revision, revision: engine.document.revision, elements: out }
+    return out
+  }
+
+  private liveReady(elements: ReadonlyArray<Element>): boolean {
+    for (const element of elements) {
+      if (element.type === "image" && element.assetId !== null && !this.images.ready(element.assetId)) return false
+    }
+    return true
+  }
+
+  private drawLive(elements: ReadonlyArray<Element>, matrix: Affine | null, skip: Id | null): void {
+    const ctx = this.ctx
+    const view = this.engine.camera
+    const k = view.zoom * this.dpr
+    const group = elements.length > 1
+    ctx.save()
+    ctx.setTransform(k, 0, 0, k, -Math.round(view.x * k), -Math.round(view.y * k))
+    beginDraw(ctx)
+    for (const element of elements) {
+      if (element.id === skip) continue
+      const shown = matrix === null ? element : isTranslation(matrix) ? transformElement(element, matrix) : resizeMember(element, matrix, group)
+      drawElement(ctx, shown, this.images, k)
+    }
+    ctx.restore()
+    beginDraw(ctx)
+  }
+
+  private placement(ox: number, oy: number): Placement {
+    const view = this.engine.camera
+    return { view, k: view.zoom * this.dpr, ox, oy }
+  }
+
+  private choose(range: VisibleRange, variant: number, ox: number, oy: number): PaintPlan {
+    const revision = this.engine.document.revision
+    const place = this.placement(ox, oy)
+    const now = planSet(this.tiles, this.overview, range, variant, revision, place)
+    const front = this.fronts.get(variant)
+    if (now.gaps > 0 && front !== undefined && front !== revision) {
+      const old = planSet(this.tiles, this.overview, range, variant, front, place)
+      if (old.gaps === 0) return old
+    }
+    if (now.gaps === 0) {
+      if (front !== revision) this.tiles.dropPrevious(variant)
+      this.fronts.set(variant, revision)
+    }
+    return now
+  }
+
+  private drawSet(range: VisibleRange, variant: number, ox: number, oy: number): PaintPlan {
+    const plan = this.choose(range, variant, ox, oy)
+    runPlan(this.ctx, plan, this.overview, this.placement(ox, oy))
+    return plan
+  }
+
+  private setReady(range: VisibleRange, variant: number): boolean {
+    return planSet(this.tiles, this.overview, range, variant, this.engine.document.revision, this.placement(0, 0)).gaps === 0
   }
 
   private compose(): void {
@@ -1682,81 +1793,104 @@ export class Stage {
     ctx.fillStyle = frame.color
     ctx.fillRect(fx, fy, fw, fh)
     const range = visibleRange(view, this.width, this.height, dpr)
-    const drag = this.dragOffset()
-    const layerReady = drag !== null && drag.plan === "lift" && this.layer !== null && this.layer.variant === drag.variant
-    const ox = drag === null ? 0 : Math.round(drag.dx * k)
-    const oy = drag === null ? 0 : Math.round(drag.dy * k)
-    let exact: boolean
-    if (drag === null && this.split !== null && this.composeSplit(range)) {
-      exact = false
-    } else if (drag !== null && drag.plan === "all" && !drag.copy) {
-      this.drawOverview(ox, oy)
-      this.drawTiles(range, 0, ox, oy)
-      exact = false
-    } else if (layerReady) {
-      const variant = drag.copy ? 0 : drag.variant
-      if (variant === 0) this.drawOverview(0, 0)
-      this.drawTiles(range, variant, 0, 0)
-      const layer = this.layer!
+    const revision = engine.document.revision
+    const transform = this.transformPreview()
+    const hold = this.hold
+    const edited = this.editedId()
+    const live = this.liveSet()
+    const liveOk = live !== null && this.liveReady(live)
+    let exact = false
+    let shown: Shown = "tiles"
+    if (transform === null && hold === null && this.split !== null && this.composeSplit(range)) {
+      shown = "split"
+    } else if (hold !== null && hold.live && hold.plan === "all" && liveOk) {
+      this.drawLive(live!, null, null)
+      shown = "live"
+    } else if (this.plan === "all" && ((transform !== null && transform.moves && !transform.copy) || (hold?.plan === "all" && !hold.live))) {
+      const dx = transform !== null ? transform.matrix.e : hold!.dx
+      const dy = transform !== null ? transform.matrix.f : hold!.dy
+      this.drawSet(range, 0, Math.round(dx * k), Math.round(dy * k))
+      shown = "moved"
+    } else if (this.plan === "all" && transform !== null && !transform.copy && liveOk) {
+      this.drawLive(live!, transform.matrix, null)
+      shown = "live"
+    } else if (
+      this.plan === "lift" && this.liftVariant !== 0 &&
+      ((transform !== null && !transform.copy && (liveOk || transform.moves)) || hold?.plan === "lift" || (edited !== null && this.liftIds?.has(edited) === true)) &&
+      this.setReady(range, this.liftVariant)
+    ) {
+      const layer = this.layer
+      const offset = transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
+      const layerReady = layer !== null && layer.variant === this.liftVariant
+      if (liveOk && (hold === null || hold.live)) {
+        this.drawSet(range, this.liftVariant, 0, 0)
+        this.drawLive(live!, transform?.matrix ?? null, edited)
+        shown = "live"
+      } else if (offset !== null && layerReady && edited === null) {
+        this.drawSet(range, this.liftVariant, 0, 0)
+        const s = k / layer.scale
+        ctx.drawImage(
+          layer.bitmap,
+          Math.round((layer.x - view.x) * k) + Math.round(offset.e * k),
+          Math.round((layer.y - view.y) * k) + Math.round(offset.f * k),
+          layer.bitmap.width * s,
+          layer.bitmap.height * s
+        )
+        shown = "layer"
+      } else if (edited !== null && transform === null && hold === null) {
+        this.drawSet(range, this.liftVariant, 0, 0)
+        shown = "lifted"
+      } else {
+        exact = this.drawSet(range, 0, 0, 0).full
+      }
+    } else if (transform !== null && transform.copy && liveOk) {
+      exact = this.drawSet(range, 0, 0, 0).full
+      this.drawLive(live!, transform.matrix, null)
+      shown = "live"
+    } else if (transform !== null && transform.copy && transform.moves && this.layer !== null && this.layer.variant === this.liftVariant) {
+      this.drawSet(range, 0, 0, 0)
+      const layer = this.layer
       const s = k / layer.scale
       ctx.drawImage(
         layer.bitmap,
-        Math.round((layer.x - view.x) * k) + ox,
-        Math.round((layer.y - view.y) * k) + oy,
+        Math.round((layer.x - view.x) * k) + Math.round(transform.matrix.e * k),
+        Math.round((layer.y - view.y) * k) + Math.round(transform.matrix.f * k),
         layer.bitmap.width * s,
         layer.bitmap.height * s
       )
-      exact = false
-    } else if (this.editsAlone()) {
-      exact = false
-    } else if (this.hidesEdited(range)) {
-      this.drawOverview(0, 0)
-      this.drawTiles(range, this.liftVariant, 0, 0)
-      exact = false
+      shown = "layer"
     } else {
-      this.drawOverview(0, 0)
-      exact = this.drawTiles(range, 0, 0, 0)
+      exact = this.drawSet(range, 0, 0, 0).full
     }
-    if (this.hold !== null) {
-      const hold = this.hold
-      const next = hold.plan === "all" ? -1 : 0
-      const stale = engine.document.revision !== hold.revision
+    if (hold !== null) {
+      const next = hold.plan === "all" && !hold.live ? -1 : 0
+      const stale = revision !== hold.revision
       const ready = !stale && this.tiles.settled && this.tilesExact(range, next)
-      if (ready || stale || (hold.plan === "lift" && !layerReady)) {
+      if (ready || stale || (shown !== "live" && shown !== "layer" && shown !== "moved")) {
         this.hold = null
-        if (hold.plan === "all") {
+        if (hold.plan === "all" && !hold.live) {
           if (ready) this.tiles.promote(-1, 0)
           else this.tiles.dropVariant(-1)
+          this.fronts.delete(-1)
         }
         this.stats.exactAt = now()
         this.compose()
         return
       }
     }
+    this.textEditor.veil(edited !== null && shown !== "lifted" && shown !== "live")
     this.dimOutside(fx, fy, fw, fh)
     this.drawMarks(fx, fy, fw, fh)
-    this.stats.exact = exact && this.tiles.settled && this.tiles.revision === engine.document.revision
+    this.stats.exact = exact && this.tiles.settled && this.tiles.revision === revision
     if (this.stats.exact && this.stats.exactAt === 0) this.stats.exactAt = now()
     this.stats.holding = this.hold !== null
     this.stats.plan = this.plan
+    this.stats.shown = shown
     this.stats.tiles = this.tiles.entries.size
   }
 
   private editedId(): Id | null {
     return this.textEditor.target?.id ?? this.cropper.target?.id ?? null
-  }
-
-  private editsAlone(): boolean {
-    const id = this.editedId()
-    if (id === null || this.plan !== "all") return false
-    const selection = this.engine.session.selection
-    return selection.size === 1 && selection.primary === id
-  }
-
-  private hidesEdited(range: VisibleRange): boolean {
-    const id = this.editedId()
-    if (id === null || this.plan !== "lift" || this.liftIds === null || !this.liftIds.has(id)) return false
-    return this.tilesExact(range, this.liftVariant)
   }
 
   private dimOutside(x: number, y: number, width: number, height: number): void {
@@ -1801,79 +1935,15 @@ export class Stage {
     ctx.restore()
   }
 
-  private drawOverview(ox: number, oy: number): void {
-    const overview = this.overview
-    if (overview === null) return
-    const view = this.engine.camera
-    const k = view.zoom * this.dpr
-    const s = k / overview.scale
-    this.ctx.drawImage(
-      overview.bitmap,
-      Math.round((overview.x - view.x) * k) + ox,
-      Math.round((overview.y - view.y) * k) + oy,
-      overview.bitmap.width * s,
-      overview.bitmap.height * s
-    )
-  }
-
   private tilesExact(range: VisibleRange, variant: number): boolean {
     const revision = this.engine.document.revision
     for (let r = range.r0; r <= range.r1; r++) {
       for (let c = range.c0; c <= range.c1; c++) {
         const entry = this.tiles.get(variant, range.scale, c, r)
-        if (entry === undefined || entry.revision !== revision) return false
+        if (entry === undefined || entry.revision !== revision || entry.dirty) return false
       }
     }
     return true
-  }
-
-  private drawTiles(range: VisibleRange, variant: number, ox: number, oy: number): boolean {
-    const ctx = this.ctx
-    const view = this.engine.camera
-    const k = view.zoom * this.dpr
-    const revision = this.engine.document.revision
-    const world = range.world
-    let exact = true
-    let missing: Array<number> | null = null
-    for (let r = range.r0; r <= range.r1; r++) {
-      const y0 = Math.round((r * world - view.y) * k) + oy
-      const y1 = Math.round(((r + 1) * world - view.y) * k) + oy
-      for (let c = range.c0; c <= range.c1; c++) {
-        const x0 = Math.round((c * world - view.x) * k) + ox
-        const x1 = Math.round(((c + 1) * world - view.x) * k) + ox
-        const entry = this.tiles.get(variant, range.scale, c, r)
-        if (entry === undefined) {
-          exact = false
-          missing ??= []
-          missing.push(x0, y0, x1 - x0, y1 - y0)
-          continue
-        }
-        if (entry.revision !== revision) exact = false
-        ctx.drawImage(entry.bitmap, x0, y0, x1 - x0, y1 - y0)
-      }
-    }
-    if (missing !== null) {
-      ctx.save()
-      ctx.beginPath()
-      for (let i = 0; i < missing.length; i += 4) ctx.rect(missing[i]!, missing[i + 1]!, missing[i + 2]!, missing[i + 3]!)
-      ctx.clip()
-      for (const factor of fallbackScales) {
-        const scale = range.scale * factor
-        const alt = visibleRange(view, this.width, this.height, this.dpr, scale)
-        for (let r = alt.r0; r <= alt.r1; r++) {
-          for (let c = alt.c0; c <= alt.c1; c++) {
-            const entry = this.tiles.entries.get(tileKey(variant, scale, c, r))
-            if (entry === undefined) continue
-            const x0 = Math.round((c * alt.world - view.x) * k) + ox
-            const y0 = Math.round((r * alt.world - view.y) * k) + oy
-            const size = alt.world * k
-            ctx.drawImage(entry.bitmap, x0, y0, size, size)
-          }
-        }
-      }
-      ctx.restore()
-    }
-    return exact
   }
 
   private pump(budgetMs: number): void {
@@ -1896,7 +1966,10 @@ export class Stage {
       return
     }
     const selection = engine.session.selection
-    if (this.plan === "lift" && this.hold === null) this.requestLayer()
+    if (this.plan === "lift" && this.hold === null) {
+      const live = this.liveSet()
+      if (live === null || !this.liveReady(live)) this.requestLayer()
+    }
     this.requestAbove()
     const drawing = this.tools.creating
     const snapRevision = drawing ? emptySelection.revision : selection.revision
@@ -1936,7 +2009,7 @@ export class Stage {
     const variants: Array<number> = split !== null
       ? split.leaving ? [0] : [split.variant, 0]
       : this.hold !== null
-      ? this.hold.plan === "all" ? [-1] : [0, ...lift]
+      ? this.hold.plan === "all" && !this.hold.live ? [-1] : [0, ...lift]
       : engine.session.gesture !== null
       ? [...lift, 0]
       : [0, ...lift]
@@ -1950,7 +2023,7 @@ export class Stage {
           const key = tileKey(variant, range.scale, c, r)
           keep.add(key)
           const entry = this.tiles.entries.get(key)
-          if (entry !== undefined && entry.revision === revision) continue
+          if (entry !== undefined && entry.revision === revision && !entry.dirty) continue
           if (this.requested.get(key) === revision) continue
           wanted.push({ scale: range.scale, col: c, row: r })
         }
@@ -2112,6 +2185,7 @@ export class Stage {
     this.layer?.bitmap.close()
     this.above?.bitmap.close()
     this.overview?.bitmap.close()
+    this.images.close()
     this.textEditor.remove()
     this.cropper.remove()
     this.frameLabel.remove()

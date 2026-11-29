@@ -1,5 +1,5 @@
 import { Effect, Layer, ManagedRuntime } from "effect"
-import type { Id, PathElement } from "../domain/model.ts"
+import type { CanvasFrame, Element, Id, PathElement } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
 import { PathBuilder } from "../domain/path.ts"
 import { defaultCanvas, emptyGrid } from "../engine/document.ts"
@@ -115,6 +115,27 @@ const gates = {
     engine.install(prepared)
     engine.setMode("ready")
     return performance.now() - start
+  },
+
+  async load(elements: ReadonlyArray<Element>, canvas: CanvasFrame) {
+    const engine = core()
+    const prepared = engine.prepare({
+      kind: "load",
+      project: { name: "x", canvas, grid: emptyGrid, elements: elements.slice() }
+    }, "fresh")
+    while (!prepared.step(8)) await new Promise((r) => setTimeout(r, 0))
+    engine.install(prepared)
+    engine.setMode("ready")
+    const s = stage ?? mount()
+    return until(() => s.stats.exact, 20_000)
+  },
+
+  core() {
+    return core()
+  },
+
+  stage() {
+    return stage
   },
 
   async moveSave() {

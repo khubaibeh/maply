@@ -70,7 +70,7 @@ flowchart TD
 
 1. One worker draws tiles on OffscreenCanvas and sends them back as transferred ImageBitmaps. The main thread composes a bounded tile set with plain calls. No frame walks the elements.
 2. Tiles are 512 device px, aligned to the world for each zoom bucket. Each tile pads by real paint extents, text overhang included.
-3. A fit overview fills every gap. The stage never shows a blank area.
+3. One painter owns each frame. It picks one set at one revision for each tile cell: the exact tile, else one other scale that covers the cell, else the fit overview when it has the same revision. It never stacks a see-through tile over the overview. While a new revision has gaps, the frame keeps the last revision it showed in full.
 4. Each job carries generation, revision, selection revision, camera, DPR and the asset and font generation. A stale result closes its bitmaps.
 5. At most 2 jobs are in flight. A new job replaces a queued job of the same kind. A running job always finishes.
 6. The mirror starts from a ref snapshot at mount. Elements are immutable, so an array of element refs plus the paint order is a real snapshot.
@@ -79,7 +79,7 @@ flowchart TD
 9. On release the frame commits with the sample from the `pointerup` and draws the final positions. Later moves do not change that sample. A mouse move with no button held counts as a release. The moved layers stay until every visible tile at the new revision is exact. Then they swap as one set.
 10. All and run drags stay exact on release. A lifted selection stays on top until the swap.
 11. On zoom end the stage shows the scaled tiles. It waits up to 150 ms for the full sharp set, then swaps tile by tile at one revision. Moved or restyled content always swaps as one set.
-12. A selection change posts one layer job. A drag that starts before its layers land moves an outline over the old scene. Content joins when the full set lands. Release commits either way.
+12. A selection change posts one layer job. A drag over at most 400 elements and 40,000 path records draws the selection live from its start state, so a resize shows the real shape at each frame. A larger selection moves its layer bitmap. A resize with no live draw moves a dashed outline over the old scene. Release commits either way.
 13. All-selected reuses the base tiles only when every visible element moves.
 14. No exact small-selection redraw ships. A later fast path must cap tree visits, candidates, segments and pixels on each sample before it draws. An overrun falls back for the rest of the gesture.
 15. Fill and stroke scrubs may use two keys, X and M. Each frame draws X, then M × C by `multiply`, added by `lighter`.
@@ -93,7 +93,7 @@ flowchart TD
 23. If the worker fails, the main thread rasters in slices of 1 ms or less. This mode has its own deadline, 5–8 s at dense fit (est.).
 24. Main and worker share one line layout. The worker loads fonts with `FontFace` and invalidates tiles when fonts arrive. Each image decodes once per worker, by asset id, with its crop. A missing image draws a placeholder.
 25. Tile and camera origins snap to whole device px.
-26. A missing tile fills from other buckets, farthest first, so the nearest scale ends on top. Greeked text draws as a light bar at x-height.
+26. A missing tile fills from the nearest other bucket that covers the whole cell at the same revision, clipped to the cell. Greeked text draws as a light bar at x-height.
 27. Content outside the frame draws under a veil of the canvas colour at 55%.
 28. The frame loop runs on demand. Input, a publish, a scene change, a worker reply, a resize, focus and tool or edit starts wake it. It keeps running while a pointer, a gesture, a hold, a publish, a job in flight or a tile change is pending. It stops after 2 frames with nothing to do. The DPR check runs on the first frame after a wake and in `measure`. With no gesture, pointer, hold or pending tile change, a frame skips the canvas compose when the camera, size, theme, document, tile cache, layers, split and candidate path are all the same as last time. A hover then costs only the overlay.
 
@@ -156,6 +156,8 @@ The code in `src/stage` follows this spec with the changes below.
 | Split plan | While point mode is on, the stage sends `split` with a variant at or above `splitBase` (1 << 30), the path's order key and id. The worker draws that variant's tiles with the path and everything above it left out. A second `layer` job draws everything above the path over the view plus half a view on each side (`aboveReach` 0.5), at a scale that keeps each side at or below 4096 px. Each frame draws the split tiles, then the live candidate path, then the above layer, so the edit keeps its true stacking |
 | Split fallback | While the split tiles or the above layer are not ready, or are stale, or the path has more than 40,000 records (`candidateCap`), the frame draws the normal tiles and an outline of the candidate in its stroke or fill colour. On exit the split stays until the normal tiles are exact, then drops |
 | Candidate | The path under edit draws from the gesture preview, else from an open Delete and fit preview, else from the document |
+| Painter | `painter.ts` plans each frame as tile, patch and backdrop steps. `TileCache` keeps the last tile per key that the next revision replaced, so a frame can show the older full set. A tile is valid from the revision it was drawn at up to the revision a change last missed it |
+| Live selection | `drawLive` draws the selection on the main thread over the lift tiles, from the gesture start state and matrix. `MainImages` decodes images for it. After release a live hold keeps it until the lift tiles at the new revision are exact. While the text editor is open, the edited text draws only from the editor |
 | All plan | Moves the base tiles. New tiles land as variant -1 and replace the old set at once |
 | Release | The release frame applies the last sample and draws it. The commit runs in the next frame, behind the held layers |
 | Scrub keys | Not built |

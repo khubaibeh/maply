@@ -10,10 +10,15 @@ export interface TileEntry {
   readonly spec: TileSpec
   readonly variant: number
   readonly generation: number
+  readonly from: number
   revision: number
   readonly bitmap: ImageBitmap
   used: number
+  dirty: boolean
 }
+
+export const validAt = (entry: TileEntry, revision: number): boolean =>
+  entry.from <= revision && revision <= entry.revision
 
 export const tileLimits = {
   tilePx,
@@ -64,6 +69,7 @@ interface Pending {
 
 export class TileCache {
   readonly entries = new Map<string, TileEntry>()
+  readonly previous = new Map<string, TileEntry>()
   private readonly changes: Array<Pending> = []
   private readonly box = new Float64Array(4)
   generation = 0
@@ -72,7 +78,7 @@ export class TileCache {
   edits = 0
 
   get bytes(): number {
-    return this.entries.size * tileBytes
+    return (this.entries.size + this.previous.size) * tileBytes
   }
 
   get settled(): boolean {
@@ -82,6 +88,7 @@ export class TileCache {
   reset(generation: number, revision: number): void {
     for (const entry of this.entries.values()) entry.bitmap.close()
     this.entries.clear()
+    this.dropPrevious(null)
     this.edits++
     this.changes.length = 0
     this.generation = generation
@@ -94,7 +101,7 @@ export class TileCache {
 
   staleAll(): void {
     this.edits++
-    for (const entry of this.entries.values()) entry.revision = -1
+    for (const entry of this.entries.values()) entry.dirty = true
   }
 
   get(variant: number, scale: number, col: number, row: number): TileEntry | undefined {
@@ -103,19 +110,52 @@ export class TileCache {
     return entry
   }
 
+  at(key: string, revision: number): TileEntry | undefined {
+    const entry = this.entries.get(key)
+    if (entry !== undefined && validAt(entry, revision)) {
+      entry.used = this.frame
+      return entry
+    }
+    const old = this.previous.get(key)
+    if (old !== undefined && validAt(old, revision)) return old
+    return undefined
+  }
+
+  scales(variant: number): ReadonlyArray<number> {
+    const seen = new Set<number>()
+    for (const entry of this.entries.values()) if (entry.variant === variant) seen.add(entry.spec.scale)
+    for (const entry of this.previous.values()) if (entry.variant === variant) seen.add(entry.spec.scale)
+    return Array.from(seen)
+  }
+
   put(variant: number, generation: number, revision: number, spec: TileSpec, bitmap: ImageBitmap): boolean {
     if (generation !== this.generation) return false
     const key = tileKey(variant, spec.scale, spec.col, spec.row)
     const old = this.entries.get(key)
     if (old !== undefined && old.revision > revision) return false
-    old?.bitmap.close()
+    if (old !== undefined) {
+      if (old.from < revision && !old.dirty) {
+        this.previous.get(key)?.bitmap.close()
+        this.previous.set(key, old)
+      } else old.bitmap.close()
+    }
     this.edits++
-    this.entries.set(key, { key, spec, variant, generation, revision, bitmap, used: this.frame })
+    this.entries.set(key, { key, spec, variant, generation, from: revision, revision, bitmap, used: this.frame, dirty: false })
     return true
+  }
+
+  dropPrevious(variant: number | null): void {
+    if (this.previous.size === 0) return
+    for (const [key, entry] of this.previous) {
+      if (variant !== null && entry.variant !== variant) continue
+      entry.bitmap.close()
+      this.previous.delete(key)
+    }
   }
 
   dropVariant(variant: number): void {
     this.edits++
+    this.dropPrevious(variant)
     for (const [key, entry] of this.entries) {
       if (entry.variant === variant) {
         entry.bitmap.close()
@@ -126,6 +166,8 @@ export class TileCache {
 
   promote(from: number, to: number): void {
     this.edits++
+    this.dropPrevious(from)
+    this.dropPrevious(to)
     for (const [key, entry] of this.entries) {
       if (entry.variant !== from) continue
       this.entries.delete(key)
@@ -192,6 +234,8 @@ export class TileCache {
 
   trim(keep: ReadonlySet<string>): void {
     const limit = Math.floor(tileLimits.budgetBytes / tileBytes) - 16
+    if (this.entries.size + this.previous.size <= limit) return
+    this.dropPrevious(null)
     if (this.entries.size <= limit) return
     const sorted = Array.from(this.entries.values()).sort((a, b) => a.used - b.used)
     this.edits++
@@ -207,5 +251,6 @@ export class TileCache {
     this.edits++
     for (const entry of this.entries.values()) entry.bitmap.close()
     this.entries.clear()
+    this.dropPrevious(null)
   }
 }

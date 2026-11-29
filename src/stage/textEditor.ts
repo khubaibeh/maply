@@ -53,6 +53,7 @@ export class TextEditor {
   target: TextTarget | null = null
   private readonly onDone: (result: TextResult | null) => void
   private closing = false
+  private veiled = false
 
   constructor(host: HTMLElement, onDone: (result: TextResult | null) => void) {
     this.onDone = onDone
@@ -90,7 +91,9 @@ export class TextEditor {
     const node = this.node
     node.value = target.text
     node.hidden = false
+    this.veiled = false
     node.style.color = target.fill
+    node.style.caretColor = target.fill
     node.style.whiteSpace = target.width === null ? "pre" : "pre-wrap"
     this.place(view)
     node.focus({ preventScroll: true })
@@ -109,6 +112,15 @@ export class TextEditor {
     style.font = `${size}px system-ui, sans-serif`
     style.lineHeight = String(lineStep)
     this.fit()
+  }
+
+  veil(on: boolean): void {
+    const target = this.target
+    if (target === null) return
+    const hide = on && target.id !== null && this.node.value === target.text
+    if (hide === this.veiled) return
+    this.veiled = hide
+    this.node.style.color = hide ? "transparent" : target.fill
   }
 
   private fit(): void {
