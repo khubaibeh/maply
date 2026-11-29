@@ -95,12 +95,14 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 - A click adds a Corner knot. A drag of 3 CSS px or more adds a Symmetric knot: the out-handle follows the pointer, and the in-handle mirrors it.
 - Only sides with a neighbour segment get handles. Two clicks make an `L`.
+- A pull from a snapped anchor moves the handle by the pointer travel, so a straight drag gives a straight handle.
+- On hover, a snap to another shape shows its guide across the view, and a ghost anchor marks where the click lands.
 - Live Alt during a pull frees the out-handle. The in-handle stays where it was when Alt went down. The knot then stores Corner. Alt up couples the handles again. The Independent button in the pen bar frees the out-handle without Alt.
 - Shift gives 45° steps for handles, and for a click from the previous knot. Ctrl or ⌘ turns snapping off.
 - Anchors snap within 6 CSS px to the frame, to the box lines of other shapes, and to the draft's own knots. Under Shift, only targets on the 45° line snap. Handles never snap.
 - Each key change re-runs the last sample, and the release uses the final state.
 - A click on the last knot retracts its out-handle. A drag from it pulls a free out-handle. Neither adds a knot.
-- With 2 or more knots, the first knot shows a close ring within 8 CSS px. A click on it closes the path. A drag on it sets the first knot's in-handle under that knot's mode.
+- With 2 or more knots, the first knot shows a close ring within 8 CSS px. A click on it closes the path. A drag on it sets the first knot's in-handle under that knot's mode, and draws and lights the closing edge while it moves.
 - A closed pen path gets the creation fill. An open one gets fill `none`.
 - Enter, a double click or Finish ends a draft of 2 or more knots. A double click adds its knot on the first press and finishes on the second.
 - Escape during a press cancels only that press. Escape on an idle draft discards it. The bar reads "Enter to finish · Esc to discard".
@@ -131,7 +133,11 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - The chip reads "Editing points · Esc to finish". Keys in point mode never reach the App keymap. Fields and IME keep theirs.
 - A capture listener on the window routes Escape, Delete, Backspace, the arrows and Ctrl or ⌘ A, X and D to the point editor. It does so when focus sits on a panel button. It skips text fields, open menus and dialogs.
 - Each point key first settles a released gesture. A key while a point drag is still down does nothing.
-- A plain click on empty space or on the fill clears the point selection. A second such click with nothing selected leaves point mode. Shift keeps the selection.
+- A plain click on empty space or on the fill clears the point selection. A second such click with nothing selected leaves point mode and keeps the path selected. Shift keeps the selection.
+- A press on empty space always starts a point marquee. A drag from there selects points and stays in point mode, even with nothing selected before.
+- When point mode starts while focus sits on the page or a button, such as Edit points or a list row, the canvas takes focus.
+- A double click on another path while editing points leaves, selects that path and enters it.
+- Enter on a selected locked or hidden path shows "Unlock the path to edit points" or "Show the path to edit points". The disabled Edit points button gives the same reason. A press never picks a locked or hidden shape, so a double click cannot reach one.
 
 **Picks**
 
@@ -152,6 +158,9 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - The menu marks the mode of the selected points with a check.
 - The X and Y fields use world points. With several points they move the point box.
 - Arrows nudge the points or the focused handle by 1, or 10 with Shift. A focused handle wins over the selected anchors. Nudges coalesce until the selection changes.
+- Transform points stays on for the session. Its box shows whenever 2 or more points are selected, 10 px out from them.
+- Glyphs use a white fill with a blue outline, and a solid blue fill when selected, in both themes. The focus ring is dark with a white halo.
+- When the view holds too many points to tell apart, no anchor glyphs show and the chip reads "Zoom in to see points". Hover, selection and the marquee still work.
 - Tab moves focus over anchors, handles and segments. The focused part shows a ring. A collapsed handle shows its ring 14 CSS px out from the anchor.
 - A point marquee shows its hits while it moves.
 - Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing. Ctrl or ⌘ C shows "Copied path". A hint clears after a few seconds, or on the next point key or press.
@@ -306,5 +315,11 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Focused handle | Ring shown, arrows move the handle | Pass |
 | Keys from a Points panel button | Arrow, Delete and Ctrl A stay point commands | Pass |
 | Empty clicks in point mode | First clears the points, second leaves point mode | Pass |
+| Keys after Edit points and from a list row | Canvas takes focus, Arrow and Delete act on points | Pass |
+| Taps on empty space in point mode | First clears the points, second leaves point mode | Pass |
+| Drag from empty space with no points selected | Stays in point mode with 1 point, then 2 clicks leave | Pass |
+| Double click on another path while editing points | Point mode on that path | Pass |
+| Dark theme glyphs | White unselected fill, accent selected fill | Pass |
+| Point entry gates clean up | No new shapes | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

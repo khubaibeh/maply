@@ -270,7 +270,7 @@ The code in `src/engine` follows this spec with the changes below.
 | `IndexRead` | Adds `elementAt` and `rowsRevision` |
 | `Slices.selection`, `Slices.gesture` | Add `selectionRevision` and `kind` |
 | `EditError` | Has no `owner` kind. `Errors.owner` stays read-only |
-| Point intents | `anchors`, `handle`, `bend` and `point-box` build a baseline at start through `pointBaseline`. `point-marquee` has none. A `point-marquee` click without a move and without `add` clears the point selection |
+| Point intents | `anchors`, `handle`, `bend` and `point-box` build a baseline at start through `pointBaseline`. `point-marquee` has none. A `point-marquee` click without a move and without `add` clears the point selection. With `leave`, set when the press found no hit and no marks, that click leaves point mode. A drag never leaves |
 | Point coalesce | Point drags, nudges and field scrubs merge per `target:session:lineage:epoch` and node set |
 | Drag start | A gesture other than a style scrub stays still until the pointer goes 3 screen px (`dragThreshold`) |
 | Move | Snaps first. An axis with no snap rounds the new edge to a whole unit |

@@ -102,7 +102,7 @@ The meta byte holds the point mode and the seam alias:
 2. A legacy payload has flags 0 and 49 bytes per record. It loads with every mode unset, so each point reads as Corner and the ends stay apart. Open writes nothing back.
 3. The decoder rejects the whole snapshot on any other flag bit, a wrong byte count, a reserved meta bit, meta on a Z, a bad alias, or bad contour grammar in new-format data.
 4. An alias record has no mode bits, ends on the contour start exactly, and comes just before its Z.
-5. Load, follow and paste run one mode repair. A mode that its geometry breaks drops to Smooth or Corner, with fresh chunk versions. The app shows one notice, such as "3 point links repaired".
+5. Load, follow and paste run one mode repair. A mode that its geometry breaks drops to Smooth or Corner, with fresh chunk versions. The app shows one notice, such as "Fixed 3 point types that did not match their handles".
 6. Open never saves a repair on its own. The repaired ids wait in the dirty marks' repair set. The next real save writes their payloads and page refs together.
 7. The database is version 2. An old tab that holds version 1 gets `versionchange`. It flushes its pending work as owner, releases its lock, turns read-only and closes. The new tab shows "An older tab of this app holds the storage" while it waits, then opens once.
 
