@@ -209,5 +209,12 @@ These come from headless Chromium on 2 cores with a software canvas. Since forma
 | 2,400-knot path in point mode at fit zoom: no anchor glyphs | Zero, with "Zoom in to see points" | Pass |
 | Hover over that path: frame time p50, p95 | ≤ 2 ms, ≤ 4 ms | 0.1, 2.2 ms |
 | That path at zoom 1: anchor glyphs | Over 50, no note | 325 |
+| Wheel zoom on a small doc at DPR 1 and 2: each solid shape's ink per frame | 85–115% of its area in every frame | 0 of 35–64 frames off |
+| Corner drag at 0.6 zoom: the strip the shape grows into, mid-drag | Over 80% filled | 100% |
+| Drag past the canvas top and back | Shape pinned at the edge mid-drag, ends at its start | Pass |
+| Canvas east edge drag | Main's cursor, size pill, new width, one undo restores it | Pass |
+| Text edit | No canvas ink under the editor, ink back after commit | 0.00%, then 2.66% |
+
+`GATE_RENDER=0` skips the render rows. They read pixels from the stage canvas on the gates page. The 50k fixture uses an 11,000-unit canvas, so the all-elements drag has room inside it.
 
 The all-selected release shows one long task of 150–250 ms. A CPU profile puts about 40 ms in JS (`translateAll`, projections). The rest is native bitmap drawing on the software canvas, and it varies by 100 ms between runs. The all-selected commit costs 65–100 ms in the engine. It runs in one task after the release frame, so it shows as one long frame. Fit tiles for 50k take about 280 ms to draw on this machine.

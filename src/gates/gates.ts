@@ -95,7 +95,7 @@ const gates = {
     const start = performance.now()
     const id = await runtime.runPromise(persistence().create({
       name: "gates",
-      canvas: { ...defaultCanvas, width: 10_000, height: 10_000 },
+      canvas: { ...defaultCanvas, width: 11_000, height: 11_000 },
       grid: emptyGrid,
       elements
     }))

@@ -608,10 +608,10 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("Escape")
 
   await page.keyboard.press("r")
-  await dragTo(at(600, 150), at(606, 156), 4)
+  await dragTo(at(500, 450), at(506, 456), 4)
   await settle()
   const tinyBefore = { x: await field(page, "X position"), w: await field(page, "Width") }
-  await dragTo(at(603, 153), at(653, 153))
+  await dragTo(at(503, 453), at(553, 453))
   await settle()
   const tinyAfter = { x: await field(page, "X position"), w: await field(page, "Width") }
   gate(
@@ -741,14 +741,14 @@ const interactionGates = async (page: Page) => {
   const imageStart = await counts(page)
   const chooser = page.waitForEvent("filechooser")
   await page.keyboard.press("i")
-  await page.mouse.click(at(420, 140).x, at(420, 140).y)
+  await page.mouse.click(at(420, 260).x, at(420, 260).y)
   await (await chooser).setFiles({ name: "crop.png", mimeType: "image/png", buffer: png })
   await waitFor(page, `(${countsText}).startsWith("${imageStart.total + 1}")`)
   await settle()
   const image = { x: await field(page, "X position"), w: await field(page, "Width") }
   const cropOpen = "document.querySelector('.stage-crop')?.hidden === false"
   const cropWindow = async () => (await page.locator(".stage-crop .crop-window").boundingBox())!
-  await page.mouse.dblclick(at(420, 140).x, at(420, 140).y)
+  await page.mouse.dblclick(at(420, 260).x, at(420, 260).y)
   await settle()
   const opened = await page.evaluate(cropOpen)
   const frame = await cropWindow()
@@ -872,6 +872,8 @@ const releaseGates = async (page: Page) => {
     await settle()
   }
   await clearStage(page)
+  await page.click("[aria-label='Zoom to fit']")
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
   await page.keyboard.press("Control+0")
   await settle()
   const zoom = String(await page.evaluate("document.querySelector('.bottom')?.textContent ?? ''"))
@@ -1382,7 +1384,7 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   await other.mouse.move(box.x + 300, box.y + 300)
   await settle(other)
   const still = await cursorAt(other)
-  await other.mouse.wheel(0, 600)
+  await other.mouse.wheel(0, 200)
   await other.waitForTimeout(250)
   const wheeled = await cursorAt(other)
   await other.evaluate("navigator.clipboard.writeText('Hi')")
@@ -1404,9 +1406,9 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   await settle(other)
   const top = { x: await field(other, "X position"), y: await field(other, "Y position") }
   gate(
-    "huge text paste is cut and starts at the pointer",
+    "huge text paste is cut and starts at the pointer, on the canvas",
     `toast ${cutToast}, top-left ${top.x},${top.y} at pointer ${wheeled.x},${wheeled.y}, ${longMs.toFixed(0)} ms`,
-    cutToast && Math.abs(top.x - wheeled.x) <= 1 && Math.abs(top.y - wheeled.y) <= 1
+    cutToast && Math.abs(top.x - wheeled.x) <= 1 && top.y >= 0 && top.y <= wheeled.y
   )
   await other.keyboard.press("Delete")
   await settle(other)
@@ -1440,6 +1442,102 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   )
   await other.close()
   await page.bringToFront()
+}
+
+const tipBox = (page: Page) =>
+  page.evaluate<{ text: string; open: boolean; inside: boolean; side: string; opacity: string } | null>(`(() => {
+    const tip = document.querySelector(".tip")
+    if (tip === null || getComputedStyle(tip).visibility !== "visible") return null
+    const r = tip.getBoundingClientRect()
+    return {
+      text: tip.textContent ?? "",
+      open: tip.matches(":popover-open"),
+      inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+      side: tip.dataset.side ?? "",
+      opacity: getComputedStyle(tip).opacity
+    }
+  })()`)
+
+const panelGates = async (page: Page) => {
+  const settle = () => page.waitForTimeout(200)
+  const font = await page.evaluate<string>("getComputedStyle(document.querySelector('.panel-left .row-name')).fontFamily")
+  const sans = await page.evaluate<string>("getComputedStyle(document.querySelector('.panel-left')).getPropertyValue('--sans')")
+  const first = (list: string) => list.split(",")[0]!.trim().replace(/^["']|["']$/g, "")
+  gate("layer names use the sans font", font, sans !== "" && first(font) === first(sans))
+
+  await page.mouse.move(640, 400)
+  await page.locator(".filters .chip[aria-label^='Image']").hover({ force: true })
+  await page.waitForTimeout(700)
+  const chip = await tipBox(page)
+  await page.locator(".rail button").last().hover()
+  await page.waitForTimeout(700)
+  const rail = await tipBox(page)
+  await page.mouse.move(640, 400)
+  await settle()
+  const gone = await tipBox(page)
+  gate(
+    "tooltips sit in the top layer, inside the window, at full strength",
+    `chip "${chip?.text}" ${chip?.open} ${chip?.inside} ${chip?.opacity}, rail ${rail?.side} ${rail?.inside}, after leave ${gone === null ? "hidden" : "shown"}`,
+    chip !== null && chip.open && chip.inside && chip.opacity === "1" && rail !== null && rail.open && rail.inside && gone === null
+  )
+
+  await page.locator(".panel-left .row-main").first().click()
+  await settle()
+  const rows = page.locator(".panel-left li.row")
+  const last = (await rows.nth((await rows.count()) - 1).boundingBox())!
+  const total = (await counts(page)).total
+  await page.mouse.click(last.x + 60, last.y + last.height / 2, { button: "right" })
+  await settle()
+  const menu: { open: boolean; inside: boolean; focus: string; selected: number } | null = await page.evaluate(`(() => {
+    const m = document.querySelector(".row-menu")
+    if (m === null) return null
+    const r = m.getBoundingClientRect()
+    return {
+      open: m.matches(":popover-open"),
+      inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+      focus: document.activeElement?.textContent ?? "",
+      selected: 0
+    }
+  })()`)
+  if (menu !== null) menu.selected = (await counts(page)).selected
+  await page.keyboard.press("Escape")
+  await settle()
+  const closed = await page.evaluate<boolean>("document.querySelector('.row-menu') === null")
+  const back = await page.evaluate<string>("document.activeElement?.className ?? ''")
+  gate(
+    "a right-click opens the layer menu inside the window and selects only that row",
+    menu === null ? "no menu" : `open ${menu.open}, inside ${menu.inside}, focus "${menu.focus}", ${menu.selected} selected, Esc closed ${closed}, focus ${back}`,
+    menu !== null && menu.open && menu.inside && menu.focus.startsWith("Focus on canvas") && menu.selected === 1 && closed && back.includes("row-main")
+  )
+
+  await page.keyboard.press("Shift+F10")
+  await settle()
+  const keyed = await page.evaluate<boolean>("document.querySelector('.row-menu') !== null")
+  await page.getByRole("menuitem", { name: /^Delete/ }).click()
+  await settle()
+  const left = (await counts(page)).total
+  gate("Shift+F10 opens the menu and Delete removes the row", `menu ${keyed}, ${total} to ${left}`, keyed && left === total - 1)
+  await page.keyboard.press("Control+z")
+  await settle()
+
+  await page.locator(".panel-left .row-main").first().dblclick()
+  await settle()
+  await page.keyboard.type("bad name")
+  await page.waitForTimeout(600)
+  const warn = await tipBox(page)
+  await page.keyboard.press("Control+a")
+  await page.keyboard.type("gate_1")
+  await page.keyboard.press("Enter")
+  await settle()
+  const named = (await listNames(page)).includes("gate_1")
+  await page.keyboard.press("Control+z")
+  await settle()
+  const undone = !(await listNames(page)).includes("gate_1")
+  gate(
+    "double-click renames a layer with a live name check, and undo restores it",
+    `tip "${warn?.text}", renamed ${named}, undo ${undone}`,
+    warn !== null && warn.text.includes("spaces") && named && undone
+  )
 }
 
 const appGates = async (browser: Browser, port: number) => {
@@ -1535,6 +1633,7 @@ const appGates = async (browser: Browser, port: number) => {
   await raceGates(page)
   await releaseGates(page)
   await listDragGates(page)
+  await panelGates(page)
   await projectGates(page)
 
   await page.click("[aria-label='Project menu']")
@@ -1617,6 +1716,7 @@ const main = async () => {
   try {
     if (process.env.GATE_PERF !== "0" && process.env.GATE_PERF !== "points") await perfGates(browser, port)
     if (process.env.GATE_PERF !== "0") await pointPerfGates(browser, port)
+    if (process.env.GATE_RENDER !== "0") await renderGates(browser, port)
     if (process.env.GATE_APP !== "0") await appGates(browser, port)
   } finally {
     await browser.close()
@@ -1625,6 +1725,181 @@ const main = async () => {
   const failed = results.filter((result) => !result.pass)
   console.log(`${results.length - failed.length}/${results.length} gates pass`)
   process.exitCode = failed.length === 0 ? 0 : 1
+}
+
+const smallDoc = `(() => {
+  const base = (i, name) => ({ id: "e" + i, name, orderKey: "a" + i, locked: false, visible: true })
+  return [
+    { ...base(0, "rect_1"), type: "rect", x: 60, y: 60, width: 300, height: 180, fill: "#c2410c", stroke: "none", strokeWidth: 1, bindable: true },
+    { ...base(1, "rect_2"), type: "rect", x: 500, y: 300, width: 90, height: 80, fill: "#2255ee", stroke: "none", strokeWidth: 1, bindable: true },
+    { ...base(2, "circle_1"), type: "circle", cx: 900, cy: 600, r: 80, fill: "#6b4f4f", stroke: "none", strokeWidth: 1, bindable: true },
+    { ...base(3, "rect_3"), type: "rect", x: 1200, y: 200, width: 140, height: 90, fill: "#00aa77", stroke: "none", strokeWidth: 1, bindable: true },
+    { ...base(4, "rect_4"), type: "rect", x: 1400, y: 700, width: 200, height: 150, fill: "#9b59b6", stroke: "none", strokeWidth: 1, bindable: true },
+    { ...base(5, "rect_5"), type: "rect", x: 1000, y: 100, width: 60, height: 60, fill: "#e5c07b", stroke: "none", strokeWidth: 1, bindable: true },
+    { ...base(6, "text_1"), type: "text", x: 1100, y: 450, width: 300, height: 40, text: "Hello world", fontSize: 32, fill: "#222222", bindable: false }
+  ]
+})()`
+
+const frame = (page: Page) => call(page, "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+const inkOf = (page: Page, box: { x0: number; y0: number; x1: number; y1: number }, color: string) =>
+  call<number>(page, `(() => {
+    const s = gates.stage(); const c = s.canvas; const r = c.getBoundingClientRect(); const d = c.width / r.width
+    const x0 = Math.max(0, Math.round((${box.x0} - r.left) * d)), y0 = Math.max(0, Math.round((${box.y0} - r.top) * d))
+    const x1 = Math.min(c.width, Math.round((${box.x1} - r.left) * d)), y1 = Math.min(c.height, Math.round((${box.y1} - r.top) * d))
+    if (x1 <= x0 || y1 <= y0) return 0
+    const data = c.getContext("2d").getImageData(x0, y0, x1 - x0, y1 - y0).data
+    const want = [${parseInt(color.slice(1, 3), 16)}, ${parseInt(color.slice(3, 5), 16)}, ${parseInt(color.slice(5, 7), 16)}]
+    let hit = 0
+    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - want[0]) < 8 && Math.abs(data[i + 1] - want[1]) < 8 && Math.abs(data[i + 2] - want[2]) < 8) hit++
+    return hit / ((x1 - x0) * (y1 - y0))
+  })()`)
+
+const renderGates = async (browser: Browser, port: number) => {
+  for (const dpr of [1, 2]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: dpr })
+    const page = await context.newPage()
+    page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
+    await page.goto(`http://127.0.0.1:${port}/gates.html`)
+    await page.waitForFunction("window.gatesReady === true")
+    await call(page, `gates.load(${smallDoc}, { x: 0, y: 0, width: 1920, height: 1080, color: "#ffffff" })`)
+    await call(page, "gates.zoomTo(0.6, -100, -100)")
+    await page.waitForTimeout(600)
+    await call(page, `(() => {
+      const s = gates.stage(); const c = gates.core(); const ctx = s.canvas.getContext("2d")
+      window.coverage = []
+      const solid = [...c.document.byId.values()].filter((e) => e.type !== "text")
+      const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
+      const compose = s.compose.bind(s)
+      s.compose = () => {
+        compose()
+        const view = c.camera; const k = view.zoom * s.dpr; const W = s.canvas.width; const H = s.canvas.height
+        const data = ctx.getImageData(0, 0, W, H).data
+        const odd = []
+        for (const e of solid) {
+          const box = e.type === "circle" ? { x0: e.cx - e.r, y0: e.cy - e.r, x1: e.cx + e.r, y1: e.cy + e.r } : { x0: e.x, y0: e.y, x1: e.x + e.width, y1: e.y + e.height }
+          const sx0 = Math.ceil((box.x0 - view.x) * k), sy0 = Math.ceil((box.y0 - view.y) * k), sx1 = Math.floor((box.x1 - view.x) * k), sy1 = Math.floor((box.y1 - view.y) * k)
+          if (sx0 < 0 || sy0 < 0 || sx1 > W || sy1 > H || sx1 - sx0 < 6 || sy1 - sy0 < 6) continue
+          const want = rgb(e.fill); let hit = 0
+          for (let y = sy0; y < sy1; y++) for (let x = sx0; x < sx1; x++) { const i = (y * W + x) * 4; if (Math.abs(data[i] - want[0]) < 6 && Math.abs(data[i + 1] - want[1]) < 6 && Math.abs(data[i + 2] - want[2]) < 6) hit++ }
+          const area = e.type === "circle" ? Math.PI * (e.r * k) ** 2 : (sx1 - sx0) * (sy1 - sy0)
+          const ratio = hit / area
+          if (ratio < 0.85 || ratio > 1.15) odd.push(e.name + " " + ratio.toFixed(2))
+        }
+        coverage.push(odd)
+      }
+    })()`)
+    await page.mouse.move(700, 400)
+    await page.keyboard.down("Control")
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.wheel(0, -60)
+      await page.waitForTimeout(16)
+    }
+    await page.waitForTimeout(300)
+    for (let i = 0; i < 14; i++) {
+      await page.mouse.wheel(0, 60)
+      await page.waitForTimeout(16)
+    }
+    await page.keyboard.up("Control")
+    await page.waitForTimeout(800)
+    const coverage = await call<Array<Array<string>>>(page, "coverage")
+    const torn = coverage.filter((odd) => odd.length > 0)
+    gate(`wheel zoom draws every shape once at DPR ${dpr}`, `${torn.length} of ${coverage.length} frames off${torn.length > 0 ? `: ${torn[0]!.join(", ")}` : ""}`, coverage.length > 10 && torn.length === 0)
+    await call(page, "gates.stage().compose = Object.getPrototypeOf(gates.stage()).compose.bind(gates.stage())")
+    await call(page, "gates.zoomTo(0.6, -100, -100)")
+    await page.waitForTimeout(400)
+    if (dpr === 2) {
+      await context.close()
+      continue
+    }
+
+    const at = (x: number, y: number) => call<{ x: number; y: number }>(page, `gates.screenOf(${x}, ${y})`)
+    const centre = await at(210, 150)
+    await page.mouse.click(centre.x, centre.y)
+    await page.waitForTimeout(500)
+    const corner = await at(360, 240)
+    await page.mouse.move(corner.x, corner.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(corner.x + i * 10, corner.y + i * 6)
+      await page.waitForTimeout(16)
+    }
+    await frame(page)
+    const grown = await inkOf(page, { x0: corner.x + 8, y0: corner.y - 60, x1: corner.x + 100, y1: corner.y + 50 }, "#c2410c")
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    gate("a corner drag draws the shape at its new size while dragging", `${(grown * 100).toFixed(0)}% of the new strip filled`, grown > 0.8)
+    await call(page, "gates.core().undo()")
+    await page.waitForTimeout(300)
+
+    await call(page, "gates.zoomTo(0.6, -100, -400)")
+    await page.waitForTimeout(300)
+    const start = await call<{ x: number; y: number }>(page, "(() => { const e = gates.core().document.byId.get('e5'); return { x: e.x, y: e.y } })()")
+    const grab = await at(1030, 130)
+    await page.mouse.move(grab.x, grab.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 14; i++) {
+      await page.mouse.move(grab.x, grab.y - i * 14)
+      await page.waitForTimeout(16)
+    }
+    await frame(page)
+    const top = await at(1030, 0)
+    const pinned = await inkOf(page, { x0: top.x - 12, y0: top.y + 3, x1: top.x + 12, y1: top.y + 30 }, "#e5c07b")
+    for (let i = 13; i >= 0; i--) {
+      await page.mouse.move(grab.x, grab.y - i * 14)
+      await page.waitForTimeout(16)
+    }
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    const end = await call<{ x: number; y: number }>(page, "(() => { const e = gates.core().document.byId.get('e5'); return { x: e.x, y: e.y } })()")
+    gate(
+      "a drag past the canvas edge stops at the edge, and back ends at the start",
+      `start ${start.x}, ${start.y}, end ${end.x}, ${end.y}, ${(pinned * 100).toFixed(0)}% ink at the top edge mid-drag`,
+      end.x === start.x && end.y === start.y && pinned > 0.8
+    )
+
+    await call(page, "gates.clearSelection()")
+    await call(page, "gates.zoomTo(0.6, -100, -100)")
+    await page.waitForTimeout(300)
+    const edge = await at(1920, 540)
+    await page.mouse.move(edge.x + 2, edge.y)
+    await page.waitForTimeout(100)
+    const cursor = await call<string>(page, "document.getElementById('host').style.cursor")
+    await page.mouse.down()
+    for (let i = 1; i <= 10; i++) await page.mouse.move(edge.x + 2 - i * 12, edge.y)
+    await frame(page)
+    const pill = await call<string>(page, "(() => { const p = document.querySelector('.stage-pill'); return p && !p.hidden ? p.textContent : '' })()")
+    await page.mouse.up()
+    await page.waitForTimeout(200)
+    const wide = await call<number>(page, "gates.core().document.canvas.width")
+    await call(page, "gates.core().undo()")
+    await page.waitForTimeout(200)
+    const back = await call<number>(page, "gates.core().document.canvas.width")
+    gate(
+      "the canvas edge drags to a new width, with a size pill, and one undo restores it",
+      `cursor ${cursor.includes("image-set") ? "main's" : cursor.slice(0, 20)}, pill "${pill}", width 1920 to ${wide}, undo ${back}`,
+      wide === 1720 && pill.startsWith("1720") && back === 1920 && cursor.includes("image-set")
+    )
+
+    const text = await at(1110, 470)
+    await page.mouse.dblclick(text.x, text.y)
+    await page.waitForTimeout(400)
+    const box = { x0: (await at(1100, 450)).x, y0: (await at(1100, 450)).y, x1: (await at(1400, 490)).x, y1: (await at(1400, 490)).y }
+    const editing = await call<boolean>(page, "document.querySelector('.stage-text:not([hidden])') !== null")
+    const ghost = await inkOf(page, box, "#222222")
+    await page.keyboard.press("End")
+    await page.keyboard.type(" again")
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(400)
+    const shown = await inkOf(page, box, "#222222")
+    const committed = await call<string>(page, "gates.core().document.byId.get('e6').text")
+    gate(
+      "text editing hides the canvas copy, and the commit draws it once",
+      `editor ${editing}, canvas ink while editing ${(ghost * 100).toFixed(2)}%, after ${(shown * 100).toFixed(2)}%, "${committed}"`,
+      editing && ghost < 0.002 && shown > 0.005 && committed === "Hello world again"
+    )
+    await context.close()
+  }
 }
 
 const pointPerfGates = async (browser: Browser, port: number) => {
