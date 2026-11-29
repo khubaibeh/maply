@@ -1531,12 +1531,13 @@ export class Stage {
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
-    }|${engine.access.mode}|${this.tools.revision}|${cropping}`
+    }|${engine.access.mode}|${this.tools.revision}|${this.tools.tool}|${cropping}`
     if (key === this.overlayKey) return
     this.overlayKey = key
     this.overlay.update(engine, {
       editing: this.textEditor.open ? editing ?? "new" : cropping,
       points: engine.session.points.active,
+      pen: this.tools.tool === "path",
       draft: this.tools.draft(),
       width: this.width,
       height: this.height

@@ -3,6 +3,7 @@ import type { Tools } from "./tools.ts"
 
 export const penHint = "Enter to finish · Esc to discard"
 export const ringHint = "Click a ring to continue the path"
+export const idleHint = "Click for a corner · drag for a curve"
 export const pressHint = `${altKey}: independent handle · ${shiftKey}: 45°`
 
 export class PenBar {
@@ -52,8 +53,8 @@ export class PenBar {
 
   render(tools: Tools): void {
     const state = tools.penState()
-    const shown = tools.tool === "path" && (state.drafting || state.armed)
-    const text = !shown ? "" : tools.pressing ? pressHint : state.drafting ? penHint : ringHint
+    const shown = tools.tool === "path"
+    const text = !shown ? "" : tools.pressing ? pressHint : state.drafting ? penHint : state.armed ? ringHint : idleHint
     const key = `${shown}|${text}|${state.canFinish}|${state.canClose}|${state.independent}|${state.armed}|${state.drafting}`
     if (key === this.key) return
     this.key = key
@@ -70,7 +71,7 @@ export class PenBar {
     this.free.setAttribute("aria-pressed", state.independent ? "true" : "false")
     this.free.classList.toggle("on", state.independent)
     this.fresh.hidden = !state.armed
-    const spoken = state.drafting ? penHint : ringHint
+    const spoken = state.drafting ? penHint : state.armed ? ringHint : idleHint
     if (spoken !== this.spoken) {
       this.spoken = spoken
       this.live.textContent = spoken

@@ -66,6 +66,7 @@ interface Press {
   readonly from: Point
   anchor: Point
   moved: boolean
+  held: Point | null
 }
 
 export const emptyPen: PenState = { knots: [], fixed: [], autoOut: false, closed: false }
@@ -272,14 +273,14 @@ export class PenDraft {
     const base = this.state
     if (target === "close") {
       const first = base.knots[0]!
-      this.press = { kind: "close", base, from: input.at, anchor: { x: first.x, y: first.y }, moved: false }
+      this.press = { kind: "close", base, from: input.at, anchor: { x: first.x, y: first.y }, moved: false, held: null }
     } else if (target === "last") {
       const knot = base.knots[base.knots.length - 1]!
-      this.press = { kind: "last", base, from: input.at, anchor: { x: knot.x, y: knot.y }, moved: false }
+      this.press = { kind: "last", base, from: input.at, anchor: { x: knot.x, y: knot.y }, moved: false, held: null }
     } else {
       const resolved = this.anchorOf(input)
       this.guideList = resolved.guides
-      this.press = { kind: "place", base, from: input.at, anchor: resolved.point, moved: false }
+      this.press = { kind: "place", base, from: input.at, anchor: resolved.point, moved: false, held: null }
     }
     this.evaluate(input)
     return { kind: this.press.kind }
@@ -454,11 +455,12 @@ export class PenDraft {
     const pull = !press.moved ? null : input.mods.shift ? constrain45(p, at) : at
     const handle = pull === null || (pull.x === p.x && pull.y === p.y) ? null : pull
     if (press.kind === "place") {
-      const knot: PenKnot = handle === null
+      if (!free) press.held = handle === null ? null : mirror(p, handle)
+      const knot: PenKnot = free
+        ? { x: p.x, y: p.y, inH: press.held, outH: handle, mode: corner }
+        : handle === null
         ? { x: p.x, y: p.y, inH: null, outH: null, mode: corner }
-        : free
-        ? { x: p.x, y: p.y, inH: null, outH: handle, mode: corner }
-        : { x: p.x, y: p.y, inH: mirror(p, handle), outH: handle, mode: symmetric }
+        : { x: p.x, y: p.y, inH: press.held, outH: handle, mode: symmetric }
       this.state = { ...base, knots: [...base.knots, knot] }
     } else if (press.kind === "last") {
       const i = base.knots.length - 1

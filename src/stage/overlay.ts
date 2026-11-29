@@ -15,6 +15,7 @@ const handleSize = 8
 export interface OverlayState {
   readonly editing: Id | null
   readonly points: boolean
+  readonly pen: boolean
   readonly draft: { readonly rect: Rect; readonly guides: ReadonlyArray<Guide>; readonly sized: boolean } | null
   readonly width: number
   readonly height: number
@@ -191,7 +192,7 @@ export class Overlay {
     const pointMarquee = gesture !== null && gesture.preview.kind === "point-marquee" ? gesture.preview : null
     place(this.marquee, marquee?.rect ?? pointMarquee?.rect ?? null, view)
     this.drawHits(engine, marquee, view)
-    const showHandles = box !== null && !selection.locked && gesture === null && !quiet && engine.access.mode === "ready"
+    const showHandles = box !== null && !selection.locked && gesture === null && !quiet && !state.pen && engine.access.mode === "ready"
     const screenW = box === null ? 0 : box.width * view.zoom
     const screenH = box === null ? 0 : box.height * view.zoom
     const sides = screenW >= sideHandleMin && screenH >= sideHandleMin

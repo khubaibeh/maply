@@ -92,6 +92,32 @@ describe("pen placement", () => {
     expect(pen.state.knots[1]!.mode).toBe(symmetric)
   })
 
+  it("holds the arriving handle where it was when Alt goes down mid-pull", () => {
+    const pen = new PenDraft()
+    click(pen, 0, 0)
+    pen.down(input(100, 0), false)
+    pen.move(input(140, 20))
+    pen.modifiers({ ...none, alt: true })
+    expect(pen.state.knots[1]).toMatchObject({ inH: { x: 60, y: -20 }, outH: { x: 140, y: 20 }, mode: corner })
+    pen.move(input(160, 0, { alt: true }))
+    const preview = pen.state.knots[1]
+    expect(preview).toMatchObject({ inH: { x: 60, y: -20 }, outH: { x: 160, y: 0 }, mode: corner })
+    pen.up()
+    expect(pen.state.knots[1]).toEqual(preview)
+    const shape = shapeOf(pen.state)
+    expect(shape.knots[1]!.mode).toBe(corner)
+  })
+
+  it("recouples a held handle when Alt goes up", () => {
+    const pen = new PenDraft()
+    click(pen, 0, 0)
+    pen.down(input(100, 0), false)
+    pen.move(input(140, 20))
+    pen.move(input(160, 0, { alt: true }))
+    pen.modifiers({ ...none })
+    expect(pen.state.knots[1]).toMatchObject({ inH: { x: 40, y: 0 }, outH: { x: 160, y: 0 }, mode: symmetric })
+  })
+
   it("frees the handle from the visible Independent control", () => {
     const pen = new PenDraft()
     pen.independent = true

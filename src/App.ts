@@ -767,14 +767,6 @@ export const AppNoDeps = AppDef.make({
               h.span.class("kbd").children("T"),
               " for text, or drop an image here"
             ),
-          tool === "path" &&
-            h.div.class("stage-hint").children(
-              "Click for a corner, drag for a curve. ",
-              h.span.class("kbd").children("↵"),
-              " to finish, click the first point to close, ",
-              h.span.class("kbd").children("Esc"),
-              " to discard"
-            ),
           model.phase === "opening" &&
             h.div.class("loading").attr("role", "status").children(
               h.div.class("loading-card").children(
