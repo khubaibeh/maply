@@ -2033,6 +2033,60 @@ const renderGates = async (browser: Browser, port: number) => {
       `editor colour "${typed.color}", old ink under the editor ${(loneInk * 100).toFixed(2)}%`,
       typed.color !== "transparent" && typed.color !== "" && loneInk < 0.002
     )
+
+    const pair = `[
+      { id: "u0", name: "under", orderKey: "a0", locked: false, visible: true, type: "rect", x: 100, y: 100, width: 300, height: 200, fill: "#c2410c", stroke: "none", strokeWidth: 1, bindable: true },
+      { id: "u1", name: "over", orderKey: "a1", locked: false, visible: true, type: "rect", x: 150, y: 150, width: 100, height: 80, fill: "#2255ee", stroke: "none", strokeWidth: 1, bindable: true }
+    ]`
+    await call(page, `gates.load(${pair}, { x: 0, y: 0, width: 1920, height: 1080, color: "#ffffff" })`)
+    await call(page, "gates.zoomTo(0.6, -100, -100)")
+    await waitFor(page, "gates.stage().stats.exact === true", 10_000)
+    await call(page, `(() => {
+      const s = gates.stage()
+      window.liftSend = s.port.send.bind(s.port)
+      s.port.send = (message, transfer) => message.kind === "tiles" && message.variant > 0 ? undefined : liftSend(message, transfer)
+      window.dragFrames = []
+      const compose = s.compose.bind(s)
+      s.compose = () => {
+        compose()
+        dragFrames.push({ moving: s.transformPreview() !== null, shown: s.stats.shown })
+      }
+    })()`)
+    const grabAt = await at(200, 190)
+    await page.mouse.move(grabAt.x, grabAt.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 10; i++) {
+      await page.mouse.move(grabAt.x + i * 20, grabAt.y)
+      await page.waitForTimeout(16)
+    }
+    await frame(page)
+    const spot = async (x0: number, y0: number, x1: number, y1: number) => {
+      const a = await at(x0, y0)
+      const b = await at(x1, y1)
+      return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }
+    }
+    const shift = 200 / 0.6
+    const oldSpot = await spot(160, 160, 240, 220)
+    const newSpot = await spot(160 + shift, 160, 240 + shift, 220)
+    const mid = { ghost: await inkOf(page, oldSpot, "#2255ee"), under: await inkOf(page, oldSpot, "#c2410c"), moved: await inkOf(page, newSpot, "#2255ee") }
+    await page.mouse.up()
+    await frame(page)
+    const after = { ghost: await inkOf(page, oldSpot, "#2255ee"), moved: await inkOf(page, newSpot, "#2255ee") }
+    const drawn = await call<Array<{ moving: boolean; shown: string }>>(page, "dragFrames")
+    await call(page, `(() => {
+      const s = gates.stage()
+      s.port.send = liftSend
+      s.compose = Object.getPrototypeOf(s).compose.bind(s)
+      s.requested.clear()
+      s.wake()
+    })()`)
+    const frozen = drawn.filter((f) => f.moving && f.shown !== "live").length
+    const moving = drawn.filter((f) => f.moving).length
+    gate(
+      "a drag on an unselected shape follows the pointer before its lift tiles land, with no copy at the start",
+      `${frozen} of ${moving} moving frames still, start spot ${(mid.ghost * 100).toFixed(1)}% blue ${(mid.under * 100).toFixed(0)}% orange, new spot ${(mid.moved * 100).toFixed(0)}% blue, after release ${(after.ghost * 100).toFixed(1)}% and ${(after.moved * 100).toFixed(0)}%`,
+      moving > 3 && frozen === 0 && mid.ghost < 0.01 && mid.under > 0.95 && mid.moved > 0.95 && after.ghost < 0.01 && after.moved > 0.95
+    )
     await context.close()
   }
 }
@@ -2130,6 +2184,46 @@ const perfGates = async (browser: Browser, port: number) => {
     await page.waitForTimeout(800)
     const blank = await call<Array<number>>(page, "blank")
     await call(page, "gates.stage().choose = Object.getPrototypeOf(gates.stage()).choose.bind(gates.stage())")
+    await call(page, "gates.zoomTo(0.5, 2000, 2000)")
+    await waitFor(page, "gates.stage().stats.exact === true", 30_000)
+    let stillFrames = 0
+    let movingFrames = 0
+    let tries = 0
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const grab = await call<{ x: number; y: number } | null>(page, `gates.selectScattered(500, ${attempt + 11})`)
+      await call(page, "gates.clearSelection()")
+      if (grab === null) continue
+      await waitFor(page, "gates.stage().stats.exact === true", 30_000)
+      await call(page, `(() => {
+        const s = gates.stage()
+        window.dragFrames = []
+        const compose = s.compose.bind(s)
+        s.compose = () => {
+          compose()
+          dragFrames.push({ moving: s.transformPreview() !== null, shown: s.stats.shown })
+        }
+      })()`)
+      await page.mouse.move(grab.x, grab.y)
+      await page.mouse.down()
+      for (let i = 1; i <= 12; i++) {
+        await page.mouse.move(grab.x + i * 8, grab.y + i * 3)
+        await page.waitForTimeout(16)
+      }
+      await page.mouse.up()
+      await page.waitForTimeout(300)
+      const drawn = await call<Array<{ moving: boolean; shown: string }>>(page, "dragFrames")
+      await call(page, "gates.stage().compose = Object.getPrototypeOf(gates.stage()).compose.bind(gates.stage())")
+      await call(page, "gates.core().undo()")
+      stillFrames += drawn.filter((f) => f.moving && f.shown !== "live" && f.shown !== "layer").length
+      movingFrames += drawn.filter((f) => f.moving).length
+      tries++
+    }
+    await call(page, "gates.clearSelection()")
+    gate(
+      "press and drag on an unselected shape at 50k moves it from the first frame",
+      `${stillFrames} still of ${movingFrames} moving frames over ${tries} drags`,
+      tries === 3 && movingFrames > 10 && stillFrames === 0
+    )
     gate(
       "wheel zoom at 50k leaves no blank cells",
       `${blank.filter((gaps) => gaps > 0).length} of ${blank.length} frames with blank cells`,
