@@ -92,6 +92,7 @@ export interface PointsInfo {
   readonly independentBend: boolean;
   readonly breaks: boolean;
   readonly summary: string;
+  readonly focus: string;
 }
 
 export interface SliceRequest<T extends SliceTopic> {

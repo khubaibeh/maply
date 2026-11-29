@@ -1003,7 +1003,9 @@ button {
 }
 
 .stage.panning,
-.stage.panning * {
+.stage.panning *,
+.stage.grabbing,
+.stage.grabbing * {
   cursor: grabbing !important;
 }
 
@@ -1247,14 +1249,14 @@ button {
 
 .stage-overlay .ov-pt-ring {
   fill: none;
-  stroke: #111111;
-  stroke-width: 1.5;
-  filter: drop-shadow(0 0 1px #ffffff);
+  stroke: var(--acc);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 1px var(--stage));
 }
 
 .stage-overlay .ov-pt-ring-arm {
   fill: none;
-  stroke: #111111;
+  stroke: var(--acc);
   stroke-width: 1;
   stroke-dasharray: 2 2;
 }

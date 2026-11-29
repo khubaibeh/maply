@@ -230,6 +230,25 @@ describe("point selection", () => {
     }
     expect(seen).toEqual(["anchor", "handle", "segment", "anchor", "handle", "anchor", "segment", "anchor", "none"])
   })
+
+  it("toggles a focused segment and speaks each focus", () => {
+    const two = new PathBuilder().moveTo(0, 0).cubicTo(10, 0, 20, 10, 30, 10).moveTo(100, 100).lineTo(120, 100).build()
+    const engine = editing([pathEl(0, two)])
+    const said: Array<string> = []
+    for (let i = 0; i < 3; i++) {
+      engine.selectPoints({ kind: "traverse", step: 1 })
+      said.push(points(engine).focus)
+    }
+    expect(said).toEqual(["Point 1 of 4, Corner", "Out-handle, point 1", "Segment 1"])
+    const focus = engine.session.points.marks.focus
+    if (focus === null || focus.kind !== "segment") throw new Error("no segment focus")
+    engine.selectPoints({ kind: "toggle-focus" })
+    expect(engine.session.points.marks.segments).toEqual([focus.segment])
+    expect(points(engine).summary).toBe("1 segment selected")
+    expect(points(engine).focus).toBe("Segment 1, selected")
+    engine.selectPoints({ kind: "toggle-focus" })
+    expect(engine.session.points.marks.segments).toEqual([])
+  })
 })
 
 describe("anchor drags", () => {

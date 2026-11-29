@@ -15,6 +15,7 @@ export class PointChip {
   private hintTimer: ReturnType<typeof setTimeout> | null = null
   private key = ""
   private spoken = ""
+  private heard = ""
 
   constructor(host: HTMLElement, engine: EngineCore, wake: () => void) {
     this.node = document.createElement("div")
@@ -42,7 +43,7 @@ export class PointChip {
     this.fit.append(this.fitNote, this.apply, this.cancel)
     this.fit.hidden = true
     this.live = document.createElement("div")
-    this.live.className = "sr-only"
+    this.live.className = "sr-only stage-points-live"
     this.live.setAttribute("aria-live", "polite")
     this.node.append(this.label, this.done, this.fit)
     const own = (event: Event) => event.stopPropagation()
@@ -99,12 +100,13 @@ export class PointChip {
   render(engine: EngineCore, extra: string): void {
     const info = engine.view().points
     const fit = info.fit
-    const key = `${info.active}|${info.summary}|${fit.open}|${fit.fallback}|${this.hint}|${extra}|${info.deleteNote}`
+    const key = `${info.active}|${info.summary}|${fit.open}|${fit.fallback}|${this.hint}|${extra}|${info.deleteNote}|${info.focus}`
     if (key === this.key) return
     this.key = key
     this.node.hidden = !info.active
     if (!info.active) {
       this.spoken = ""
+      this.heard = ""
       return
     }
     const hint = this.hint !== "" ? this.hint : extra
@@ -118,10 +120,12 @@ export class PointChip {
     } else {
       this.label.textContent = hint === "" ? "Editing points · Esc to finish" : `Editing points · ${hint}`
     }
-    if (info.summary !== this.spoken) {
-      this.spoken = info.summary
-      this.live.textContent = info.summary
-    }
+    const told = info.summary !== this.spoken
+    const moved = info.focus !== this.heard
+    this.spoken = info.summary
+    this.heard = info.focus
+    if (moved && info.focus !== "") this.live.textContent = info.focus
+    else if (told) this.live.textContent = info.summary
   }
 
   remove(): void {

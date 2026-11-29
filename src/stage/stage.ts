@@ -25,6 +25,7 @@ import { PenBar } from "./penBar.ts"
 import { PointChip } from "./pointChip.ts"
 import {
   hoverPoints,
+  pickPart,
   type PointKey,
   pointKey,
   type PointPress,
@@ -748,6 +749,8 @@ export class Stage {
     pointer.after = press.after
     pointer.viewKey = viewKeyOf(engine.camera)
     this.pointer = pointer
+    const kind = press.intent.kind
+    if (kind === "anchors" || kind === "handle" || kind === "bend") this.host.classList.add("grabbing")
   }
 
   private movePending(pointer: Pointer, event: PointerEvent): void {
@@ -896,6 +899,19 @@ export class Stage {
     engine.run(setFields([target.id], { text: result.text, height }, { label: "Edit text" }))
   }
 
+  private markAt(at: Point, touch: boolean): void {
+    const engine = this.engine
+    const found = pickPart(engine, at, touch)
+    if (found.kind !== "part") return
+    const part = found.part
+    const marks = engine.session.points.marks
+    if (part.kind === "anchor") {
+      if (!marks.anchors.includes(part.node)) engine.selectPoints({ kind: "anchor", node: part.node, toggle: false })
+    } else if (part.kind === "segment") {
+      if (!marks.segments.includes(part.segment)) engine.selectPoints({ kind: "segment", segment: part.segment, toggle: false })
+    } else engine.selectPoints({ kind: "focus", focus: { kind: "handle", node: part.node, side: part.side } })
+  }
+
   private contextMenu(event: MouseEvent): void {
     event.preventDefault()
     if (this.pointer !== null || this.tools.drafting) return
@@ -905,26 +921,17 @@ export class Stage {
     const editor = engine.session.points
     if (editor.active) {
       engine.cancelFit()
-      const press = pressPoints(engine, { at, touch: event instanceof PointerEvent && event.pointerType !== "mouse", shift: false, alt: false, double: false })
-      if (editor.active) {
-        if (press.kind === "start" && press.intent.kind !== "point-marquee" && press.intent.kind !== "point-box") {
-          const marks = editor.marks
-          const keep = press.intent.kind === "anchors" ? marks.anchors.includes(press.intent.node)
-            : press.intent.kind === "bend" ? marks.segments.includes(press.intent.segment)
-            : false
-          if (!keep) press.before()
-        } else if (press.kind === "click") press.before()
-        const rect = this.host.getBoundingClientRect()
-        this.onEvent({
-          kind: "context-menu",
-          x: event.clientX - rect.left,
-          y: event.clientY - rect.top,
-          width: rect.width,
-          height: rect.height,
-          target: editor.target
-        })
-        return
-      }
+      this.markAt(at, event instanceof PointerEvent && event.pointerType !== "mouse")
+      const rect = this.host.getBoundingClientRect()
+      this.onEvent({
+        kind: "context-menu",
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+        target: editor.target
+      })
+      return
     }
     if (hit !== null && !engine.session.selection.membership.has(hit)) engine.select({ kind: "set", ids: [hit] })
     if (hit === null) {
@@ -1000,6 +1007,10 @@ export class Stage {
     const pointer = this.pointer
     if (pointer === null || pointer.id !== event.pointerId) return
     this.stats.releaseAt = event.timeStamp
+    if (this.host.classList.contains("grabbing")) {
+      this.host.classList.remove("grabbing")
+      this.hoverPoint = this.worldAt(event)
+    }
     if (pointer.kind === "pan") {
       this.host.classList.remove("panning")
       this.pointer = null
@@ -1033,7 +1044,7 @@ export class Stage {
     if (pointer.gesture !== null) this.engine.cancelGesture(pointer.gesture)
     if (pointer.kind === "tool") this.tools.cancel()
     if (pointer.kind === "crop") this.cropper.abortDrag()
-    this.host.classList.remove("panning")
+    this.host.classList.remove("panning", "grabbing")
     this.pointer = null
   }
 
@@ -1454,6 +1465,7 @@ export class Stage {
     const engine = this.engine
     const start = now()
     this.claimPoints()
+    if (this.pointer === null && this.host.classList.contains("grabbing")) this.host.classList.remove("grabbing")
     if (this.dprDue) {
       this.dprDue = false
       if (currentDpr() !== this.dpr) this.measure()

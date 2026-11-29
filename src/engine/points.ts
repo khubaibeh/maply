@@ -622,6 +622,10 @@ export const selectMarks = (editor: PointEditor, intent: PointSelect): PointMark
       return focusValid(topo, intent.focus) ? { ...current, focus: intent.focus } : current
     case "toggle-focus": {
       const focus = current.focus
+      if (focus !== null && focus.kind === "segment") {
+        const on = current.segments.includes(focus.segment)
+        return marks(current.anchors, on ? current.segments.filter((s) => s !== focus.segment) : [...current.segments, focus.segment], focus)
+      }
       if (focus === null || focus.kind !== "anchor") return current
       const has = current.anchors.includes(focus.node)
       return marks(has ? current.anchors.filter((node) => node !== focus.node) : [...current.anchors, focus.node], current.segments, focus)
@@ -971,6 +975,7 @@ export interface PointsInfo {
   readonly independentBend: boolean
   readonly breaks: boolean
   readonly summary: string
+  readonly focus: string
 }
 
 const modeLabel = (mode: number): "corner" | "smooth" | "symmetric" =>
@@ -1037,6 +1042,21 @@ const deleteNoteOf = (topo: Topology, nodes: ReadonlyArray<number>): string | nu
   return gone === 1 ? "Removes 1 contour" : `Removes ${gone} contours`
 }
 
+const focusText = (topo: Topology, value: PointMarks): string => {
+  const focus = value.focus
+  if (focus === null) return ""
+  if (focus.kind === "segment") {
+    const place = topo.allSegments().indexOf(focus.segment) + 1
+    return `Segment ${place}${value.segments.includes(focus.segment) ? ", selected" : ""}`
+  }
+  const nodes = topo.allNodes()
+  const place = nodes.indexOf(focus.node) + 1
+  if (focus.kind === "handle") return `${focus.side === "in" ? "In-handle" : "Out-handle"}, point ${place}`
+  const mode = modeLabel(topo.mode(focus.node))
+  const name = mode[0]!.toUpperCase() + mode.slice(1)
+  return `Point ${place} of ${nodes.length}, ${name}${value.anchors.includes(focus.node) ? ", selected" : ""}`
+}
+
 const breaksAt = (topo: Topology, node: number): boolean => topo.contours[topo.contourOf[node]!]!.close < 0
 
 export const pointsInfo = (editor: PointEditor): PointsInfo => {
@@ -1060,7 +1080,8 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
       independent: false,
       independentBend: false,
       breaks: false,
-      summary: ""
+      summary: "",
+      focus: ""
     }
   }
   const value = editor.marks
@@ -1148,7 +1169,8 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
     independent: editor.independent,
     independentBend: editor.independentBend,
     breaks: single !== null && breaksAt(topo, single),
-    summary: editor.fit === null ? summary : "Delete and fit preview"
+    summary: editor.fit === null ? summary : "Delete and fit preview",
+    focus: focusText(topo, value)
   }
 }
 
