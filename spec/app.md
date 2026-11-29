@@ -329,6 +329,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Dark theme glyphs | White unselected fill, accent selected fill | Pass |
 | Right-click in point mode | Point menu with Done on empty space and on another path, still in point mode | Pass |
 | Tab focus is spoken | "Point 1 of 3, Corner", "Segment 1", then Shift+Enter gives "Segment 1, selected" | Pass |
+| Enter on a locked or hidden path | Notice "Unlock the path to edit points" or "Show the path to edit points", point mode stays off | Pass |
 | Point entry gates clean up | No new shapes | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

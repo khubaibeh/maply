@@ -486,6 +486,26 @@ const pointEntryGates = async (page: Page, at: At, settle: () => Promise<void>) 
   )
   await page.keyboard.press("Escape")
   await settle()
+  const toastText = "document.querySelector('.toast')?.textContent ?? ''"
+  const blockedNotice = async (key: string, text: string) => {
+    await page.mouse.click(at(450, 300).x, at(450, 300).y)
+    await settle()
+    await page.keyboard.press(key)
+    await settle()
+    await page.keyboard.press("Enter")
+    const shown = await waitFor(page, `(${toastText}).includes(${JSON.stringify(text)})`, 3000).then(() => true, () => false)
+    const note = await pointsNote(page)
+    await page.keyboard.press(key)
+    await settle()
+    return { shown, note }
+  }
+  const lockedTry = await blockedNotice("Control+Shift+L", "Unlock the path to edit points")
+  const hiddenTry = await blockedNotice("Control+Shift+H", "Show the path to edit points")
+  gate(
+    "Enter on a locked or hidden path says why it cannot edit points",
+    `locked ${lockedTry.shown} "${lockedTry.note}", hidden ${hiddenTry.shown} "${hiddenTry.note}"`,
+    lockedTry.shown && hiddenTry.shown && lockedTry.note === "" && hiddenTry.note === ""
+  )
   for (const y of [300, 500]) {
     await page.mouse.click(at(450, y).x, at(450, y).y)
     await settle()
