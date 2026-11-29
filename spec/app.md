@@ -110,7 +110,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A tool switch cancels a pending press, then finishes a valid draft. A draft under 2 knots adds nothing.
 - A change of access, of document generation, or to a continued path drops the draft. A project open drops it before the tool goes back to Select, so it never lands in the old project.
 - No context menu opens while a draft is open.
-- The pen bar shows while the pen is the tool. With no draft it reads "Click for a corner · drag for a curve".
+- The pen bar shows while the pen is the tool. With no draft, or a draft undone back to no knots, it reads "Click for a corner · drag for a curve" and hides Close and Finish. Redo still brings the knots back.
 - The cursor is a pen nib. Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
 - The resize handles of the selection hide while the pen is the tool.
 
@@ -154,7 +154,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A double click on a segment inserts one point, exactly, so the shape never moves.
 - The panel and the menu run Corner, Smooth, Symmetric, Retract handles, Pull in-handle, Pull out-handle, Add point, Curve, Straighten, Open path, Join, Close path, Continue path and Delete segment. A disabled action shows its reason.
 - Delete removes points, or the selected segments. "Delete and fit…" opens a preview named "Approximate curve fit", with Apply and Cancel. A note says when a contour or the whole path goes.
-- While the fit preview is open, the chip reads "Approximate curve fit · Enter to apply · Esc to cancel". Apply is the main button. The panel shows only the fit block. A dashed line shows the old curve.
+- While the fit preview is open, the chip reads "Approximate curve fit · Enter to apply · Esc to cancel". Apply is the main button. The panel shows only the fit block, and its head hides Done, so Apply and Cancel are the only buttons. A dashed line shows the old curve.
 - The panel groups its buttons under Point, Handles, Segment, Path, Delete and Options. A group with no enabled action hides. On a middle knot of an open contour, Open path reads "Break path".
 - The menu marks the mode of the selected points with a check.
 - The X and Y fields use world points. With several points they move the point box.
@@ -198,6 +198,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
   - `text/plain` holds the text of the text shapes, or else the shape names.
 - The menu Copy and Cut run `execCommand("copy")` to reach the same copy handler. If that fails, they write plain text only.
 - A paste reads the custom type first, then the HTML copy. A clip from the same tab pastes from memory. A clip from another tab stores its image bytes first and points the copies at the stored hashes.
+- A clip that is present but does not decode stops the paste, so its plain text never pastes as names. A clip from a newer build shows "This clip comes from a newer version of mappd. Reload to paste it." Any other bad clip shows "This clip could not be read." `readClipData` and `readClipHtml` in `src/stage/clipboard.ts` tell the cases apart. The canvas menu Paste does the same for the HTML clip.
 - Image bytes come from a 48 MB cache that fills as the stage loads or adds images. One clip carries at most 12 MB. An image outside the cache keeps its hash, and other tabs on the same origin read it from the shared blob store.
 - Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
 - An image file pastes as an image at the pointer, or at the view centre.
@@ -287,6 +288,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Canvas menu pastes from the system clipboard | One more shape | Pass |
 | Plain text pastes as a selected text shape | One selected text with both lines | Pass |
 | Empty paste says so | Paste on, toast "Nothing to paste", no new shape | Pass |
+| A clip that does not decode never pastes its names | A broken clip and a version 3 clip each show their notice, no new shape | Pass |
 | Camera comes back after a reload | Same zoom and the same world point under the pointer | Pass |
 | Pointer follows a wheel pan | Readout moves with the wheel, and a text paste centres on the new point | Pass |
 | Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
@@ -316,7 +318,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Escape leaves point mode | Points section shown, then gone | Pass |
 | Pen hides the resize handles | No resize handle while the pen is the tool | Pass |
 | Keys right after a point drag | Arrow and Delete in the same tick as the release act on the points | Pass |
-| Fit preview reads as its own state | Chip text, Done hidden, Apply shown, point fields hidden | Pass |
+| Fit preview reads as its own state | Chip text, Done hidden in chip and panel, panel buttons Apply and Cancel, point fields hidden | Pass |
 | Focused handle | Ring shown, arrows move the handle | Pass |
 | Keys from a Points panel button | Arrow, Delete and Ctrl A stay point commands | Pass |
 | Empty clicks in point mode | First clears the points, second leaves point mode | Pass |
