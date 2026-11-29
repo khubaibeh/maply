@@ -2,6 +2,7 @@ import { shapeRect } from "../domain/geometry.ts"
 import { changeId, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
 import { addElements, removeElements, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
+import { pointBlock } from "../engine/points.ts"
 import { emptySelection, type GestureId, type GestureSample, type Preview, type View } from "../engine/session.ts"
 import {
   clampView,
@@ -215,6 +216,8 @@ interface Split {
   leaving: boolean
 }
 
+const crowdedHint = "Zoom in to see points"
+
 const keyOf = (event: KeyboardEvent): PointKey => ({
   key: event.key,
   shift: event.shiftKey,
@@ -306,6 +309,7 @@ export class Stage {
   private idleFrames = 0
   private idleKey = ""
   private dprDue = true
+  private composeParts: ReadonlyArray<unknown> = []
   private pointSession = 0
 
   constructor(host: HTMLElement, engine: EngineCore, options: StageOptions = {}) {
@@ -469,6 +473,7 @@ export class Stage {
     this.canvas.width = Math.round(this.width * this.dpr)
     this.canvas.height = Math.round(this.height * this.dpr)
     this.overlayKey = ""
+    this.composeParts = []
     setViewport(this.width, this.height)
     this.wake()
   }
@@ -813,7 +818,11 @@ export class Stage {
       return true
     }
     if (element.type === "path") {
-      if (!element.visible) return false
+      const blocked = pointBlock(element)
+      if (blocked !== null) {
+        if (engine.access.mode === "ready") this.onEvent({ kind: "notice", text: blocked })
+        return engine.access.mode === "ready"
+      }
       const entered = engine.enterPoints(id).kind === "entered"
       this.overlayKey = ""
       return entered
@@ -1499,7 +1508,7 @@ export class Stage {
     const split = this.split
     if (split !== null) this.tiles.process(split.ids, split.variant)
     else this.tiles.process(this.liftIds, this.liftVariant)
-    this.compose()
+    this.composeChanged()
     this.updateOverlay()
     const view = engine.camera
     const cameraKey = viewKeyOf(view)
@@ -1521,7 +1530,7 @@ export class Stage {
       this.overlayKey = ""
     }
     this.cropper.render(view)
-    this.chip.render(engine, this.pointHint())
+    this.chip.render(engine, this.pointHint() || (this.overlay.pointsCrowded ? crowdedHint : ""))
     this.penBar.render(this.tools)
     this.frameLabel.render(engine.document.canvas, view)
     const elapsed = now() - start
@@ -1588,6 +1597,42 @@ export class Stage {
     if (pointer.kind === "tool") {
       this.tools.move(this.worldAt({ clientX: pointer.lastX, clientY: pointer.lastY }), pointer.shift, pointer.alt, pointer.mod)
     }
+  }
+
+  private composeChanged(): void {
+    const engine = this.engine
+    const view = engine.camera
+    const split = this.split
+    const parts = [
+      view.x,
+      view.y,
+      view.zoom,
+      this.dpr,
+      this.canvas.width,
+      this.canvas.height,
+      this.theme,
+      engine.document.revision,
+      engine.document.generation,
+      engine.document.canvas,
+      this.tiles.edits,
+      this.tiles.revision,
+      split,
+      split?.leaving,
+      split?.variant,
+      this.above,
+      this.layer,
+      this.overview,
+      this.plan,
+      this.liftVariant,
+      this.candidate()?.path,
+      this.editedId(),
+      this.textEditor.open,
+      this.cropper.open
+    ]
+    const still = engine.session.gesture === null && this.pointer === null && this.hold === null && this.tiles.settled
+    if (still && this.composeParts.length === parts.length && parts.every((value, i) => value === this.composeParts[i])) return
+    this.composeParts = parts
+    this.compose()
   }
 
   private dragOffset(): { dx: number; dy: number; plan: Plan; variant: number; copy: boolean } | null {

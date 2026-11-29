@@ -349,6 +349,7 @@ export class PointEditor {
   hover: PointPart | null = null
   fit: FitPreview | null = null
   boxOn = false
+  crowded = false
   independent = false
   independentBend = false
   revision = 0
@@ -359,6 +360,10 @@ export class PointEditor {
     return this.target !== null && this.element !== null && this.topo !== null
   }
 
+  get boxShown(): boolean {
+    return this.boxOn && this.marks.anchors.length >= 2
+  }
+
   begin(element: PathElement): void {
     this.target = element.id
     this.session = ++PointEditor.sessions
@@ -366,6 +371,7 @@ export class PointEditor {
     this.hover = null
     this.fit = null
     this.boxOn = false
+    this.crowded = false
     this.independent = false
     this.independentBend = false
     this.lineage = 0
@@ -383,6 +389,7 @@ export class PointEditor {
     this.hover = null
     this.fit = null
     this.boxOn = false
+    this.crowded = false
     this.epoch++
     this.revision++
     return true
@@ -406,7 +413,6 @@ export class PointEditor {
     this.marks = next
     this.epoch++
     this.fit = null
-    if (next.anchors.length < 2) this.boxOn = false
     this.revision++
     return true
   }
@@ -499,10 +505,10 @@ export class PointEditor {
     return { kind: "hit", part: { kind: "segment", segment: found.segment, t: found.t }, distance: found.d }
   }
 
-  glyphs(view: Rect, margin: number, budget = glyphBudget): { readonly anchors: Array<number>; readonly more: boolean } {
+  glyphs(view: Rect, margin: number, budget = glyphBudget): { readonly anchors: Array<number>; readonly selected: number; readonly more: boolean } {
     const topo = this.topo
     const element = this.element
-    if (topo === null || element === null) return { anchors: [], more: false }
+    if (topo === null || element === null) return { anchors: [], selected: 0, more: false }
     const first: Array<number> = []
     const firstSet = new Set<number>()
     const lead = (node: number) => {
@@ -512,11 +518,6 @@ export class PointEditor {
     }
     const focus = this.marks.focus
     if (focus !== null && focus.kind !== "segment") lead(focus.node)
-    if (this.hover !== null && this.hover.kind !== "segment") lead(this.hover.node)
-    if (this.hover !== null && this.hover.kind === "segment" && topo.isSegment(this.hover.segment)) {
-      lead(topo.from(this.hover.segment))
-      lead(topo.to(this.hover.segment))
-    }
     const x0 = view.x - margin - element.x
     const y0 = view.y - margin - element.y
     const x1 = view.x + view.width + margin - element.x
@@ -532,7 +533,7 @@ export class PointEditor {
     selected.sort((a, b) => a - b)
     rest.sort((a, b) => a - b)
     const all = [...first, ...selected, ...rest]
-    return { anchors: all.slice(0, budget), more: all.length > budget }
+    return { anchors: all.slice(0, budget), selected: first.length + selected.length, more: all.length > budget }
   }
 
   anchorBox(nodes: ReadonlyArray<number>): Rect | null {
@@ -928,6 +929,9 @@ export const pointBaseline = (
 
 export const evaluated = (baseline: PointBaseline, sample: PointSample): PointEval => baseline.evaluate(sample)
 
+export const pointBlock = (element: { readonly locked: boolean; readonly visible: boolean }): string | null =>
+  element.locked ? "Unlock the path to edit points" : !element.visible ? "Show the path to edit points" : null
+
 export type PointActionName =
   | "corner"
   | "smooth"
@@ -1102,7 +1106,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
     "pull-in": pullReason("in"),
     "pull-out": pullReason("out"),
     add: active === null ? "Select one segment first" : null,
-    curve: segments.length === 0 ? "Select a segment first" : lines.length === 0 ? "These segments are curved" : null,
+    curve: segments.length === 0 ? "Select a segment first" : lines.length === 0 ? segments.length === 1 ? "Already a curve. Drag it to bend." : "Already curves. Drag one to bend it." : null,
     straighten: segments.length === 0 ? "Select a segment first" : curves.length === 0 ? "These segments are straight" : null,
     delete: nodes.length === 0 && value.segments.length === 0 ? "Select a point or segment first" : null,
     "delete-fit": none,
@@ -1115,7 +1119,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
     close: closeTarget === null ? "Select points on one open contour" : null,
     continue: single === null || !topo.isEnd(single) ? "Select one open end" : null,
     "delete-segments": value.segments.length === 0 ? "Select a segment first" : null,
-    transform: nodes.length < 2 ? "Select 2 or more points" : null,
+    transform: null,
     independent: null,
     "independent-bend": null
   }

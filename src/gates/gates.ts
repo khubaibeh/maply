@@ -1,5 +1,7 @@
 import { Effect, Layer, ManagedRuntime } from "effect"
-import type { Id } from "../domain/model.ts"
+import type { Id, PathElement } from "../domain/model.ts"
+import { sequentialKeys } from "../domain/order.ts"
+import { PathBuilder } from "../domain/path.ts"
 import { defaultCanvas, emptyGrid } from "../engine/document.ts"
 import { moveBy } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -23,6 +25,7 @@ let lastInput = 0
 let firstPaint = 0
 let opened = 0
 let longTasks: Array<number> = []
+const composes: Array<number> = []
 
 try {
   new PerformanceObserver((list) => {
@@ -42,6 +45,7 @@ const mount = () => {
   stage?.close()
   stage = new Stage(host, core())
   stage.probe = (stats: StageStats, now: number) => {
+    composes.push(stats.composeMs)
     if (lastFrame > 0) frameGaps.push(now - lastFrame)
     lastFrame = now
     if (stats.lastInputFrameAt > 0 && stats.lastInputAt !== lastInput && stats.lastInputFrameAt >= stats.lastInputAt) {
@@ -217,6 +221,55 @@ const gates = {
 
   revision() {
     return core().document.revision
+  },
+
+  async bigPath(knots: number) {
+    const builder = new PathBuilder().moveTo(0, 0, "smooth")
+    for (let i = 1; i < knots; i++) {
+      const x = i * 4
+      const y = i % 2 === 0 ? 0 : 60
+      builder.cubicTo(x - 3, y === 0 ? 30 : 30, x - 1, y, x, y, "smooth")
+    }
+    const element: PathElement = {
+      id: "big",
+      name: "big",
+      orderKey: sequentialKeys(1)[0]!,
+      locked: false,
+      visible: true,
+      type: "path",
+      x: 100,
+      y: 400,
+      path: builder.build(),
+      closed: false,
+      fill: "none",
+      stroke: "#111111",
+      strokeWidth: 2,
+      bindable: true
+    }
+    const engine = core()
+    const prepared = engine.prepare({
+      kind: "load",
+      project: { name: "big", canvas: { ...defaultCanvas, width: 10_000, height: 2_000 }, grid: emptyGrid, elements: [element] }
+    }, "fresh")
+    while (!prepared.step(8)) await new Promise((r) => setTimeout(r, 0))
+    engine.install(prepared)
+    engine.setMode("ready")
+    const s = mount()
+    const rect = host.getBoundingClientRect()
+    const width = knots * 4 + 200
+    engine.moveCamera({ x: 0, y: 400 - (rect.height / 2) / (rect.width / width) + 30, zoom: rect.width / width })
+    await until(() => s.stats.exact, 20_000)
+    engine.enterPoints("big")
+    await frames(10)
+    return { zoom: engine.camera.zoom, active: engine.session.points.active }
+  },
+
+  pointNote() {
+    return host.querySelector(".stage-points-label")?.textContent ?? ""
+  },
+
+  composes() {
+    return composes.splice(0)
   },
 
   frames() {

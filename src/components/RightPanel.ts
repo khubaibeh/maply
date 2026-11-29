@@ -1,6 +1,7 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
+import { pointBlock } from "../engine/points.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
@@ -660,7 +661,11 @@ export const RightPanelNoDeps = RightPanelDef.make({
           h.div.class("row-line").attr("style", "margin-top:6px").children(
             h.button
               .class("btn small outline")
-              .attrs({ type: "button", "data-tip": "Edit points  Enter", style: "flex:1;justify-content:center" })
+              .attrs({
+                type: "button",
+                "data-tip": pointBlock({ locked, visible: !hidden }) ?? "Edit points  Enter",
+                style: "flex:1;justify-content:center"
+              })
               .disabled(frozen || hidden)
               .on("click", RightPanelMessage.ClickedEditPoints())
               .children(Icon(h, "path"), "Edit points")

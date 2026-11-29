@@ -125,6 +125,10 @@ export class Overlay {
   private hitsKey = ""
   private pillShown = ""
 
+  get pointsCrowded(): boolean {
+    return this.points.crowded
+  }
+
   constructor(host: HTMLElement) {
     this.svg = make("svg", { class: "stage-overlay" })
     Object.assign(this.svg.style, {

@@ -499,7 +499,7 @@ export class EngineCore {
   setPointFlags(flags: PointFlags): void {
     const editor = this.session.points
     if (!editor.active) return
-    if (flags.boxOn !== undefined) editor.boxOn = flags.boxOn && editor.marks.anchors.length >= 2
+    if (flags.boxOn !== undefined) editor.boxOn = flags.boxOn
     if (flags.independent !== undefined) editor.independent = flags.independent
     if (flags.independentBend !== undefined) editor.independentBend = flags.independentBend
     editor.revision++

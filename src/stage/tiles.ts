@@ -69,6 +69,7 @@ export class TileCache {
   generation = 0
   revision = 0
   frame = 0
+  edits = 0
 
   get bytes(): number {
     return this.entries.size * tileBytes
@@ -81,6 +82,7 @@ export class TileCache {
   reset(generation: number, revision: number): void {
     for (const entry of this.entries.values()) entry.bitmap.close()
     this.entries.clear()
+    this.edits++
     this.changes.length = 0
     this.generation = generation
     this.revision = revision
@@ -91,6 +93,7 @@ export class TileCache {
   }
 
   staleAll(): void {
+    this.edits++
     for (const entry of this.entries.values()) entry.revision = -1
   }
 
@@ -106,11 +109,13 @@ export class TileCache {
     const old = this.entries.get(key)
     if (old !== undefined && old.revision > revision) return false
     old?.bitmap.close()
+    this.edits++
     this.entries.set(key, { key, spec, variant, generation, revision, bitmap, used: this.frame })
     return true
   }
 
   dropVariant(variant: number): void {
+    this.edits++
     for (const [key, entry] of this.entries) {
       if (entry.variant === variant) {
         entry.bitmap.close()
@@ -120,6 +125,7 @@ export class TileCache {
   }
 
   promote(from: number, to: number): void {
+    this.edits++
     for (const [key, entry] of this.entries) {
       if (entry.variant !== from) continue
       this.entries.delete(key)
@@ -132,6 +138,7 @@ export class TileCache {
   process(lifted: ReadonlySet<Id> | null, liftVariant: number): void {
     while (this.changes.length > 0) {
       const { change } = this.changes.shift()!
+      this.edits++
       if (change.kind === "load") {
         this.reset(change.generation, 0)
         continue
@@ -187,6 +194,7 @@ export class TileCache {
     const limit = Math.floor(tileLimits.budgetBytes / tileBytes) - 16
     if (this.entries.size <= limit) return
     const sorted = Array.from(this.entries.values()).sort((a, b) => a.used - b.used)
+    this.edits++
     for (const entry of sorted) {
       if (this.entries.size <= limit) break
       if (keep.has(entry.key)) continue
@@ -196,6 +204,7 @@ export class TileCache {
   }
 
   free(): void {
+    this.edits++
     for (const entry of this.entries.values()) entry.bitmap.close()
     this.entries.clear()
   }

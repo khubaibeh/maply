@@ -136,3 +136,34 @@ describe("keys routed from panel focus", () => {
     expect(routedKey(key("c", true))).toBe(false)
   })
 })
+
+describe("transform points box", () => {
+  const pressAt = (engine: ReturnType<typeof editing>, x: number, y: number) =>
+    pressPoints(engine, { at: { x, y }, touch: false, shift: false, alt: false, double: false })
+
+  it("puts its handles outside the selected anchors, so both stay reachable", () => {
+    const engine = editing()
+    engine.setPointFlags({ boxOn: true })
+    engine.selectPoints({ kind: "all" })
+    const corner = pressAt(engine, -10, -10)
+    expect(corner.kind === "start" ? corner.intent : null).toMatchObject({ kind: "point-box", handle: "nw" })
+    const anchor = pressAt(engine, 0, 0)
+    expect(anchor.kind === "start" ? anchor.intent : null).toMatchObject({ kind: "anchors", node: 0 })
+  })
+
+  it("stays on for the session and shows again with 2 or more points", () => {
+    const engine = editing()
+    engine.setPointFlags({ boxOn: true })
+    const editor = engine.session.points
+    expect(editor.boxOn).toBe(true)
+    expect(editor.boxShown).toBe(false)
+    engine.selectPoints({ kind: "anchor", node: 0, toggle: false })
+    expect(editor.boxShown).toBe(false)
+    engine.selectPoints({ kind: "all" })
+    expect(editor.boxShown).toBe(true)
+    engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
+    expect(editor.boxOn).toBe(true)
+    engine.selectPoints({ kind: "all" })
+    expect(editor.boxShown).toBe(true)
+  })
+})

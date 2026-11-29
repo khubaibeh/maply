@@ -1229,7 +1229,7 @@ button {
 }
 
 .stage-overlay .ov-pt-knob {
-  fill: var(--stage);
+  fill: #ffffff;
   stroke: var(--sel);
   stroke-width: 1.25;
 }
@@ -1240,20 +1240,21 @@ button {
 
 .stage-overlay .ov-pt-knob.focus {
   fill: var(--sel);
-  stroke: var(--stage);
+  stroke: #ffffff;
   stroke-width: 1.5;
   filter: drop-shadow(0 0 0 var(--sel)) drop-shadow(0 0 1.5px var(--sel));
 }
 
 .stage-overlay .ov-pt-ring {
   fill: none;
-  stroke: var(--ink);
+  stroke: #111111;
   stroke-width: 1.5;
+  filter: drop-shadow(0 0 1px #ffffff);
 }
 
 .stage-overlay .ov-pt-ring-arm {
   fill: none;
-  stroke: var(--ink);
+  stroke: #111111;
   stroke-width: 1;
   stroke-dasharray: 2 2;
 }
@@ -1267,7 +1268,7 @@ button {
 }
 
 .stage-overlay .ov-pt-anchor {
-  fill: var(--stage);
+  fill: #ffffff;
   stroke: var(--sel);
   stroke-width: 1.25;
 }
@@ -1282,7 +1283,7 @@ button {
 
 .stage-overlay .ov-pt-anchor.focus {
   outline: none;
-  stroke: var(--ink);
+  stroke: #111111;
   stroke-width: 1.75;
 }
 

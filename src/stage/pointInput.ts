@@ -7,11 +7,10 @@ import {
   type PointIntent,
   type PointPart,
   type PointPick,
-  shownHandles,
   traverse
 } from "../engine/points.ts"
 import type { GestureIntent, Handle } from "../engine/session.ts"
-import { pointBox } from "./pointOverlay.ts"
+import { padBox, pointBox, pointBoxPad, pointHandles } from "./pointOverlay.ts"
 
 export const mouseRadius = 7
 export const touchRadius = 12
@@ -70,11 +69,11 @@ export const pickPart = (engine: EngineCore, at: Point, touch: boolean): HoverRe
   const marks = editor.marks
   const hovered = editor.hover !== null && editor.hover.kind === "segment" ? editor.hover.segment : null
   const active = activeSegment(marks) ?? hovered
-  const input = { x: at.x, y: at.y, radius, reach, handles: shownHandles(topo, marks, active, 400), active }
+  const input = { x: at.x, y: at.y, radius, reach, handles: pointHandles(editor, topo, marks, active), active }
   const knot: PointPick = editor.pickKnots(input)
   if (knot.kind === "unresolved") return knot
   if (knot.kind === "hit") return { kind: "part", part: knot.part, cursor: "move" }
-  const box = pointBox(editor, editor.anchorBox(marks.anchors))
+  const box = pointBox(editor, editor.anchorBox(marks.anchors), pointBoxPad / zoom)
   if (box !== null) {
     for (const h of box.handles) {
       if (Math.hypot(h.x - at.x, h.y - at.y) <= radius) return { kind: "box", handle: h.handle, cursor: boxCursors[h.handle] }
@@ -94,7 +93,8 @@ export const hoverPoints = (engine: EngineCore, at: Point, touch: boolean): stri
   engine.hoverPart(found.kind === "part" ? found.part : null)
   if (found.kind === "part" || found.kind === "box") return found.cursor
   const editor = engine.session.points
-  const box = editor.boxOn ? editor.anchorBox(editor.marks.anchors) : null
+  const anchors = editor.boxShown ? editor.anchorBox(editor.marks.anchors) : null
+  const box = anchors === null ? null : padBox(anchors, pointBoxPad / engine.camera.zoom)
   if (box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height) return "move"
   return "crosshair"
 }
@@ -183,7 +183,8 @@ export const pressPoints = (engine: EngineCore, input: PressInput): PointPress =
     if (!bendAllowed(topo, segment, part.t)) return { kind: "click", before }
     return { kind: "start", intent: { kind: "bend", at, segment, t: part.t }, before, after: null, candidate: null }
   }
-  if (editor.boxOn && inside(editor.anchorBox(marks.anchors), at)) {
+  const anchorBox = editor.boxShown ? editor.anchorBox(marks.anchors) : null
+  if (anchorBox !== null && inside(padBox(anchorBox, pointBoxPad / engine.camera.zoom), at)) {
     return { kind: "start", intent: { kind: "point-box", at, handle: null }, before: noop, after: null, candidate: null }
   }
   const hit = engine.pickAt(at, 4 / engine.camera.zoom)
