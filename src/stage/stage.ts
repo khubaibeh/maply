@@ -805,7 +805,7 @@ export class Stage {
     const engine = this.engine
     if (engine.access.mode !== "ready") return false
     const element = engine.document.byId.get(id)
-    if (element === undefined || element.locked) return false
+    if (element === undefined || (element.locked && element.type !== "path")) return false
     if (element.type === "text") {
       engine.select({ kind: "set", ids: [id] })
       this.planLayers()
@@ -823,8 +823,8 @@ export class Stage {
     if (element.type === "path") {
       const blocked = pointBlock(element)
       if (blocked !== null) {
-        if (engine.access.mode === "ready") this.onEvent({ kind: "notice", text: blocked })
-        return engine.access.mode === "ready"
+        this.onEvent({ kind: "notice", text: blocked })
+        return true
       }
       const entered = engine.enterPoints(id).kind === "entered"
       this.overlayKey = ""
