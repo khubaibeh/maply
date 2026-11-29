@@ -125,8 +125,59 @@ const boxOf = (topo: Topology, nodes: ReadonlyArray<number>, ox: number, oy: num
   return x0 === Infinity ? null : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
+const ringGap = 3
+const collapsedReach = 14
+
+const sideDirection = (topo: Topology, node: number, side: "in" | "out"): { x: number; y: number } => {
+  const segment = side === "in" ? topo.incoming(node) : topo.outgoing(node)
+  const p = topo.point(node)
+  if (segment >= 0 && topo.isSegment(segment)) {
+    const other = topo.point(side === "in" ? topo.from(segment) : topo.to(segment))
+    const length = Math.hypot(other.x - p.x, other.y - p.y)
+    if (length > 0) return { x: (other.x - p.x) / length, y: (other.y - p.y) / length }
+  }
+  return { x: side === "in" ? -1 : 1, y: 0 }
+}
+
+const focusRing = (
+  topo: Topology,
+  focus: PointMarks["focus"],
+  sx: (x: number) => number,
+  sy: (y: number) => number,
+  ox: number,
+  oy: number,
+  view: View
+): Array<SVGElement> => {
+  if (focus === null) return []
+  if (focus.kind === "segment") {
+    if (!topo.isSegment(focus.segment)) return []
+    return [make("path", { class: "ov-pt-ring-seg", d: segmentPath(topo, focus.segment, ox, oy, view) })]
+  }
+  if (!topo.isNode(focus.node)) return []
+  const p = topo.point(focus.node)
+  const px = sx(p.x)
+  const py = sy(p.y)
+  if (focus.kind === "anchor") {
+    const half = anchorHalf + ringGap
+    return [make("rect", { class: "ov-pt-ring", x: fmt(px - half), y: fmt(py - half), width: fmt(half * 2), height: fmt(half * 2) })]
+  }
+  const h = handleAt(topo, focus)
+  if (h !== null && (h.x !== p.x || h.y !== p.y)) {
+    return [make("circle", { class: "ov-pt-ring", cx: fmt(sx(h.x)), cy: fmt(sy(h.y)), r: fmt(handleRadius + ringGap) })]
+  }
+  const dir = sideDirection(topo, focus.node, focus.side)
+  const kx = px + dir.x * collapsedReach
+  const ky = py + dir.y * collapsedReach
+  return [
+    make("path", { class: "ov-pt-ring-arm", d: `M${fmt(px)} ${fmt(py)}L${fmt(kx)} ${fmt(ky)}` }),
+    make("circle", { class: "ov-pt-knob focus", cx: fmt(kx), cy: fmt(ky), r: String(handleRadius) }),
+    make("circle", { class: "ov-pt-ring", cx: fmt(kx), cy: fmt(ky), r: fmt(handleRadius + ringGap) })
+  ]
+}
+
 export class PointOverlay {
   readonly root: SVGGElement
+  private readonly ghost: SVGPathElement
   private readonly line: SVGPathElement
   private readonly lit: SVGPathElement
   private readonly hoverLine: SVGPathElement
@@ -135,10 +186,12 @@ export class PointOverlay {
   private readonly anchors: SVGGElement
   private readonly box: SVGRectElement
   private readonly boxKnobs: SVGGElement
+  private readonly ring: SVGGElement
   private key = ""
 
   constructor() {
     this.root = make("g", { class: "ov-points" })
+    this.ghost = make("path", { class: "ov-pt-ghost" })
     this.line = make("path", { class: "ov-pt-line" })
     this.lit = make("path", { class: "ov-pt-lit" })
     this.hoverLine = make("path", { class: "ov-pt-hover" })
@@ -147,7 +200,8 @@ export class PointOverlay {
     this.anchors = make("g", { class: "ov-pt-anchors" })
     this.box = make("rect", { class: "ov-pt-box", visibility: "hidden" })
     this.boxKnobs = make("g", { class: "ov-pt-box-knobs" })
-    this.root.append(this.line, this.lit, this.hoverLine, this.arms, this.box, this.knobs, this.anchors, this.boxKnobs)
+    this.ring = make("g", { class: "ov-pt-rings" })
+    this.root.append(this.ghost, this.line, this.lit, this.hoverLine, this.arms, this.box, this.knobs, this.anchors, this.boxKnobs, this.ring)
   }
 
   update(engine: EngineCore, view: View, width: number, height: number, key: string): void {
@@ -170,7 +224,17 @@ export class PointOverlay {
     const parts: Array<string> = []
     for (const segment of visibleSegments(editor, scene, world)) parts.push(segmentPath(topo, segment, ox, oy, view))
     this.line.setAttribute("d", parts.join(""))
-    const lit = new Set<number>([...scene.reach, ...marks.segments])
+    const before = editor.topo
+    const ghostParts: Array<string> = []
+    if (editor.fit !== null && before !== null && before !== topo) {
+      for (const segment of visibleSegments(editor, { ...scene, topo: before, reach: [] }, world)) {
+        ghostParts.push(segmentPath(before, segment, ox, oy, view))
+      }
+    }
+    this.ghost.setAttribute("d", ghostParts.join(""))
+    const gesture = engine.session.gesture
+    const sweep = gesture !== null && gesture.preview.kind === "point-marquee" && gesture.moved ? gesture.preview : null
+    const lit = new Set<number>([...scene.reach, ...(sweep !== null && !sweep.add ? [] : marks.segments)])
     if (marks.focus !== null && marks.focus.kind === "segment") lit.add(marks.focus.segment)
     const litParts: Array<string> = []
     for (const segment of lit) if (topo.isSegment(segment)) litParts.push(segmentPath(topo, segment, ox, oy, view))
@@ -187,7 +251,7 @@ export class PointOverlay {
       const h = handleAt(topo, ref)
       if (h === null || !topo.isNode(ref.node)) continue
       const p = topo.point(ref.node)
-      if (h.x === p.x && h.y === p.y && !(focus !== null && focus.kind === "handle" && focus.node === ref.node && focus.side === ref.side)) continue
+      if (h.x === p.x && h.y === p.y) continue
       armParts.push(`M${fmt(sx(p.x))} ${fmt(sy(p.y))}L${fmt(sx(h.x))} ${fmt(sy(h.y))}`)
       const focused = focus !== null && focus.kind === "handle" && focus.node === ref.node && focus.side === ref.side
       const hovered = hover !== null && hover.kind === "handle" && hover.node === ref.node && hover.side === ref.side
@@ -201,7 +265,17 @@ export class PointOverlay {
     this.arms.setAttribute("d", armParts.join(""))
     this.knobs.replaceChildren(...knobs)
     const glyphs = editor.glyphs(world, glyphMargin / z, glyphBudget)
-    const chosen = new Set(marks.anchors)
+    const chosen = new Set(sweep !== null && !sweep.add ? [] : marks.anchors)
+    if (sweep !== null) {
+      const r = sweep.rect
+      for (const node of glyphs.anchors) {
+        if (!topo.isNode(node)) continue
+        const p = topo.point(node)
+        const x = ox + p.x
+        const y = oy + p.y
+        if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) chosen.add(node)
+      }
+    }
     const squares: Array<SVGElement> = []
     for (const node of glyphs.anchors) {
       if (!topo.isNode(node)) continue
@@ -218,6 +292,7 @@ export class PointOverlay {
       }))
     }
     this.anchors.replaceChildren(...squares)
+    this.ring.replaceChildren(...focusRing(topo, focus, sx, sy, ox, oy, view))
     const box = editor.boxOn ? boxOf(topo, marks.anchors, ox, oy) : null
     const shown = pointBox(editor, box)
     if (shown === null) {

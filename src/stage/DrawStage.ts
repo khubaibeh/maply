@@ -56,7 +56,8 @@ export const ContinueRequest = Schema.Struct({ id: Schema.Number })
 export type ContinueRequest = typeof ContinueRequest.Type
 
 export const nothingToPaste = "Nothing to paste"
-export const noOpenEnd = "Select one open end to continue the path"
+export const copiedPath = "Copied path"
+const noOpenEnd = "Select one open end to continue the path"
 
 export type StageReport =
   | { readonly kind: "mode"; readonly mode: string }
@@ -295,6 +296,7 @@ export const DrawStage = Mount.makeStream(
         if (out === null || event.clipboardData === null) return
         event.preventDefault()
         writeClipData(event.clipboardData, out)
+        if (event.type === "copy" && core.session.points.active) stage.showPointHint(copiedPath)
       }
       const put = (bytes: ArrayBuffer, type: string) => Effect.runPromise(persistence.putBlob(bytes, type))
       const centre = (): Point => {

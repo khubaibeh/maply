@@ -584,6 +584,13 @@ button {
   color: var(--mute);
 }
 
+.menu-check {
+  width: 12px;
+  margin-right: -4px;
+  color: var(--ink);
+  text-align: center;
+}
+
 .menu-item[data-highlighted] {
   background: var(--bar);
 }
@@ -1193,6 +1200,14 @@ button {
   stroke-width: 1;
 }
 
+.stage-overlay .ov-pt-ghost {
+  fill: none;
+  stroke: var(--mute);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  stroke-opacity: 0.8;
+}
+
 .stage-overlay .ov-pt-lit {
   fill: none;
   stroke: var(--sel);
@@ -1228,6 +1243,27 @@ button {
   stroke: var(--stage);
   stroke-width: 1.5;
   filter: drop-shadow(0 0 0 var(--sel)) drop-shadow(0 0 1.5px var(--sel));
+}
+
+.stage-overlay .ov-pt-ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.stage-overlay .ov-pt-ring-arm {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.stage-overlay .ov-pt-ring-seg {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: 7;
+  stroke-opacity: 0.25;
+  stroke-linecap: round;
 }
 
 .stage-overlay .ov-pt-anchor {
@@ -1276,7 +1312,9 @@ button {
 }
 
 .stage-points[hidden],
-.stage-points-fit[hidden] {
+.stage-points-fit[hidden],
+.stage-points button[hidden],
+.stage-points-note[hidden] {
   display: none;
 }
 
@@ -1882,11 +1920,20 @@ button {
 .pt-actions .btn {
   justify-content: flex-start;
   min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.pt-handle {
+.pt-handle,
+.pt-group {
   display: grid;
   gap: 4px;
+}
+
+.pt-group .seg .btn {
+  flex: 1 1 auto;
+  padding: 0 4px;
 }
 
 .pt-caption {

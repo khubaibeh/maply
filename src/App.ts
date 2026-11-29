@@ -371,6 +371,7 @@ interface MenuEntry {
   readonly keys: string
   readonly edits: boolean
   readonly reason?: string | null
+  readonly checked?: boolean
 }
 
 const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsInfo["disabled"]; readonly label: string; readonly keys: string; readonly always: boolean }>> = [
@@ -405,10 +406,13 @@ const pointMenuGroups = (points: PointsInfo): ReadonlyArray<ReadonlyArray<MenuEn
         .filter((entry) => entry.always || points.disabled[entry.name] === null)
         .map((entry) => ({
           item: entry.name === "delete-fit" ? "deleteFit" : `pt-${entry.name}`,
-          label: entry.label,
+          label: entry.name === "open" && points.breaks ? "Break path" : entry.label,
           keys: entry.keys,
           edits: true,
-          reason: points.disabled[entry.name]
+          reason: points.disabled[entry.name],
+          ...(entry.name === "corner" || entry.name === "smooth" || entry.name === "symmetric"
+            ? { checked: points.mode === entry.name }
+            : {})
         }))
     )
     .filter((group) => group.length > 0),
@@ -495,12 +499,17 @@ const StageMenu = (
             .class("menu-item")
             .attrs({
               type: "button",
-              role: "menuitem",
+              role: entry.checked === undefined ? "menuitem" : "menuitemradio",
+              ...(entry.checked === undefined ? {} : { "aria-checked": entry.checked ? "true" : "false" }),
               ...(entry.reason === undefined || entry.reason === null ? {} : { "data-tip": entry.reason, "data-tip-side": "left" })
             })
             .disabled((entry.edits && readOnly) || (entry.reason !== undefined && entry.reason !== null))
             .on("click", AppMessage.ClickedStageMenuItem({ item: entry.item }))
-            .children(h.span(entry.label), h.span.class("menu-keys").children(entry.keys))
+            .children(
+              entry.checked !== undefined && h.span.class("menu-check").attr("aria-hidden", "true").children(entry.checked ? "✓" : ""),
+              h.span(entry.label),
+              h.span.class("menu-keys").children(entry.keys)
+            )
         )
       ])
     )

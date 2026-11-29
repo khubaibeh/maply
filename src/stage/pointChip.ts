@@ -31,9 +31,10 @@ export class PointChip {
     this.fit.setAttribute("role", "group")
     this.fit.setAttribute("aria-label", "Approximate curve fit")
     this.fitNote = document.createElement("span")
-    this.fitNote.textContent = "Approximate curve fit"
+    this.fitNote.className = "stage-points-note"
     this.apply = document.createElement("button")
     this.apply.type = "button"
+    this.apply.className = "stage-points-done"
     this.apply.textContent = "Apply"
     this.cancel = document.createElement("button")
     this.cancel.type = "button"
@@ -107,11 +108,16 @@ export class PointChip {
       return
     }
     const hint = this.hint !== "" ? this.hint : extra
-    this.label.textContent = hint === "" ? "Editing points · Esc to finish" : `Editing points · ${hint}`
     this.fit.hidden = !fit.open
-    this.fitNote.textContent = fit.open && fit.fallback
-      ? "Approximate curve fit · no fit found, plain delete shown"
-      : info.deleteNote === null ? "Approximate curve fit" : `Approximate curve fit · ${info.deleteNote}`
+    this.done.hidden = fit.open
+    if (fit.open) {
+      this.label.textContent = "Approximate curve fit · Enter to apply · Esc to cancel"
+      const note = fit.fallback ? "No fit found, plain delete shown" : info.deleteNote ?? ""
+      this.fitNote.textContent = note
+      this.fitNote.hidden = note === ""
+    } else {
+      this.label.textContent = hint === "" ? "Editing points · Esc to finish" : `Editing points · ${hint}`
+    }
     if (info.summary !== this.spoken) {
       this.spoken = info.summary
       this.live.textContent = info.summary

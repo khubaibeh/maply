@@ -208,23 +208,55 @@ const modeButtons: ReadonlyArray<{ readonly name: "corner" | "smooth" | "symmetr
   { name: "symmetric", label: "Symmetric", tip: "Make symmetric" }
 ]
 
-const pointActions: ReadonlyArray<{ readonly name: PointEditAction; readonly label: string; readonly keys?: string }> = [
-  { name: "add", label: "Add point" },
-  { name: "curve", label: "Curve" },
-  { name: "straighten", label: "Straighten" },
-  { name: "retract", label: "Retract handles" },
-  { name: "pull-in", label: "Pull in-handle" },
-  { name: "pull-out", label: "Pull out-handle" },
-  { name: "open", label: "Open path" },
-  { name: "join", label: "Join" },
-  { name: "close", label: "Close path" },
-  { name: "delete-segments", label: "Delete segment" }
+type PointButton = { readonly name: PointEditAction | "continue" | "delete-fit"; readonly label: string }
+
+const pointGroups: ReadonlyArray<{ readonly title: string; readonly actions: ReadonlyArray<PointButton> }> = [
+  {
+    title: "Handles",
+    actions: [
+      { name: "retract", label: "Retract" },
+      { name: "pull-in", label: "Pull in" },
+      { name: "pull-out", label: "Pull out" }
+    ]
+  },
+  {
+    title: "Segment",
+    actions: [
+      { name: "add", label: "Add point" },
+      { name: "curve", label: "Curve" },
+      { name: "straighten", label: "Straighten" },
+      { name: "delete-segments", label: "Delete segment" }
+    ]
+  },
+  {
+    title: "Path",
+    actions: [
+      { name: "open", label: "Open path" },
+      { name: "join", label: "Join" },
+      { name: "close", label: "Close path" },
+      { name: "continue", label: "Continue path" }
+    ]
+  },
+  {
+    title: "Delete",
+    actions: [
+      { name: "delete", label: "Delete" },
+      { name: "delete-fit", label: "Delete and fit…" }
+    ]
+  }
 ]
+
+const pointMessage = (name: PointButton["name"]): typeof RightPanelMessage.Type =>
+  name === "continue"
+    ? RightPanelMessage.ClickedContinue()
+    : name === "delete-fit"
+    ? RightPanelMessage.ClickedOpenFit()
+    : RightPanelMessage.ClickedPointAction({ name })
 
 const pointToggles: ReadonlyArray<{ readonly flag: "boxOn" | "independent" | "independentBend"; readonly name: "transform" | "independent" | "independent-bend"; readonly label: string; readonly tip: string }> = [
   { flag: "boxOn", name: "transform", label: "Transform points", tip: "Show one box around the selected points" },
   { flag: "independent", name: "independent", label: "Independent", tip: "Move one handle on its own  Alt" },
-  { flag: "independentBend", name: "independent-bend", label: "Independent bend", tip: "Bend only the grabbed segment  Alt" }
+  { flag: "independentBend", name: "independent-bend", label: "Bend one span", tip: "Independent bend: bend only the grabbed segment  Alt" }
 ]
 
 const pressedOf = (info: PointsInfo, flag: "boxOn" | "independent" | "independentBend"): boolean =>
@@ -455,7 +487,32 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .on("click", RightPanelMessage.ClickedDonePoints())
             .children("Done")
         ),
-        h.div.class("stack").children(
+        info.fit.open
+          ? h.div.class("stack").children(
+            h.div.class("pt-fit").attr("role", "group").attr("aria-label", "Approximate curve fit").children(
+              h.strong.children("Approximate curve fit"),
+              h.span.children(
+                info.fit.fallback
+                  ? "No fit found, so a plain delete shows."
+                  : "The curve refits through the points that stay."
+              ),
+              info.deleteNote !== null && h.span.children(info.deleteNote),
+              h.div.class("row-line").children(
+                h.button
+                  .class("btn small solid")
+                  .attrs({ type: "button", "data-tip": "Apply  Enter" })
+                  .disabled(readOnly)
+                  .on("click", RightPanelMessage.ClickedApplyFit())
+                  .children("Apply"),
+                h.button
+                  .class("btn small outline")
+                  .attrs({ type: "button", "data-tip": "Cancel  Esc" })
+                  .on("click", RightPanelMessage.ClickedCancelFit())
+                  .children("Cancel")
+              )
+            )
+          )
+          : h.div.class("stack").children(
           anchorAt !== null &&
             h.div.class("grid2").children(
               field("px", "pointX", {
@@ -484,57 +541,55 @@ export const RightPanelNoDeps = RightPanelDef.make({
               )
             ),
           empty && h.p.class("hint-text").children("Click a point or segment. Drag across empty space to select several."),
-          !empty && h.div.class("seg").attr("role", "group").attr("aria-label", "Point type").children(
-            modeButtons.map((entry) =>
-              h.button
-                .key(entry.name)
-                .class("btn")
-                .attrs({
-                  type: "button",
-                  "aria-pressed": info.mode === entry.name ? "true" : "false",
-                  "aria-disabled": info.disabled[entry.name] === null && !readOnly ? "false" : "true",
-                  "data-tip": info.disabled[entry.name] ?? entry.tip
-                })
-                .on("click", () =>
-                  info.disabled[entry.name] === null && !readOnly ? RightPanelMessage.ClickedPointAction({ name: entry.name }) : undefined
+          !empty && info.disabled.corner === null &&
+            h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point type").children(
+              h.span.class("pt-caption").children("Point"),
+              h.div.class("seg").children(
+                modeButtons.map((entry) =>
+                  h.button
+                    .key(entry.name)
+                    .class("btn")
+                    .attrs({
+                      type: "button",
+                      "aria-pressed": info.mode === entry.name ? "true" : "false",
+                      "aria-disabled": info.disabled[entry.name] === null && !readOnly ? "false" : "true",
+                      "data-tip": info.disabled[entry.name] ?? entry.tip
+                    })
+                    .on("click", () =>
+                      info.disabled[entry.name] === null && !readOnly ? RightPanelMessage.ClickedPointAction({ name: entry.name }) : undefined
+                    )
+                    .children(entry.label)
                 )
-                .children(entry.label)
-            )
-          ),
-          !empty && h.div.class("pt-actions").attr("role", "group").attr("aria-label", "Point actions").children(
-            pointActions.map((entry) =>
-              actionButton(entry.name, entry.label, info.disabled[entry.name], RightPanelMessage.ClickedPointAction({ name: entry.name }))
-            ),
-            actionButton("continue", "Continue path", info.disabled.continue, RightPanelMessage.ClickedContinue()),
-            actionButton("delete", "Delete", info.disabled.delete, RightPanelMessage.ClickedPointAction({ name: "delete" })),
-            actionButton("delete-fit", "Delete and fit…", info.disabled["delete-fit"], RightPanelMessage.ClickedOpenFit())
-          ),
-          info.deleteNote !== null && h.p.class("hint-text").children(info.deleteNote),
-          info.fit.open &&
-            h.div.class("pt-fit").attr("role", "group").attr("aria-label", "Approximate curve fit").children(
-              h.span.children(info.fit.fallback ? "Approximate curve fit · no fit found, plain delete shown" : "Approximate curve fit"),
-              h.div.class("row-line").children(
-                h.button
-                  .class("btn small solid")
-                  .attrs({ type: "button", "data-tip": "Apply  Enter" })
-                  .disabled(readOnly)
-                  .on("click", RightPanelMessage.ClickedApplyFit())
-                  .children("Apply"),
-                h.button
-                  .class("btn small outline")
-                  .attrs({ type: "button", "data-tip": "Cancel  Esc" })
-                  .on("click", RightPanelMessage.ClickedCancelFit())
-                  .children("Cancel")
               )
             ),
-          h.div.class("pt-actions").attr("role", "group").attr("aria-label", "Point options").children(
-            pointToggles.map((entry) =>
-              actionButton(
-                entry.name,
-                entry.label,
-                info.disabled[entry.name],
-                RightPanelMessage.ClickedPointFlag({ flag: entry.flag, on: !pressedOf(info, entry.flag) }),
-                pressedOf(info, entry.flag)
+          ...(empty ? [] : pointGroups).map((group) =>
+            group.actions.some((entry) => info.disabled[entry.name] === null) &&
+            h.div.key(group.title).class("pt-group").attr("role", "group").attr("aria-label", group.title).children(
+              h.span.class("pt-caption").children(group.title),
+              h.div.class("pt-actions").children(
+                group.actions.map((entry) =>
+                  actionButton(
+                    entry.name,
+                    entry.name === "open" && info.breaks ? "Break path" : entry.label,
+                    info.disabled[entry.name],
+                    pointMessage(entry.name)
+                  )
+                )
+              )
+            )
+          ),
+          info.deleteNote !== null && h.p.class("hint-text").children(info.deleteNote),
+          h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point options").children(
+            h.span.class("pt-caption").children("Options"),
+            h.div.class("pt-actions").children(
+              pointToggles.map((entry) =>
+                actionButton(
+                  entry.name,
+                  entry.label,
+                  info.disabled[entry.name],
+                  RightPanelMessage.ClickedPointFlag({ flag: entry.flag, on: !pressedOf(info, entry.flag) }),
+                  pressedOf(info, entry.flag)
+                )
               )
             )
           )

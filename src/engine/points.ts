@@ -965,6 +965,7 @@ export interface PointsInfo {
   readonly boxOn: boolean
   readonly independent: boolean
   readonly independentBend: boolean
+  readonly breaks: boolean
   readonly summary: string
 }
 
@@ -1032,6 +1033,8 @@ const deleteNoteOf = (topo: Topology, nodes: ReadonlyArray<number>): string | nu
   return gone === 1 ? "Removes 1 contour" : `Removes ${gone} contours`
 }
 
+const breaksAt = (topo: Topology, node: number): boolean => topo.contours[topo.contourOf[node]!]!.close < 0
+
 export const pointsInfo = (editor: PointEditor): PointsInfo => {
   const topo = editor.topo
   const element = editor.element
@@ -1052,6 +1055,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
       boxOn: false,
       independent: false,
       independentBend: false,
+      breaks: false,
       summary: ""
     }
   }
@@ -1139,7 +1143,8 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
     boxOn: editor.boxOn,
     independent: editor.independent,
     independentBend: editor.independentBend,
-    summary
+    breaks: single !== null && breaksAt(topo, single),
+    summary: editor.fit === null ? summary : "Delete and fit preview"
   }
 }
 
@@ -1220,6 +1225,9 @@ const labelFor = (editor: PointEditor, name: PointEditName, result: EditResult):
   if (name === "delete" && editor.marks.anchors.length === 0) return "Delete segment"
   if (name === "delete" && editor.marks.anchors.length === 1) return "Delete point"
   if (name === "join" && result.kind === "changed" && result.nodes.length === 1) return "Merge endpoints"
+  if (name === "open" && editor.topo !== null && editor.marks.anchors.length === 1 && breaksAt(editor.topo, editor.marks.anchors[0]!)) {
+    return "Break path"
+  }
   return actionLabels[name]
 }
 
@@ -1249,10 +1257,11 @@ export const nudgePoints = (editor: PointEditor, dx: number, dy: number): PointC
   const ref = focusRef(value)
   const nodes = value.anchors
   const lineage = `${editor.target}:${editor.session}:${editor.lineage}:${editor.epoch}`
-  if (nodes.length === 0 && ref !== null) {
+  if (ref !== null) {
     return {
       result: moveHandle(editor.topo!, ref, dx, dy, editor.independent),
       label: "Nudge handle",
+      marks: value,
       coalesce: `pts:${lineage}:h${ref.node}${ref.side}`
     }
   }

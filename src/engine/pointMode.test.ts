@@ -531,6 +531,20 @@ describe("point commands", () => {
   })
 })
 
+describe("focused handle nudges", () => {
+  it("moves the focused handle, not its selected anchor", () => {
+    const engine = editing([pathEl(0, smoothWave())])
+    engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
+    engine.selectPoints({ kind: "focus", focus: { kind: "handle", node: 1, side: "out" } })
+    const anchor = points(engine).point
+    const handle = points(engine).handle!
+    expect(engine.nudgePoints(5, 0).kind).toBe("applied")
+    expect(points(engine).point).toEqual(anchor)
+    expect(points(engine).handle).toMatchObject({ x: handle.x + 5, y: handle.y, side: "out" })
+    expect(points(engine).anchors).toBe(1)
+  })
+})
+
 describe("history", () => {
   it("coalesces nudges and breaks the group on a selection change", () => {
     const engine = editing([pathEl(0, zigzag())])

@@ -92,6 +92,7 @@ export const PointsInfo = Schema.Struct({
   boxOn: Schema.Boolean,
   independent: Schema.Boolean,
   independentBend: Schema.Boolean,
+  breaks: Schema.Boolean,
   summary: Schema.String
 })
 export type PointsInfo = typeof PointsInfo.Type
@@ -114,6 +115,7 @@ export const readPoints = (core: EngineCore): PointsInfo => {
     boxOn: points.boxOn,
     independent: points.independent,
     independentBend: points.independentBend,
+    breaks: points.breaks,
     summary: points.summary
   }
 }
