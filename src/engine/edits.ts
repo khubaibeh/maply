@@ -2,9 +2,10 @@ import { scaleProblem, scaleReason, scaling, shapeRect, transformElement, transl
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path.ts"
 import { closedOf } from "../domain/pathEdit.ts"
+import { clampShift, fitGroup, frameAround, heldBox, limitsFor, unionOf } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
-import { copiesOf, lockedIn, newId, topKey } from "./steps.ts"
+import { copiesOf, keepsRatio, lockedIn, newId, topKey } from "./steps.ts"
 
 type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
@@ -97,12 +98,15 @@ export const setFields = (
 
 export const rename = (id: Id, name: string): Command => setFields([id], { name }, { label: "Rename" })
 
-export const moveBy = (dx: number, dy: number, coalesce?: string): Command => (context) => {
+export const moveBy = (wantX: number, wantY: number, coalesce?: string): Command => (context) => {
   const selection = context.selection
-  if (selection.size === 0 || (dx === 0 && dy === 0)) return UNCHANGED
+  if (selection.size === 0 || (wantX === 0 && wantY === 0)) return UNCHANGED
   const locked = lockedIn(selection, context.indexes.locked)
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
   const byId = context.document.byId
+  const box = unionOf(selection.ids.map((id) => shapeRect(byId.get(id)!)))
+  const { dx, dy } = box === null ? { dx: wantX, dy: wantY } : clampShift(box, limitsFor(context.document.canvas, box), wantX, wantY)
+  if (dx === 0 && dy === 0) return UNCHANGED
   const elements: Array<ElementChange> = selection.ids.map((id) => {
     const before = byId.get(id)!
     return { kind: "update", before, after: translateElement(before, dx, dy) }
@@ -124,7 +128,7 @@ export const moveBy = (dx: number, dy: number, coalesce?: string): Command => (c
 
 export const duplicate = (dx = 10, dy = 10): Command => (context) => {
   if (context.selection.size === 0) return UNCHANGED
-  const copies = copiesOf(context, context.selection.ids, (element) => translateElement(element, dx, dy))
+  const copies = fitGroup(copiesOf(context, context.selection.ids, (element) => translateElement(element, dx, dy)), context.document.canvas)
   return planned({
     changeSet: { label: "Duplicate", elements: copies.map((after) => ({ kind: "add", after })) },
     selectionAfter: { kind: "set", ids: copies.map((element) => element.id) }
@@ -251,8 +255,9 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
   if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid("the width is zero, so it cannot scale")
   if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid("the height is zero, so it cannot scale")
-  const width = size.width ?? box.width
-  const height = size.height ?? box.height
+  const ratio = keepsRatio(selection, context.document.byId) && box.width > 0 && box.height > 0
+  const width = size.width ?? (ratio && size.height !== undefined ? box.width * size.height / box.height : box.width)
+  const height = ratio && size.width !== undefined ? box.height * width / box.width : size.height ?? box.height
   const sx = box.width > 0 ? width / box.width : 1
   const sy = box.height > 0 ? height / box.height : 1
   if (sx === 1 && sy === 1) return UNCHANGED
@@ -270,13 +275,19 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   })
 }
 
-export const setCanvas = (frame: CanvasFrame): Command => (context) => {
+export const setCanvas = (
+  wanted: CanvasFrame,
+  options: { readonly coalesce?: string; readonly held?: Rect | null } = {}
+): Command =>
+(context) => {
   const before = context.document.canvas
+  const held = options.held === undefined ? heldBox(context.document.byId.values(), before) : options.held
+  const frame: CanvasFrame = { ...frameAround(wanted, held), color: wanted.color }
   if (
     before.x === frame.x && before.y === frame.y && before.width === frame.width && before.height === frame.height &&
     before.color === frame.color
   ) return UNCHANGED
-  return planned({ changeSet: { label: "Canvas", elements: [], canvas: { before, after: frame } }, coalesce: "canvas" })
+  return planned({ changeSet: { label: "Canvas", elements: [], canvas: { before, after: frame } }, coalesce: options.coalesce ?? "canvas" })
 }
 
 export const setProjectName = (name: string): Command => (context) => {

@@ -1,3 +1,4 @@
+import { clampShift, limitsFor, scaleInto } from "../domain/bounds.ts"
 import { normalizeRect, translation } from "../domain/geometry.ts"
 import type { Affine, ChangeSet, Id, Point, Rect } from "../domain/model.ts"
 import type { Direction, DocumentRead } from "./document.ts"
@@ -351,6 +352,18 @@ export class Session {
           if (dx !== 0) dx = Math.round(b.x + dx) - b.x
           if (dy !== 0) dy = Math.round(b.y + dy) - b.y
         }
+        const frame = this.document?.canvas
+        if (b !== null && frame !== undefined) {
+          const kept = clampShift(b, limitsFor(frame, b), dx, dy)
+          if (kept.dx !== dx) {
+            dx = kept.dx
+            guides.splice(0, guides.length, ...guides.filter((guide) => guide.axis !== "x"))
+          }
+          if (kept.dy !== dy) {
+            dy = kept.dy
+            guides.splice(0, guides.length, ...guides.filter((guide) => guide.axis !== "y"))
+          }
+        }
         gesture.guides = guides
         gesture.preview = { kind: "transform", matrix: translation(dx, dy), copy: sample.alt }
         return
@@ -374,7 +387,7 @@ export class Session {
               [value],
               reach
             )
-        const result = resizeBox(b, intent.handle, intent.at, sample, gesture.uniform, snapper)
+        const result = resizeBox(b, intent.handle, intent.at, sample, gesture.uniform, snapper, true, canvas === undefined ? null : limitsFor(canvas, b))
         gesture.guides = result.guides
         gesture.preview = { kind: "transform", matrix: result.matrix, copy: false }
         return
@@ -466,7 +479,8 @@ export const resizeBox = (
   sample: GestureSample,
   keepRatio: boolean,
   snap: EdgeSnap | null,
-  round = true
+  round = true,
+  limits: Rect | null = null
 ): ResizeResult => {
   const west = handle === "w" || handle === "nw" || handle === "sw"
   const east = handle === "e" || handle === "ne" || handle === "se"
@@ -536,6 +550,17 @@ export const resizeBox = (
     else y0 = y1 - height
     if (corner && Math.abs(sx) < Math.abs(sy) && snappedX) guides.splice(0, 1)
     if (corner && Math.abs(sy) < Math.abs(sx) && snappedY) guides.splice(guides.length - 1, 1)
+  }
+  if (limits !== null) {
+    const ax = !horizontal || fromCenter ? cx : east ? b.x : b.x + b.width
+    const ay = !vertical || fromCenter ? cy : south ? b.y : b.y + b.height
+    const inside = scaleInto({ x0, x1, y0, y1 }, limits, ax, ay, uniform && b.width > 0 && b.height > 0)
+    if (inside.x0 !== x0 || inside.x1 !== x1) guides.splice(0, guides.length, ...guides.filter((guide) => guide.axis !== "x"))
+    if (inside.y0 !== y0 || inside.y1 !== y1) guides.splice(0, guides.length, ...guides.filter((guide) => guide.axis !== "y"))
+    x0 = inside.x0
+    x1 = inside.x1
+    y0 = inside.y0
+    y1 = inside.y1
   }
   if (round) {
     x0 = roundEdge(x0, b.x)

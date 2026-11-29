@@ -16,7 +16,8 @@ const input = (x: number, y: number, mods: Partial<PenMods> = {}, zoom = 1): Pen
   mods: { ...none, ...mods },
   zoom,
   radius: 7,
-  snap: null
+  snap: null,
+  frame: null
 })
 
 const click = (pen: PenDraft, x: number, y: number, mods: Partial<PenMods> = {}) => {
@@ -33,6 +34,17 @@ const drag = (pen: PenDraft, from: Point, to: Point, mods: Partial<PenMods> = {}
 const { corner, smooth, symmetric } = modeCodes
 
 describe("pen placement", () => {
+  it("shortens a pull so both handles stay inside the frame", () => {
+    const pen = new PenDraft()
+    const frame = { x: 0, y: 0, width: 500, height: 400 }
+    pen.down({ ...input(100, 100), frame }, false)
+    pen.move({ ...input(100, 300), frame })
+    pen.up()
+    const knot = pen.state.knots[0]!
+    expect(knot.outH).toEqual({ x: 100, y: 200 })
+    expect(knot.inH).toEqual({ x: 100, y: 0 })
+  })
+
   it("adds corners on click and lines between them", () => {
     const pen = new PenDraft()
     click(pen, 0, 0)

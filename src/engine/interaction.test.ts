@@ -120,18 +120,18 @@ describe("resize math", () => {
   })
 
   it("resizes a circle selection uniformly through the engine", () => {
-    const engine = loadedEngine([circle(0, 50, 50, 50)])
+    const engine = loadedEngine([circle(0, 250, 250, 50)])
     engine.setSnap(false)
     engine.select({ kind: "set", ids: ["c0"] })
-    const started = engine.startGesture({ kind: "resize", at: { x: 100, y: 50 }, handle: "e" })
+    const started = engine.startGesture({ kind: "resize", at: { x: 300, y: 250 }, handle: "e" })
     if (started.kind !== "started") throw new Error("not started")
-    engine.moveGesture(started.id, sample(140, 50))
-    engine.commitGesture(started.id, sample(140, 50))
+    engine.moveGesture(started.id, sample(340, 250))
+    engine.commitGesture(started.id, sample(340, 250))
     const after = engine.document.byId.get("c0")!
     if (after.type !== "circle") throw new Error("not a circle")
     expect(after.r).toBeCloseTo(70)
-    expect(after.cy).toBeCloseTo(50)
-    expect(after.cx).toBeCloseTo(70)
+    expect(after.cy).toBeCloseTo(250)
+    expect(after.cx).toBeCloseTo(270)
   })
 })
 

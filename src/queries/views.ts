@@ -1,3 +1,4 @@
+import { heldBox } from "../domain/bounds.ts"
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { elementTypes, type ElementType } from "../domain/model.ts"
@@ -168,8 +169,22 @@ const follow = <A>(core: EngineCore, topics: TopicMask, read: () => A): Stream.S
 const lastLabel = (entries: ReadonlyArray<{ readonly label: string }>): string | null =>
   entries.length === 0 ? null : entries[entries.length - 1]!.label
 
+let heldCache: { readonly generation: number; readonly revision: number; readonly width: number; readonly height: number } | null = null
+
+const heldSize = (core: EngineCore): { readonly width: number; readonly height: number } => {
+  const document = core.document
+  if (heldCache !== null && heldCache.generation === document.generation && heldCache.revision === document.revision) return heldCache
+  const canvas = document.canvas
+  const held = heldBox(document.byId.values(), canvas)
+  const width = held === null ? 0 : Math.ceil(held.x + held.width - canvas.x)
+  const height = held === null ? 0 : Math.ceil(held.y + held.height - canvas.y)
+  heldCache = { generation: document.generation, revision: document.revision, width, height }
+  return heldCache
+}
+
 export const readDoc = (core: EngineCore): DocInfo => {
   const doc = core.projections.get("doc")
+  const held = core.session.selection.size === 0 ? heldSize(core) : { width: 0, height: 0 }
   return {
     generation: doc.generation,
     name: doc.name,
@@ -177,8 +192,8 @@ export const readDoc = (core: EngineCore): DocInfo => {
     types: { ...doc.types },
     issueCount: doc.issueCount,
     canvas: { ...doc.canvas },
-    minWidth: doc.minSize.width,
-    minHeight: doc.minSize.height,
+    minWidth: held.width,
+    minHeight: held.height,
     undo: lastLabel(core.history.undo),
     redo: lastLabel(core.history.redo),
     mode: core.access.mode,
@@ -235,7 +250,7 @@ export class DocView extends Query.StreamService<DocView>()("views/DocView", {
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    return () => follow(core, Topic.doc | Topic.access | Topic.grid, () => readDoc(core))
+    return () => follow(core, Topic.doc | Topic.access | Topic.grid | Topic.selection, () => readDoc(core))
   }))
 }
 

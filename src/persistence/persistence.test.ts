@@ -163,7 +163,7 @@ describe("persistence", () => {
     const { id, before } = await run(factory, Effect.gen(function*() {
       const persistence = yield* Persistence
       const core = yield* EngineInstance
-      const id = yield* persistence.create(project(makeElements(50_000, 33)))
+      const id = yield* persistence.create(project(makeElements(50_000, 33, 9_000)))
       core.select({ kind: "all" })
       core.run(moveBy(10, 20))
       const start = performance.now()

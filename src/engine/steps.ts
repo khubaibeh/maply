@@ -131,6 +131,13 @@ export const circlesOnly = (selection: SelectionRef, byId: ReadonlyMap<Id, Eleme
   return true
 }
 
+export const keepsRatio = (selection: SelectionRef, byId: ReadonlyMap<Id, Element>): boolean => {
+  if (circlesOnly(selection, byId)) return true
+  if (selection.size === 0 || selection.size > 2000) return false
+  for (const id of selection.ids) if (byId.get(id)?.type === "image") return true
+  return false
+}
+
 const guideScratch: Array<Id> = []
 const guideCap = 400
 

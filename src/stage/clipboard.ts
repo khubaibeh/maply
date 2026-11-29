@@ -1,3 +1,4 @@
+import { fitGroup } from "../domain/bounds.ts"
 import { shapeRect, translateElement } from "../domain/geometry.ts"
 import type { Element, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
@@ -416,8 +417,9 @@ const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number):
   if (elements.length === 0) return UNCHANGED
   const keys = keysBetween(topKey(context), null, elements.length)
   const counters = new Map<string, number>()
-  const added = elements.map((element, i) => ({
-    ...translateElement(element, dx, dy),
+  const placed = fitGroup(elements.map((element) => translateElement(element, dx, dy)), context.document.canvas)
+  const added = placed.map((element, i) => ({
+    ...element,
     name: freshName(context.indexes.names, counters, element.name),
     id: newId(),
     orderKey: keys[i]!,

@@ -1,3 +1,4 @@
+import { scaleInto } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
 import type { Element, Id, PathElement, Point, Rect, Tool } from "../domain/model.ts"
 import { pathFromArrays } from "../domain/path.ts"
@@ -406,11 +407,12 @@ export class Tools {
   private penInput(at: Point, mods: PenMods): PenInput {
     const engine = this.engine
     return {
-      at,
+      at: this.inFrame(at),
       mods,
       zoom: engine.camera.zoom,
       radius: this.touch ? touchKnot : mouseKnot,
-      snap: engine.snapping ? (p) => this.snapped(p, false) : null
+      snap: engine.snapping ? (p) => this.snapped(p, false) : null,
+      frame: engine.document.canvas
     }
   }
 
@@ -424,10 +426,21 @@ export class Tools {
     return this.pen.preview().target
   }
 
-  private snapped(at: Point, mod: boolean): { readonly x: number; readonly y: number; readonly snappedX: boolean; readonly snappedY: boolean } {
+  private snapped(raw: Point, mod: boolean): { readonly x: number; readonly y: number; readonly snappedX: boolean; readonly snappedY: boolean } {
     const engine = this.engine
+    const at = this.inFrame(raw)
     if (mod || !engine.snapping) return { x: at.x, y: at.y, snappedX: false, snappedY: false }
-    return snapPoint(engine.indexes.snapTargets(emptySelection), engine.document.canvas, at, engine.camera.zoom)
+    const hit = snapPoint(engine.indexes.snapTargets(emptySelection), engine.document.canvas, at, engine.camera.zoom)
+    const kept = this.inFrame(hit)
+    return { x: kept.x, y: kept.y, snappedX: hit.snappedX && kept.x === hit.x, snappedY: hit.snappedY && kept.y === hit.y }
+  }
+
+  private inFrame(at: Point): Point {
+    const frame = this.engine.document.canvas
+    return {
+      x: Math.min(frame.x + frame.width, Math.max(frame.x, at.x)),
+      y: Math.min(frame.y + frame.height, Math.max(frame.y, at.y))
+    }
   }
 
   down(at: Point, shift: boolean, alt: boolean, double: boolean, mod = false): boolean {
@@ -628,10 +641,16 @@ export class Tools {
       dx = Math.sign(dx || 1) * side
       dy = Math.sign(dy || 1) * side
     }
-    const x0 = drag.alt ? drag.x0 - Math.abs(dx) : Math.min(drag.x0, drag.x0 + dx)
-    const y0 = drag.alt ? drag.y0 - Math.abs(dy) : Math.min(drag.y0, drag.y0 + dy)
-    const x1 = drag.alt ? drag.x0 + Math.abs(dx) : Math.max(drag.x0, drag.x0 + dx)
-    const y1 = drag.alt ? drag.y0 + Math.abs(dy) : Math.max(drag.y0, drag.y0 + dy)
+    const edges = scaleInto({
+      x0: drag.alt ? drag.x0 - Math.abs(dx) : Math.min(drag.x0, drag.x0 + dx),
+      y0: drag.alt ? drag.y0 - Math.abs(dy) : Math.min(drag.y0, drag.y0 + dy),
+      x1: drag.alt ? drag.x0 + Math.abs(dx) : Math.max(drag.x0, drag.x0 + dx),
+      y1: drag.alt ? drag.y0 + Math.abs(dy) : Math.max(drag.y0, drag.y0 + dy)
+    }, this.engine.document.canvas, drag.x0, drag.y0, drag.shift)
+    const x0 = Math.max(this.engine.document.canvas.x, edges.x0)
+    const y0 = Math.max(this.engine.document.canvas.y, edges.y0)
+    const x1 = Math.min(this.engine.document.canvas.x + this.engine.document.canvas.width, edges.x1)
+    const y1 = Math.min(this.engine.document.canvas.y + this.engine.document.canvas.height, edges.y1)
     const rx0 = Math.round(x0)
     const ry0 = Math.round(y0)
     return {

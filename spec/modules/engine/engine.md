@@ -168,7 +168,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.
-30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them.
+30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them. The canvas panel hint uses the held box instead, read only while nothing is selected.
 31. The name grid stores cell changes. A name-to-row index serves renames.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
 33. History keeps asset pins. When history becomes an asset's last holder, the save that drops the durable ref to 0 also writes a lease row. The lease lasts as long as that tab's Web Lock.
@@ -273,8 +273,10 @@ The code in `src/engine` follows this spec with the changes below.
 | Point intents | `anchors`, `handle`, `bend` and `point-box` build a baseline at start through `pointBaseline`. `point-marquee` has none. A `point-marquee` click without a move and without `add` clears the point selection. With `leave`, set when the press found no hit and no marks, that click leaves point mode. A drag never leaves |
 | Point coalesce | Point drags, nudges and field scrubs merge per `target:session:lineage:epoch` and node set |
 | Drag start | A gesture other than a style scrub stays still until the pointer goes 3 screen px (`dragThreshold`) |
-| Move | Snaps first. An axis with no snap rounds the new edge to a whole unit |
-| Resize | `resizeBox` moves only the dragged edges, snaps them and rounds them. Alt mirrors around the centre. Shift, or a selection of only circles, keeps the ratio. A side handle then grows the other axis around its centre |
+| Move | Snaps first. An axis with no snap rounds the new edge to a whole unit. Then the move stops at the canvas bounds |
+| Resize | `resizeBox` moves only the dragged edges, snaps them and rounds them. Alt mirrors around the centre. Shift, a selection of only circles, or a selection with an image keeps the ratio. A side handle then grows the other axis around its centre. Each sample starts from the gesture start box, so a drag out and back lands on the start box |
+| Canvas bounds | `src/domain/bounds.ts` holds one rule. An edit may not move an element's geometry box past the union of the canvas and its box before the edit. The box leaves out stroke. Move, resize, nudge, the X Y W H fields, align, point drags and the pen stop at that line. A uniform resize scales back to the first edge it hits. A point drag bisects the sample until the path fits. A new element must fit the canvas. Paste and duplicate shift the whole group in and scale it down with its ratio kept when it is too big. `confine` checks each commit as a last net. Undo, redo, a load and a remote patch skip it, so old documents keep their positions |
+| Canvas size | `setCanvas` grows the asked frame to hold every element that the old frame held. A drag passes the held box from its start and a coalesce key, so one drag is one history entry |
 | Snap off | `setSnap(false)` turns off the frame lines too. Ctrl or ⌘ turns off snapping for one sample |
 | Guides | `extendGuides` stretches a guide to cover the nearest shape on that line and the frame |
 | Handles | A corner reaches 6 screen px. Side handles cover the edge between the corners and turn off under 24 screen px. Under 10 screen px a corner counts only outside the box |

@@ -1,3 +1,5 @@
+import { holds, limitsFor } from "../domain/bounds.ts"
+import { shapeRect } from "../domain/geometry.ts"
 import { type Cubic, nearestOnCubic, snapAngle, type Vec } from "../domain/bezier.ts"
 import { bendCubic, bendQuad } from "../domain/bezier.ts"
 import type { CanvasFrame, Id, PathElement, Point, Rect } from "../domain/model.ts"
@@ -763,7 +765,49 @@ const reachIn = (result: EditResult, keys: ReadonlyArray<number>): ReadonlyArray
   return out
 }
 
+const pathBox = new Float64Array(4)
+
+const pathRect = (element: PathElement, path: PathData): Rect => {
+  path.bounds(pathBox)
+  return { x: element.x + pathBox[0]!, y: element.y + pathBox[1]!, width: pathBox[2]! - pathBox[0]!, height: pathBox[3]! - pathBox[1]! }
+}
+
+export const confinePoints = (baseline: PointBaseline, limits: Rect): PointBaseline => {
+  const at = baseline.intent.at
+  const fits = (out: PointEval) => out.result.kind !== "changed" || holds(limits, pathRect(baseline.element, out.result.path))
+  return {
+    ...baseline,
+    evaluate: (sample) => {
+      const out = baseline.evaluate(sample)
+      if (fits(out)) return out
+      let lo = 0
+      let hi = 1
+      let best: PointEval | null = null
+      for (let i = 0; i < 16; i++) {
+        const mid = (lo + hi) / 2
+        const trial = baseline.evaluate({ ...sample, x: at.x + (sample.x - at.x) * mid, y: at.y + (sample.y - at.y) * mid })
+        if (fits(trial)) {
+          lo = mid
+          best = trial
+        } else hi = mid
+      }
+      return best ?? baseline.evaluate({ ...sample, x: at.x, y: at.y })
+    }
+  }
+}
+
 export const pointBaseline = (
+  editor: PointEditor,
+  intent: PointIntent,
+  source: SnapSource,
+  resize: ResizeFn
+): PointBaseline | string => {
+  const built = openBaseline(editor, intent, source, resize)
+  if (typeof built === "string") return built
+  return confinePoints(built, limitsFor(source.canvas, shapeRect(built.element)))
+}
+
+const openBaseline = (
   editor: PointEditor,
   intent: PointIntent,
   source: SnapSource,

@@ -107,11 +107,11 @@ describe("indexes", () => {
   }, 20_000)
 
   it("moves 50k elements with one affine group and no tree build", () => {
-    const engine = loadedEngine(makeElements(50_000, 11))
+    const engine = loadedEngine(makeElements(50_000, 11, 9_000))
     engine.select({ kind: "all" })
     const base = engine.indexes.base
     const start = performance.now()
-    const outcome = engine.run(moveBy(120, -40))
+    const outcome = engine.run(moveBy(120, 40))
     const elapsed = performance.now() - start
     expect(outcome.kind).toBe("applied")
     expect(engine.indexes.base).toBe(base)

@@ -1,3 +1,4 @@
+import { confine } from "../domain/bounds.ts"
 import type { ChangeSet, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { Access, type EngineMode, Errors, type Need } from "./access.ts"
 import {
@@ -72,7 +73,7 @@ import {
 } from "./session.ts"
 import {
   gestureCheck,
-  circlesOnly,
+  keepsRatio,
   extendGuides,
   gestureOrigin,
   handleAt,
@@ -200,7 +201,9 @@ export class EngineCore {
     return null
   }
 
-  private commitPlan(plan: EditPlan, selectionBefore: SelectionRef): RunOutcome {
+  private commitPlan(input: EditPlan, selectionBefore: SelectionRef): RunOutcome {
+    const changeSet = confine(input.changeSet, this.document.canvas)
+    const plan = changeSet === input.changeSet ? input : { ...input, changeSet }
     if (isEmpty(plan.changeSet)) {
       if (plan.selectionAfter !== undefined) this.changeSelection(plan.selectionAfter)
       if (plan.points !== undefined) this.applyPoints(plan.points)
@@ -408,7 +411,7 @@ export class EngineCore {
       origin: gestureOrigin(intent, context),
       snap,
       zoom: this.camera.zoom,
-      uniform: intent.kind === "resize" && circlesOnly(this.session.selection, this.document.byId),
+      uniform: intent.kind === "resize" && keepsRatio(this.session.selection, this.document.byId),
       snapping: this.snapping
     })
     this.publisher.mark(Topic.gesture)

@@ -187,11 +187,10 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       return
     case "Canvas": {
       const frame = core.document.canvas
-      const minimum = core.projections.get("doc").minSize
       core.run(setCanvas({
         ...frame,
-        width: action.width === null ? frame.width : Math.max(minimum.width, action.width),
-        height: action.height === null ? frame.height : Math.max(minimum.height, action.height),
+        width: action.width === null ? frame.width : Math.max(1, action.width),
+        height: action.height === null ? frame.height : Math.max(1, action.height),
         color: action.color ?? frame.color
       }))
       return

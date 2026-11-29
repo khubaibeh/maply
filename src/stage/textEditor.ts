@@ -1,4 +1,4 @@
-import type { Id } from "../domain/model.ts"
+import type { Id, Rect } from "../domain/model.ts"
 import type { View } from "../engine/session.ts"
 import { fontFor, textLines } from "./draw.ts"
 import { focusQuietly } from "./focus.ts"
@@ -16,8 +16,30 @@ export interface TextTarget {
 export interface TextResult {
   readonly target: TextTarget
   readonly text: string
+  readonly y: number
   readonly width: number
   readonly height: number
+}
+
+export interface TextLayout {
+  readonly y: number
+  readonly wrap: number | null
+  readonly width: number
+  readonly height: number
+}
+
+export const layoutText = (text: string, target: TextTarget, frame: Rect | null): TextLayout => {
+  let wrap = target.width
+  let box = measureText(text, target.fontSize, wrap)
+  if (frame === null || target.x < frame.x || target.x >= frame.x + frame.width) return { y: target.y, wrap, ...box }
+  const room = Math.floor(frame.x + frame.width - target.x)
+  if (box.width > room && room >= target.fontSize) {
+    wrap = room
+    box = measureText(text, target.fontSize, wrap)
+  }
+  const bottom = frame.y + frame.height
+  const y = target.y + box.height > bottom && target.y >= frame.y ? Math.max(frame.y, bottom - box.height) : target.y
+  return { y, wrap, ...box }
 }
 
 export const lineStep = 1.25
@@ -52,11 +74,13 @@ export class TextEditor {
   readonly node: HTMLTextAreaElement
   target: TextTarget | null = null
   private readonly onDone: (result: TextResult | null) => void
+  private readonly frame: () => Rect | null
   private closing = false
   private veiled = false
 
-  constructor(host: HTMLElement, onDone: (result: TextResult | null) => void) {
+  constructor(host: HTMLElement, onDone: (result: TextResult | null) => void, frame: () => Rect | null = () => null) {
     this.onDone = onDone
+    this.frame = frame
     const node = document.createElement("textarea")
     node.className = "stage-text"
     node.spellcheck = false
@@ -94,22 +118,20 @@ export class TextEditor {
     this.veiled = false
     node.style.color = target.fill
     node.style.caretColor = target.fill
-    node.style.whiteSpace = target.width === null ? "pre" : "pre-wrap"
     this.place(view)
     node.focus({ preventScroll: true })
     if (selectAll) node.select()
     else node.setSelectionRange(node.value.length, node.value.length)
   }
 
+  private view: View = { x: 0, y: 0, zoom: 1 }
+
   place(view: View): void {
+    this.view = view
     const target = this.target
     if (target === null) return
-    const zoom = view.zoom
-    const size = target.fontSize * zoom
     const style = this.node.style
-    style.left = `${(target.x - view.x) * zoom}px`
-    style.top = `${(target.y - view.y) * zoom - target.fontSize * 0.125 * zoom}px`
-    style.font = `${size}px system-ui, sans-serif`
+    style.font = `${target.fontSize * view.zoom}px system-ui, sans-serif`
     style.lineHeight = String(lineStep)
     this.fit()
   }
@@ -123,20 +145,24 @@ export class TextEditor {
     this.node.style.color = hide ? "transparent" : target.fill
   }
 
-  private fit(): void {
+  layout(): TextLayout | null {
     const target = this.target
-    if (target === null) return
-    const zoom = this.zoomOf()
-    const box = measureText(this.node.value === "" ? " " : this.node.value, target.fontSize, target.width)
-    this.node.style.width = `${box.width * zoom + 4}px`
-    this.node.style.height = `${box.height * zoom}px`
+    if (target === null) return null
+    return layoutText(this.node.value === "" ? " " : this.node.value, target, this.frame())
   }
 
-  private zoomOf(): number {
+  private fit(): void {
     const target = this.target
-    if (target === null) return 1
-    const size = Number.parseFloat(this.node.style.fontSize)
-    return Number.isFinite(size) && target.fontSize > 0 ? size / target.fontSize : 1
+    const layout = this.layout()
+    if (target === null || layout === null) return
+    const view = this.view
+    const zoom = view.zoom
+    const style = this.node.style
+    style.whiteSpace = layout.wrap === null ? "pre" : "pre-wrap"
+    style.left = `${(target.x - view.x) * zoom}px`
+    style.top = `${(layout.y - view.y) * zoom - target.fontSize * 0.125 * zoom}px`
+    style.width = `${layout.width * zoom + 4}px`
+    style.height = `${layout.height * zoom}px`
   }
 
   commit(): void {
@@ -148,11 +174,11 @@ export class TextEditor {
     this.node.hidden = true
     this.closing = false
     if (text.trim() === "") {
-      this.onDone({ target, text: "", width: 0, height: 0 })
+      this.onDone({ target, text: "", y: target.y, width: 0, height: 0 })
       return
     }
-    const box = measureText(text, target.fontSize, target.width)
-    this.onDone({ target, text, width: box.width, height: box.height })
+    const layout = layoutText(text, target, this.frame())
+    this.onDone({ target, text, y: layout.y, width: layout.width, height: layout.height })
   }
 
   cancel(): void {

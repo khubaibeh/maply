@@ -1,4 +1,5 @@
-import type { Point } from "../domain/model.ts"
+import { reach } from "../domain/bounds.ts"
+import type { Point, Rect } from "../domain/model.ts"
 import { continueHandle, corner, type DraftShape, modeFor, symmetric } from "../domain/pathEdit.ts"
 import type { Guide } from "../engine/session.ts"
 
@@ -47,6 +48,17 @@ export interface PenInput {
   readonly zoom: number
   readonly radius: number
   readonly snap: Snapper | null
+  readonly frame: Rect | null
+}
+
+const keepPull = (p: Point, h: Point, frame: Rect | null): Point => {
+  if (frame === null) return h
+  const m = mirror(p, h)
+  const t = Math.min(
+    reach(Math.min(h.x, m.x), Math.max(h.x, m.x), p.x, frame.x, frame.x + frame.width),
+    reach(Math.min(h.y, m.y), Math.max(h.y, m.y), p.y, frame.y, frame.y + frame.height)
+  )
+  return t >= 1 ? h : { x: p.x + (h.x - p.x) * t, y: p.y + (h.y - p.y) * t }
 }
 
 export type PenTarget = "close" | "last" | "none"
@@ -457,7 +469,7 @@ export class PenDraft {
     const p = press.anchor
     const drag = { x: p.x + at.x - press.from.x, y: p.y + at.y - press.from.y }
     const pull = !press.moved ? null : input.mods.shift ? constrain45(p, drag) : drag
-    const handle = pull === null || (pull.x === p.x && pull.y === p.y) ? null : pull
+    const handle = pull === null || (pull.x === p.x && pull.y === p.y) ? null : keepPull(p, pull, input.frame)
     if (press.kind === "place") {
       if (!free) press.held = handle === null ? null : mirror(p, handle)
       const knot: PenKnot = free
