@@ -147,7 +147,12 @@ export const TrackTips = Mount.makeStream(
             hiddenAt = -Infinity
           }
           const watch = new MutationObserver((records) => {
+            if (current !== null && !current.isConnected) {
+              hide()
+              return
+            }
             for (const record of records) {
+              if (record.type !== "attributes") continue
               const node = record.target
               if (!(node instanceof HTMLElement)) continue
               if (node === current) {
@@ -162,7 +167,7 @@ export const TrackTips = Mount.makeStream(
               }
             }
           })
-          watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-tip"] })
+          watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tip"] })
           const options = { capture: true, passive: true } as const
           document.addEventListener("pointerover", onOver, options)
           document.addEventListener("pointerout", onOut, options)

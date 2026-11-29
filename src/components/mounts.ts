@@ -120,7 +120,10 @@ export const RowMenu = Mount.makeStream(
             stop()
             const active = document.activeElement
             if (active !== null && active !== document.body && !node.contains(active)) return
-            rowOf(args.row)?.querySelector<HTMLElement>(".row-main")?.focus({ preventScroll: true })
+            const main = rowOf(args.row)?.querySelector<HTMLElement>(".row-main")
+            if (main === null || main === undefined) return
+            if (args.fromKey) main.focus({ preventScroll: true })
+            else focusQuietly(main)
           })
       )
     )
