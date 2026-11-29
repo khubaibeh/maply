@@ -2,7 +2,7 @@ import { scaleProblem, scaleReason, scaling, shapeRect, transformElement, transl
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path.ts"
 import { closedOf } from "../domain/pathEdit.ts"
-import { clampShift, fitGroup, frameAround, heldBox, limitsFor, unionOf } from "../domain/bounds.ts"
+import { clampShift, fitGroup, frameAround, heldBox, limitsFor, tidy, unionOf } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, keepsRatio, lockedIn, newId, topKey } from "./steps.ts"
@@ -256,8 +256,14 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid("the width is zero, so it cannot scale")
   if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid("the height is zero, so it cannot scale")
   const ratio = keepsRatio(selection, context.document.byId) && box.width > 0 && box.height > 0
-  const width = size.width ?? (ratio && size.height !== undefined ? box.width * size.height / box.height : box.width)
-  const height = ratio && size.width !== undefined ? box.height * width / box.width : size.height ?? box.height
+  const asked = size.width ?? (ratio && size.height !== undefined ? box.width * size.height / box.height : box.width)
+  const tall = ratio && size.width !== undefined ? box.height * asked / box.width : size.height ?? box.height
+  const limits = limitsFor(context.document.canvas, box)
+  const roomW = limits.x + limits.width - box.x
+  const roomH = limits.y + limits.height - box.y
+  const fit = ratio ? Math.min(1, asked > roomW ? roomW / asked : 1, tall > roomH ? roomH / tall : 1) : 1
+  const width = ratio ? asked * fit : Math.min(asked, roomW)
+  const height = ratio ? tall * fit : Math.min(tall, roomH)
   const sx = box.width > 0 ? width / box.width : 1
   const sy = box.height > 0 ? height / box.height : 1
   if (sx === 1 && sy === 1) return UNCHANGED
@@ -267,7 +273,7 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   const byId = context.document.byId
   const elements: Array<ElementChange> = selection.ids.map((id) => {
     const before = byId.get(id)!
-    return { kind: "update", before, after: transformElement(before, matrix) }
+    return { kind: "update", before, after: tidy(transformElement(before, matrix)) }
   })
   return planned({
     changeSet: { label: "Resize", elements },

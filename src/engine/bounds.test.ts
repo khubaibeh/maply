@@ -257,3 +257,129 @@ describe("image ratio", () => {
     expect(box(engine, "i0")).toEqual({ x: 100, y: 100, width: 100, height: 50 })
   })
 })
+
+describe("inspector sizes at the canvas edge", () => {
+  it("stops the typed side at the edge and leaves the other side alone", () => {
+    const engine = engineWith([rect(0, 100, 100, 200, 50), rect(1, 0, 300, 80, 80)])
+    engine.select({ kind: "set", ids: ["r0"] })
+    engine.run(resizeSelection(box(engine, "r0"), { width: 5000 }))
+    expect(box(engine, "r0")).toEqual({ x: 100, y: 100, width: 900, height: 50 })
+    engine.select({ kind: "set", ids: ["r1"] })
+    engine.run(resizeSelection(box(engine, "r1"), { width: 4000 }))
+    expect(box(engine, "r1")).toEqual({ x: 0, y: 300, width: 1000, height: 80 })
+    engine.run(resizeSelection(box(engine, "r1"), { height: 9000 }))
+    expect(box(engine, "r1")).toEqual({ x: 0, y: 300, width: 1000, height: 500 })
+  })
+
+  it("stops a width typed in the fields at the edge without squashing the height", () => {
+    const engine = engineWith([rect(0, 100, 100, 200, 50)])
+    engine.select({ kind: "set", ids: ["r0"] })
+    engine.run(setFields("selection", { width: 5000 }))
+    expect(box(engine, "r0")).toEqual({ x: 100, y: 100, width: 900, height: 50 })
+  })
+
+  it("keeps an image's ratio when the typed width hits the edge", () => {
+    const engine = engineWith([image(0, 100, 100, 200, 100)])
+    engine.select({ kind: "set", ids: ["i0"] })
+    engine.run(resizeSelection(box(engine, "i0"), { width: 5000 }))
+    expect(box(engine, "i0")).toEqual({ x: 100, y: 100, width: 900, height: 450 })
+  })
+
+  it("clamps a group resize as a whole", () => {
+    const engine = engineWith([rect(0, 0, 100, 100, 100), rect(1, 800, 100, 100, 100)])
+    engine.select({ kind: "set", ids: ["r0", "r1"] })
+    engine.run(resizeSelection({ x: 0, y: 100, width: 900, height: 100 }, { width: 1350 }))
+    const a = box(engine, "r0")
+    const b = box(engine, "r1")
+    expect(a.x).toBe(0)
+    expect(a.width).toBeCloseTo(111.111, 2)
+    expect(b.x).toBeCloseTo(888.889, 2)
+    expect(b.x + b.width).toBe(1000)
+    expect(a.height).toBe(100)
+  })
+
+  it("keeps the ratio of more than 2,000 selected images", () => {
+    const many: Array<Element> = []
+    const order = sequentialKeys(2001)
+    for (let i = 0; i < 2001; i++) many.push({ ...image(0, (i % 50) * 2, Math.floor(i / 50) * 2, 100, 50), id: `m${i}`, name: `image_${i}`, orderKey: order[i]! })
+    const engine = engineWith(many)
+    engine.select({ kind: "set", ids: many.map((e) => e.id) })
+    const before = unionBox(engine, many)
+    engine.run(resizeSelection(before, { width: before.width * 2 }))
+    const r = box(engine, "m0")
+    expect(r.width / r.height).toBeCloseTo(2, 9)
+  })
+})
+
+const unionBox = (engine: EngineCore, elements: ReadonlyArray<Element>) => {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const e of elements) {
+    const r = box(engine, e.id)
+    x0 = Math.min(x0, r.x)
+    y0 = Math.min(y0, r.y)
+    x1 = Math.max(x1, r.x + r.width)
+    y1 = Math.max(y1, r.y + r.height)
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
+
+describe("point nudges and fields at the canvas edge", () => {
+  const knots = (engine: EngineCore) => {
+    const element = engine.document.byId.get("p0")!
+    if (element.type !== "path") throw new Error("not a path")
+    const topo = new Topology(element.path)
+    return topo.allNodes().map((node) => {
+      const p = topo.point(node)
+      return { x: element.x + p.x, y: element.y + p.y }
+    })
+  }
+  const pathAt = (lastX: number) => {
+    const path = new PathBuilder().moveTo(0, 0).lineTo(100, 0).lineTo(lastX, 50).build()
+    const engine = engineWith([{
+      id: "p0",
+      name: "path_0",
+      orderKey: keys[0]!,
+      locked: false,
+      visible: true,
+      type: "path",
+      x: 100,
+      y: 100,
+      path,
+      closed: false,
+      fill: "none",
+      stroke: "#000000",
+      strokeWidth: 2,
+      bindable: true
+    } as Element])
+    const entered = engine.enterPoints("p0")
+    if (entered.kind !== "entered") throw new Error(JSON.stringify(entered))
+    engine.selectPoints({ kind: "anchor", node: new Topology(path).allNodes()[2]!, toggle: false })
+    return engine
+  }
+
+  it("stops a nudged knot at the edge and leaves the others put", () => {
+    const engine = pathAt(895)
+    const start = knots(engine)
+    engine.nudgePoints(10, 0)
+    expect(knots(engine)[2]!.x).toBe(1000)
+    engine.nudgePoints(10, 0)
+    engine.nudgePoints(10, 0)
+    const end = knots(engine)
+    expect(end[0]).toEqual(start[0])
+    expect(end[1]).toEqual(start[1])
+    expect(end[2]).toEqual({ x: 1000, y: start[2]!.y })
+  })
+
+  it("stops a knot typed past the edge and keeps the path's shape", () => {
+    const engine = pathAt(200)
+    const start = knots(engine)
+    engine.setPointField({ kind: "point", x: 5000 })
+    const end = knots(engine)
+    expect(end[0]).toEqual(start[0])
+    expect(end[1]).toEqual(start[1])
+    expect(end[2]).toEqual({ x: 1000, y: start[2]!.y })
+  })
+})

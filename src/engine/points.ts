@@ -796,6 +796,53 @@ export const confinePoints = (baseline: PointBaseline, limits: Rect): PointBasel
   }
 }
 
+const edgeSlack = 1e-6
+
+const overshoot = (box: Rect, limits: Rect, axis: "x" | "y", sign: number): number =>
+  axis === "x"
+    ? sign > 0 ? box.x + box.width - limits.x - limits.width : limits.x - box.x
+    : sign > 0 ? box.y + box.height - limits.y - limits.height : limits.y - box.y
+
+export const stopAtEdge = (
+  element: PathElement,
+  limits: Rect,
+  attempt: (dx: number, dy: number) => EditResult,
+  dx: number,
+  dy: number
+): EditResult => {
+  const fits = (out: EditResult) => out.kind !== "changed" || holds(limits, pathRect(element, out.path))
+  const full = attempt(dx, dy)
+  if (fits(full)) return full
+  const allowed = (axis: "x" | "y", d: number): number => {
+    if (d === 0) return 0
+    const sign = Math.sign(d)
+    const move = (v: number) => axis === "x" ? attempt(v, 0) : attempt(0, v)
+    let v = d
+    for (let i = 0; i < 4; i++) {
+      const out = move(v)
+      if (out.kind !== "changed") return v
+      const over = overshoot(pathRect(element, out.path), limits, axis, sign)
+      if (over <= edgeSlack && fits(out)) return v
+      v -= sign * over
+      if (Math.sign(v) !== sign) return 0
+    }
+    let lo = 0
+    let hi = 1
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2
+      if (fits(move(v * mid))) lo = mid
+      else hi = mid
+    }
+    return v * lo
+  }
+  const ax = allowed("x", dx)
+  const ay = allowed("y", dy)
+  if (ax === 0 && ay === 0) return unchanged
+  const both = attempt(ax, ay)
+  if (fits(both)) return both
+  return ax !== 0 && fits(attempt(ax, 0)) ? attempt(ax, 0) : ay !== 0 && fits(attempt(0, ay)) ? attempt(0, ay) : unchanged
+}
+
 export const pointBaseline = (
   editor: PointEditor,
   intent: PointIntent,
@@ -1322,14 +1369,16 @@ export const fitCandidate = (editor: PointEditor): { readonly result: EditResult
   return { result, marks: result.kind === "changed" ? keepAfterDelete(result) : editor.marks }
 }
 
-export const nudgePoints = (editor: PointEditor, dx: number, dy: number): PointCommandOut => {
+export const nudgePoints = (editor: PointEditor, dx: number, dy: number, limits: Rect | null = null): PointCommandOut => {
   const value = editor.marks
+  const inside = (attempt: (dx: number, dy: number) => EditResult): EditResult =>
+    limits === null || editor.element === null ? attempt(dx, dy) : stopAtEdge(editor.element, limits, attempt, dx, dy)
   const ref = focusRef(value)
   const nodes = value.anchors
   const lineage = `${editor.target}:${editor.session}:${editor.lineage}:${editor.epoch}`
   if (ref !== null) {
     return {
-      result: moveHandle(editor.topo!, ref, dx, dy, editor.independent),
+      result: inside((x, y) => moveHandle(editor.topo!, ref, x, y, editor.independent)),
       label: "Nudge handle",
       marks: value,
       coalesce: `pts:${lineage}:h${ref.node}${ref.side}`
@@ -1337,7 +1386,7 @@ export const nudgePoints = (editor: PointEditor, dx: number, dy: number): PointC
   }
   if (nodes.length === 0) return { result: unchanged, label: "Nudge points" }
   return {
-    result: moveNodes(editor.topo!, nodes, dx, dy),
+    result: inside((x, y) => moveNodes(editor.topo!, nodes, x, y)),
     label: nodes.length === 1 ? "Nudge point" : "Nudge points",
     coalesce: `pts:${lineage}:${nodes.join(",")}`
   }
@@ -1350,9 +1399,11 @@ export interface PointField {
   readonly scrub?: string
 }
 
-export const fieldEdit = (editor: PointEditor, field: PointField): PointCommandOut => {
+export const fieldEdit = (editor: PointEditor, field: PointField, limits: Rect | null = null): PointCommandOut => {
   const topo = editor.topo!
   const element = editor.element!
+  const inside = (attempt: (dx: number, dy: number) => EditResult, dx: number, dy: number): EditResult =>
+    limits === null ? attempt(dx, dy) : stopAtEdge(element, limits, attempt, dx, dy)
   const value = editor.marks
   const finite = (v: number | undefined) => v === undefined || Number.isFinite(v)
   if (!finite(field.x) || !finite(field.y)) return { result: rejected("Enter a number"), label: "Edit point" }
@@ -1364,7 +1415,7 @@ export const fieldEdit = (editor: PointEditor, field: PointField): PointCommandO
     if (at === null) return { result: rejected("That side has no handle"), label: "Edit handle" }
     const to = { x: field.x === undefined ? at.x : field.x - element.x, y: field.y === undefined ? at.y : field.y - element.y }
     return {
-      result: setHandle(topo, ref, to, editor.independent),
+      result: inside((x, y) => setHandle(topo, ref, { x: at.x + x, y: at.y + y }, editor.independent), to.x - at.x, to.y - at.y),
       label: "Edit handle",
       ...(field.scrub === undefined ? {} : { coalesce: `ptf:${lineage}:h${ref.node}${ref.side}:${field.scrub}` })
     }
@@ -1375,7 +1426,7 @@ export const fieldEdit = (editor: PointEditor, field: PointField): PointCommandO
   const dx = field.x === undefined ? 0 : field.x - origin.x
   const dy = field.y === undefined ? 0 : field.y - origin.y
   return {
-    result: moveNodes(topo, nodes, dx, dy),
+    result: inside((x, y) => moveNodes(topo, nodes, x, y), dx, dy),
     label: nodes.length === 1 ? "Move point" : "Move points",
     ...(field.scrub === undefined ? {} : { coalesce: `ptf:${lineage}:${nodes.join(",")}:${field.scrub}` })
   }

@@ -1,4 +1,5 @@
-import { confine } from "../domain/bounds.ts"
+import { confine, limitsFor } from "../domain/bounds.ts"
+import { shapeRect } from "../domain/geometry.ts"
 import type { ChangeSet, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { Access, type EngineMode, Errors, type Need } from "./access.ts"
 import {
@@ -530,11 +531,15 @@ export class EngineCore {
   }
 
   nudgePoints(dx: number, dy: number): RunOutcome {
-    return this.runPoints((editor) => nudgePoints(editor, dx, dy))
+    return this.runPoints((editor) => nudgePoints(editor, dx, dy, this.pointLimits(editor.element)))
   }
 
   setPointField(field: PointField): RunOutcome {
-    return this.runPoints((editor) => fieldEdit(editor, field))
+    return this.runPoints((editor) => fieldEdit(editor, field, this.pointLimits(editor.element)))
+  }
+
+  private pointLimits(element: PathElement | null): Rect | null {
+    return element === null ? null : limitsFor(this.document.canvas, shapeRect(element))
   }
 
   openFit(): RunOutcome {

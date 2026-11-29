@@ -86,17 +86,64 @@ const shrink = (element: Element, s: number, ox: number, oy: number): Element =>
   return transformElement(element, scaling(s, s, ox, oy))
 }
 
+const snap = (value: number): number => {
+  const whole = Math.round(value)
+  return Math.abs(value - whole) < 1e-7 ? whole : value
+}
+
+export const tidy = <E extends Element>(element: E): E => {
+  switch (element.type) {
+    case "path":
+      return element
+    case "circle":
+      return { ...element, cx: snap(element.cx), cy: snap(element.cy), r: snap(element.r) }
+    default:
+      return { ...element, x: snap(element.x), y: snap(element.y), width: snap(element.width), height: snap(element.height) }
+  }
+}
+
 export const fitInside = (element: Element, limits: Rect): Element => {
   let r = shapeRect(element)
   if (holds(limits, r)) return element
   let out = element
   const s = fitScale(r, limits)
   if (s < 1) {
-    out = shrink(out, s * (1 - 1e-9), r.x, r.y)
+    out = shrink(out, s, r.x, r.y)
     r = shapeRect(out)
   }
   const shift = clampShift(r, limits, 0, 0)
-  return shift.dx === 0 && shift.dy === 0 ? out : translateElement(out, shift.dx, shift.dy)
+  return tidy(shift.dx === 0 && shift.dy === 0 ? out : translateElement(out, shift.dx, shift.dy))
+}
+
+const anchorOn = (after: number, size: number, before: number, beforeSize: number, lo: number, hi: number): number => {
+  if (Math.abs(after - before) <= slack) return after
+  if (Math.abs(after + size - before - beforeSize) <= slack) return after + size
+  return clamp(before + beforeSize / 2, lo, hi)
+}
+
+export const fitChange = (before: Element, after: Element, limits: Rect): Element => {
+  const r = shapeRect(after)
+  if (holds(limits, r)) return after
+  const b = shapeRect(before)
+  let out = after
+  let box = r
+  if (Math.abs(r.width - b.width) > slack || Math.abs(r.height - b.height) > slack) {
+    const ax = anchorOn(r.x, r.width, b.x, b.width, limits.x, limits.x + limits.width)
+    const ay = anchorOn(r.y, r.height, b.y, b.height, limits.y, limits.y + limits.height)
+    const edges = scaleInto({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }, limits, ax, ay, after.type === "image")
+    const sx = r.width > 0 ? (edges.x1 - edges.x0) / r.width : 1
+    const sy = r.height > 0 ? (edges.y1 - edges.y0) / r.height : 1
+    if (sx !== 1 || sy !== 1) {
+      out = translateElement(transformElement(after, scaling(sx, sy, r.x, r.y)), edges.x0 - r.x, edges.y0 - r.y)
+      box = shapeRect(out)
+    }
+  }
+  if (!holds(limits, box)) {
+    const shift = clampShift(box, limits, 0, 0)
+    out = translateElement(out, shift.dx, shift.dy)
+    box = shapeRect(out)
+  }
+  return holds(limits, box) ? tidy(out) : fitInside(out, limits)
 }
 
 export const heldBox = (elements: Iterable<Element>, canvas: Rect): Rect | null => {
@@ -142,7 +189,7 @@ export const confine = (changeSet: ChangeSet, canvas: Rect): ChangeSet => {
       const before = shapeRect(change.before)
       const now = shapeRect(after)
       if (sameRect(before, now)) return
-      after = fitInside(after, limitsFor(frame, before))
+      after = fitChange(change.before, after, limitsFor(frame, before))
     }
     if (after === change.after) return
     if (out === null) out = changeSet.elements.slice()
@@ -157,7 +204,7 @@ export const fitGroup = <E extends Element>(elements: ReadonlyArray<E>, limits: 
   const box = unionOf(elements.map(shapeRect))
   if (box === null || holds(limits, box)) return elements
   const s = fitScale(box, limits)
-  const scaled = s < 1 ? elements.map((element) => shrink(element, s * (1 - 1e-9), box.x, box.y) as E) : elements
+  const scaled = s < 1 ? elements.map((element) => tidy(shrink(element, s, box.x, box.y)) as E) : elements
   const after = s < 1 ? { x: box.x, y: box.y, width: box.width * s, height: box.height * s } : box
   const { dx, dy } = clampShift(after, limits, 0, 0)
   return dx === 0 && dy === 0 ? scaled : scaled.map((element) => translateElement(element, dx, dy))
