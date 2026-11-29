@@ -17,7 +17,7 @@ import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
-import { ContinueRequest, DrawStage, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
+import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const projectKey = "mappd:project"
 const themeKey = "mappd:theme"
@@ -530,6 +530,7 @@ const AppDef = Html.component({
     replace: Schema.NullOr(ReplaceRequest),
     paste: Schema.NullOr(PasteRequest),
     pen: Schema.NullOr(ContinueRequest),
+    drop: Schema.NullOr(DropRequest),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
@@ -564,6 +565,7 @@ const reopenAfterDelete = (name: string) =>
       toolLock: false,
       error: null,
       toast: { id: $.model.seq + 1, text: `Deleted “${name}”.` },
+      drop: { id: $.model.seq + 1 },
       seq: (n) => n + 1
     })
       .run(OpenWorkspace.make({ fresh: null, project: null }))
@@ -572,7 +574,15 @@ const reopenAfterDelete = (name: string) =>
 
 const open = (fresh: Fresh, project: string | null) =>
   AppDef.update(($) =>
-    $.evolve({ phase: "opening", tool: "select", toolLock: false, error: null, projects: null }).run(OpenWorkspace.make({ fresh, project }))
+    $.evolve({
+      phase: "opening",
+      tool: "select",
+      toolLock: false,
+      error: null,
+      projects: null,
+      drop: { id: $.model.seq + 1 },
+      seq: (n) => n + 1
+    }).run(OpenWorkspace.make({ fresh, project }))
   )
 
 export const AppNoDeps = AppDef.make({
@@ -589,6 +599,7 @@ export const AppNoDeps = AppDef.make({
       replace: null,
       paste: null,
       pen: null,
+      drop: null,
       seq: 0,
       toast: null,
       error: null,
@@ -729,7 +740,7 @@ export const AppNoDeps = AppDef.make({
               "aria-describedby": "stage-help"
             })
             .onMount(
-              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen }).pipe(
+              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop }).pipe(
                 Mount.map((report) =>
                   report.kind === "mode"
                     ? AppMessage.StartedStage({ mode: report.mode })

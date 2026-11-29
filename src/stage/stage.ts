@@ -1178,6 +1178,12 @@ export class Stage {
     if (tool !== "select") this.engine.hover(null)
   }
 
+  dropDraft(): void {
+    this.wake()
+    if (this.pointer?.kind === "tool") this.pointer = null
+    this.tools.discard()
+  }
+
   continueEnd(): { readonly id: Id; readonly node: number } | null {
     const editor = this.engine.session.points
     const topo = editor.topo

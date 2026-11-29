@@ -250,6 +250,12 @@ export class Tools {
     this.revision++
   }
 
+  discard(): void {
+    if (this.pen === null) return
+    this.pen.cancelPress()
+    this.dropPen()
+  }
+
   cancel(): void {
     this.drag = null
     this.pen?.cancelPress()

@@ -54,6 +54,8 @@ export type PasteRequest = typeof PasteRequest.Type
 
 export const ContinueRequest = Schema.Struct({ id: Schema.Number })
 export type ContinueRequest = typeof ContinueRequest.Type
+export const DropRequest = Schema.Struct({ id: Schema.Number })
+export type DropRequest = typeof DropRequest.Type
 
 export const nothingToPaste = "Nothing to paste"
 export const copiedPath = "Copied path"
@@ -121,7 +123,8 @@ export const DrawStage = Mount.makeStream(
       view: Schema.NullOr(ViewRequest),
       replace: Schema.NullOr(ReplaceRequest),
       paste: Schema.NullOr(PasteRequest),
-      pen: Schema.NullOr(ContinueRequest)
+      pen: Schema.NullOr(ContinueRequest),
+      drop: Schema.NullOr(DropRequest)
     }
   },
   (node: HTMLElement, _args, changes) =>
@@ -412,8 +415,13 @@ export const DrawStage = Mount.makeStream(
       let replaceId = -1
       let pasteId = -1
       let penId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen }) =>
+      let dropId = -1
+      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop }) =>
         Effect.sync(() => {
+          if (drop !== null && drop.id !== dropId) {
+            dropId = drop.id
+            stage.dropDraft()
+          }
           const asked = pen !== null && pen.id !== penId
           if (pen !== null) penId = pen.id
           const end = asked ? stage.continueEnd() : null
