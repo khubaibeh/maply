@@ -15,7 +15,7 @@ export class FrameLabel {
     this.node = document.createElement("button")
     this.node.type = "button"
     this.node.className = "stage-frame-label"
-    this.node.title = "Show canvas settings"
+    this.node.dataset.tip = "Show canvas settings"
     this.node.addEventListener("click", onClick)
     host.append(this.node)
   }

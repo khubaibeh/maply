@@ -1,5 +1,5 @@
 import { Component, Mount } from "@effect/ui"
-import { Effect } from "effect"
+import { Effect, Queue, Schema, Stream } from "effect"
 import { focusQuietly } from "../stage/focus.ts"
 
 export const FocusInput = Mount.make(
@@ -19,10 +19,10 @@ export const FocusElement = Mount.make(
     Effect.sync(() => node.focus({ preventScroll: true })).pipe(Effect.as(Component.noop))
 )
 
-const menuItems = (node: HTMLElement): Array<HTMLButtonElement> =>
+export const menuItems = (node: HTMLElement): Array<HTMLButtonElement> =>
   Array.from(node.querySelectorAll<HTMLButtonElement>(".menu-item")).filter((item) => !item.disabled)
 
-const menuStep = (key: string, index: number, count: number): number | null => {
+export const menuStep = (key: string, index: number, count: number): number | null => {
   if (key === "ArrowDown") return index < 0 ? 0 : (index + 1) % count
   if (key === "ArrowUp") return index < 0 ? count - 1 : (index - 1 + count) % count
   if (key === "Home") return 0
@@ -57,4 +57,71 @@ export const MenuKeys = Mount.make(
           if (stage !== null) focusQuietly(stage)
         })
     ).pipe(Effect.andThen(Effect.never))
+)
+
+export const menuGap = 8
+
+export const placeMenu = (
+  at: { readonly x: number; readonly y: number },
+  size: { readonly width: number; readonly height: number },
+  room: { readonly width: number; readonly height: number },
+  above: number = at.y
+): { readonly left: number; readonly top: number } => {
+  const left = Math.max(menuGap, Math.min(at.x, room.width - size.width - menuGap))
+  const top = at.y + size.height + menuGap <= room.height ? at.y : Math.max(menuGap, Math.min(above - size.height, room.height - size.height - menuGap))
+  return { left, top }
+}
+
+const rowOf = (id: string): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`.panel-left .row[data-id="${CSS.escape(id)}"]`)
+
+export const RowMenu = Mount.makeStream(
+  "RowMenu",
+  { args: { x: Schema.Number, y: Schema.Number, row: Schema.String, fromKey: Schema.Boolean } },
+  (node: HTMLElement, args) =>
+    Stream.callback<"outside">((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const place = () => {
+            const box = node.getBoundingClientRect()
+            const row = args.fromKey ? rowOf(args.row)?.getBoundingClientRect() : undefined
+            const at = row === undefined ? { x: args.x, y: args.y } : { x: row.left + 24, y: row.bottom }
+            const spot = placeMenu(at, box, { width: window.innerWidth, height: window.innerHeight }, row?.top ?? at.y)
+            node.style.left = `${spot.left}px`
+            node.style.top = `${spot.top}px`
+            node.style.visibility = "visible"
+          }
+          place()
+          menuItems(node)[0]?.focus({ preventScroll: true })
+          const onKey = (event: KeyboardEvent) => {
+            const items = menuItems(node)
+            if (items.length === 0) return
+            const next = menuStep(event.key, items.indexOf(document.activeElement as HTMLButtonElement), items.length)
+            if (next === null) return
+            event.preventDefault()
+            items[next]!.focus({ preventScroll: true })
+          }
+          const onDown = (event: PointerEvent) => {
+            if (event.target instanceof Node && node.contains(event.target)) return
+            Queue.offerUnsafe(queue, "outside")
+          }
+          const onLeave = () => Queue.offerUnsafe(queue, "outside")
+          node.addEventListener("keydown", onKey)
+          document.addEventListener("pointerdown", onDown, true)
+          window.addEventListener("resize", onLeave)
+          return () => {
+            node.removeEventListener("keydown", onKey)
+            document.removeEventListener("pointerdown", onDown, true)
+            window.removeEventListener("resize", onLeave)
+          }
+        }),
+        (stop) =>
+          Effect.sync(() => {
+            stop()
+            const active = document.activeElement
+            if (active !== null && active !== document.body && !node.contains(active)) return
+            rowOf(args.row)?.querySelector<HTMLElement>(".row-main")?.focus({ preventScroll: true })
+          })
+      )
+    )
 )

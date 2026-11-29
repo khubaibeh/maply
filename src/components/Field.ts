@@ -215,7 +215,7 @@ export const Field = Html.component({
         .on("keydown", keys, { preventDefault: true })
     return h.label
       .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag")
-      .attr("title", props.label)
+      .attr("data-tip", props.label)
       .children(
         props.tag !== "" && (props.kind === "number" && !props.disabled
           ? h.span

@@ -9,6 +9,7 @@ import { ProjectsDialog } from "./components/ProjectsDialog.ts"
 import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { MenuKeys } from "./components/mounts.ts"
+import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { repairNotice } from "./domain/pathEdit.ts"
@@ -43,6 +44,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedHelp: {},
   RequestedView: { kind: ViewKind },
   RequestedFocusSelection: {},
+  OpenedListMenu: {},
   ClickedReplaceImage: { element: Schema.String },
   ClickedCropImage: { element: Schema.String },
   ClickedDismissToast: {},
@@ -660,6 +662,7 @@ export const AppNoDeps = AppDef.make({
       return text === null ? $.model : $.combine(showToast(text))
     },
     OpenedStageMenu: ($, { x, y, width, height }) => $.evolve({ menu: { x, y, width, height } }),
+    OpenedListMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
     ClickedDocument: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
     ClickedStageMenuItem: ($, { item }) => {
       const closed = $.evolve({ menu: null })
@@ -732,7 +735,10 @@ export const AppNoDeps = AppDef.make({
         }),
         LeftPanel(h, {
           props: { readOnly },
-          onEmit: { RequestedFocusSelection: () => AppMessage.RequestedFocusSelection() }
+          onEmit: {
+            RequestedFocusSelection: () => AppMessage.RequestedFocusSelection(),
+            OpenedMenu: () => AppMessage.OpenedListMenu()
+          }
         }),
         h.main.class("stage-wrap").attr("aria-label", "Canvas").children(
           h.div
@@ -895,7 +901,8 @@ export const AppNoDeps = AppDef.make({
           h.p("mappd needs room for its panels and canvas. Make the window bigger or zoom the page out."),
           h.p.children("It needs at least ", h.span.class("mono").children("1100 × 660"), " pixels.")
         )
-      )
+      ),
+      TipLayer(h, {})
     )
   }
 })

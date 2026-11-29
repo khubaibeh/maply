@@ -3,9 +3,12 @@ import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
+import { nameIssues } from "../domain/names.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "./actions.ts"
 import { Icon, type IconName } from "./Icon.ts"
+import { combo, modKey, shiftKey } from "./keys.ts"
+import { FocusInput, RowMenu } from "./mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
 export class RunListAction extends Command.Service<RunListAction>()("app/RunListAction", {
@@ -47,6 +50,22 @@ export const describeIssues = (issues: ReadonlyArray<string>): string =>
 
 const kinds = ElementKind.literals
 
+export const RowMenuItem = Schema.Literals([
+  "focus",
+  "rename",
+  "duplicate",
+  "delete",
+  "front",
+  "forward",
+  "backward",
+  "back",
+  "hide",
+  "lock"
+])
+export type RowMenuItem = typeof RowMenuItem.Type
+
+const RowState = { id: Schema.String, name: Schema.String, selected: Schema.Boolean, visible: Schema.Boolean, locked: Schema.Boolean }
+
 export const LeftPanelMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
   ClickedClearSearch: {},
@@ -54,7 +73,15 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   ClickedAllKinds: {},
   ToggledIssues: {},
   ClickedRow: { id: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
-  DoubleClickedRow: { id: Schema.String },
+  DoubleClickedRow: { id: Schema.String, name: Schema.String },
+  OpenedRowMenu: { ...RowState, x: Schema.Number, y: Schema.Number },
+  PressedRowMenuKey: RowState,
+  ClickedMenuItem: { item: RowMenuItem },
+  PressedMenuEscape: {},
+  DismissedMenu: {},
+  UpdatedRenameDraft: { value: Schema.String },
+  PressedRenameKey: { key: Schema.Literals(["Enter", "Escape"]) },
+  BlurredRename: {},
   ClickedVisibility: { id: Schema.String, visible: Schema.Boolean },
   ClickedLock: { id: Schema.String, locked: Schema.Boolean },
   ScrolledList: { first: Schema.Number, last: Schema.Number },
@@ -62,8 +89,21 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
 })
 
 export const LeftPanelEvents = UiSchema.TaggedEnum({
-  RequestedFocusSelection: {}
+  RequestedFocusSelection: {},
+  OpenedMenu: {}
 })
+
+const RowMenuState = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  x: Schema.Number,
+  y: Schema.Number,
+  fromKey: Schema.Boolean,
+  visible: Schema.Boolean,
+  locked: Schema.Boolean
+})
+
+const RenameState = Schema.Struct({ id: Schema.String, name: Schema.String, draft: Schema.String })
 
 const run = (action: EngineAction) => RunListAction.make({ action })
 
@@ -83,7 +123,9 @@ const LeftPanelDef = Html.component({
     types: Schema.Array(ElementKind),
     issuesOnly: Schema.Boolean,
     first: Schema.Number,
-    last: Schema.Number
+    last: Schema.Number,
+    menu: Schema.NullOr(RowMenuState),
+    renaming: Schema.NullOr(RenameState)
   }),
   message: LeftPanelMessage,
   events: LeftPanelEvents,
@@ -108,8 +150,62 @@ const LeftPanelDef = Html.component({
 
 const resetScroll = { first: 0, last: 40 }
 
+const editsOnly: ReadonlySet<RowMenuItem> = new Set(["rename", "duplicate", "delete", "front", "forward", "backward", "back", "hide", "lock"])
+
+const commitRename = LeftPanelDef.update(($) => {
+  const renaming = $.model.renaming
+  const step = $.evolve({ renaming: null })
+  if (renaming === null || $.props.readOnly) return step
+  const name = renaming.draft.trim()
+  if (name === "" || name === renaming.name) return step
+  return step.run(run(EngineAction.Patch({ ids: [renaming.id], patch: { name }, label: "Rename" })))
+})
+
+const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAction | null => {
+  switch (item) {
+    case "duplicate":
+      return EngineAction.Duplicate()
+    case "delete":
+      return EngineAction.Remove()
+    case "front":
+    case "forward":
+    case "backward":
+    case "back":
+      return EngineAction.Reorder({ where: item })
+    case "hide":
+      return EngineAction.Patch({ ids: null, patch: { visible: !menu.visible }, label: menu.visible ? "Hide" : "Show" })
+    case "lock":
+      return EngineAction.Patch({ ids: null, patch: { locked: !menu.locked }, label: menu.locked ? "Unlock" : "Lock" })
+    default:
+      return null
+  }
+}
+
+export const rowMenuGroups = (
+  menu: { readonly visible: boolean; readonly locked: boolean }
+): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: string }>> => [
+  [
+    { item: "focus", label: "Focus on canvas", keys: combo(shiftKey, "2") },
+    { item: "rename", label: "Rename", keys: "" }
+  ],
+  [
+    { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D") },
+    { item: "delete", label: "Delete", keys: "⌫" }
+  ],
+  [
+    { item: "front", label: "Bring to front", keys: combo(modKey, "]") },
+    { item: "forward", label: "Bring forward", keys: "]" },
+    { item: "backward", label: "Send backward", keys: "[" },
+    { item: "back", label: "Send to back", keys: combo(modKey, "[") }
+  ],
+  [
+    { item: "hide", label: menu.visible ? "Hide" : "Show", keys: combo(shiftKey, modKey, "H") },
+    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: combo(shiftKey, modKey, "L") }
+  ]
+]
+
 export const LeftPanelNoDeps = LeftPanelDef.make({
-  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll }),
+  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll, menu: null, renaming: null }),
   update: {
     UpdatedSearch: ($, { value }) => $.evolve({ search: value, ...resetScroll }),
     ClickedClearSearch: ($) => $.evolve({ search: "", ...resetScroll }),
@@ -133,8 +229,34 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           ? EngineAction.SelectToggle({ id })
           : EngineAction.SelectSet({ ids: [id] })
       )),
-    DoubleClickedRow: ($, { id }) =>
-      $.evolve({}).run(run(EngineAction.SelectSet({ ids: [id] }))).emit(LeftPanelEvents.RequestedFocusSelection()),
+    DoubleClickedRow: ($, { id, name }) =>
+      $.props.readOnly
+        ? $.evolve({}).run(run(EngineAction.SelectSet({ ids: [id] })))
+        : $.evolve({ renaming: { id, name, draft: name }, menu: null }).run(run(EngineAction.SelectSet({ ids: [id] }))),
+    OpenedRowMenu: ($, { id, name, selected, visible, locked, x, y }) => {
+      const step = $.evolve({ menu: { id, name, visible, locked, x, y, fromKey: false }, renaming: null })
+      return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
+    },
+    PressedRowMenuKey: ($, { id, name, selected, visible, locked }) => {
+      const step = $.evolve({ menu: { id, name, visible, locked, x: 0, y: 0, fromKey: true }, renaming: null })
+      return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
+    },
+    ClickedMenuItem: ($, { item }) => {
+      const menu = $.model.menu
+      if (menu === null) return $.model
+      const closed = $.evolve({ menu: null })
+      if ($.props.readOnly && editsOnly.has(item)) return closed
+      if (item === "focus") return closed.emit(LeftPanelEvents.RequestedFocusSelection())
+      if (item === "rename") return closed.evolve({ renaming: { id: menu.id, name: menu.name, draft: menu.name } })
+      const action = menuAction(item, menu)
+      return action === null ? closed : closed.run(run(action))
+    },
+    PressedMenuEscape: ($) => $.evolve({ menu: null }),
+    DismissedMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
+    UpdatedRenameDraft: ($, { value }) =>
+      $.model.renaming === null ? $.model : $.evolve({ renaming: { ...$.model.renaming, draft: value } }),
+    PressedRenameKey: ($, { key }) => key === "Enter" ? $.combine(commitRename) : $.evolve({ renaming: null }),
+    BlurredRename: ($) => $.model.renaming === null ? $.model : $.combine(commitRename),
     ClickedVisibility: ($, { id, visible }) =>
       $.props.readOnly
         ? $.model
@@ -180,12 +302,39 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         )
       }
       const issues = row.issues.length > 0
+      const state = { id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked }
+      const renaming = model.renaming !== null && model.renaming.id === row.id ? model.renaming : null
+      const draftIssues = renaming === null ? [] : nameIssues(renaming.draft.trim())
       return h.li
         .key(row.id)
-        .class("row", row.selected && "selected", !row.visible && "hidden-el")
+        .class("row", row.selected && "selected", !row.visible && "hidden-el", renaming !== null && "renaming")
         .attr("data-id", row.id)
+        .on("contextmenu", ({ x, y }) => LeftPanelMessage.OpenedRowMenu({ ...state, x, y }), { preventDefault: true })
         .children(
-          h.button
+          renaming !== null
+            ? h.div.class("row-edit").children(
+              h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
+              h.input
+                .class("row-input")
+                .attrs({
+                  type: "text",
+                  "aria-label": `New name for ${row.name || "Unnamed"}`,
+                  "aria-invalid": draftIssues.length > 0 ? "true" : "false",
+                  spellcheck: "false",
+                  autocomplete: "off",
+                  maxlength: "200",
+                  ...(draftIssues.length > 0 ? { "data-tip": describeIssues(draftIssues), "data-tip-side": "down-start" } : {})
+                })
+                .value(renaming.draft)
+                .on("input", ({ value }) => LeftPanelMessage.UpdatedRenameDraft({ value }))
+                .on("keydown", ({ key, composing }) =>
+                  !composing && (key === "Enter" || key === "Escape") ? LeftPanelMessage.PressedRenameKey({ key }) : undefined, {
+                  preventDefault: true
+                })
+                .on("blur", LeftPanelMessage.BlurredRename())
+                .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
+            )
+            : h.button
             .class("row-main")
             .attrs({
               type: "button",
@@ -193,12 +342,16 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
             })
             .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
-            .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id }))
+            .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
+            .on("keydown", ({ key, shift }) =>
+              key === "ContextMenu" || (shift && key === "F10") ? LeftPanelMessage.PressedRowMenuKey(state) : undefined, {
+              preventDefault: true
+            })
             .children(
               h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
               h.span.class("row-name").children(row.name === "" ? "—" : row.name),
               issues &&
-                h.span.class("row-issue").attrs({ "aria-hidden": "true", title: describeIssues(row.issues) }).children(
+                h.span.class("row-issue").attrs({ "aria-hidden": "true", "data-tip": describeIssues(row.issues), "data-tip-side": "left" }).children(
                   Icon(h, "warn")
                 )
             ),
@@ -208,7 +361,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               type: "button",
               tabindex: "-1",
               "aria-label": row.visible ? `Hide ${row.name}` : `Show ${row.name}`,
-              title: row.visible ? "Hide" : "Show"
+              "data-tip": row.visible ? "Hide" : "Show"
             })
             .disabled(readOnly)
             .on("click", LeftPanelMessage.ClickedVisibility({ id: row.id, visible: !row.visible }))
@@ -219,7 +372,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               type: "button",
               tabindex: "-1",
               "aria-label": row.locked ? `Unlock ${row.name}` : `Lock ${row.name}`,
-              title: row.locked ? "Unlock" : "Lock"
+              "data-tip": row.locked ? "Unlock" : "Lock"
             })
             .disabled(readOnly)
             .on("click", LeftPanelMessage.ClickedLock({ id: row.id, locked: !row.locked }))
@@ -227,6 +380,29 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         )
     }
     const empty = total !== null && count === 0
+    const menu = model.menu
+    const rowMenu = menu !== null &&
+      h.div
+        .key("row-menu")
+        .class("menu-popup row-menu")
+        .attrs({ role: "menu", "aria-label": `Actions for ${menu.name || "Unnamed"}` })
+        .popover("manual", true)
+        .onMount(RowMenu({ x: menu.x, y: menu.y, row: menu.id, fromKey: menu.fromKey }).pipe(Mount.map(() => LeftPanelMessage.DismissedMenu())))
+        .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedMenuEscape() : undefined, { preventDefault: true })
+        .children(
+          rowMenuGroups(menu).flatMap((group, index) => [
+            ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
+            ...group.map((entry) =>
+              h.button
+                .key(entry.item)
+                .class("menu-item")
+                .attrs({ type: "button", role: "menuitem" })
+                .disabled(readOnly && editsOnly.has(entry.item))
+                .on("click", LeftPanelMessage.ClickedMenuItem({ item: entry.item }))
+                .children(h.span(entry.label), h.span.class("menu-keys").attr("aria-hidden", "true").children(entry.keys))
+            )
+          ])
+        )
     return h.aside.class("panel panel-left").attr("aria-label", "Elements").children(
       h.div.class("panel-head").children(
         h.h2.class("panel-title").attr("style", "margin:0;font-size:13px").children("Elements"),
@@ -320,7 +496,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 )
               )
           })
-      )
+      ),
+      rowMenu
     )
   }
 })

@@ -362,7 +362,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       h.div.class("row-line").children(
         h.label
           .class("color-chip", mixed && "mixed", value === "none" && "none")
-          .attrs({ style: value !== null && value !== "none" ? `background:${value}` : "", title: `Pick ${label.toLowerCase()}` })
+          .attrs({ style: value !== null && value !== "none" ? `background:${value}` : "", "data-tip": `Pick ${label.toLowerCase()}` })
           .children(
             h.input
               .attrs({ type: "color", "aria-label": `Pick ${label.toLowerCase()}`, tabindex: "-1" })
@@ -391,7 +391,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
               style: `background:${color}`,
               "aria-label": color,
               "aria-pressed": current === color ? "true" : "false",
-              title: color
+              "data-tip": color
             })
             .disabled(disabled)
             .on("click", ({ shift, alt }) => RightPanelMessage.ClickedSwatch({ color, stroke: shift || alt }))

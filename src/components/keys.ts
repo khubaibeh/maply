@@ -100,7 +100,9 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Nudge by 10", keys: [shiftKey, "←"] },
       { label: "Lock or unlock", keys: [shiftKey, modKey, "L"] },
       { label: "Hide or show", keys: [shiftKey, modKey, "H"] },
-      { label: "Clear selection", keys: ["Esc"] }
+      { label: "Clear selection", keys: ["Esc"] },
+      { label: "Rename a layer", keys: ["Double-click a list row"] },
+      { label: "Layer menu", keys: ["Right-click a list row"], alt: [shiftKey, "F10"] }
     ]
   },
   {

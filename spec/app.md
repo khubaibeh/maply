@@ -49,6 +49,43 @@ The list shows the top of the stack first. A drag on a row moves it in the stack
 
 `RowDrag` in `src/components/rowDrag.ts` is a mount on the list. It reads row boxes from the DOM through `data-index` and `data-id`, and sends one drop with the pressed row, the target row and the side. `EngineAction.Restack` takes the selection when the pressed row is in it. `restack` in `src/engine/edits.ts` gives the rows new order keys between the target and its neighbour, skipping the moved rows. A drop that keeps the order changes nothing.
 
+Row names use the sans font, like the rest of the panel.
+
+### Layer menu
+
+A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
+
+- A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
+- The items come in four groups: Focus on canvas and Rename; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
+- In read-only mode, every item but Focus on canvas is disabled.
+- The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
+- The first item takes focus. Arrows, Home and End move between items. Escape or Tab closes the menu and gives focus back to the row. A press outside the menu and a window resize close it too.
+- Opening the layer menu closes the stage menu.
+
+`RowMenu` in `src/components/mounts.ts` places the menu and handles its keys. The menu is a manual popover, so it sits above the panels. It is the last child of the panel, so it never shifts the list rows.
+
+### Rename
+
+A double-click on a row name, or Rename in the menu, turns the name into a field.
+
+- Enter or a click away saves the name. Escape cancels.
+- The name is trimmed. An empty or unchanged name keeps the old one.
+- A name that breaks the name rules still saves, and the row shows its warning. While typing, the field shows the problem in a tooltip and gets a warning ring.
+- One rename makes one undo step.
+- In read-only mode, a double-click only selects the row.
+
+## Tooltips
+
+Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `TipLayer` in `src/components/Tips.ts` shows one tooltip at a time in the top layer, so no panel or divider covers it.
+
+- A tooltip shows 450 ms after the pointer rests on a control. Within 300 ms of the last one, the next shows at once.
+- Keyboard focus shows a tooltip at once.
+- A press, Escape, wheel, scroll or window blur hides it.
+- A tooltip flips to the other side when it has no room, then moves to stay 8 px inside the window.
+- When a control changes its `data-tip`, the open tooltip follows. The rename field uses this for its live warning.
+- Disabled controls show their tooltip at full strength.
+
 ## Lock notices
 
 `ProjectView` turns the persistence status into one lock state. The top strip shows a notice for each state:
@@ -228,6 +265,7 @@ The App keymap listens on the document. It skips keys typed in a field, keys dur
 | View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
 | Drawing | Shift, Alt and Ctrl or ⌘ while drawing. Pen keys: click, drag, Alt drag, Shift click, Enter or double click, Escape, Backspace, draft undo and redo, Ctrl or ⌘ click to skip rings |
 | Points | Enter or double click, Escape, Shift click, select all, Tab, Shift Enter, arrows, Delete, Shift Delete, and the held keys for segments, handles, pulls, axis lock and snap |
+| List | Double-click a row to rename it. Right-click or Shift F10 opens the layer menu |
 | App | Ctrl or ⌘ S saves now. `?` shows the shortcuts |
 
 Zoom steps follow a ladder from 2% to 6400%. The strip shows whole percents, with one decimal under 10%.
@@ -295,7 +333,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Camera comes back after a reload | Same zoom and the same world point under the pointer | Pass |
 | Pointer follows a wheel pan | Readout moves with the wheel, and a text paste centres on the new point | Pass |
 | Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
-| Huge text paste is cut and starts at the pointer | Toast shown, top-left at the pointer | Pass |
+| Huge text paste is cut and starts at the pointer, on the canvas | Toast shown, left edge at the pointer, top on the canvas | Pass |
 | A new project gets a numbered name | `Untitled 2` | Pass |
 | All projects lists and searches | Both projects listed with a shape count, search leaves one and reads `1 of 2 projects`, Rename shows the pencil | Pass |
 | Rename a closed project from the list | New name listed, old name gone | Pass |
@@ -306,6 +344,11 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | List drag keeps the order of several rows | Two selected rows land at the bottom in order and stay selected | Pass |
 | Escape cancels a list drag | Order as before | Pass |
 | List drag dims the moving rows until drop or Escape | Only the pressed row, or every selected row, below 60% opacity, none after | Pass |
+| Layer names use the sans font | Row font is `--sans` | Pass |
+| Tooltips sit in the top layer, inside the window, at full strength | Disabled chip and rail tips open as popovers, inside the window, opacity 1, hidden after the pointer leaves | Pass |
+| A right-click opens the layer menu inside the window | Menu inside the window, first item focused, one row selected, Escape gives focus back to the row | Pass |
+| Shift F10 opens the menu and Delete removes the row | One fewer element | Pass |
+| Double-click renames a layer | Live "spaces" tip, new name listed, one undo restores it | Pass |
 | List drag scrolls by itself and drops at 50k | Scrolls over 200 px, drop shows ≤ 1 s | 480 px, 137 ms |
 | Click then move leaves a shape in place | Move, resize handle and marquee, each 5 of 5 | Pass |
 | Shift drag moves the whole selection on one axis | Both stay selected, moved 120, 0 | Pass |
