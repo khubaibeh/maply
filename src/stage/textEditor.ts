@@ -32,8 +32,8 @@ export const layoutText = (text: string, target: TextTarget, frame: Rect | null)
   let wrap = target.width
   let box = measureText(text, target.fontSize, wrap)
   if (frame === null || target.x < frame.x || target.x >= frame.x + frame.width) return { y: target.y, wrap, ...box }
-  const room = Math.floor(frame.x + frame.width - target.x)
-  if (box.width > room && room >= target.fontSize) {
+  const room = frame.x + frame.width - target.x
+  if (box.width > room + 1e-6 && room >= target.fontSize) {
     wrap = room
     box = measureText(text, target.fontSize, wrap)
   }
@@ -77,6 +77,7 @@ export class TextEditor {
   private readonly frame: () => Rect | null
   private closing = false
   private veiled = false
+  private cover = false
 
   constructor(host: HTMLElement, onDone: (result: TextResult | null) => void, frame: () => Rect | null = () => null) {
     this.onDone = onDone
@@ -97,7 +98,10 @@ export class TextEditor {
       }
     })
     node.addEventListener("keyup", (event) => event.stopPropagation())
-    node.addEventListener("input", () => this.fit())
+    node.addEventListener("input", () => {
+      this.fit()
+      this.veil(this.cover)
+    })
     node.addEventListener("blur", () => this.commit())
     node.addEventListener("pointerdown", (event) => event.stopPropagation())
     node.addEventListener("wheel", (event) => event.stopPropagation(), { passive: true })
@@ -137,6 +141,7 @@ export class TextEditor {
   }
 
   veil(on: boolean): void {
+    this.cover = on
     const target = this.target
     if (target === null) return
     const hide = on && target.id !== null && this.node.value === target.text
@@ -161,7 +166,8 @@ export class TextEditor {
     style.whiteSpace = layout.wrap === null ? "pre" : "pre-wrap"
     style.left = `${(target.x - view.x) * zoom}px`
     style.top = `${(layout.y - view.y) * zoom - target.fontSize * 0.125 * zoom}px`
-    style.width = `${layout.width * zoom + 4}px`
+    style.paddingRight = layout.wrap === null ? "" : "0px"
+    style.width = layout.wrap === null ? `${layout.width * zoom + 4}px` : `${layout.wrap * zoom}px`
     style.height = `${layout.height * zoom}px`
   }
 
