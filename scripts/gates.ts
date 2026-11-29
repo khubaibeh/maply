@@ -427,6 +427,46 @@ const pointEntryGates = async (page: Page, at: At, settle: () => Promise<void>) 
     other !== "" && name === first && first !== ""
   )
 
+  const menuItems = async () =>
+    (await page.evaluate("JSON.stringify(Array.from(document.querySelectorAll('.stage-menu .menu-item')).map((node) => node.textContent ?? ''))")) as string
+  await page.mouse.click(at(640, 640).x, at(640, 640).y, { button: "right" })
+  await settle()
+  const emptyNote = await pointsNote(page)
+  const emptyMenu = await menuItems()
+  await page.keyboard.press("Escape")
+  await settle()
+  await page.mouse.click(at(450, 500).x, at(450, 500).y, { button: "right" })
+  await settle()
+  const otherNote = await pointsNote(page)
+  const otherMenu = await menuItems()
+  await page.keyboard.press("Escape")
+  await settle()
+  const stays = (await pointsNote(page)) !== ""
+  gate(
+    "right-click in point mode shows point actions and stays",
+    `empty "${emptyNote}" ${emptyMenu}, other path "${otherNote}" ${otherMenu}, after Esc ${stays}`,
+    emptyNote !== "" && otherNote !== "" && stays && emptyMenu.includes("Done") && otherMenu.includes("Done") &&
+      emptyMenu.includes("Make corner") && !emptyMenu.includes("Fit canvas") && !otherMenu.includes("Paste")
+  )
+
+  const heard = async () => String(await page.evaluate("document.querySelector('.stage-points-live')?.textContent ?? ''"))
+  await page.keyboard.press("Tab")
+  await settle()
+  const anchorSaid = await heard()
+  await page.keyboard.press("Tab")
+  await settle()
+  const segmentSaid = await heard()
+  await page.keyboard.press("Shift+Enter")
+  await settle()
+  const toggled = await heard()
+  const toggledNote = await pointsNote(page)
+  gate(
+    "Tab focus is spoken and Shift+Enter selects a focused segment",
+    `"${anchorSaid}", "${segmentSaid}", "${toggled}" (${toggledNote})`,
+    anchorSaid === "Point 1 of 3, Corner" && segmentSaid === "Segment 1" && toggled === "Segment 1, selected" &&
+      toggledNote.startsWith("1 segment")
+  )
+
   await page.evaluate("document.documentElement.dataset.theme = 'dark'")
   await page.keyboard.press("Control+a")
   await page.mouse.click(at(300, 300).x, at(300, 300).y)
@@ -1114,6 +1154,28 @@ const projectGates = async (page: Page) => {
     "open from all projects closes the dialog",
     `${away.name} closed ${away.shut}, ${back.name} closed ${back.shut}`,
     away.name === other && away.shut && back.name === ownName && back.shut
+  )
+
+  const undoText = "document.querySelector(\".top [aria-label^='Undo']\")?.getAttribute('aria-label') ?? ''"
+  const kept = await counts(page)
+  const box = (await page.locator(".stage").boundingBox())!
+  await page.keyboard.press("p")
+  await page.mouse.click(box.x + 300, box.y + 300)
+  await page.mouse.click(box.x + 400, box.y + 340)
+  await settle()
+  await page.click("[aria-label='Project menu']")
+  await page.getByRole("menuitem", { name: /New project/ }).click()
+  await waitFor(page, `${ready} && (document.querySelector('.top .project-name')?.textContent ?? '') !== ${JSON.stringify(ownName)}`, 10_000).catch(() => -1)
+  await settle()
+  const fresh = await title()
+  const freshUndo = String(await page.evaluate(undoText))
+  const returned = await openFromList(ownName)
+  const after = await counts(page)
+  const oldUndo = String(await page.evaluate(undoText))
+  gate(
+    "a project switch drops the pen draft",
+    `new "${fresh}" undo "${freshUndo}", back to ${returned.name}: ${kept.total} → ${after.total} shapes, undo "${oldUndo}"`,
+    fresh !== ownName && returned.name === ownName && after.total === kept.total && freshUndo === "Undo" && oldUndo === "Undo"
   )
   await page.click("[aria-label='Project menu']")
   await page.getByRole("menuitem", { name: /All projects/ }).click()
