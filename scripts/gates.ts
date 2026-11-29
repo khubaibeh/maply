@@ -1538,6 +1538,97 @@ const panelGates = async (page: Page) => {
     `tip "${warn?.text}", renamed ${named}, undo ${undone}`,
     warn !== null && warn.text.includes("spaces") && named && undone
   )
+
+  const second = (await rows.nth(1).boundingBox())!
+  await page.mouse.click(second.x + 60, second.y + second.height / 2, { button: "right" })
+  await settle()
+  await page.keyboard.press("Escape")
+  await settle()
+  const ring = await page.evaluate<boolean>("document.querySelector('.panel-left .row-main:focus-visible') !== null")
+  const focused = await page.evaluate<string>("document.activeElement?.className ?? ''")
+  gate("Escape on a mouse-opened layer menu shows no focus ring", `focus ${focused}, ring ${ring}`, focused.includes("row-main") && !ring)
+
+  await clearStage(page)
+  const area = (await page.locator(".stage").boundingBox())!
+  await page.keyboard.press("r")
+  await page.mouse.move(area.x + 200, area.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(area.x + 260, area.y + 260, { steps: 3 })
+  await page.mouse.up()
+  await settle()
+  const eye = page.locator(".panel-left li.row").first().locator(".row-tool[aria-label^='Hide ']")
+  await eye.hover({ force: true })
+  await page.waitForTimeout(700)
+  const shownTip = await tipBox(page)
+  await page.keyboard.press("Delete")
+  await settle()
+  const stuck = await tipBox(page)
+  gate(
+    "a tooltip hides when its control goes away",
+    `before "${shownTip?.text}", after delete ${stuck === null ? "hidden" : `"${stuck.text}"`}`,
+    shownTip !== null && stuck === null
+  )
+}
+
+const textEdgeGates = async (page: Page) => {
+  const settle = () => page.waitForTimeout(200)
+  await clearStage(page)
+  await page.click("[aria-label='Zoom to fit']")
+  await settle()
+  const stage = (await page.locator(".stage").boundingBox())!
+  await page.mouse.move(stage.x + 100, stage.y + 300)
+  await settle()
+  const a = await cursorAt(page)
+  await page.mouse.move(stage.x + 500, stage.y + 300)
+  await settle()
+  const b = await cursorAt(page)
+  const k = 400 / (b.x - a.x)
+  const screen = (x: number, y: number) => ({ x: stage.x + 100 + (x - a.x) * k, y: stage.y + 300 + (y - a.y) * k })
+  const natural = `(() => {
+    const t = document.querySelector(".stage-text")
+    const h = t.style.height
+    t.style.height = "0px"
+    const n = t.scrollHeight
+    t.style.height = h
+    return { natural: n, set: parseFloat(h), right: t.getBoundingClientRect().right }
+  })()`
+  type Box = { natural: number; set: number; right: number }
+  await page.keyboard.press("t")
+  const start = screen(1650, 300)
+  await page.mouse.click(start.x, start.y)
+  await settle()
+  let drift = 0
+  let right = 0
+  for (const word of "this text runs into the right edge of the canvas at all times".split(" ")) {
+    await page.keyboard.type(`${word} `)
+    const step = await page.evaluate<Box>(natural)
+    drift = Math.max(drift, Math.abs(step.natural - step.set))
+    right = Math.max(right, step.right)
+  }
+  const typed = await page.evaluate<Box>(natural)
+  await page.keyboard.press("Escape")
+  await settle()
+  const height = await field(page, "Height")
+  const x = await field(page, "X position")
+  const width = await field(page, "Width")
+  const edge = screen(1920, 0).x
+  const reopen = screen(x + 10, (await field(page, "Y position")) + 10)
+  await page.mouse.dblclick(reopen.x, reopen.y)
+  await settle()
+  const again = await page.evaluate<Box>(natural)
+  await page.keyboard.press("Escape")
+  await settle()
+  gate(
+    "the text editor wraps like the canvas and stays inside it",
+    `worst line gap ${drift}px, editor right ${right.toFixed(1)} vs edge ${edge.toFixed(1)}, saved ${x} + ${width} high ${height} vs editor ${(typed.set / k).toFixed(1)}`,
+    drift < 1 && right <= edge + 1 && x + width <= 1920 && Math.abs(height * k - typed.set) < 1
+  )
+  gate(
+    "a reopened text fits its editor box",
+    `box ${again.set}px for ${again.natural}px of text, saved ${(height * k).toFixed(1)}px`,
+    Math.abs(again.set - again.natural) < 1 && Math.abs(again.set - height * k) < 1
+  )
+  await clearStage(page)
 }
 
 const appGates = async (browser: Browser, port: number) => {
@@ -1634,6 +1725,7 @@ const appGates = async (browser: Browser, port: number) => {
   await releaseGates(page)
   await listDragGates(page)
   await panelGates(page)
+  await textEdgeGates(page)
   await projectGates(page)
 
   await page.click("[aria-label='Project menu']")
@@ -1881,6 +1973,30 @@ const renderGates = async (browser: Browser, port: number) => {
       wide === 1720 && pill.startsWith("1720") && back === 1920 && cursor.includes("image-set")
     )
 
+    const steps = "(() => { const h = gates.core().history; return h.undo.length + '/' + h.redo.length })()"
+    await call(page, "gates.core().undo()")
+    await page.waitForTimeout(100)
+    const before = await call<string>(page, steps)
+    await page.mouse.move(edge.x + 2, edge.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 6; i++) await page.mouse.move(edge.x + 2 - i * 12, edge.y)
+    await page.keyboard.press("Escape")
+    await page.mouse.up()
+    await page.waitForTimeout(200)
+    const cancelled = { width: await call<number>(page, "gates.core().document.canvas.width"), steps: await call<string>(page, steps) }
+    await page.mouse.move(edge.x + 2, edge.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 6; i++) await page.mouse.move(edge.x + 2 - i * 12, edge.y)
+    for (let i = 5; i >= 0; i--) await page.mouse.move(edge.x + 2 - i * 12, edge.y)
+    await page.mouse.up()
+    await page.waitForTimeout(200)
+    const backAgain = { width: await call<number>(page, "gates.core().document.canvas.width"), steps: await call<string>(page, steps) }
+    gate(
+      "Escape on a canvas edge drag and a drag back to the start leave history alone",
+      `undo/redo ${before}, after Escape ${cancelled.steps} width ${cancelled.width}, after out and back ${backAgain.steps} width ${backAgain.width}`,
+      cancelled.width === 1920 && cancelled.steps === before && backAgain.steps === before && backAgain.width === 1920
+    )
+
     const text = await at(1110, 470)
     await page.mouse.dblclick(text.x, text.y)
     await page.waitForTimeout(400)
@@ -1897,6 +2013,25 @@ const renderGates = async (browser: Browser, port: number) => {
       "text editing hides the canvas copy, and the commit draws it once",
       `editor ${editing}, canvas ink while editing ${(ghost * 100).toFixed(2)}%, after ${(shown * 100).toFixed(2)}%, "${committed}"`,
       editing && ghost < 0.002 && shown > 0.005 && committed === "Hello world again"
+    )
+
+    await call(page, `gates.load([{ id: "t0", name: "text_0", orderKey: "a0", locked: false, visible: true, type: "text", x: 1650, y: 200, width: 270, height: 60, text: "this text runs into the right edge", fontSize: 24, fill: "#222222", bindable: false }], { x: 0, y: 0, width: 1920, height: 1080, color: "#ffffff" })`)
+    await call(page, "gates.zoomTo(0.6, -100, -100)")
+    await page.waitForTimeout(500)
+    const lone = await at(1660, 210)
+    await page.mouse.dblclick(lone.x, lone.y)
+    await page.waitForTimeout(400)
+    await page.keyboard.type(" of the canvas")
+    await frame(page)
+    const typed = await call<{ color: string }>(page, "({ color: document.querySelector('.stage-text').style.color })")
+    const loneBox = { x0: (await at(1650, 190)).x, y0: (await at(1650, 190)).y, x1: (await at(1920, 0)).x, y1: (await at(1920, 400)).y }
+    const loneInk = await inkOf(page, loneBox, "#222222")
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(300)
+    gate(
+      "editing the only text shows what you type and hides the old copy",
+      `editor colour "${typed.color}", old ink under the editor ${(loneInk * 100).toFixed(2)}%`,
+      typed.color !== "transparent" && typed.color !== "" && loneInk < 0.002
     )
     await context.close()
   }
@@ -1972,6 +2107,34 @@ const perfGates = async (browser: Browser, port: number) => {
     )
     console.log(`  open: ${opened.kind}, raster ${opened.mode}, open ${opened.openMs.toFixed(1)} ms, marks ${JSON.stringify(opened.marks)}`)
     gate("load to first exact paint", opened.firstPaint, opened.kind === "opened" && opened.firstPaint > 0 && opened.firstPaint <= 1500)
+
+    await call(page, "gates.zoomTo(0.06, -600, -600)")
+    await waitFor(page, "gates.stage().stats.exact === true", 30_000)
+    await call(page, `(() => {
+      const s = gates.stage()
+      window.blank = []
+      const choose = s.choose.bind(s)
+      s.choose = (range, variant, ox, oy) => {
+        const plan = choose(range, variant, ox, oy)
+        blank.push(plan.gaps)
+        return plan
+      }
+    })()`)
+    await page.mouse.move(640, 400)
+    await page.keyboard.down("Control")
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, -100)
+      await page.waitForTimeout(16)
+    }
+    await page.keyboard.up("Control")
+    await page.waitForTimeout(800)
+    const blank = await call<Array<number>>(page, "blank")
+    await call(page, "gates.stage().choose = Object.getPrototypeOf(gates.stage()).choose.bind(gates.stage())")
+    gate(
+      "wheel zoom at 50k leaves no blank cells",
+      `${blank.filter((gaps) => gaps > 0).length} of ${blank.length} frames with blank cells`,
+      blank.length > 3 && blank.every((gaps) => gaps === 0)
+    )
 
     await call(page, "gates.zoomTo(0.5, 2000, 2000)")
     const scattered = await call<{ count: number; x: number; y: number } | null>(page, "gates.selectScattered(500, 3)")

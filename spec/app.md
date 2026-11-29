@@ -60,7 +60,7 @@ A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 o
 - Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
 - In read-only mode, every item but Focus on canvas is disabled.
 - The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
-- The first item takes focus. Arrows, Home and End move between items. Escape or Tab closes the menu and gives focus back to the row. A press outside the menu and a window resize close it too.
+- The first item takes focus. Arrows, Home and End move between items. Escape or Tab closes the menu and gives focus back to the row. The row shows its focus ring only when the menu opened from a key. A press outside the menu and a window resize close it too.
 - Opening the layer menu closes the stage menu.
 
 `RowMenu` in `src/components/mounts.ts` places the menu and handles its keys. The menu is a manual popover, so it sits above the panels. It is the last child of the panel, so it never shifts the list rows.
@@ -82,6 +82,7 @@ Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `
 - A tooltip shows 450 ms after the pointer rests on a control. Within 300 ms of the last one, the next shows at once.
 - Keyboard focus shows a tooltip at once.
 - A press, Escape, wheel, scroll or window blur hides it.
+- A tooltip hides when its control leaves the page, as when Delete removes the row under the pointer.
 - A tooltip flips to the other side when it has no room, then moves to stay 8 px inside the window.
 - When a control changes its `data-tip`, the open tooltip follows. The rename field uses this for its live warning.
 - Disabled controls show their tooltip at full strength.
@@ -229,7 +230,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - The stage keeps the last pointer spot while the mouse is over it. On every camera change, such as a wheel pan, a zoom key or a fit, it maps that spot to the new world point. The bottom strip, the hover hit test and the paste spot then use the fresh point.
 - The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
-- With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and resizes the canvas live. One drag is one undo step, and the save picks it up like any edit. Escape puts the start frame back.
+- With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and a preview of the new frame. Release sets the canvas as one undo step, and the save picks it up like any edit. A drag that ends at the start size records nothing. Escape drops the preview and leaves history as it was.
 - The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
 - Right click opens the canvas menu. It selects the shape under the pointer first.
 - Copy and cut write three types to the system clipboard:
@@ -348,6 +349,10 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Tooltips sit in the top layer, inside the window, at full strength | Disabled chip and rail tips open as popovers, inside the window, opacity 1, hidden after the pointer leaves | Pass |
 | A right-click opens the layer menu inside the window | Menu inside the window, first item focused, one row selected, Escape gives focus back to the row | Pass |
 | Shift F10 opens the menu and Delete removes the row | One fewer element | Pass |
+| Escape on a mouse-opened layer menu | Row has focus with no focus ring | Pass |
+| A tooltip hides when its control goes away | Eye tip shown, then gone after Delete | Pass |
+| The text editor near the right canvas edge | Lines match the committed text within 1 px, the box ends at the edge and its height is the text height | Pass |
+| A reopened text fits its editor box | Box height within 1 px of the text | Pass |
 | Double-click renames a layer | Live "spaces" tip, new name listed, one undo restores it | Pass |
 | List drag scrolls by itself and drops at 50k | Scrolls over 200 px, drop shows ≤ 1 s | 480 px, 137 ms |
 | Click then move leaves a shape in place | Move, resize handle and marquee, each 5 of 5 | Pass |
