@@ -21,7 +21,7 @@ export interface CellBox {
 export type PaintOp =
   | { readonly kind: "tile"; readonly entry: TileEntry; readonly box: CellBox }
   | { readonly kind: "patch"; readonly cell: CellBox; readonly tiles: ReadonlyArray<{ readonly entry: TileEntry; readonly box: CellBox }> }
-  | { readonly kind: "backdrop"; readonly cells: ReadonlyArray<CellBox> }
+  | { readonly kind: "backdrop"; readonly cells: ReadonlyArray<CellBox>; readonly holes: ReadonlyArray<CellBox> }
 
 export interface PaintPlan {
   readonly revision: number
@@ -49,6 +49,14 @@ const boxOf = (place: Placement, x0: number, y0: number, x1: number, y1: number)
 
 const coverCap = 16
 
+const meet = (a: CellBox, b: CellBox): CellBox | null => {
+  const x0 = Math.max(a.x0, b.x0)
+  const y0 = Math.max(a.y0, b.y0)
+  const x1 = Math.min(a.x1, b.x1)
+  const y1 = Math.min(a.y1, b.y1)
+  return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null
+}
+
 const covering = (
   cache: TileCache,
   variant: number,
@@ -66,11 +74,12 @@ const covering = (
   const c1 = Math.ceil(wx1 / world) - 1
   const r0 = Math.floor(wy0 / world)
   const r1 = Math.ceil(wy1 / world) - 1
-  let whole = (c1 - c0 + 1) * (r1 - r0 + 1) <= coverCap
+  if ((c1 - c0 + 1) * (r1 - r0 + 1) > coverCap) return false
+  let whole = true
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
       const entry = cache.at(tileKey(variant, scale, c, r), revision)
-      if (entry === undefined || out.length >= coverCap * 4) {
+      if (entry === undefined) {
         whole = false
         continue
       }
@@ -104,7 +113,7 @@ export const planSet = (
     .filter((scale) => scale !== range.scale)
     .sort((a, b) => Math.abs(Math.log2(a / range.scale)) - Math.abs(Math.log2(b / range.scale)))
   const left: Array<CellBox> = []
-  const late: Array<PaintOp> = []
+  const late: Array<{ readonly cell: CellBox; readonly tiles: ReadonlyArray<{ readonly entry: TileEntry; readonly box: CellBox }> }> = []
   const seen = range.view
   for (const cell of open) {
     const wx0 = Math.max(cell.c * world, seen.x0)
@@ -123,15 +132,22 @@ export const planSet = (
       if (partial.length === 0) partial.push(...tiles)
     }
     if (patched) continue
-    if (partial.length > 0) late.push({ kind: "patch", cell: cell.box, tiles: partial })
+    if (partial.length > 0) late.push({ cell: cell.box, tiles: partial })
     left.push(cell.box)
   }
   if (left.length === 0) return { revision, ops, full: false, gaps: 0 }
+  for (const patch of late) ops.push({ kind: "patch", cell: patch.cell, tiles: patch.tiles })
   if (variant === 0 && backdrop !== null && backdrop.revision === revision) {
-    ops.push({ kind: "backdrop", cells: left }, ...late)
+    const holes: Array<CellBox> = []
+    for (const patch of late) {
+      for (const tile of patch.tiles) {
+        const hole = meet(patch.cell, tile.box)
+        if (hole !== null) holes.push(hole)
+      }
+    }
+    ops.push({ kind: "backdrop", cells: left, holes })
     return { revision, ops, full: false, gaps: 0 }
   }
-  ops.push(...late)
   return { revision, ops, full: false, gaps: left.length }
 }
 
@@ -140,7 +156,7 @@ export interface Canvas2D {
   restore(): void
   beginPath(): void
   rect(x: number, y: number, w: number, h: number): void
-  clip(): void
+  clip(rule?: "nonzero" | "evenodd"): void
   drawImage(image: CanvasImageSource, x: number, y: number, w: number, h: number): void
 }
 
@@ -171,7 +187,8 @@ export const runPlan = (
     ctx.save()
     ctx.beginPath()
     for (const cell of op.cells) ctx.rect(cell.x0, cell.y0, cell.x1 - cell.x0, cell.y1 - cell.y0)
-    ctx.clip()
+    for (const hole of op.holes) ctx.rect(hole.x0, hole.y0, hole.x1 - hole.x0, hole.y1 - hole.y0)
+    ctx.clip("evenodd")
     const s = place.k / backdrop.scale
     ctx.drawImage(
       backdrop.bitmap,
