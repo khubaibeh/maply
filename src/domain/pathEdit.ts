@@ -1609,7 +1609,9 @@ export const closedOf = (path: PathData): boolean => path.count > 0 && path.tagA
 export const nodeCount = (topo: Topology): number => topo.allNodes().length
 
 export const repairNotice = (count: number): string =>
-  count === 1 ? "1 point link repaired" : `${count.toLocaleString("en")} point links repaired`
+  count === 1
+    ? "Fixed 1 point type that did not match its handles"
+    : `Fixed ${count.toLocaleString("en")} point types that did not match their handles`
 
 const chain = (first: Changed, next: EditResult): EditResult => {
   if (next.kind === "rejected") return next
