@@ -3,7 +3,6 @@ import { Effect, Option, Queue, Schema, Stream } from "effect"
 import type { Point, Rect } from "../domain/model.ts"
 import { repairNotice } from "../domain/pathEdit.ts"
 import { addElements, setFields } from "../engine/edits.ts"
-import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"
 import {
@@ -26,6 +25,7 @@ import { CameraSaver, readCamera } from "./cameraStore.ts"
 import { pointerFeed } from "./pointer.ts"
 import { cutPathHint } from "./pointInput.ts"
 import { Stage, type StageTheme } from "./stage.ts"
+import { placeImages, roomOf, viewMargin } from "./imagePlace.ts"
 import { uniqueNames } from "./tools.ts"
 
 export const StageTool = Schema.Literals(["select", "hand", "rect", "circle", "path", "text", "image"])
@@ -89,29 +89,6 @@ const measureImage = async (file: Blob): Promise<{ width: number; height: number
   return size
 }
 
-const imageGap = 16
-
-const naturalSize = (core: EngineCore, natural: { width: number; height: number }): { width: number; height: number } => {
-  const frame = core.document.canvas
-  const scale = Math.min(1, frame.width / natural.width, frame.height / natural.height)
-  return { width: Math.max(1, Math.round(natural.width * scale)), height: Math.max(1, Math.round(natural.height * scale)) }
-}
-
-export const placeImages = (
-  sizes: ReadonlyArray<{ width: number; height: number }>,
-  rect: Rect | null,
-  at: Point
-): Array<Rect> => {
-  if (sizes.length === 1 && rect !== null && rect.width > 1 && rect.height > 1) return [rect]
-  const total = sizes.reduce((sum, size) => sum + size.width, 0) + imageGap * (sizes.length - 1)
-  let x = Math.round(at.x - total / 2)
-  return sizes.map((size) => {
-    const box = { x, y: Math.round(at.y - size.height / 2), width: size.width, height: size.height }
-    x += size.width + imageGap
-    return box
-  })
-}
-
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true
 
 export const DrawStage = Mount.makeStream(
@@ -123,7 +100,8 @@ export const DrawStage = Mount.makeStream(
       replace: Schema.NullOr(ReplaceRequest),
       paste: Schema.NullOr(PasteRequest),
       pen: Schema.NullOr(ContinueRequest),
-      drop: Schema.NullOr(DropRequest)
+      drop: Schema.NullOr(DropRequest),
+      pick: Schema.NullOr(DropRequest)
     }
   },
   (node: HTMLElement, _args, changes) =>
@@ -153,9 +131,15 @@ export const DrawStage = Mount.makeStream(
       const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
       const failed = (error: unknown) =>
         notice(error instanceof Error && error.message !== "" ? error.message : "This image could not be read.")
-      const insert = (files: ReadonlyArray<File>, rect: Rect | null, at: Point) =>
+      const room = (): Rect => {
+        const view = core.camera
+        const box = node.getBoundingClientRect()
+        const seen = { x: view.x, y: view.y, width: box.width / view.zoom, height: box.height / view.zoom }
+        return roomOf(core.document.canvas, seen, viewMargin / view.zoom)
+      }
+      const insert = (files: ReadonlyArray<File>, rect: Rect | null, at: Point | null) =>
         Promise.all(files.map(store)).then((assets) => {
-          const boxes = placeImages(assets.map((asset) => naturalSize(core, asset)), rect, at)
+          const boxes = placeImages(assets, rect, at, core.document.canvas, room())
           const names = uniqueNames(core, "image", assets.length)
           core.run(addElements(assets.map((asset, i) => ({
             type: "image" as const,
@@ -411,8 +395,16 @@ export const DrawStage = Mount.makeStream(
       let pasteId = -1
       let penId = -1
       let dropId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop }) =>
+      let pickId = -1
+      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop, pick }) =>
         Effect.sync(() => {
+          if (pick !== null && pick.id !== pickId) {
+            pickId = pick.id
+            void pickImage().then((file) => {
+              Queue.offerUnsafe(queue, { kind: "tool-done" })
+              if (file !== null && core.access.mode === "ready") void insert([file], null, null)
+            })
+          }
           if (drop !== null && drop.id !== dropId) {
             dropId = drop.id
             stage.dropDraft()

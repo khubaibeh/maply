@@ -1,3 +1,4 @@
+import { canvasCursor, resizeCursor } from "./cursors.ts"
 import type { Id, ImageElement, Point, Rect } from "../domain/model.ts"
 import type { Handle, View } from "../engine/session.ts"
 
@@ -79,17 +80,7 @@ export const grabAt = (box: Rect, view: View, x: number, y: number): CropGrab | 
   return x > left && x < right && y > top && y < bottom ? "pan" : null
 }
 
-const grabCursors: Record<CropGrab, string> = {
-  nw: "nwse-resize",
-  se: "nwse-resize",
-  ne: "nesw-resize",
-  sw: "nesw-resize",
-  n: "ns-resize",
-  s: "ns-resize",
-  e: "ew-resize",
-  w: "ew-resize",
-  pan: "move"
-}
+const grabCursor = (grab: CropGrab): string => grab === "pan" ? canvasCursor.allScroll : resizeCursor(grab)
 
 const corners: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
 
@@ -175,7 +166,7 @@ export class Cropper {
 
   cursorAt(view: View, x: number, y: number): string {
     const grab = this.grabAt(view, x, y)
-    return grab === null ? "" : grabCursors[grab]
+    return grab === null ? "" : grabCursor(grab)
   }
 
   begin(kind: CropGrab, at: Point): void {

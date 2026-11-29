@@ -166,7 +166,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Worker failure | The main thread rasters in timer slices |
 | Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
 | DPR | The first frame after a wake compares `devicePixelRatio` with the measured one and re-measures on a change, such as a move to another screen. Headless Chromium fires no media query change for a DPR override, so the gate moves the pointer to wake the stage |
-| Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open |
+| Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open. Until those land, the textarea draws its text clear so no second copy shows. `layoutText` wraps at the right canvas edge and moves the box up at the bottom edge; the commit uses the same layout |
 | Crop | `cropper.ts` keeps a draft box and the full image rect. It shows the image from a blob URL as DOM nodes and hides the raster copy by the lift tiles. The commit is one `setFields` with the box and the crop. The engine has no crop gesture |
 | Clipboard | `clipboard.ts` keeps the clip in memory and encodes it for the system clipboard as JSON, HTML and plain text. It checks every field of a foreign clip and builds clean shapes from it. Paste adds new ids, fresh names and unlocked copies |
 | Camera save | `cameraStore.ts` reads and writes the camera per project. `CameraSaver` throttles writes to one per 500 ms and flushes on `pagehide`, on a project switch and on close. The stage reports each camera change from the frame |
@@ -177,6 +177,8 @@ The code in `src/stage` follows this spec with the changes below.
 | Pen | `pen.ts` keeps the draft path. A click places a corner knot, and a drag past 3 px pulls symmetric handles. The first knot closes the path within 8 px. Knots snap to targets within 6 px. `penBar.ts` shows the draft hints and the Independent, Close, New path and Finish buttons. It shows an idle hint with no draft. Alt mid-pull holds the in-handle where it was. A pull from a snapped anchor moves the handle by the pointer travel. A hover snap to another shape draws its guide across the view, with a ghost anchor at the rubber band end. A close-ring drag draws and lights the closing edge. `tools.ts` counts drafts, so a double press pairs only within one draft |
 | Point chip | `pointChip.ts` shows "Editing points" with the current hint, a Done button and the Delete and fit preview with Apply and Cancel. Under the preview its text names the fit and Done hides. A hint clears on a timer, a point key or a press |
 | Double press | `doublePress` in `camera.ts` pairs two presses only when they share the tool, the point session and the pen draft |
+| Canvas resize | `canvasEdgeAt` finds an edge or corner zone outside the frame. The drag runs `setCanvas` on each move with the held box from the start. The overlay shows the size pill for the live frame |
+| Cursors | `cursors.ts` builds main's cursor set as 3x SVG image sets and puts them on the stage as CSS variables. Hover, crop, point and canvas handles use them |
 | Draw snap | A draw tool asks the worker for snap targets with selection revision 0, so no shape is left out |
 
 ## Running the gates

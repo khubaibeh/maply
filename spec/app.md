@@ -82,12 +82,12 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 `src/stage/tools.ts` drafts new elements:
 
-- Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units.
-- Text takes a click or a drag. It opens a text box in place (`src/stage/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing.
+- Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units. A drag that starts or ends outside the canvas uses the nearest point on the canvas edge, so the draft box stays inside.
+- Text takes a click or a drag. It opens a text box in place (`src/stage/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing. Text that grows past the right canvas edge wraps there. Text that grows past the bottom edge moves up, but never above the top edge.
 - Path is the pen. The next section holds its rules.
-- Image opens a file picker. A drop or a paste of an image file also adds one.
+- Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. `src/stage/imagePlace.ts` holds these rules.
 - Escape cancels a rect, circle or text draft. For the pen, see below. After a draft, the tool goes back to Select.
-- Shift-click or double-click on a rail draw tool locks it. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
+- Shift-click or double-click on a rail draw tool locks it. The image tool is the one case where a double click opens the picker instead. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
 
 ## Pen
 
@@ -111,7 +111,8 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A change of access, of document generation, or to a continued path drops the draft. A project open drops it before the tool goes back to Select, so it never lands in the old project.
 - No context menu opens while a draft is open.
 - The pen bar shows while the pen is the tool. With no draft, or a draft undone back to no knots, it reads "Click for a corner · drag for a curve" and hides Close and Finish. Redo still brings the knots back.
-- The cursor is a pen nib. Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
+- The cursor is main's pen nib (`src/stage/cursors.ts`). Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
+- A knot stays inside the canvas. A pull shortens both handles so each stays inside the canvas.
 - The resize handles of the selection hide while the pen is the tool.
 
 **Continue.** When the pen starts with one open path selected, its open ends show Continue rings. A press on a ring resumes that path from that end.
@@ -191,6 +192,8 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - The stage keeps the last pointer spot while the mouse is over it. On every camera change, such as a wheel pan, a zoom key or a fit, it maps that spot to the new world point. The bottom strip, the hover hit test and the paste spot then use the fresh point.
 - The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
+- With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and resizes the canvas live. One drag is one undo step, and the save picks it up like any edit. Escape puts the start frame back.
+- The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
 - Right click opens the canvas menu. It selects the shape under the pointer first.
 - Copy and cut write three types to the system clipboard:
   - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.

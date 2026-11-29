@@ -20,6 +20,7 @@ export interface OverlayState {
   readonly width: number
   readonly height: number
   readonly live: boolean
+  readonly frame: Rect | null
 }
 
 const pillGap = 8
@@ -266,6 +267,10 @@ export class Overlay {
     const readout = gesture !== null && gesture.preview.kind === "points" && gesture.moved ? gesture.preview.readout : null
     if (readout !== null) {
       this.placePill(readout.box, readout.kind, view, state)
+      return
+    }
+    if (state.frame !== null) {
+      this.placePill(state.frame, "size", view, state)
       return
     }
     const gestureBox = moving ? slices.gesture.box : null

@@ -35,6 +35,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   Noticed: { text: Schema.String },
   PickedTool: { tool: StageTool },
   LockedTool: { tool: StageTool },
+  RequestedImageFile: {},
   RequestedContinue: {},
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
   RequestedOpenProject: { project: Schema.String },
@@ -531,6 +532,7 @@ const AppDef = Html.component({
     paste: Schema.NullOr(PasteRequest),
     pen: Schema.NullOr(ContinueRequest),
     drop: Schema.NullOr(DropRequest),
+    pick: Schema.NullOr(DropRequest),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
@@ -600,6 +602,7 @@ export const AppNoDeps = AppDef.make({
       paste: null,
       pen: null,
       drop: null,
+      pick: null,
       seq: 0,
       toast: null,
       error: null,
@@ -623,6 +626,7 @@ export const AppNoDeps = AppDef.make({
     Noticed: ($, { text }) => $.combine(showToast(text)),
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }).run(run(EngineAction.ExitPoints())),
     LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
+    RequestedImageFile: ($) => $.evolve({ tool: "image", toolLock: false, pick: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     RequestedContinue: ($) => $.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
@@ -740,7 +744,7 @@ export const AppNoDeps = AppDef.make({
               "aria-describedby": "stage-help"
             })
             .onMount(
-              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop }).pipe(
+              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick }).pipe(
                 Mount.map((report) =>
                   report.kind === "mode"
                     ? AppMessage.StartedStage({ mode: report.mode })
@@ -829,7 +833,7 @@ export const AppNoDeps = AppDef.make({
               })
               .disabled(entry.tool !== "select" && entry.tool !== "hand" && readOnly)
               .on("click", ({ shift }) => shift ? AppMessage.LockedTool({ tool: entry.tool }) : AppMessage.PickedTool({ tool: entry.tool }))
-              .on("dblclick", AppMessage.LockedTool({ tool: entry.tool }))
+              .on("dblclick", entry.tool === "image" ? AppMessage.RequestedImageFile() : AppMessage.LockedTool({ tool: entry.tool }))
               .children(Icon(h, entry.icon))
           ])
         ),

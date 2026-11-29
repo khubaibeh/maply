@@ -1,6 +1,6 @@
 import { isTranslation, resizeMember, shapeRect, transformElement, translation } from "../domain/geometry.ts"
-import { type Affine, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
-import { addElements, removeElements, setFields } from "../engine/edits.ts"
+import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
+import { addElements, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointBlock } from "../engine/points.ts"
 import { emptySelection, type GestureId, type GestureSample, type Preview, type View } from "../engine/session.ts"
@@ -36,6 +36,8 @@ import {
 import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
+import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors.ts"
+import { heldBox } from "../domain/bounds.ts"
 import { FrameLabel } from "./frameLabel.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
@@ -88,6 +90,8 @@ const previewKey = (preview: Preview): string => {
 }
 
 const outsideDim = 0.55
+const canvasBand = 8
+const canvasCorner = 20
 
 const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
 
@@ -158,7 +162,7 @@ interface Hold {
 
 interface Pointer {
   readonly id: number
-  readonly kind: "gesture" | "pan" | "tool" | "crop" | "pending"
+  readonly kind: "gesture" | "pan" | "tool" | "crop" | "pending" | "canvas"
   gesture: GestureId | null
   after: (() => void) | null
   pending: { readonly press: Extract<PointPress, { kind: "start" }>; readonly x: number; readonly y: number } | null
@@ -199,16 +203,6 @@ const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureI
 const viewKeyOf = (view: View): string => `${view.x}|${view.y}|${view.zoom}`
 
 const now = (): number => performance.now()
-const handleCursors = {
-  nw: "nwse-resize",
-  se: "nwse-resize",
-  ne: "nesw-resize",
-  sw: "nesw-resize",
-  n: "ns-resize",
-  s: "ns-resize",
-  e: "ew-resize",
-  w: "ew-resize"
-} as const
 const overviewPx = 1024
 const layerReach = 1
 const aboveReach = 0.5
@@ -307,6 +301,8 @@ export class Stage {
   private overStage = false
   private lastDown: PressMark | null = null
   private deferred: { down: PointerEvent; up: PointerEvent | null } | null = null
+  private canvasDrag: { readonly side: Side; readonly start: CanvasFrame; readonly at: Point; readonly held: Rect | null; readonly key: string } | null = null
+  private canvasDrags = 0
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
   private readonly frameLabel: FrameLabel
@@ -344,7 +340,8 @@ export class Stage {
     this.overlay = new Overlay(host)
     const onEvent = options.onEvent ?? (() => {})
     this.onEvent = onEvent
-    this.textEditor = new TextEditor(host, (result) => this.textDone(result))
+    installCursors(host)
+    this.textEditor = new TextEditor(host, (result) => this.textDone(result), () => engine.document.canvas)
     this.cropper = new Cropper(host, (id) => this.assets?.load(id) ?? Promise.resolve(null))
     this.chip = new PointChip(host, engine, () => this.wake())
     this.frameLabel = new FrameLabel(host, () => {
@@ -560,7 +557,7 @@ export class Stage {
     const mods = { shift: event.shiftKey, alt: event.altKey, mod: event.metaKey || event.ctrlKey }
     const pointer = this.pointer
     if (this.tools.tool === "path") this.tools.modifiers(mods)
-    if (pointer === null || pointer.kind === "pan" || pointer.kind === "pending" || pointer.kind === "crop") {
+    if (pointer === null || pointer.kind === "pan" || pointer.kind === "pending" || pointer.kind === "crop" || pointer.kind === "canvas") {
       this.wake()
       return
     }
@@ -680,6 +677,11 @@ export class Stage {
         return
       }
     }
+    const edge = engine.pickHandle(at) === null ? this.canvasEdgeAt(at) : null
+    if (edge !== null) {
+      this.startCanvasDrag(event, edge, at)
+      return
+    }
     const pointer = pointerOf(event, "gesture", null)
     let started: ReturnType<EngineCore["startGesture"]> | null = null
     const hit = engine.pickAt(at, 4 / engine.camera.zoom)
@@ -720,6 +722,7 @@ export class Stage {
     this.capture(event.pointerId)
     pointer.gesture = started.id
     pointer.viewKey = viewKeyOf(engine.camera)
+    if (engine.session.gesture?.intent.kind === "move") this.host.style.cursor = canvasCursor.allScroll
     this.pointer = pointer
   }
 
@@ -892,7 +895,7 @@ export class Stage {
         locked: false,
         visible: true,
         x: target.x,
-        y: target.y,
+        y: result.y,
         width: result.width,
         height: result.height,
         text: result.text,
@@ -909,7 +912,7 @@ export class Stage {
     }
     const element = engine.document.byId.get(target.id)!
     const height = element.type === "text" ? Math.max(result.height, element.fontSize) : result.height
-    engine.run(setFields([target.id], { text: result.text, height }, { label: "Edit text" }))
+    engine.run(setFields([target.id], { text: result.text, height, width: result.width, y: result.y }, { label: "Edit text" }))
   }
 
   private markAt(at: Point, touch: boolean): void {
@@ -1008,6 +1011,10 @@ export class Stage {
       this.cropper.drag(at)
       return
     }
+    if (pointer.kind === "canvas") {
+      this.dragCanvas(at)
+      return
+    }
     pointer.sample = this.sampleOf(event)
     pointer.viewKey = viewKeyOf(this.engine.camera)
   }
@@ -1041,6 +1048,14 @@ export class Stage {
       this.cropper.release()
       return
     }
+    if (pointer.kind === "canvas") {
+      this.pointer = null
+      this.dragCanvas(this.worldAt(event))
+      this.canvasDrag = null
+      this.overlayKey = ""
+      this.hoverPoint = this.worldAt(event)
+      return
+    }
     if (pointer.kind === "tool") {
       this.pointer = null
       this.tools.move(this.worldAt(event), event.shiftKey, event.altKey, event.metaKey || event.ctrlKey)
@@ -1057,8 +1072,80 @@ export class Stage {
     if (pointer.gesture !== null) this.engine.cancelGesture(pointer.gesture)
     if (pointer.kind === "tool") this.tools.cancel()
     if (pointer.kind === "crop") this.cropper.abortDrag()
+    if (pointer.kind === "canvas") this.abortCanvasDrag()
     this.host.classList.remove("panning", "grabbing")
     this.pointer = null
+  }
+
+  private canvasEdgeAt(at: Point): Side | null {
+    const engine = this.engine
+    if (
+      this.tools.tool !== "select" || this.spaceHeld || engine.access.mode !== "ready" || engine.session.points.active ||
+      this.cropper.open || this.textEditor.open
+    ) return null
+    const frame = engine.document.canvas
+    const zoom = engine.camera.zoom
+    const band = canvasBand / zoom
+    const x0 = frame.x
+    const y0 = frame.y
+    const x1 = frame.x + frame.width
+    const y1 = frame.y + frame.height
+    if (at.x < x0 - band || at.x > x1 + band || at.y < y0 - band || at.y > y1 + band) return null
+    if (at.x > x0 && at.x < x1 && at.y > y0 && at.y < y1) return null
+    const reachX = Math.min(canvasCorner / zoom, frame.width / 3)
+    const reachY = Math.min(canvasCorner / zoom, frame.height / 3)
+    const across = at.y <= y0 || at.y >= y1
+    const along = at.x <= x0 || at.x >= x1
+    const west = at.x <= x0 || (across && at.x < x0 + reachX)
+    const east = at.x >= x1 || (across && at.x > x1 - reachX)
+    const north = at.y <= y0 || (along && at.y < y0 + reachY)
+    const south = at.y >= y1 || (along && at.y > y1 - reachY)
+    const v = north ? "n" : south ? "s" : ""
+    const h = west ? "w" : east ? "e" : ""
+    const side = `${v}${h}`
+    return side === "" ? null : side as Side
+  }
+
+  private startCanvasDrag(event: PointerEvent, side: Side, at: Point): void {
+    const engine = this.engine
+    const start = engine.document.canvas
+    engine.hover(null)
+    this.canvasDrag = { side, start, at, held: heldBox(engine.document.byId.values(), start), key: `canvas-drag-${++this.canvasDrags}` }
+    this.capture(event.pointerId)
+    this.pointer = pointerOf(event, "canvas", null)
+    this.host.style.cursor = resizeCursor(side)
+    this.overlayKey = ""
+    this.wake()
+  }
+
+  private dragCanvas(at: Point): void {
+    const drag = this.canvasDrag
+    if (drag === null) return
+    const start = drag.start
+    const dx = Math.round(at.x - drag.at.x)
+    const dy = Math.round(at.y - drag.at.y)
+    let x0 = start.x
+    let y0 = start.y
+    let x1 = start.x + start.width
+    let y1 = start.y + start.height
+    if (drag.side.includes("w")) x0 = Math.min(x0 + dx, x1 - 1)
+    if (drag.side.includes("e")) x1 = Math.max(x1 + dx, x0 + 1)
+    if (drag.side.includes("n")) y0 = Math.min(y0 + dy, y1 - 1)
+    if (drag.side.includes("s")) y1 = Math.max(y1 + dy, y0 + 1)
+    this.engine.run(setCanvas({ ...start, x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, { coalesce: drag.key, held: drag.held }))
+    this.wake()
+  }
+
+  private abortCanvasDrag(): void {
+    const drag = this.canvasDrag
+    if (drag === null) return
+    this.canvasDrag = null
+    const now = this.engine.document.canvas
+    const start = drag.start
+    if (now.x !== start.x || now.y !== start.y || now.width !== start.width || now.height !== start.height) {
+      this.engine.undo()
+    }
+    this.overlayKey = ""
   }
 
   private contentBounds(): Rect | null {
@@ -1121,6 +1208,7 @@ export class Stage {
     if (event.key === "Escape" && this.pointer !== null) {
       if (this.pointer.gesture !== null) engine.cancelGesture(this.pointer.gesture)
       if (this.pointer.kind === "tool") this.tools.cancel()
+      if (this.pointer.kind === "canvas") this.abortCanvasDrag()
       this.host.classList.remove("panning")
       this.pointer = null
       event.preventDefault()
@@ -1549,8 +1637,9 @@ export class Stage {
           engine.hover(hit === engine.session.points.target ? null : hit)
         } else {
           const handle = this.tools.tool === "select" && !this.spaceHeld ? engine.pickHandle(point) : null
-          this.host.style.cursor = handle === null ? "" : handleCursors[handle]
-          engine.hover(handle === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+          const edge = handle === null ? this.canvasEdgeAt(point) : null
+          this.host.style.cursor = handle !== null ? resizeCursor(handle) : edge !== null ? resizeCursor(edge) : ""
+          engine.hover(handle === null && edge === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
         }
       }
       this.stats.lastInputFrameAt = now()
@@ -1618,6 +1707,7 @@ export class Stage {
       draft: this.tools.draft(),
       width: this.width,
       height: this.height,
+      frame: this.canvasDrag === null ? null : engine.document.canvas,
       live: this.stats.shown === "live" || this.stats.shown === "moved" || (this.stats.shown === "layer" && this.transformPreview()?.moves === true)
     })
   }

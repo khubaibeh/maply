@@ -1,3 +1,4 @@
+import { canvasCursor, resizeCursor } from "./cursors.ts"
 import type { Point } from "../domain/model.ts"
 import { insertPoint } from "../domain/pathEdit.ts"
 import type { EngineCore } from "../engine/engine.ts"
@@ -44,16 +45,6 @@ export type HoverResult =
   | { readonly kind: "none" }
   | { readonly kind: "unresolved" }
 
-const boxCursors: Readonly<Record<Handle, string>> = {
-  nw: "nwse-resize",
-  se: "nwse-resize",
-  ne: "nesw-resize",
-  sw: "nesw-resize",
-  n: "ns-resize",
-  s: "ns-resize",
-  e: "ew-resize",
-  w: "ew-resize"
-}
 
 const noop = () => {}
 
@@ -72,17 +63,17 @@ export const pickPart = (engine: EngineCore, at: Point, touch: boolean): HoverRe
   const input = { x: at.x, y: at.y, radius, reach, handles: pointHandles(editor, topo, marks, active), active }
   const knot: PointPick = editor.pickKnots(input)
   if (knot.kind === "unresolved") return knot
-  if (knot.kind === "hit") return { kind: "part", part: knot.part, cursor: "move" }
+  if (knot.kind === "hit") return { kind: "part", part: knot.part, cursor: canvasCursor.allScroll }
   const box = pointBox(editor, editor.anchorBox(marks.anchors), pointBoxPad / zoom)
   if (box !== null) {
     for (const h of box.handles) {
-      if (Math.hypot(h.x - at.x, h.y - at.y) <= radius) return { kind: "box", handle: h.handle, cursor: boxCursors[h.handle] }
+      if (Math.hypot(h.x - at.x, h.y - at.y) <= radius) return { kind: "box", handle: h.handle, cursor: resizeCursor(h.handle) }
     }
   }
   const span = editor.pickSegment(input)
   if (span.kind === "unresolved") return span
   if (span.kind === "hit" && span.part.kind === "segment") {
-    return { kind: "part", part: span.part, cursor: bendAllowed(topo, span.part.segment, span.part.t) ? "grab" : "not-allowed" }
+    return { kind: "part", part: span.part, cursor: bendAllowed(topo, span.part.segment, span.part.t) ? canvasCursor.hand : "not-allowed" }
   }
   return { kind: "none" }
 }
@@ -95,7 +86,7 @@ export const hoverPoints = (engine: EngineCore, at: Point, touch: boolean): stri
   const editor = engine.session.points
   const anchors = editor.boxShown ? editor.anchorBox(editor.marks.anchors) : null
   const box = anchors === null ? null : padBox(anchors, pointBoxPad / engine.camera.zoom)
-  if (box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height) return "move"
+  if (box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height) return canvasCursor.allScroll
   return "crosshair"
 }
 
