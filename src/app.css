@@ -1374,6 +1374,11 @@ button {
   fill: var(--sel);
 }
 
+.stage-overlay .draft-anchor.ghost {
+  fill: none;
+  stroke-opacity: 0.6;
+}
+
 .stage-overlay .pen-path {
   fill: none;
   stroke-linecap: round;

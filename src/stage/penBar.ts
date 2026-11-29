@@ -61,6 +61,7 @@ export class PenBar {
     this.node.hidden = !shown
     if (!shown) {
       this.spoken = ""
+      this.live.textContent = ""
       return
     }
     this.label.textContent = text

@@ -768,11 +768,16 @@ export class Tools {
       }
     }
     this.arms.setAttribute("d", arms.join(""))
-    const guides = preview.guides.map((guide) =>
-      guide.axis === "x"
-        ? `M${sx(guide.at)} ${sy(guide.from)}L${sx(guide.at)} ${sy(guide.to)}`
-        : `M${sx(guide.from)} ${sy(guide.at)}L${sx(guide.to)} ${sy(guide.at)}`
-    )
+    const span = (from: number, to: number, start: number, size: number): readonly [number, number] =>
+      [Number.isFinite(from) ? from : start, Number.isFinite(to) ? to : start + size / z]
+    const guides = preview.guides.map((guide) => {
+      if (guide.axis === "x") {
+        const [from, to] = span(guide.from, guide.to, view.y, this.host.clientHeight)
+        return `M${sx(guide.at)} ${sy(from)}L${sx(guide.at)} ${sy(to)}`
+      }
+      const [from, to] = span(guide.from, guide.to, view.x, this.host.clientWidth)
+      return `M${sx(from)} ${sy(guide.at)}L${sx(to)} ${sy(guide.at)}`
+    })
     this.guides.setAttribute("d", guides.join(""))
     const squares: Array<SVGElement> = []
     knots.forEach((knot, i) => {
@@ -785,6 +790,15 @@ export class Tools {
       node.setAttribute("height", "7")
       squares.push(node)
     })
+    if (ghost !== null && n > 0 && target === "none") {
+      const node = document.createElementNS(ns, "rect")
+      node.setAttribute("class", "draft-anchor ghost")
+      node.setAttribute("x", fmt((ghost.x - view.x) * z - 3))
+      node.setAttribute("y", fmt((ghost.y - view.y) * z - 3))
+      node.setAttribute("width", "6")
+      node.setAttribute("height", "6")
+      squares.push(node)
+    }
     this.anchors.replaceChildren(...squares, ...knobs)
     if (target === "close" && n > 0) ring(knots[0]!.x, knots[0]!.y, "close")
     this.ringNodes.replaceChildren(...rings)

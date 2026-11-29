@@ -400,13 +400,16 @@ export class PenDraft {
     const reach = snapPx / input.zoom
     const own = ownSnap(knots, raw, reach)
     const other = input.snap(raw)
+    const outside = { x: false, y: false }
     const pick = (axis: "x" | "y"): number | null => {
       const value = axis === "x" ? raw.x : raw.y
       const mine = axis === "x" ? own.x : own.y
       const theirs = (axis === "x" ? other.snappedX : other.snappedY) ? (axis === "x" ? other.x : other.y) : null
-      const choices = [mine, theirs].filter((v): v is number => v !== null && Math.abs(v - value) <= reach)
-      if (choices.length === 0) return null
-      return choices.reduce((best, v) => Math.abs(v - value) < Math.abs(best - value) ? v : best)
+      const near = (v: number | null): v is number => v !== null && Math.abs(v - value) <= reach
+      if (!near(mine) && !near(theirs)) return null
+      const best = near(mine) && (!near(theirs) || Math.abs(mine - value) <= Math.abs(theirs - value)) ? mine : theirs!
+      outside[axis] = best !== mine
+      return best
     }
     let sx = pick("x")
     let sy = pick("y")
@@ -435,8 +438,8 @@ export class PenDraft {
       sy = near.y ? point.y : null
     }
     const guides: Array<Guide> = []
-    if (sx !== null) guides.push(guideFor("x", point, knots))
-    if (sy !== null) guides.push(guideFor("y", point, knots))
+    if (sx !== null) guides.push(outside.x ? lineGuide("x", point) : guideFor("x", point, knots))
+    if (sy !== null) guides.push(outside.y ? lineGuide("y", point) : guideFor("y", point, knots))
     return { point, guides }
   }
 
@@ -452,7 +455,8 @@ export class PenDraft {
     }
     const free = input.mods.alt || this.independent
     const p = press.anchor
-    const pull = !press.moved ? null : input.mods.shift ? constrain45(p, at) : at
+    const drag = { x: p.x + at.x - press.from.x, y: p.y + at.y - press.from.y }
+    const pull = !press.moved ? null : input.mods.shift ? constrain45(p, drag) : drag
     const handle = pull === null || (pull.x === p.x && pull.y === p.y) ? null : pull
     if (press.kind === "place") {
       if (!free) press.held = handle === null ? null : mirror(p, handle)
@@ -481,7 +485,7 @@ export class PenDraft {
     } else {
       const first = base.knots[0]!
       if (handle === null) {
-        this.state = base
+        this.state = { ...base, closed: true }
       } else {
         const inH = mirror(first, handle)
         let outH = first.outH
@@ -493,7 +497,7 @@ export class PenDraft {
           const reach = Math.hypot(handle.x - first.x, handle.y - first.y)
           outH = { x: first.x + (handle.x - first.x) / reach * length, y: first.y + (handle.y - first.y) / reach * length }
         }
-        this.state = { ...base, knots: [{ ...first, inH, outH, mode }, ...base.knots.slice(1)] }
+        this.state = { ...base, closed: true, knots: [{ ...first, inH, outH, mode }, ...base.knots.slice(1)] }
       }
     }
     this.revision++
@@ -509,6 +513,9 @@ const ownSnap = (knots: ReadonlyArray<PenKnot>, at: Point, reach: number): { rea
   }
   return { x, y }
 }
+
+const lineGuide = (axis: "x" | "y", point: Point): Guide =>
+  ({ axis, at: axis === "x" ? point.x : point.y, from: -Infinity, to: Infinity })
 
 const guideFor = (axis: "x" | "y", point: Point, knots: ReadonlyArray<PenKnot>): Guide => {
   const along = axis === "x" ? point.y : point.x

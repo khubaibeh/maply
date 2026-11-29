@@ -146,6 +146,25 @@ describe("pen placement", () => {
     expect(knot.x).toBe(100)
     expect(knot.y).toBeCloseTo(0)
   })
+
+  it("pulls the handle by the pointer travel from a snapped anchor", () => {
+    const pen = new PenDraft()
+    click(pen, 0, 0)
+    const snap = () => ({ x: 202, y: 100, snappedX: true, snappedY: false })
+    pen.down({ ...input(200, 100), snap }, false)
+    pen.move({ ...input(200, 160), snap })
+    pen.up()
+    expect(pen.state.knots[1]).toMatchObject({ x: 202, y: 100, outH: { x: 202, y: 160 }, inH: { x: 202, y: 40 } })
+  })
+
+  it("shows a guide across the view on hover when the next click snaps to another shape", () => {
+    const pen = new PenDraft()
+    click(pen, 0, 0)
+    pen.hover({ ...input(198, 50), snap: () => ({ x: 200, y: 50, snappedX: true, snappedY: false }) })
+    const preview = pen.preview()
+    expect(preview.ghost).toEqual({ x: 200, y: 50 })
+    expect(preview.guides).toEqual([{ axis: "x", at: 200, from: -Infinity, to: Infinity }])
+  })
 })
 
 describe("pen ends", () => {
@@ -196,6 +215,7 @@ describe("pen ends", () => {
     pen.move(input(0, -30))
     expect(pen.state.knots[0]).toMatchObject({ inH: { x: 0, y: 30 }, outH: { x: 0, y: -30 }, mode: symmetric })
     expect(pen.preview().lit).toEqual([0, 1])
+    expect(shapeOf(pen.state).spans[1]).toEqual({ tag: 2, c: [100, 100, 0, 30] })
     pen.move(input(0, -30, { alt: true }))
     expect(pen.state.knots[0]).toMatchObject({ inH: { x: 0, y: 30 }, outH: { x: 40, y: 0 }, mode: corner })
     expect(pen.up().kind).toBe("close")
