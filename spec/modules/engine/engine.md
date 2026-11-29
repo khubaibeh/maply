@@ -197,7 +197,7 @@ The Session holds one `PointEditor`. Its target is a path id, or null outside po
 | --- | --- |
 | `enterPoints(id)` | Gates on `edit`. Refuses a missing, non-path, hidden or locked target. Selects the path alone, then calls `editor.begin` |
 | `exitPoints()` | Calls `leavePoints` |
-| `selectPoints(intent)` | Gates on `select`. Changes marks only |
+| `selectPoints(intent)` | Gates on `select`. Changes marks only. `toggle-focus` toggles the focused anchor or segment |
 | `runPoints(command)` | Gates on `edit`, runs the command on the editor, then commits through `commitPlan` with `points` in the plan |
 | `openFit`, `applyFit`, `cancelFit` | Hold one Delete and fit preview. Apply checks that the element did not change |
 

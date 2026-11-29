@@ -108,7 +108,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - Escape during a press cancels only that press. Escape on an idle draft discards it. The bar reads "Enter to finish · Esc to discard".
 - Backspace or Delete removes the last knot. Ctrl or ⌘ Z and Shift Ctrl or ⌘ Z undo and redo draft steps. Draft steps never enter document history.
 - A tool switch cancels a pending press, then finishes a valid draft. A draft under 2 knots adds nothing.
-- A change of access, of document generation, or to a continued path drops the draft.
+- A change of access, of document generation, or to a continued path drops the draft. A project open drops it before the tool goes back to Select, so it never lands in the old project.
 - No context menu opens while a draft is open.
 - The pen bar shows while the pen is the tool. With no draft it reads "Click for a corner · drag for a curve".
 - The cursor is a pen nib. Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
@@ -137,6 +137,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A press on empty space always starts a point marquee. A drag from there selects points and stays in point mode, even with nothing selected before.
 - When point mode starts while focus sits on the page or a button, such as Edit points or a list row, the canvas takes focus.
 - A double click on another path while editing points leaves, selects that path and enters it.
+- A right-click in point mode never leaves it. On a part it selects that part, unless it is already selected. On empty space or another shape it keeps the selection. The menu shows the point actions, the path actions and Done.
 - Enter on a selected locked or hidden path shows "Unlock the path to edit points" or "Show the path to edit points". The disabled Edit points button gives the same reason. A press never picks a locked or hidden shape, so a double click cannot reach one.
 
 **Picks**
@@ -159,9 +160,12 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - The X and Y fields use world points. With several points they move the point box.
 - Arrows nudge the points or the focused handle by 1, or 10 with Shift. A focused handle wins over the selected anchors. Nudges coalesce until the selection changes.
 - Transform points stays on for the session. Its box shows whenever 2 or more points are selected, 10 px out from them.
-- Glyphs use a white fill with a blue outline, and a solid blue fill when selected, in both themes. The focus ring is dark with a white halo.
+- Glyphs use a white fill with a blue outline, and a solid blue fill when selected, in both themes. The focus ring is 2 px in the app focus colour, with a halo in the stage colour.
 - When the view holds too many points to tell apart, no anchor glyphs show and the chip reads "Zoom in to see points". Hover, selection and the marquee still work.
-- Tab moves focus over anchors, handles and segments. The focused part shows a ring. A collapsed handle shows its ring 14 CSS px out from the anchor.
+- Tab moves focus over anchors, handles and segments. The focused part shows a ring. A collapsed handle shows its ring 14 CSS px out from the anchor, and arrows on it pull the handle out.
+- Shift+Enter toggles the focused anchor or segment in the selection.
+- The chip live region speaks each new focus, such as "Point 2 of 4, Corner", "Out-handle, point 1" or "Segment 2", with ", selected" when it is selected. Other changes speak the selection summary.
+- The cursor is "grabbing" while an anchor, handle or segment drag is down.
 - A point marquee shows its hits while it moves.
 - Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing. Ctrl or ⌘ C shows "Copied path". A hint clears after a few seconds, or on the next point key or press.
 
@@ -303,6 +307,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Shift click without a drag toggles a shape | Off, then on again | Pass |
 | A drag across the shell selects no text | Empty page selection, also after a stage press | Pass |
 | Open from all projects closes the dialog | Dialog closed both ways | Pass |
+| A project switch drops the pen draft | Old project count unchanged, undo empty in both | Pass |
 | Rename the open project in the list | Row shows the new name within 500 ms, dialog still open | Pass |
 | Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
 | Pen drag makes a curve | Three knots on one line give a selected path with height over 1 | Pass, H 161.84 |
@@ -320,6 +325,8 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Drag from empty space with no points selected | Stays in point mode with 1 point, then 2 clicks leave | Pass |
 | Double click on another path while editing points | Point mode on that path | Pass |
 | Dark theme glyphs | White unselected fill, accent selected fill | Pass |
+| Right-click in point mode | Point menu with Done on empty space and on another path, still in point mode | Pass |
+| Tab focus is spoken | "Point 1 of 3, Corner", "Segment 1", then Shift+Enter gives "Segment 1, selected" | Pass |
 | Point entry gates clean up | No new shapes | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.
