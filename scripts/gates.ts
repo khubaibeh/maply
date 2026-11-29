@@ -266,9 +266,10 @@ const pointKeyGates = async (page: Page, at: At, dragTo: DragTo, settle: () => P
     apply: document.querySelector('.stage-points-fit button.stage-points-done')?.textContent ?? '',
     done: document.querySelector('.stage-points > .stage-points-done')?.hidden === true,
     ghost: (document.querySelector('.ov-pt-ghost')?.getAttribute('d') ?? '').length > 0,
-    field: document.querySelector("[aria-label='Point X']") !== null
+    field: document.querySelector("[aria-label='Point X']") !== null,
+    panel: Array.from(document.querySelectorAll("[aria-label='Points'] button")).map((node) => node.textContent ?? '')
   })`))
-  const fit = JSON.parse(fitState) as { apply: string; done: boolean; ghost: boolean; field: boolean }
+  const fit = JSON.parse(fitState) as { apply: string; done: boolean; ghost: boolean; field: boolean; panel: Array<string> }
   await page.keyboard.press("Escape")
   await settle()
   const afterFit = await chipText(page)
@@ -276,7 +277,7 @@ const pointKeyGates = async (page: Page, at: At, dragTo: DragTo, settle: () => P
     "fit preview reads as its own state",
     `"${fitChip}", ${fitState}, then "${afterFit}"`,
     fitChip.includes("Enter to apply") && fit.apply === "Apply" && fit.done && fit.ghost && !fit.field &&
-      afterFit.startsWith("Editing points")
+      fit.panel.join(",") === "Apply,Cancel" && afterFit.startsWith("Editing points")
   )
 
   await page.keyboard.press("Tab")
@@ -1322,6 +1323,39 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
   await other.getByRole("menuitem", { name: /^Paste/ }).click()
   const toast = await waitFor(other, "(document.querySelector('.toast')?.textContent ?? '').includes('Nothing to paste')", 3000).then(() => true, () => false)
   gate("empty paste says so", `enabled ${enabled}, toast ${toast}`, enabled && toast && (await counts(other)).total === 4)
+
+  await other.keyboard.press("Escape")
+  await other.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await other.keyboard.press("Control+a")
+  await settle(other)
+  const good = String(await other.evaluate(`(() => {
+    const dt = new DataTransfer()
+    document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }))
+    return dt.getData("application/x-mappd+json")
+  })()`))
+  await other.keyboard.press("Escape")
+  await settle(other)
+  const badPaste = async (change: string, expect: string) => {
+    await other.evaluate(`(() => {
+      const value = JSON.parse(${JSON.stringify(good)})
+      ${change}
+      const dt = new DataTransfer()
+      dt.setData("application/x-mappd+json", JSON.stringify(value))
+      dt.setData("text/plain", "path_1")
+      document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }))
+    })()`)
+    const shown = await waitFor(other, `(document.querySelector('.toast')?.textContent ?? '').includes(${JSON.stringify(expect)})`, 3000).then(() => true, () => false)
+    const text = String(await other.evaluate("document.querySelector('.toast')?.textContent ?? ''"))
+    return { shown, text, total: (await counts(other)).total }
+  }
+  const broken = await badPaste("value.elements[0].x = 'ten'", "could not be read")
+  const newer = await badPaste("value.version = 3", "newer version")
+  gate(
+    "a clip that does not decode never pastes its names",
+    `clip ${good.length > 0}, broken "${broken.text}" ${broken.total}, newer "${newer.text}" ${newer.total}`,
+    good.length > 0 && broken.shown && newer.shown && broken.total === 4 && newer.total === 4 &&
+      !broken.text.includes("path_1")
+  )
 
   await other.locator(".stage").click({ position: { x: 20, y: 20 } })
   await other.keyboard.press("Escape")
