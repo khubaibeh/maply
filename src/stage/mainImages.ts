@@ -1,3 +1,4 @@
+import type { Element } from "../domain/model.ts"
 import type { Assets } from "./draw.ts"
 
 interface Held {
@@ -6,7 +7,17 @@ interface Held {
   failed: boolean
 }
 
-const keep = 12
+export const imageKeep = 12
+
+export const imagesFit = (elements: Iterable<Element>, room = imageKeep): boolean => {
+  const seen = new Set<string>()
+  for (const element of elements) {
+    if (element.type !== "image" || element.assetId === null || seen.has(element.assetId)) continue
+    seen.add(element.assetId)
+    if (seen.size > room) return false
+  }
+  return true
+}
 
 export class MainImages implements Assets {
   private readonly held = new Map<string, Held>()
@@ -70,9 +81,9 @@ export class MainImages implements Assets {
   }
 
   private trim(): void {
-    if (this.held.size <= keep) return
+    if (this.held.size <= imageKeep) return
     const oldest = Array.from(this.held.entries()).sort((a, b) => a[1].used - b[1].used)
-    for (const [id, held] of oldest.slice(0, this.held.size - keep)) {
+    for (const [id, held] of oldest.slice(0, this.held.size - imageKeep)) {
       held.bitmap?.close()
       this.held.delete(id)
     }

@@ -47,6 +47,7 @@ export interface VisibleRange {
   readonly c1: number
   readonly r0: number
   readonly r1: number
+  readonly view: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 }
 
 export const visibleRange = (view: View, width: number, height: number, dpr: number, scale = bucketFor(view.zoom, dpr)): VisibleRange => {
@@ -59,7 +60,8 @@ export const visibleRange = (view: View, width: number, height: number, dpr: num
     c0: Math.floor(view.x / world),
     c1: Math.floor(x1 / world),
     r0: Math.floor(view.y / world),
-    r1: Math.floor(y1 / world)
+    r1: Math.floor(y1 / world),
+    view: { x0: view.x, y0: view.y, x1, y1 }
   }
 }
 

@@ -70,7 +70,7 @@ flowchart TD
 
 1. One worker draws tiles on OffscreenCanvas and sends them back as transferred ImageBitmaps. The main thread composes a bounded tile set with plain calls. No frame walks the elements.
 2. Tiles are 512 device px, aligned to the world for each zoom bucket. Each tile pads by real paint extents, text overhang included.
-3. One painter owns each frame. It picks one set at one revision for each tile cell: the exact tile, else one other scale that covers the cell, else the fit overview when it has the same revision. It never stacks a see-through tile over the overview. While a new revision has gaps, the frame keeps the last revision it showed in full.
+3. One painter owns each frame. It picks one set at one revision for each tile cell: the exact tile, else one other scale that covers the visible part of the cell, else the fit overview when it has the same revision. Only the plain variant uses the overview, so a lifted or split selection never draws over a copy of itself. Older tiles that cover part of a cell draw over the overview, or alone when no overview is ready. It never stacks a see-through tile over the overview. While a new revision has gaps, the frame keeps the last revision it showed in full.
 4. Each job carries generation, revision, selection revision, camera, DPR and the asset and font generation. A stale result closes its bitmaps.
 5. At most 2 jobs are in flight. A new job replaces a queued job of the same kind. A running job always finishes.
 6. The mirror starts from a ref snapshot at mount. Elements are immutable, so an array of element refs plus the paint order is a real snapshot.
@@ -79,7 +79,7 @@ flowchart TD
 9. On release the frame commits with the sample from the `pointerup` and draws the final positions. Later moves do not change that sample. A mouse move with no button held counts as a release. The moved layers stay until every visible tile at the new revision is exact. Then they swap as one set.
 10. All and run drags stay exact on release. A lifted selection stays on top until the swap.
 11. On zoom end the stage shows the scaled tiles. It waits up to 150 ms for the full sharp set, then swaps tile by tile at one revision. Moved or restyled content always swaps as one set.
-12. A selection change posts one layer job. A drag over at most 400 elements and 40,000 path records draws the selection live from its start state, so a resize shows the real shape at each frame. A larger selection moves its layer bitmap. A resize with no live draw moves a dashed outline over the old scene. Release commits either way.
+12. A selection change posts one layer job. A drag over at most 400 elements, 40,000 path records and 12 distinct images draws the selection live from its start state, so a resize shows the real shape at each frame. A larger selection moves its layer bitmap. A resize with no live draw moves a dashed outline over the old scene. Release commits either way.
 13. All-selected reuses the base tiles only when every visible element moves.
 14. No exact small-selection redraw ships. A later fast path must cap tree visits, candidates, segments and pixels on each sample before it draws. An overrun falls back for the rest of the gesture.
 15. Fill and stroke scrubs may use two keys, X and M. Each frame draws X, then M × C by `multiply`, added by `lighter`.
@@ -157,8 +157,8 @@ The code in `src/stage` follows this spec with the changes below.
 | Split fallback | While the split tiles or the above layer are not ready, or are stale, or the path has more than 40,000 records (`candidateCap`), the frame draws the normal tiles and an outline of the candidate in its stroke or fill colour. On exit the split stays until the normal tiles are exact, then drops |
 | Candidate | The path under edit draws from the gesture preview, else from an open Delete and fit preview, else from the document |
 | Painter | `painter.ts` plans each frame as tile, patch and backdrop steps. `TileCache` keeps the last tile per key that the next revision replaced, so a frame can show the older full set. A tile is valid from the revision it was drawn at up to the revision a change last missed it |
-| Live selection | `drawLive` draws the selection on the main thread over the lift tiles, from the gesture start state and matrix. `MainImages` decodes images for it. After release a live hold keeps it until the lift tiles at the new revision are exact. While the text editor is open, the edited text draws only from the editor |
-| All plan | Moves the base tiles. New tiles land as variant -1 and replace the old set at once |
+| Live selection | `drawLive` draws the selection on the main thread over the lift tiles, from the gesture start state and matrix. `MainImages` decodes images for it and keeps 12 (`imageKeep`). A selection with more distinct images than that moves its layer bitmap, so no frame decodes again. After release a live hold keeps it until the lift tiles at the new revision are exact. While the text editor is open, the edited text draws only from the editor |
+| All plan | Moves the base tiles. New tiles land as variant -1 and replace the old set at once. When the selection is one element and it is the only one, the stage draws it as a lifted layer, so the text editor and crop can hide it |
 | Release | The release frame applies the last sample and draws it. The commit runs in the next frame, behind the held layers |
 | Scrub keys | Not built |
 | Small shapes | A shape under 2 device px draws as a box of its fill colour |
@@ -166,7 +166,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Worker failure | The main thread rasters in timer slices |
 | Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
 | DPR | The first frame after a wake compares `devicePixelRatio` with the measured one and re-measures on a change, such as a move to another screen. Headless Chromium fires no media query change for a DPR override, so the gate moves the pointer to wake the stage |
-| Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open. Until those land, the textarea draws its text clear so no second copy shows. `layoutText` wraps at the right canvas edge and moves the box up at the bottom edge; the commit uses the same layout |
+| Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open. Until those land, the textarea draws its text clear so no second copy shows. Typing keeps that state. `layoutText` wraps at the right canvas edge and moves the box up at the bottom edge; the commit uses the same layout. The room to the edge is not rounded. In wrap mode the box is exactly the wrap width, with no right padding, so it ends at the edge. Its height is the text height |
 | Crop | `cropper.ts` keeps a draft box and the full image rect. It shows the image from a blob URL as DOM nodes and hides the raster copy by the lift tiles. The commit is one `setFields` with the box and the crop. The engine has no crop gesture |
 | Clipboard | `clipboard.ts` keeps the clip in memory and encodes it for the system clipboard as JSON, HTML and plain text. It checks every field of a foreign clip and builds clean shapes from it. Paste adds new ids, fresh names and unlocked copies |
 | Camera save | `cameraStore.ts` reads and writes the camera per project. `CameraSaver` throttles writes to one per 500 ms and flushes on `pagehide`, on a project switch and on close. The stage reports each camera change from the frame |
@@ -177,7 +177,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Pen | `pen.ts` keeps the draft path. A click places a corner knot, and a drag past 3 px pulls symmetric handles. The first knot closes the path within 8 px. Knots snap to targets within 6 px. `penBar.ts` shows the draft hints and the Independent, Close, New path and Finish buttons. It shows an idle hint with no draft. Alt mid-pull holds the in-handle where it was. A pull from a snapped anchor moves the handle by the pointer travel. A hover snap to another shape draws its guide across the view, with a ghost anchor at the rubber band end. A close-ring drag draws and lights the closing edge. `tools.ts` counts drafts, so a double press pairs only within one draft |
 | Point chip | `pointChip.ts` shows "Editing points" with the current hint, a Done button and the Delete and fit preview with Apply and Cancel. Under the preview its text names the fit and Done hides. A hint clears on a timer, a point key or a press |
 | Double press | `doublePress` in `camera.ts` pairs two presses only when they share the tool, the point session and the pen draft |
-| Canvas resize | `canvasEdgeAt` finds an edge or corner zone outside the frame. The drag runs `setCanvas` on each move with the held box from the start. The overlay shows the size pill for the live frame |
+| Canvas resize | `canvasEdgeAt` finds an edge or corner zone outside the frame. The drag keeps a preview frame and never touches the document. Release runs one `setCanvas` with the held box from the start, and only when the size changed. Escape drops the preview, so history stays as it was. The overlay shows the size pill for the preview frame |
 | Cursors | `cursors.ts` builds main's cursor set as 3x SVG image sets and puts them on the stage as CSS variables. Hover, crop, point and canvas handles use them |
 | Draw snap | A draw tool asks the worker for snap targets with selection revision 0, so no shape is left out |
 
@@ -213,6 +213,9 @@ These come from headless Chromium on 2 cores with a software canvas. Since forma
 | Corner drag at 0.6 zoom: the strip the shape grows into, mid-drag | Over 80% filled | 100% |
 | Drag past the canvas top and back | Shape pinned at the edge mid-drag, ends at its start | Pass |
 | Canvas east edge drag | Main's cursor, size pill, new width, one undo restores it | Pass |
+| Canvas edge drag with Escape, and out and back | Undo and redo counts and width as before | Pass |
+| Typing in the only text | Editor ink shown, old canvas ink under 0.2% | 0.00% |
+| Wheel zoom at 50k | No blank cell in any frame | 0 of 13 frames |
 | Text edit | No canvas ink under the editor, ink back after commit | 0.00%, then 2.66% |
 
 `GATE_RENDER=0` skips the render rows. They read pixels from the stage canvas on the gates page. The 50k fixture uses an 11,000-unit canvas, so the all-elements drag has room inside it.

@@ -37,13 +37,13 @@ import { measureText, newTextSize, TextEditor, type TextResult } from "./textEdi
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
 import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors.ts"
-import { heldBox } from "../domain/bounds.ts"
+import { frameAround, heldBox } from "../domain/bounds.ts"
 import { FrameLabel } from "./frameLabel.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./painter.ts"
-import { MainImages } from "./mainImages.ts"
+import { imagesFit, MainImages } from "./mainImages.ts"
 import type { TileSpec } from "./scene.ts"
 import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./tiles.ts"
 
@@ -288,7 +288,7 @@ export class Stage {
   private layerAskedFor = ""
   private hold: Hold | null = null
   private readonly fronts = new Map<number, number>()
-  private liveCache: { readonly selection: number; readonly revision: number; readonly elements: ReadonlyArray<Element> } | null = null
+  private liveCache: { readonly selection: number; readonly revision: number; readonly elements: ReadonlyArray<Element> | null } | null = null
   private readonly images: MainImages
   private split: Split | null = null
   private splits = 0
@@ -303,6 +303,7 @@ export class Stage {
   private deferred: { down: PointerEvent; up: PointerEvent | null } | null = null
   private canvasDrag: { readonly side: Side; readonly start: CanvasFrame; readonly at: Point; readonly held: Rect | null; readonly key: string } | null = null
   private canvasDrags = 0
+  private framePreview: CanvasFrame | null = null
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
   private readonly frameLabel: FrameLabel
@@ -1050,9 +1051,7 @@ export class Stage {
     }
     if (pointer.kind === "canvas") {
       this.pointer = null
-      this.dragCanvas(this.worldAt(event))
-      this.canvasDrag = null
-      this.overlayKey = ""
+      this.finishCanvasDrag(this.worldAt(event))
       this.hoverPoint = this.worldAt(event)
       return
     }
@@ -1132,20 +1131,32 @@ export class Stage {
     if (drag.side.includes("e")) x1 = Math.max(x1 + dx, x0 + 1)
     if (drag.side.includes("n")) y0 = Math.min(y0 + dy, y1 - 1)
     if (drag.side.includes("s")) y1 = Math.max(y1 + dy, y0 + 1)
-    this.engine.run(setCanvas({ ...start, x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, { coalesce: drag.key, held: drag.held }))
+    this.framePreview = { ...frameAround({ ...start, x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, drag.held), color: start.color }
+    this.wake()
+  }
+
+  private finishCanvasDrag(at: Point): void {
+    const drag = this.canvasDrag
+    if (drag === null) return
+    this.dragCanvas(at)
+    const frame = this.framePreview
+    this.canvasDrag = null
+    this.framePreview = null
+    if (frame !== null) this.engine.run(setCanvas(frame, { coalesce: drag.key, held: drag.held }))
+    this.overlayKey = ""
     this.wake()
   }
 
   private abortCanvasDrag(): void {
-    const drag = this.canvasDrag
-    if (drag === null) return
+    if (this.canvasDrag === null) return
     this.canvasDrag = null
-    const now = this.engine.document.canvas
-    const start = drag.start
-    if (now.x !== start.x || now.y !== start.y || now.width !== start.width || now.height !== start.height) {
-      this.engine.undo()
-    }
+    this.framePreview = null
     this.overlayKey = ""
+    this.wake()
+  }
+
+  private frameNow(): CanvasFrame {
+    return this.framePreview ?? this.engine.document.canvas
   }
 
   private contentBounds(): Rect | null {
@@ -1170,7 +1181,7 @@ export class Stage {
   }
 
   private worldBox(): Rect {
-    return unionRect(this.engine.document.canvas, this.contentBounds())
+    return unionRect(this.frameNow(), this.contentBounds())
   }
 
   private moveView(view: View): void {
@@ -1675,7 +1686,7 @@ export class Stage {
     this.cropper.render(view)
     this.chip.render(engine, this.pointHint() || (this.overlay.pointsCrowded ? crowdedHint : ""))
     this.penBar.render(this.tools)
-    this.frameLabel.render(engine.document.canvas, view)
+    this.frameLabel.render(this.frameNow(), view)
     const elapsed = now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
@@ -1697,7 +1708,9 @@ export class Stage {
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
-    }|${engine.access.mode}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}`
+    }|${engine.access.mode}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
+      this.framePreview === null ? "" : `${this.framePreview.x},${this.framePreview.y},${this.framePreview.width},${this.framePreview.height}`
+    }`
     if (key === this.overlayKey) return
     this.overlayKey = key
     this.overlay.update(engine, {
@@ -1707,7 +1720,7 @@ export class Stage {
       draft: this.tools.draft(),
       width: this.width,
       height: this.height,
-      frame: this.canvasDrag === null ? null : engine.document.canvas,
+      frame: this.canvasDrag === null ? null : this.frameNow(),
       live: this.stats.shown === "live" || this.stats.shown === "moved" || (this.stats.shown === "layer" && this.transformPreview()?.moves === true)
     })
   }
@@ -1758,7 +1771,7 @@ export class Stage {
       this.theme,
       engine.document.revision,
       engine.document.generation,
-      engine.document.canvas,
+      this.frameNow(),
       this.tiles.edits,
       this.tiles.revision,
       split,
@@ -1806,8 +1819,9 @@ export class Stage {
       out.push(element)
     }
     out.sort((a, b) => a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : 1)
-    this.liveCache = { selection: selection.revision, revision: engine.document.revision, elements: out }
-    return out
+    const elements = imagesFit(out) ? out : null
+    this.liveCache = { selection: selection.revision, revision: engine.document.revision, elements }
+    return elements
   }
 
   private liveReady(elements: ReadonlyArray<Element>): boolean {
@@ -1875,7 +1889,7 @@ export class Stage {
     ctx.imageSmoothingEnabled = true
     ctx.fillStyle = this.theme.background
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    const frame = engine.document.canvas
+    const frame = this.frameNow()
     const fx = Math.round((frame.x - view.x) * k)
     const fy = Math.round((frame.y - view.y) * k)
     const fw = Math.round((frame.x + frame.width - view.x) * k) - fx
@@ -1893,6 +1907,8 @@ export class Stage {
     let shown: Shown = "tiles"
     if (transform === null && hold === null && this.split !== null && this.composeSplit(range)) {
       shown = "split"
+    } else if (transform === null && hold === null && this.editsAlone(edited)) {
+      shown = "lifted"
     } else if (hold !== null && hold.live && hold.plan === "all" && liveOk) {
       this.drawLive(live!, null, null)
       shown = "live"
@@ -1977,6 +1993,12 @@ export class Stage {
     this.stats.plan = this.plan
     this.stats.shown = shown
     this.stats.tiles = this.tiles.entries.size
+  }
+
+  private editsAlone(edited: Id | null): boolean {
+    if (edited === null || this.plan !== "all") return false
+    const selection = this.engine.session.selection
+    return selection.size === 1 && selection.primary === edited
   }
 
   private editedId(): Id | null {

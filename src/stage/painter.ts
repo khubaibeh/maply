@@ -47,6 +47,8 @@ const boxOf = (place: Placement, x0: number, y0: number, x1: number, y1: number)
   }
 }
 
+const coverCap = 16
+
 const covering = (
   cache: TileCache,
   variant: number,
@@ -56,23 +58,26 @@ const covering = (
   wy0: number,
   wx1: number,
   wy1: number,
-  place: Placement
-): Array<{ readonly entry: TileEntry; readonly box: CellBox }> | null => {
+  place: Placement,
+  out: Array<{ readonly entry: TileEntry; readonly box: CellBox }>
+): boolean => {
   const world = tileWorld(scale)
   const c0 = Math.floor(wx0 / world)
   const c1 = Math.ceil(wx1 / world) - 1
   const r0 = Math.floor(wy0 / world)
   const r1 = Math.ceil(wy1 / world) - 1
-  if ((c1 - c0 + 1) * (r1 - r0 + 1) > 16) return null
-  const out: Array<{ readonly entry: TileEntry; readonly box: CellBox }> = []
+  let whole = (c1 - c0 + 1) * (r1 - r0 + 1) <= coverCap
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
       const entry = cache.at(tileKey(variant, scale, c, r), revision)
-      if (entry === undefined) return null
+      if (entry === undefined || out.length >= coverCap * 4) {
+        whole = false
+        continue
+      }
       out.push({ entry, box: boxOf(place, c * world, r * world, (c + 1) * world, (r + 1) * world) })
     }
   }
-  return out
+  return whole
 }
 
 export const planSet = (
@@ -99,24 +104,34 @@ export const planSet = (
     .filter((scale) => scale !== range.scale)
     .sort((a, b) => Math.abs(Math.log2(a / range.scale)) - Math.abs(Math.log2(b / range.scale)))
   const left: Array<CellBox> = []
+  const late: Array<PaintOp> = []
+  const seen = range.view
   for (const cell of open) {
-    const wx0 = cell.c * world
-    const wy0 = cell.r * world
+    const wx0 = Math.max(cell.c * world, seen.x0)
+    const wy0 = Math.max(cell.r * world, seen.y0)
+    const wx1 = Math.min((cell.c + 1) * world, seen.x1)
+    const wy1 = Math.min((cell.r + 1) * world, seen.y1)
     let patched = false
+    const partial: Array<{ readonly entry: TileEntry; readonly box: CellBox }> = []
     for (const scale of others) {
-      const tiles = covering(cache, variant, scale, revision, wx0, wy0, wx0 + world, wy0 + world, place)
-      if (tiles === null) continue
-      ops.push({ kind: "patch", cell: cell.box, tiles })
-      patched = true
-      break
+      const tiles: Array<{ readonly entry: TileEntry; readonly box: CellBox }> = []
+      if (covering(cache, variant, scale, revision, wx0, wy0, wx1, wy1, place, tiles)) {
+        ops.push({ kind: "patch", cell: cell.box, tiles })
+        patched = true
+        break
+      }
+      if (partial.length === 0) partial.push(...tiles)
     }
-    if (!patched) left.push(cell.box)
+    if (patched) continue
+    if (partial.length > 0) late.push({ kind: "patch", cell: cell.box, tiles: partial })
+    left.push(cell.box)
   }
   if (left.length === 0) return { revision, ops, full: false, gaps: 0 }
-  if (backdrop !== null && backdrop.revision === revision) {
-    ops.push({ kind: "backdrop", cells: left })
+  if (variant === 0 && backdrop !== null && backdrop.revision === revision) {
+    ops.push({ kind: "backdrop", cells: left }, ...late)
     return { revision, ops, full: false, gaps: 0 }
   }
+  ops.push(...late)
   return { revision, ops, full: false, gaps: left.length }
 }
 
