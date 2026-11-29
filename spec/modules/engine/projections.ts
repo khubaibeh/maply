@@ -90,6 +90,7 @@ export interface PointsInfo {
   readonly boxOn: boolean;
   readonly independent: boolean;
   readonly independentBend: boolean;
+  readonly breaks: boolean;
   readonly summary: string;
 }
 

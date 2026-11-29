@@ -95,7 +95,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 - A click adds a Corner knot. A drag of 3 CSS px or more adds a Symmetric knot: the out-handle follows the pointer, and the in-handle mirrors it.
 - Only sides with a neighbour segment get handles. Two clicks make an `L`.
-- Live Alt during a pull frees the out-handle and keeps the in-handle. The knot then stores Corner. The Independent button in the pen bar does the same without Alt.
+- Live Alt during a pull frees the out-handle. The in-handle stays where it was when Alt went down. The knot then stores Corner. Alt up couples the handles again. The Independent button in the pen bar frees the out-handle without Alt.
 - Shift gives 45° steps for handles, and for a click from the previous knot. Ctrl or ⌘ turns snapping off.
 - Anchors snap within 6 CSS px to the frame, to the box lines of other shapes, and to the draft's own knots. Under Shift, only targets on the 45° line snap. Handles never snap.
 - Each key change re-runs the last sample, and the release uses the final state.
@@ -108,6 +108,9 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A tool switch cancels a pending press, then finishes a valid draft. A draft under 2 knots adds nothing.
 - A change of access, of document generation, or to a continued path drops the draft.
 - No context menu opens while a draft is open.
+- The pen bar shows while the pen is the tool. With no draft it reads "Click for a corner · drag for a curve".
+- The cursor is a pen nib. Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
+- The resize handles of the selection hide while the pen is the tool.
 
 **Continue.** When the pen starts with one open path selected, its open ends show Continue rings. A press on a ring resumes that path from that end.
 
@@ -126,6 +129,9 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - Escape, Enter, Done, a tool pick, a press on another shape, a selection change, the loss of the target or of access, and a project switch all exit through one engine routine.
 - Escape first cancels a running gesture or the fit preview. Otherwise it exits at once.
 - The chip reads "Editing points · Esc to finish". Keys in point mode never reach the App keymap. Fields and IME keep theirs.
+- A capture listener on the window routes Escape, Delete, Backspace, the arrows and Ctrl or ⌘ A, X and D to the point editor. It does so when focus sits on a panel button. It skips text fields, open menus and dialogs.
+- Each point key first settles a released gesture. A key while a point drag is still down does nothing.
+- A plain click on empty space or on the fill clears the point selection. A second such click with nothing selected leaves point mode. Shift keeps the selection.
 
 **Picks**
 
@@ -137,13 +143,18 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 - A drag moves the selected anchors and their own handles. Shift locks one axis. The grabbed anchor snaps to the frame, to other shapes and to the path's own still anchors. A drop on another anchor never merges.
 - A handle drag follows the knot's mode. Alt moves one side and stores Corner.
-- A segment drag bends it. The linked default touches at most 3 spans. Alt, or Independent bend, bends only that span. A bend with a gain over 8 does not run.
+- A segment drag bends it. The linked default touches at most 3 spans. Alt, or "Bend one span" in the panel, bends only that span. A bend with a gain over 8 does not run.
 - A double click on a segment inserts one point, exactly, so the shape never moves.
 - The panel and the menu run Corner, Smooth, Symmetric, Retract handles, Pull in-handle, Pull out-handle, Add point, Curve, Straighten, Open path, Join, Close path, Continue path and Delete segment. A disabled action shows its reason.
 - Delete removes points, or the selected segments. "Delete and fit…" opens a preview named "Approximate curve fit", with Apply and Cancel. A note says when a contour or the whole path goes.
+- While the fit preview is open, the chip reads "Approximate curve fit · Enter to apply · Esc to cancel". Apply is the main button. The panel shows only the fit block. A dashed line shows the old curve.
+- The panel groups its buttons under Point, Handles, Segment, Path, Delete and Options. A group with no enabled action hides. On a middle knot of an open contour, Open path reads "Break path".
+- The menu marks the mode of the selected points with a check.
 - The X and Y fields use world points. With several points they move the point box.
-- Arrows nudge the points or the focused handle by 1, or 10 with Shift. Nudges coalesce until the selection changes.
-- Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing.
+- Arrows nudge the points or the focused handle by 1, or 10 with Shift. A focused handle wins over the selected anchors. Nudges coalesce until the selection changes.
+- Tab moves focus over anchors, handles and segments. The focused part shows a ring. A collapsed handle shows its ring 14 CSS px out from the anchor.
+- A point marquee shows its hits while it moves.
+- Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing. Ctrl or ⌘ C shows "Copied path". A hint clears after a few seconds, or on the next point key or press.
 
 ## Canvas interaction
 
@@ -289,5 +300,11 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 | Point mode moves an anchor | One point selected, X and W grow, one undo restores W | Pass |
 | Continue path | Pen pressed, no new element, W grows | Pass |
 | Escape leaves point mode | Points section shown, then gone | Pass |
+| Pen hides the resize handles | No resize handle while the pen is the tool | Pass |
+| Keys right after a point drag | Arrow and Delete in the same tick as the release act on the points | Pass |
+| Fit preview reads as its own state | Chip text, Done hidden, Apply shown, point fields hidden | Pass |
+| Focused handle | Ring shown, arrows move the handle | Pass |
+| Keys from a Points panel button | Arrow, Delete and Ctrl A stay point commands | Pass |
+| Empty clicks in point mode | First clears the points, second leaves point mode | Pass |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.
