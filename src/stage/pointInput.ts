@@ -195,7 +195,7 @@ export const pressPoints = (engine: EngineCore, input: PressInput): PointPress =
     engine.exitPoints()
     return { kind: "pass" }
   }
-  return { kind: "start", intent: { kind: "point-marquee", at }, before: noop, after: null, candidate: null }
+  return { kind: "start", intent: { kind: "point-marquee", at, add: input.shift }, before: noop, after: null, candidate: null }
 }
 
 export interface PointKey {
@@ -208,6 +208,14 @@ export interface PointKey {
 export type KeyOutcome = { readonly kind: "handled" } | { readonly kind: "hint"; readonly text: string } | { readonly kind: "ignored" }
 
 const handled: KeyOutcome = { kind: "handled" }
+
+const routedMod = new Set(["a", "x", "d"])
+
+export const routedKey = (key: PointKey): boolean => {
+  if (key.key === "Escape" || key.key === "Delete" || key.key === "Backspace") return true
+  if (key.key.startsWith("Arrow")) return true
+  return key.mod && !key.alt && key.key.length === 1 && routedMod.has(key.key.toLowerCase())
+}
 
 export const pointKey = (engine: EngineCore, key: PointKey): KeyOutcome => {
   const editor = engine.session.points

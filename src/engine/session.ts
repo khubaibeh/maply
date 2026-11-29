@@ -32,7 +32,7 @@ export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
-  | { readonly kind: "point-marquee"; readonly at: Point }
+  | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean }
   | PointIntent
 
 export interface GestureSample {
@@ -436,7 +436,7 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
     case "style":
       return { kind: "style", field: intent.field, value: null }
     case "point-marquee":
-      return { kind: "point-marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, add: false }
+      return { kind: "point-marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, add: intent.add === true }
     default:
       return {
         kind: "points",

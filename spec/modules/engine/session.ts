@@ -29,7 +29,7 @@ export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
-  | { readonly kind: "point-marquee"; readonly at: Point }
+  | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean }
   | PointIntent;
 
 export type PointIntent =

@@ -89,6 +89,12 @@ export class PointChip {
     this.live.textContent = text
   }
 
+  clearHint(): void {
+    if (this.hintTimer !== null) clearTimeout(this.hintTimer)
+    this.hintTimer = null
+    this.hint = ""
+  }
+
   render(engine: EngineCore, extra: string): void {
     const info = engine.view().points
     const fit = info.fit

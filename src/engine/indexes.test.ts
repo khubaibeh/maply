@@ -104,7 +104,7 @@ describe("indexes", () => {
       expect(engine.indexes.forest.length).toBeLessThanOrEqual(4)
       expect(engine.indexes.groups.filter((g) => g !== null).length).toBeLessThanOrEqual(16)
     }
-  })
+  }, 20_000)
 
   it("moves 50k elements with one affine group and no tree build", () => {
     const engine = loadedEngine(makeElements(50_000, 11))

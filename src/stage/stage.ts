@@ -22,7 +22,15 @@ import { Overlay } from "./overlay.ts"
 import { hintText, pointHints } from "../components/keys.ts"
 import { PenBar } from "./penBar.ts"
 import { PointChip } from "./pointChip.ts"
-import { hoverPoints, pointKey, type PointPress, pressPoints, touchRadius } from "./pointInput.ts"
+import {
+  hoverPoints,
+  type PointKey,
+  pointKey,
+  type PointPress,
+  pressPoints,
+  routedKey,
+  touchRadius
+} from "./pointInput.ts"
 import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
@@ -207,6 +215,30 @@ interface Split {
   leaving: boolean
 }
 
+const keyOf = (event: KeyboardEvent): PointKey => ({
+  key: event.key,
+  shift: event.shiftKey,
+  mod: event.metaKey || event.ctrlKey,
+  alt: event.altKey
+})
+
+const plainInputs = new Set(["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"])
+
+const typing = (element: HTMLElement): boolean =>
+  element.localName === "textarea" || element.localName === "select" || element.isContentEditable ||
+  (element instanceof HTMLInputElement && !plainInputs.has(element.type))
+
+const routable = (target: EventTarget | null): boolean => {
+  const element = target instanceof HTMLElement ? target : null
+  if (element !== null && typing(element)) return false
+  if (element?.closest('[role="menu"], dialog, [aria-modal="true"]')) return false
+  if (document.querySelector("dialog[open]") !== null) return false
+  for (const menu of document.querySelectorAll<HTMLElement>('[role="menu"]')) {
+    if (!menu.hidden && !menu.hasAttribute("data-closed") && menu.getClientRects().length > 0) return false
+  }
+  return true
+}
+
 export class Stage {
   readonly canvas: HTMLCanvasElement
   readonly stats: StageStats
@@ -385,6 +417,7 @@ export class Stage {
     this.listen(this.host, "wheel", (event) => this.wheel(event as WheelEvent), { passive: false })
     this.listen(this.host, "keydown", (event) => this.keyDown(event as KeyboardEvent))
     this.listen(window, "keydown", (event) => this.spaceKey(event as KeyboardEvent, true), { capture: true })
+    this.listen(window, "keydown", (event) => this.routeKey(event as KeyboardEvent), { capture: true })
     this.listen(window, "keyup", (event) => this.spaceKey(event as KeyboardEvent, false), { capture: true })
     this.listen(window, "blur", () => this.releaseSpace())
     this.listen(window, "focus", () => {})
@@ -601,6 +634,7 @@ export class Stage {
     }
     if (engine.session.points.active) {
       engine.cancelFit()
+      this.chip.clearHint()
       const press = pressPoints(engine, { at, touch: this.touchy, shift: event.shiftKey, alt: event.altKey, double })
       if (press.kind === "done") {
         event.preventDefault()
@@ -1038,6 +1072,7 @@ export class Stage {
   private keyDown(event: KeyboardEvent): void {
     const engine = this.engine
     if (event.target !== this.host) return
+    this.settle()
     if (this.tools.key(event.key, event.shiftKey, event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       if (this.pointer?.kind === "tool" && !this.tools.pressing && this.tools.tool === "path") this.pointer = null
@@ -1055,17 +1090,14 @@ export class Stage {
       event.preventDefault()
       return
     }
-    if (engine.session.points.active && this.pointer === null) {
-      const outcome = pointKey(engine, {
-        key: event.key,
-        shift: event.shiftKey,
-        mod: event.metaKey || event.ctrlKey,
-        alt: event.altKey
-      })
-      if (outcome.kind === "hint") this.chip.showHint(outcome.text, () => this.wake())
-      if (outcome.kind !== "ignored") {
+    if (engine.session.points.active) {
+      const key = keyOf(event)
+      if (this.pointer !== null) {
+        if (routedKey(key)) event.preventDefault()
+        return
+      }
+      if (this.pointKeys(key)) {
         event.preventDefault()
-        this.overlayKey = ""
         return
       }
       if (event.key === "Tab") return
@@ -1074,6 +1106,31 @@ export class Stage {
       const selection = engine.session.selection
       if (selection.size === 1 && selection.primary !== null && this.editShape(selection.primary)) event.preventDefault()
     }
+  }
+
+  private pointKeys(key: PointKey): boolean {
+    const outcome = pointKey(this.engine, key)
+    if (outcome.kind === "hint") this.chip.showHint(outcome.text, () => this.wake())
+    if (outcome.kind === "ignored") return false
+    if (outcome.kind === "handled") this.chip.clearHint()
+    this.overlayKey = ""
+    this.wake()
+    return true
+  }
+
+  showPointHint(text: string): void {
+    if (!this.engine.session.points.active) return
+    this.chip.showHint(text, () => this.wake())
+    this.wake()
+  }
+
+  private routeKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || event.target === this.host) return
+    if (!this.engine.session.points.active) return
+    const key = keyOf(event)
+    if (!routedKey(key) || !routable(event.target)) return
+    this.settle()
+    if (this.pointer !== null || this.pointKeys(key)) event.preventDefault()
   }
 
   setTool(tool: Tool): void {

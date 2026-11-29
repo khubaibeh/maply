@@ -40,7 +40,7 @@ export const snapsFor = (intent: GestureIntent): boolean =>
 
 export const pointIntent = (
   intent: GestureIntent
-): intent is PointIntent | { readonly kind: "point-marquee"; readonly at: Point } =>
+): intent is PointIntent | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean } =>
   intent.kind === "anchors" || intent.kind === "handle" || intent.kind === "bend" || intent.kind === "point-box" ||
   intent.kind === "point-marquee"
 
@@ -234,7 +234,10 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
       return planPoints(context, baseline.element, preview.result, baseline.label, preview.marks)
     }
     case "point-marquee": {
-      if (!gesture.moved) return UNCHANGED
+      if (!gesture.moved) {
+        if (preview.add) return UNCHANGED
+        return planned({ changeSet: { label: "Select points", elements: [] }, points: { select: { kind: "none" } } })
+      }
       return planned({
         changeSet: { label: "Select points", elements: [] },
         points: { select: { kind: "rect", rect: preview.rect, add: preview.add } }

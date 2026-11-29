@@ -3,7 +3,7 @@ import type { PathElement } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
 import { PathBuilder } from "../domain/path.ts"
 import { loadedEngine } from "../engine/testing.ts"
-import { pressPoints } from "./pointInput.ts"
+import { pressPoints, routedKey } from "./pointInput.ts"
 
 const element: PathElement = {
   id: "p0",
@@ -53,5 +53,65 @@ describe("anchor double press", () => {
     expect(pressPoints(engine, press(true, { shift: true })).kind).toBe("done")
     expect(pressPoints(engine, press(true, { alt: true })).kind).toBe("done")
     expect(engine.session.points.marks.anchors).toEqual([])
+  })
+})
+
+const clickAt = (engine: ReturnType<typeof editing>, x: number, y: number, shift = false) => {
+  const out = pressPoints(engine, { at: { x, y }, touch: false, shift, alt: false, double: false })
+  if (out.kind !== "start") return out.kind
+  out.before()
+  const started = engine.startGesture(out.intent)
+  if (started.kind !== "started") throw new Error(started.kind)
+  engine.commitGesture(started.id, { x, y, shift, alt: false, mod: false })
+  out.after?.()
+  return out.intent.kind
+}
+
+describe("plain clicks in point mode", () => {
+  it("clears the point selection on empty space, then exits on the next empty click", () => {
+    const engine = editing()
+    engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
+    expect(clickAt(engine, 500, 500)).toBe("point-marquee")
+    expect(engine.session.points.active).toBe(true)
+    expect(engine.session.points.marks.anchors).toEqual([])
+    expect(clickAt(engine, 500, 500)).toBe("pass")
+    expect(engine.session.points.active).toBe(false)
+  })
+
+  it("keeps the point selection on a Shift click", () => {
+    const engine = editing()
+    engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
+    expect(clickAt(engine, 500, 500, true)).toBe("point-marquee")
+    expect(engine.session.points.marks.anchors).toEqual([1])
+  })
+
+  it("clears but stays on a click in the target's fill", () => {
+    const filled: PathElement = {
+      ...element,
+      path: new PathBuilder().moveTo(0, 0).lineTo(300, 0).lineTo(150, 300).close().build(),
+      closed: true,
+      fill: "#c8e6c9"
+    }
+    const engine = loadedEngine([filled])
+    if (engine.enterPoints("p0").kind !== "entered") throw new Error("no entry")
+    engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
+    expect(clickAt(engine, 150, 100)).toBe("point-marquee")
+    expect(engine.session.points.marks.anchors).toEqual([])
+    expect(clickAt(engine, 150, 100)).toBe("point-marquee")
+    expect(engine.session.points.active).toBe(true)
+  })
+})
+
+describe("keys routed from panel focus", () => {
+  const key = (k: string, mod = false) => ({ key: k, shift: false, mod, alt: false })
+
+  it("routes object commands but leaves native control keys alone", () => {
+    for (const k of ["Delete", "Backspace", "Escape", "ArrowLeft", "ArrowDown"]) expect(routedKey(key(k))).toBe(true)
+    expect(routedKey(key("a", true))).toBe(true)
+    expect(routedKey(key("D", true))).toBe(true)
+    expect(routedKey(key("x", true))).toBe(true)
+    for (const k of ["Tab", "Enter", " ", "a", "z"]) expect(routedKey(key(k))).toBe(false)
+    expect(routedKey(key("z", true))).toBe(false)
+    expect(routedKey(key("c", true))).toBe(false)
   })
 })
