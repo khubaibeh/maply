@@ -1,0 +1,83 @@
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Story } from "@effect/ui/testing"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+import { AppMessage, AppNoDeps, OpenWorkspace } from "./App.ts"
+import type { DocInfo, SelectionInfo } from "./queries/views.ts"
+import { DrawStage } from "./stage/DrawStage.ts"
+
+const doc: DocInfo = {
+  generation: 1,
+  name: "Test",
+  total: 0,
+  types: { rect: 0, circle: 0, path: 0, text: 0, image: 0 },
+  issueCount: 0,
+  canvas: { x: 0, y: 0, width: 1000, height: 800, color: "#ffffff" },
+  minWidth: 0,
+  minHeight: 0,
+  undo: null,
+  redo: null,
+  mode: "ready",
+  snap: false
+}
+
+const selection: SelectionInfo = {
+  generation: 1,
+  revision: 1,
+  size: 0,
+  primary: null,
+  types: [],
+  box: null,
+  locked: false,
+  fields: {},
+  asset: null
+}
+
+const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...args: Array<any>) => S; keepPending: (name: any) => S }>(s: S): S =>
+  s.loaded("doc", doc)
+    .loaded("selection", selection)
+    .loaded("project", { lock: "owner", updating: false, id: "p1" })
+    .keepPending("points")
+    .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0 }))
+
+const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =>
+  DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick })
+
+const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
+
+describe("App story", () => {
+  it.effect("double-click on the image tool asks the stage for a file, and the stage ends the tool", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      s.send(AppMessage.RequestedImageFile())
+      assert.strictEqual(s.model.tool, "image")
+      assert.isFalse(s.model.toolLock)
+      assert.deepStrictEqual(s.model.pick, { id: 2 })
+      s.send(AppMessage.RequestedImageFile())
+      assert.deepStrictEqual(s.model.pick, { id: 3 })
+      s.send(AppMessage.FinishedTool())
+      assert.strictEqual(s.model.tool, "select")
+    }))
+
+  it.effect("opening the list menu closes the canvas menu", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      s.send(AppMessage.OpenedStageMenu({ x: 10, y: 10, width: 800, height: 600 }))
+      assert.isNotNull(s.model.menu)
+      s.send(AppMessage.OpenedListMenu())
+      assert.isNull(s.model.menu)
+    }))
+})
+
+describe("App scene", () => {
+  it.effect("the image tool's double-click hands the stage a pick request, and the stage's tool-done picks Select again", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* HtmlScene.make(AppNoDeps, { initialTheme: "light" }))
+      s.expectMount(stage("select", null))
+        .fire(imageTool, "dblclick", { button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse" })
+        .expect(imageTool).toHaveAttributes({ "aria-pressed": "true" })
+        .expectMount(stage("image", { id: 2 }))
+        .mounted(DrawStage, { kind: "tool-done" })
+        .expect(imageTool).toHaveAttributes({ "aria-pressed": "false" })
+    }))
+})
