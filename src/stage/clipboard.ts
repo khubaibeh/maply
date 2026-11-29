@@ -267,9 +267,41 @@ export const decodeClip = (json: string): ClipPayload | null => {
   }
 }
 
-export const clipFromHtml = (html: string): ClipPayload | null => {
+export const clipUnreadable = "This clip could not be read."
+export const clipNewer = "This clip comes from a newer version of mappd. Reload to paste it."
+
+export type ClipRead =
+  | { readonly kind: "none" }
+  | { readonly kind: "clip"; readonly payload: ClipPayload }
+  | { readonly kind: "bad"; readonly notice: string }
+
+const noClip: ClipRead = { kind: "none" }
+
+const newerClip = (json: string): boolean => {
+  try {
+    const value: unknown = JSON.parse(json)
+    return isRecord(value) && value.kind === "mappd-clip" && typeof value.version === "number" && value.version > clipVersion
+  } catch {
+    return false
+  }
+}
+
+export const readClipJson = (json: string): ClipRead => {
+  const payload = decodeClip(json)
+  if (payload !== null) return { kind: "clip", payload }
+  return { kind: "bad", notice: newerClip(json) ? clipNewer : clipUnreadable }
+}
+
+export const readClipHtml = (html: string): ClipRead => {
   const match = /data-mappd-clip="([^"]*)"/.exec(html)
-  return match === null ? null : decodeClip(unescapeHtml(match[1]!))
+  return match === null ? noClip : readClipJson(unescapeHtml(match[1]!))
+}
+
+export const readClipData = (data: { getData(type: string): string }): ClipRead => {
+  const json = data.getData(clipType)
+  if (json !== "") return readClipJson(json)
+  const html = data.getData("text/html")
+  return html === "" ? noClip : readClipHtml(html)
 }
 
 export const ownClip = (payload: ClipPayload): boolean => clip !== null && clip.token === payload.token

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Element } from "../domain/model.ts"
 import { aliasBit, modeName, PathBuilder, pathFromArrays } from "../domain/path.ts"
-import { capPastedText, clipFromHtml, decodeClip, encodeClip, importAssets, plainText, rememberAsset, textSpot } from "./clipboard.ts"
+import { capPastedText, clipNewer, clipType, clipUnreadable, decodeClip, encodeClip, importAssets, plainText, readClipData, readClipHtml, rememberAsset, textSpot } from "./clipboard.ts"
 
 const base = { locked: false, visible: true }
 
@@ -136,8 +136,21 @@ describe("clip codec", () => {
 
   it("reads the clip back out of the HTML copy", () => {
     const out = encodeClip("t2", [note], box, plainText([note]))
-    expect(clipFromHtml(out.html)?.elements[0]).toEqual(note)
-    expect(clipFromHtml("<p>hello</p>")).toBe(null)
+    const read = readClipHtml(out.html)
+    expect(read.kind === "clip" ? read.payload.elements[0] : null).toEqual(note)
+    expect(readClipHtml("<p>hello</p>")).toEqual({ kind: "none" })
+  })
+
+  it("names a clip that does not decode, so the paste never falls back to its names", () => {
+    const out = JSON.parse(encodeClip("t7", [path], box, "").json) as { version: number; elements: Array<{ path: { meta: Array<number> } }> }
+    const reserved = structuredClone(out)
+    reserved.elements[0]!.path.meta[1]! |= 8
+    const data = (json: string) => ({ getData: (type: string) => (type === clipType ? json : type === "text/plain" ? "path_1" : "") })
+    expect(readClipData(data(JSON.stringify(reserved)))).toEqual({ kind: "bad", notice: clipUnreadable })
+    const newer = { ...structuredClone(out), version: 3 }
+    expect(readClipData(data(JSON.stringify(newer)))).toEqual({ kind: "bad", notice: clipNewer })
+    expect(readClipHtml('<pre data-mappd-clip="{}">path_1</pre>')).toEqual({ kind: "bad", notice: clipUnreadable })
+    expect(readClipData(data(""))).toEqual({ kind: "none" })
   })
 
   it("writes text content as plain text, else the names", () => {

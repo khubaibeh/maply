@@ -8,17 +8,16 @@ import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"
 import {
   type ClipPayload,
-  clipFromHtml,
   capPastedText,
   clipPlain,
-  clipType,
   copySelection,
   cutSelection,
-  decodeClip,
   importAssets,
   ownClip,
   pasteClip,
   pasteElements,
+  readClipData,
+  readClipHtml,
   rememberAsset,
   textCutNotice,
   writeClipData
@@ -326,20 +325,15 @@ export const DrawStage = Mount.makeStream(
         if (pasted && capped.cut) notice(textCutNotice)
         return pasted
       }
-      const readPayload = (data: DataTransfer): ClipPayload | null => {
-        const json = data.getData(clipType)
-        if (json !== "") return decodeClip(json)
-        const html = data.getData("text/html")
-        return html === "" ? null : clipFromHtml(html)
-      }
       const onPaste = (event: ClipboardEvent) => {
         if (typing(event) || document.querySelector("dialog[open]") !== null) return
         const data = event.clipboardData
         if (data === null || core.access.mode !== "ready") return
-        const payload = readPayload(data)
-        if (payload !== null) {
+        const read = readClipData(data)
+        if (read.kind !== "none") {
           event.preventDefault()
-          pastePayload(payload, null)
+          if (read.kind === "bad") notice(read.notice)
+          else pastePayload(read.payload, null)
           return
         }
         const file = Array.from(data.files).find((item) => item.type.startsWith("image/"))
@@ -380,9 +374,10 @@ export const DrawStage = Mount.makeStream(
         const items = await readSystem()
         if (items !== null) {
           const html = await readType(items, "text/html")
-          const payload = html === null ? null : clipFromHtml(await html.text())
-          if (payload !== null) {
-            pastePayload(payload, at)
+          const read = html === null ? null : readClipHtml(await html.text())
+          if (read !== null && read.kind !== "none") {
+            if (read.kind === "bad") notice(read.notice)
+            else pastePayload(read.payload, at)
             return
           }
           const imageType = items.flatMap((item) => item.types).find((type) => type.startsWith("image/"))
