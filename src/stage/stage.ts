@@ -1,4 +1,4 @@
-import { isTranslation, resizeMember, shapeRect, transformElement, translation } from "../domain/geometry.ts"
+import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, translation } from "../domain/geometry.ts"
 import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
 import { addElements, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
@@ -289,6 +289,15 @@ export class Stage {
   private hold: Hold | null = null
   private readonly fronts = new Map<number, number>()
   private liveCache: { readonly selection: number; readonly revision: number; readonly elements: ReadonlyArray<Element> | null } | null = null
+  private coverFrom: { readonly variant: number; readonly elements: ReadonlyArray<Element> } | null = null
+  private coverCache: {
+    readonly from: ReadonlyArray<Element>
+    readonly revision: number
+    readonly zoom: number
+    readonly boxes: Float64Array
+    readonly pad: number
+    readonly under: ReadonlyArray<Element> | null
+  } | null = null
   private readonly images: MainImages
   private split: Split | null = null
   private splits = 0
@@ -1366,6 +1375,8 @@ export class Stage {
     this.layer = null
     this.hold = null
     this.layerAskedFor = ""
+    this.coverFrom = null
+    this.coverCache = null
   }
 
   private splitChanged(change: Parameters<Parameters<EngineCore["onScene"]>[0]>[0]): void {
@@ -1928,6 +1939,7 @@ export class Stage {
       const layer = this.layer
       const offset = transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
       const layerReady = layer !== null && layer.variant === this.liftVariant
+      if (transform !== null) this.coverFrom = null
       if (liveOk && (hold === null || hold.live)) {
         this.drawSet(range, this.liftVariant, 0, 0)
         this.drawLive(live!, transform?.matrix ?? null, edited)
@@ -1949,6 +1961,17 @@ export class Stage {
       } else {
         exact = this.drawSet(range, 0, 0, 0).full
       }
+    } else if (
+      this.plan === "lift" && this.liftVariant !== 0 && edited === null && liveOk &&
+      ((transform !== null && !transform.copy && hold === null) ||
+        (transform === null && hold !== null && hold.live && hold.plan === "lift" && this.coverFrom?.variant === this.liftVariant))
+    ) {
+      const plan = this.drawSet(range, 0, 0, 0)
+      const from = hold === null ? live! : this.coverFrom!.elements
+      if (hold === null || plan.revision !== revision) this.coverUnder(from, fx, fy, fw, fh, frame.color)
+      this.drawLive(live!, transform?.matrix ?? null, null)
+      if (hold === null) this.coverFrom = { variant: this.liftVariant, elements: live! }
+      shown = "live"
     } else if (transform !== null && transform.copy && liveOk) {
       exact = this.drawSet(range, 0, 0, 0).full
       this.drawLive(live!, transform.matrix, null)
@@ -1993,6 +2016,66 @@ export class Stage {
     this.stats.plan = this.plan
     this.stats.shown = shown
     this.stats.tiles = this.tiles.entries.size
+  }
+
+  private coverUnder(from: ReadonlyArray<Element>, fx: number, fy: number, fw: number, fh: number, color: string): void {
+    const engine = this.engine
+    const view = engine.camera
+    const k = view.zoom * this.dpr
+    const revision = engine.document.revision
+    let cover = this.coverCache
+    if (cover === null || cover.from !== from || cover.revision !== revision || cover.zoom !== view.zoom) {
+      const pad = 3 / k
+      const boxes = new Float64Array(from.length * 4)
+      const skip = new Set<Id>()
+      for (const element of from) skip.add(element.id)
+      const found = new Map<Id, Element>()
+      const ids: Array<Id> = []
+      let records = 0
+      let over = false
+      for (let i = 0; i < from.length && !over; i++) {
+        paintBounds(from[i]!, boxes, i * 4)
+        const x0 = boxes[i * 4]! - pad
+        const y0 = boxes[i * 4 + 1]! - pad
+        const x1 = boxes[i * 4 + 2]! + pad
+        const y1 = boxes[i * 4 + 3]! + pad
+        engine.queryRect({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, ids, liveCap.elements + from.length + 1)
+        for (const id of ids) {
+          if (skip.has(id) || found.has(id)) continue
+          const element = engine.document.byId.get(id)
+          if (element === undefined || !element.visible) continue
+          if (element.type === "path") records += element.path.count
+          found.set(id, element)
+        }
+        over = found.size > liveCap.elements || records > liveCap.records
+      }
+      const under = Array.from(found.values())
+      under.sort((a, b) => a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : 1)
+      cover = { from, revision, zoom: view.zoom, boxes, pad, under: over || !imagesFit([...from, ...under]) ? null : under }
+      this.coverCache = cover
+    }
+    const ctx = this.ctx
+    const world = () => ctx.setTransform(k, 0, 0, k, -Math.round(view.x * k), -Math.round(view.y * k))
+    ctx.save()
+    world()
+    ctx.beginPath()
+    const { boxes, pad } = cover
+    for (let i = 0; i < boxes.length; i += 4) {
+      ctx.rect(boxes[i]! - pad, boxes[i + 1]! - pad, boxes[i + 2]! - boxes[i]! + pad * 2, boxes[i + 3]! - boxes[i + 1]! + pad * 2)
+    }
+    ctx.clip()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = this.theme.background
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    ctx.fillStyle = color
+    ctx.fillRect(fx, fy, fw, fh)
+    if (cover.under !== null && this.liveReady(cover.under)) {
+      world()
+      beginDraw(ctx)
+      for (const element of cover.under) drawElement(ctx, element, this.images, k)
+    }
+    ctx.restore()
+    beginDraw(ctx)
   }
 
   private editsAlone(edited: Id | null): boolean {
