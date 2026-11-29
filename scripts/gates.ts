@@ -326,10 +326,133 @@ const pointKeyGates = async (page: Page, at: At, dragTo: DragTo, settle: () => P
   await settle()
   const exited = await pointsNote(page)
   gate("empty clicks clear the points, then leave point mode", `"${cleared}", then "${exited}"`, cleared.startsWith("No points") && exited === "")
+
+  await page.locator(".row-main").first().click()
+  await settle()
+  const rowLeft = await field(page, "X position")
+  await page.locator("button", { hasText: /^Edit points$/ }).click()
+  await settle()
+  const claimed = String(await page.evaluate("document.activeElement?.className ?? ''"))
+  await page.keyboard.press("ArrowLeft")
+  await settle()
+  const afterLeft = { left: await field(page, "X position"), note: await pointsNote(page) }
+  await page.locator(".row-main").first().focus()
+  await page.keyboard.press("Control+a")
+  await page.keyboard.press("Delete")
+  await settle()
+  const rowDelete = { note: await pointsNote(page), total: (await counts(page)).total }
+  gate(
+    "keys after Edit points and from a list row stay point commands",
+    `focus "${claimed}", X ${rowLeft} to ${afterLeft.left}, "${afterLeft.note}", then ${rowDelete.total - start.total} new`,
+    claimed.split(" ").includes("stage") && afterLeft.left === rowLeft && afterLeft.note !== "" &&
+      rowDelete.total === start.total
+  )
+  await page.keyboard.press("Control+z")
+  await settle()
+
+  await page.mouse.click(at(300, 420).x, at(300, 420).y)
+  await settle()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Control+a")
+  await settle()
+  const cdp = await page.context().newCDPSession(page)
+  const tap = async (point: { x: number; y: number }) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x, y: point.y }] })
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await settle()
+  }
+  const tapAll = await pointsNote(page)
+  await tap(at(640, 640))
+  const tapCleared = await pointsNote(page)
+  await tap(at(640, 640))
+  const tapExited = await pointsNote(page)
+  await cdp.detach()
+  gate(
+    "taps on empty space clear the points, then leave point mode",
+    `"${tapAll}", "${tapCleared}", then "${tapExited}"`,
+    tapAll.startsWith("2 points") && tapCleared.startsWith("No points") && tapExited === ""
+  )
   await page.mouse.click(at(300, 420).x, at(300, 420).y)
   await settle()
   await page.keyboard.press("Delete")
   await settle()
+}
+
+const pointEntryGates = async (page: Page, at: At, settle: () => Promise<void>) => {
+  const start = await counts(page)
+  const draw = async (y: number) => {
+    await page.keyboard.press("p")
+    await page.mouse.click(at(300, y).x, at(300, y).y)
+    await page.mouse.click(at(400, y).x, at(400, y).y)
+    await page.mouse.click(at(500, y).x, at(500, y).y)
+    await page.keyboard.press("Enter")
+    await settle()
+  }
+  const selectedName = async () => String(await page.evaluate("document.querySelector('.row.selected .row-name')?.textContent ?? ''"))
+  await draw(300)
+  const first = await selectedName()
+  await draw(500)
+  await page.keyboard.press("Enter")
+  await settle()
+  const entered = await pointsNote(page)
+  await page.mouse.move(at(370, 470).x, at(370, 470).y)
+  await page.mouse.down()
+  await page.mouse.move(at(430, 530).x, at(430, 530).y, { steps: 6 })
+  await page.mouse.up()
+  await settle()
+  const swept = await pointsNote(page)
+  await page.mouse.click(at(640, 640).x, at(640, 640).y)
+  await settle()
+  const cleared = await pointsNote(page)
+  await page.mouse.click(at(640, 640).x, at(640, 640).y)
+  await settle()
+  const left = await pointsNote(page)
+  gate(
+    "drag from empty space with no points selected stays in point mode",
+    `"${entered}", "${swept}", "${cleared}", then "${left}"`,
+    entered.startsWith("No points") && swept.startsWith("1 point") && cleared.startsWith("No points") && left === ""
+  )
+
+  await page.mouse.click(at(450, 500).x, at(450, 500).y)
+  await settle()
+  await page.keyboard.press("Enter")
+  await settle()
+  await page.mouse.dblclick(at(450, 300).x, at(450, 300).y)
+  await settle()
+  const other = await pointsNote(page)
+  const name = await selectedName()
+  gate(
+    "double click on another path while editing points enters it",
+    `"${other}", selected ${name}, first path ${first}`,
+    other !== "" && name === first && first !== ""
+  )
+
+  await page.evaluate("document.documentElement.dataset.theme = 'dark'")
+  await page.keyboard.press("Control+a")
+  await page.mouse.click(at(300, 300).x, at(300, 300).y)
+  await settle()
+  const fills = String(await page.evaluate(`JSON.stringify({
+    plain: getComputedStyle(document.querySelector('.ov-pt-anchor:not(.on)')).fill,
+    on: getComputedStyle(document.querySelector('.ov-pt-anchor.on')).fill,
+    sel: getComputedStyle(document.documentElement).getPropertyValue('--sel').trim()
+  })`))
+  await page.evaluate("delete document.documentElement.dataset.theme")
+  const glyph = JSON.parse(fills) as { plain: string; on: string; sel: string }
+  gate(
+    "dark theme glyphs: white unselected, accent selected",
+    fills,
+    glyph.plain === "rgb(255, 255, 255)" && glyph.on !== glyph.plain && glyph.sel !== ""
+  )
+  await page.keyboard.press("Escape")
+  await settle()
+  for (const y of [300, 500]) {
+    await page.mouse.click(at(450, y).x, at(450, y).y)
+    await settle()
+    await page.keyboard.press("Delete")
+    await settle()
+  }
+  const end = await counts(page)
+  gate("point entry gates leave no shapes behind", `${end.total - start.total} new`, end.total === start.total)
 }
 
 const interactionGates = async (page: Page) => {
@@ -479,6 +602,7 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("Escape")
   await curveGates(page, at, dragTo, settle)
   await pointKeyGates(page, at, dragTo, settle)
+  await pointEntryGates(page, at, settle)
 
   await page.keyboard.press("t")
   await page.mouse.click(at(60, 80).x, at(60, 80).y)
@@ -1375,7 +1499,8 @@ const main = async () => {
     args: ["--enable-unsafe-swiftshader", "--disable-renderer-backgrounding"]
   })
   try {
-    if (process.env.GATE_PERF !== "0") await perfGates(browser, port)
+    if (process.env.GATE_PERF !== "0" && process.env.GATE_PERF !== "points") await perfGates(browser, port)
+    if (process.env.GATE_PERF !== "0") await pointPerfGates(browser, port)
     if (process.env.GATE_APP !== "0") await appGates(browser, port)
   } finally {
     await browser.close()
@@ -1384,6 +1509,43 @@ const main = async () => {
   const failed = results.filter((result) => !result.pass)
   console.log(`${results.length - failed.length}/${results.length} gates pass`)
   process.exitCode = failed.length === 0 ? 0 : 1
+}
+
+const pointPerfGates = async (browser: Browser, port: number) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
+  const page = await context.newPage()
+  page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
+  await page.goto(`http://127.0.0.1:${port}/gates.html`)
+  await page.waitForFunction("window.gatesReady === true")
+  const big = await call<{ zoom: number; active: boolean }>(page, "gates.bigPath(2400)")
+  await page.waitForTimeout(2500)
+  const glyphs = () => call<number>(page, "document.querySelectorAll('.ov-pt-anchors > *').length")
+  const crowdNote = await call<string>(page, "gates.pointNote()")
+  const crowdGlyphs = await glyphs()
+  gate(
+    "big path at fit zoom shows no point block",
+    `${crowdGlyphs} glyphs, "${crowdNote}"`,
+    big.active && crowdGlyphs === 0 && crowdNote.includes("Zoom in to see points")
+  )
+  await call(page, "gates.composes()")
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.move(100 + i * 25, 400 + (i % 2) * 30)
+    await call(page, "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+  }
+  const hover = (await call<Array<number>>(page, "gates.composes()")).sort((a, b) => a - b)
+  const p50 = hover[Math.floor(hover.length * 0.5)] ?? Infinity
+  const p95 = hover[Math.floor(hover.length * 0.95)] ?? Infinity
+  gate("hover compose on a 2,400-knot path: p50, p95", `${p50.toFixed(2)}, ${p95.toFixed(2)} ms`, p50 <= 2 && p95 <= 4)
+  await call(page, "gates.zoomTo(1, 100, 380)")
+  await call(page, "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+  const nearNote = await call<string>(page, "gates.pointNote()")
+  const nearGlyphs = await glyphs()
+  gate(
+    "big path zoomed in shows its points",
+    `${nearGlyphs} glyphs, "${nearNote}"`,
+    nearGlyphs > 50 && !nearNote.includes("Zoom in")
+  )
+  await context.close()
 }
 
 const perfGates = async (browser: Browser, port: number) => {
