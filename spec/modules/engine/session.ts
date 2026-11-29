@@ -29,7 +29,7 @@ export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
-  | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean }
+  | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean; readonly leave?: boolean }
   | PointIntent;
 
 export type PointIntent =
@@ -96,7 +96,7 @@ type Preview =
   | { readonly kind: "style"; readonly field: string; readonly value: string | number }
   | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
   | { readonly kind: "points"; readonly result: PathResult; readonly marks: PointMarks; readonly seq: number }
-  | { readonly kind: "point-marquee"; readonly rect: Rect; readonly add: boolean };
+  | { readonly kind: "point-marquee"; readonly rect: Rect; readonly add: boolean; readonly leave: boolean };
 
 type PathResult =
   | { readonly kind: "unchanged" }

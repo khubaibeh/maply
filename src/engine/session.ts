@@ -32,7 +32,7 @@ export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
-  | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean }
+  | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean; readonly leave?: boolean }
   | PointIntent
 
 export interface GestureSample {
@@ -56,7 +56,7 @@ export type Preview =
     readonly marks: PointMarks
     readonly seq: number
   }
-  | { readonly kind: "point-marquee"; readonly rect: Rect; readonly add: boolean }
+  | { readonly kind: "point-marquee"; readonly rect: Rect; readonly add: boolean; readonly leave: boolean }
 
 export interface Guide {
   readonly axis: "x" | "y"
@@ -391,7 +391,7 @@ export class Session {
         gesture.preview = { kind: "style", field: intent.field, value: sample.value ?? null }
         return
       case "point-marquee":
-        gesture.preview = { kind: "point-marquee", rect: normalizeRect(intent.at.x, intent.at.y, sample.x, sample.y), add: sample.shift }
+        gesture.preview = { kind: "point-marquee", rect: normalizeRect(intent.at.x, intent.at.y, sample.x, sample.y), add: sample.shift, leave: intent.leave === true }
         return
       default:
         return
@@ -436,7 +436,7 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
     case "style":
       return { kind: "style", field: intent.field, value: null }
     case "point-marquee":
-      return { kind: "point-marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, add: intent.add === true }
+      return { kind: "point-marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, add: intent.add === true, leave: intent.leave === true }
     default:
       return {
         kind: "points",

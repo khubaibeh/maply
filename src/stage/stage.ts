@@ -306,6 +306,7 @@ export class Stage {
   private idleFrames = 0
   private idleKey = ""
   private dprDue = true
+  private pointSession = 0
 
   constructor(host: HTMLElement, engine: EngineCore, options: StageOptions = {}) {
     this.host = host
@@ -560,14 +561,13 @@ export class Stage {
     this.host.classList.remove("space")
   }
 
-  private doubleOf(event: PointerEvent): boolean {
+  private pressContext(): string {
     const points = this.engine.session.points
-    const next = {
-      time: event.timeStamp,
-      x: event.clientX,
-      y: event.clientY,
-      context: `${this.tools.tool}|${points.active ? points.session : 0}|${this.tools.drafts}`
-    }
+    return `${this.tools.tool}|${points.active ? points.session : 0}|${this.tools.drafts}`
+  }
+
+  private doubleOf(event: PointerEvent): boolean {
+    const next = { time: event.timeStamp, x: event.clientX, y: event.clientY, context: this.pressContext() }
     const double = doublePress(this.lastDown, next)
     this.lastDown = double ? null : next
     return double
@@ -639,6 +639,9 @@ export class Stage {
       if (press.kind === "done") {
         event.preventDefault()
         return
+      }
+      if (press.kind === "pass" && this.lastDown !== null && !engine.session.points.active) {
+        this.lastDown = { ...this.lastDown, context: this.pressContext() }
       }
       if (press.kind === "click") {
         press.before()
@@ -1124,6 +1127,16 @@ export class Stage {
     this.wake()
   }
 
+  private claimPoints(): void {
+    const points = this.engine.session.points
+    const session = points.active ? points.session : 0
+    if (session === this.pointSession) return
+    this.pointSession = session
+    if (session === 0) return
+    const active = document.activeElement
+    if (active === null || active === document.body || (active instanceof HTMLButtonElement && routable(active))) focusQuietly(this.host)
+  }
+
   private routeKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing || event.target === this.host) return
     if (!this.engine.session.points.active) return
@@ -1431,6 +1444,7 @@ export class Stage {
   private frame(_time: number): void {
     const engine = this.engine
     const start = now()
+    this.claimPoints()
     if (this.dprDue) {
       this.dprDue = false
       if (currentDpr() !== this.dpr) this.measure()

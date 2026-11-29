@@ -191,11 +191,8 @@ export const pressPoints = (engine: EngineCore, input: PressInput): PointPress =
     engine.exitPoints()
     return { kind: "pass" }
   }
-  if (hit === null && !input.shift && marks.anchors.length === 0 && marks.segments.length === 0) {
-    engine.exitPoints()
-    return { kind: "pass" }
-  }
-  return { kind: "start", intent: { kind: "point-marquee", at, add: input.shift }, before: noop, after: null, candidate: null }
+  const leave = hit === null && !input.shift && marks.anchors.length === 0 && marks.segments.length === 0
+  return { kind: "start", intent: { kind: "point-marquee", at, add: input.shift, leave }, before: noop, after: null, candidate: null }
 }
 
 export interface PointKey {
