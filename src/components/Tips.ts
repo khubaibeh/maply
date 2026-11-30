@@ -1,6 +1,6 @@
 import { Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Clock, Effect, FiberHandle, Queue, Schema, Stream } from "effect"
+import { Cause, Clock, Effect, FiberHandle, Queue, Schema, Stream } from "effect"
 
 export const tipGap = 6
 export const tipMargin = 8
@@ -84,7 +84,10 @@ export const TrackTips = Mount.makeStream(
   (_node: HTMLElement) =>
     Stream.callback<TipEvent>((queue) =>
       Effect.gen(function*() {
-        const later = yield* FiberHandle.makeRuntime<never>()
+        const wait = yield* FiberHandle.makeRuntime<never>()
+        const later = (effect: Effect.Effect<void>) => {
+          wait(Effect.catchCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("tooltip wait failed", cause)))
+        }
         const clock = yield* Clock.Clock
         return yield* Effect.acquireRelease(
           Effect.sync(() => {

@@ -1,5 +1,5 @@
 import type { View } from "../domain/model.ts"
-import { Clock, Context, Effect, FiberSet, Layer, Result, Schedule, Semaphore } from "effect"
+import { Cause, Clock, Context, Effect, FiberSet, Layer, Result, Schedule, Semaphore } from "effect"
 import type { LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -707,7 +707,10 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       }
     }
 
-    const run = yield* FiberSet.makeRuntime()
+    const fork = yield* FiberSet.makeRuntime()
+    const run = (effect: Effect.Effect<void>) => {
+      fork(Effect.catchCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("persistence task failed", cause)))
+    }
 
     if (channel !== null) {
       channel.onmessage = (event) => {

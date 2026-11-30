@@ -1,5 +1,5 @@
 import { Mount } from "@effect/ui"
-import { Data, Effect, FiberSet, Option, Queue, Schema, Stream } from "effect"
+import { Cause, Data, Effect, FiberSet, Option, Queue, Schema, Stream } from "effect"
 import type { Point, Rect } from "../domain/model.ts"
 import { repairNotice } from "../ui/text.ts"
 import { addElements, setFields } from "../engine/edits.ts"
@@ -138,7 +138,10 @@ export const DrawStage = Mount.makeStream(
       const clipboard = yield* ClipboardStore
       const pointerFeed = yield* PointerFeed
       const persistence = yield* Persistence
-      const run = yield* FiberSet.makeRuntime()
+      const fork = yield* FiberSet.makeRuntime()
+      const run = (effect: Effect.Effect<void>) => {
+        fork(Effect.catchCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("stage task failed", cause)))
+      }
       const assets: AssetSource = {
         load: (id) =>
           persistence.getBlob(id).pipe(
@@ -150,9 +153,7 @@ export const DrawStage = Mount.makeStream(
             Effect.option,
             Effect.map(Option.getOrNull)
           ),
-        fork: (effect) => {
-          run(effect)
-        }
+        fork: run
       }
       const store = (file: File) =>
         Effect.gen(function*() {
@@ -336,9 +337,16 @@ export const DrawStage = Mount.makeStream(
           clipboard.paste(core, at, viewSize())
           return
         }
-        run(clipboard.importAssets(payload, persistence.putBlob).pipe(Effect.map((elements) => {
-          if (pasteElements(core, elements, payload.box, at, viewSize()) && payload.repaired > 0) notice(repairNotice(payload.repaired))
-        })))
+        run(clipboard.importAssets(payload, persistence.putBlob).pipe(
+          Effect.map((elements) => {
+            if (pasteElements(core, elements, payload.box, at, viewSize()) && payload.repaired > 0) notice(repairNotice(payload.repaired))
+          }),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.andThen(Effect.logError("paste failed", cause), Effect.sync(() => notice("This paste could not be read.")))
+          )
+        ))
       }
       const pasteText = (text: string, at: Point | null): boolean => {
         const capped = capPastedText(text)
