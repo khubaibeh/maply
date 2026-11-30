@@ -1,5 +1,5 @@
 import type { Html } from "@effect/ui/html"
-import { EngineAction } from "../engine/actions.ts"
+import { EngineAction } from "./engineAction.ts"
 import type { PointsInfo } from "../queries/views.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
 import { MenuKeys } from "./mounts.ts"

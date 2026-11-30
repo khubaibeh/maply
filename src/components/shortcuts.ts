@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { EngineAction } from "../engine/actions.ts"
+import { EngineAction } from "./engineAction.ts"
 import type { StageTool } from "../stage/DrawStage.ts"
 import { layoutKey } from "../ui/keys.ts"
 

@@ -1,4 +1,3 @@
-import { UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import { elementTypes } from "../domain/model.ts"
 import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, setCanvas, setFields, setProjectName } from "./edits.ts"
@@ -16,7 +15,7 @@ const Patch = Schema.Struct({
   fontSize: Schema.optionalKey(Schema.Number)
 })
 
-export const EngineAction = UiSchema.TaggedEnum({
+export const engineActionCases = {
   Undo: {},
   Redo: {},
   SelectSet: { ids: Schema.Array(Schema.String) },
@@ -65,8 +64,10 @@ export const EngineAction = UiSchema.TaggedEnum({
   CancelFit: {},
   CutPath: {},
   DuplicatePath: {}
-})
-export type EngineAction = typeof EngineAction.Type
+} as const
+
+const EngineActionSchema = Schema.TaggedUnion(engineActionCases)
+export type EngineAction = typeof EngineActionSchema.Type
 
 export interface ClipPort {
   readonly copy: () => void

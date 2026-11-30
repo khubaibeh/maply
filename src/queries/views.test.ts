@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { applyAction, type ClipPort, EngineAction } from "../engine/actions.ts"
+import { applyAction, type ClipPort } from "../engine/actions.ts"
+import { EngineAction } from "../components/engineAction.ts"
 import { loadedEngine } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { makeDocReader, readRows, readSelection, rowsPageSize } from "./views.ts"

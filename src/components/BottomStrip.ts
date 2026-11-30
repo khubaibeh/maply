@@ -6,7 +6,8 @@ import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { CameraView, DocView, SaveView, type SaveState, SelectionView } from "../queries/views.ts"
 import { zoomLabel } from "../stage/camera.ts"
 import { ShowCursor } from "../stage/pointer.ts"
-import { applyAction, EngineAction } from "../engine/actions.ts"
+import { applyAction } from "../engine/actions.ts"
+import { EngineAction } from "./engineAction.ts"
 import { Icon } from "./Icon.ts"
 
 export class RunStripAction extends Command.Service<RunStripAction>()("app/RunStripAction", {
