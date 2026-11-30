@@ -110,12 +110,7 @@ export class ApplyTheme extends Command.Service<ApplyTheme>()("app/ApplyTheme", 
   static readonly layer = this.toLayer(Effect.succeed(({ theme }: { readonly theme: Theme }) =>
     Effect.sync(() => {
       document.documentElement.dataset["theme"] = theme
-      try {
-        localStorage.setItem(themeKey, theme)
-      } catch {
-        return
-      }
-    })
+    }).pipe(Effect.andThen(Effect.ignore(Effect.try(() => localStorage.setItem(themeKey, theme)))))
   ))
 }
 

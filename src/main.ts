@@ -7,16 +7,16 @@ import { App } from "./root.ts"
 import { watchKeyCodes } from "./ui/keys.ts"
 import { recordVisit } from "./visit.ts"
 
-const Main = BrowserHost.mount(App, { initialTheme: initialTheme() }, document.getElementById("app")!).pipe(
-  Layer.provide(
-    import.meta.env.DEV
-      ? DevTools.layer({ position: "BottomRight" })
-      : Layer.empty
+const Main = Layer.mergeAll(
+  Layer.effectDiscard(watchKeyCodes(window)),
+  Layer.effectDiscard(Effect.forkScoped(recordVisit)),
+  BrowserHost.mount(App, { initialTheme: initialTheme() }, document.getElementById("app")!).pipe(
+    Layer.provide(
+      import.meta.env.DEV
+        ? DevTools.layer({ position: "BottomRight" })
+        : Layer.empty
+    )
   )
 )
-
-watchKeyCodes(window)
-
-Effect.runFork(recordVisit)
 
 Layer.launch(Main).pipe(Effect.runFork)

@@ -1,6 +1,6 @@
 import { Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Queue, Schema, Stream } from "effect"
+import { Clock, Effect, FiberHandle, Queue, Schema, Stream } from "effect"
 
 export const tipGap = 6
 export const tipMargin = 8
@@ -83,117 +83,128 @@ export const TrackTips = Mount.makeStream(
   {},
   (_node: HTMLElement) =>
     Stream.callback<TipEvent>((queue) =>
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          let current: HTMLElement | null = null
-          let timer: ReturnType<typeof setTimeout> | null = null
-          let visible = false
-          let hiddenAt = -Infinity
-          const stopTimer = () => {
-            if (timer !== null) clearTimeout(timer)
-            timer = null
-          }
-          const show = (node: HTMLElement) => {
-            stopTimer()
-            const tip = readTip(node)
-            if (tip === null) return
-            Queue.offerUnsafe(queue, { kind: "show", tip })
-            visible = true
-          }
-          const hide = () => {
-            stopTimer()
-            if (current === null) return
-            current = null
-            if (!visible) return
-            visible = false
-            hiddenAt = performance.now()
-            Queue.offerUnsafe(queue, { kind: "hide" })
-          }
-          const begin = (node: HTMLElement, now: boolean) => {
-            if (current === node) return
-            hide()
-            current = node
-            const warm = performance.now() - hiddenAt < tipWarm
-            if (now || warm) show(node)
-            else timer = setTimeout(() => current === node && show(node), tipDelay)
-          }
-          const onOver = (event: PointerEvent) => {
-            if (event.pointerType === "touch") return
-            const node = anchorOf(event.target)
-            if (node === null) return
-            if (event.buttons !== 0) return
-            begin(node, false)
-          }
-          const onOut = (event: PointerEvent) => {
-            if (current === null) return
-            const next = event.relatedTarget
-            if (next instanceof Node && current.contains(next)) return
-            hide()
-          }
-          const onFocus = (event: FocusEvent) => {
-            const node = anchorOf(event.target)
-            if (node === null || node !== event.target) return
-            if (!node.matches(":focus-visible")) return
-            begin(node, true)
-          }
-          const onBlur = (event: FocusEvent) => {
-            if (current !== null && event.target === current) hide()
-          }
-          const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") hide()
-          }
-          const onDown = () => {
-            hide()
-            hiddenAt = -Infinity
-          }
-          const watch = new MutationObserver((records) => {
-            if (current !== null && !current.isConnected) {
-              hide()
-              return
+      Effect.gen(function*() {
+        const later = yield* FiberHandle.makeRuntime<never>()
+        const clock = yield* Clock.Clock
+        return yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            let current: HTMLElement | null = null
+            let pending: HTMLElement | null = null
+            let visible = false
+            let hiddenAt = -Infinity
+            const stopTimer = () => {
+              pending = null
             }
-            for (const record of records) {
-              if (record.type !== "attributes") continue
-              const node = record.target
-              if (!(node instanceof HTMLElement)) continue
-              if (node === current) {
-                if (!visible) continue
-                const tip = readTip(node)
-                if (tip !== null) {
-                  Queue.offerUnsafe(queue, { kind: "show", tip })
-                  visible = true
-                } else hide()
-              } else if (node === document.activeElement && node.dataset.tip !== undefined && node.matches(":focus-visible")) {
-                begin(node, true)
+            const show = (node: HTMLElement) => {
+              stopTimer()
+              const tip = readTip(node)
+              if (tip === null) return
+              Queue.offerUnsafe(queue, { kind: "show", tip })
+              visible = true
+            }
+            const hide = () => {
+              stopTimer()
+              if (current === null) return
+              current = null
+              if (!visible) return
+              visible = false
+              hiddenAt = clock.currentTimeMillisUnsafe()
+              Queue.offerUnsafe(queue, { kind: "hide" })
+            }
+            const begin = (node: HTMLElement, now: boolean) => {
+              if (current === node) return
+              hide()
+              current = node
+              const warm = clock.currentTimeMillisUnsafe() - hiddenAt < tipWarm
+              if (now || warm) show(node)
+              else {
+                pending = node
+                later(Effect.andThen(
+                  Effect.sleep(tipDelay),
+                  Effect.sync(() => {
+                    if (pending === node && current === node) show(node)
+                  })
+                ))
               }
             }
-          })
-          watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tip"] })
-          const options = { capture: true, passive: true } as const
-          document.addEventListener("pointerover", onOver, options)
-          document.addEventListener("pointerout", onOut, options)
-          document.addEventListener("focusin", onFocus, options)
-          document.addEventListener("focusout", onBlur, options)
-          document.addEventListener("keydown", onKey, options)
-          document.addEventListener("pointerdown", onDown, options)
-          document.addEventListener("wheel", hide, options)
-          window.addEventListener("scroll", hide, options)
-          window.addEventListener("blur", hide)
-          return () => {
-            stopTimer()
-            watch.disconnect()
-            document.removeEventListener("pointerover", onOver, options)
-            document.removeEventListener("pointerout", onOut, options)
-            document.removeEventListener("focusin", onFocus, options)
-            document.removeEventListener("focusout", onBlur, options)
-            document.removeEventListener("keydown", onKey, options)
-            document.removeEventListener("pointerdown", onDown, options)
-            document.removeEventListener("wheel", hide, options)
-            window.removeEventListener("scroll", hide, options)
-            window.removeEventListener("blur", hide)
-          }
-        }),
-        (stop) => Effect.sync(stop)
-      )
+            const onOver = (event: PointerEvent) => {
+              if (event.pointerType === "touch") return
+              const node = anchorOf(event.target)
+              if (node === null) return
+              if (event.buttons !== 0) return
+              begin(node, false)
+            }
+            const onOut = (event: PointerEvent) => {
+              if (current === null) return
+              const next = event.relatedTarget
+              if (next instanceof Node && current.contains(next)) return
+              hide()
+            }
+            const onFocus = (event: FocusEvent) => {
+              const node = anchorOf(event.target)
+              if (node === null || node !== event.target) return
+              if (!node.matches(":focus-visible")) return
+              begin(node, true)
+            }
+            const onBlur = (event: FocusEvent) => {
+              if (current !== null && event.target === current) hide()
+            }
+            const onKey = (event: KeyboardEvent) => {
+              if (event.key === "Escape") hide()
+            }
+            const onDown = () => {
+              hide()
+              hiddenAt = -Infinity
+            }
+            const watch = new MutationObserver((records) => {
+              if (current !== null && !current.isConnected) {
+                hide()
+                return
+              }
+              for (const record of records) {
+                if (record.type !== "attributes") continue
+                const node = record.target
+                if (!(node instanceof HTMLElement)) continue
+                if (node === current) {
+                  if (!visible) continue
+                  const tip = readTip(node)
+                  if (tip !== null) {
+                    Queue.offerUnsafe(queue, { kind: "show", tip })
+                    visible = true
+                  } else hide()
+                } else if (node === document.activeElement && node.dataset.tip !== undefined && node.matches(":focus-visible")) {
+                  begin(node, true)
+                }
+              }
+            })
+            watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tip"] })
+            const options = { capture: true, passive: true } as const
+            document.addEventListener("pointerover", onOver, options)
+            document.addEventListener("pointerout", onOut, options)
+            document.addEventListener("focusin", onFocus, options)
+            document.addEventListener("focusout", onBlur, options)
+            document.addEventListener("keydown", onKey, options)
+            document.addEventListener("pointerdown", onDown, options)
+            document.addEventListener("wheel", hide, options)
+            window.addEventListener("scroll", hide, options)
+            window.addEventListener("blur", hide)
+            return () => {
+              stopTimer()
+              watch.disconnect()
+              document.removeEventListener("pointerover", onOver, options)
+              document.removeEventListener("pointerout", onOut, options)
+              document.removeEventListener("focusin", onFocus, options)
+              document.removeEventListener("focusout", onBlur, options)
+              document.removeEventListener("keydown", onKey, options)
+              document.removeEventListener("pointerdown", onDown, options)
+              document.removeEventListener("wheel", hide, options)
+              window.removeEventListener("scroll", hide, options)
+              window.removeEventListener("blur", hide)
+            }
+          }),
+          (stop) => Effect.sync(stop)
+        )
+      })
     )
 )
 

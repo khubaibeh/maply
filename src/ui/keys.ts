@@ -1,3 +1,4 @@
+import { Effect, type Scope } from "effect"
 const platform = typeof navigator === "undefined" ? "" : navigator.platform || navigator.userAgent
 
 export const isMac = /Mac|iPhone|iPad/.test(platform)
@@ -12,13 +13,15 @@ export const combo = (...keys: ReadonlyArray<string>): string => keys.join(isMac
 
 let lastCode = ""
 
-export const watchKeyCodes = (target: Window): () => void => {
-  const keep = (event: KeyboardEvent) => {
-    lastCode = event.code
-  }
-  target.addEventListener("keydown", keep, { capture: true })
-  return () => target.removeEventListener("keydown", keep, { capture: true })
+const keepCode = (event: KeyboardEvent) => {
+  lastCode = event.code
 }
+
+export const watchKeyCodes = (target: Window): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => target.addEventListener("keydown", keepCode, { capture: true })),
+    () => Effect.sync(() => target.removeEventListener("keydown", keepCode, { capture: true }))
+  )
 
 export const pressedCode = (): string => lastCode
 

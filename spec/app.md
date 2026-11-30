@@ -79,7 +79,7 @@ A double-click on a row name, or Rename in the menu, turns the name into a field
 
 Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `TipLayer` in `src/components/Tips.ts` shows one tooltip at a time in the top layer, so no panel or divider covers it.
 
-- A tooltip shows 450 ms after the pointer rests on a control. Within 300 ms of the last one, the next shows at once.
+- A tooltip shows 450 ms after the pointer rests on a control. Within 300 ms of the last one, the next shows at once. The wait is a sleep in a `FiberHandle`, so a new wait ends the old one and the mount scope ends both.
 - Keyboard focus shows a tooltip at once.
 - A press, Escape, wheel, scroll or window blur hides it.
 - A tooltip hides when its control leaves the page, as when Delete removes the row under the pointer.
@@ -253,7 +253,7 @@ New names come from `uniqueName`, which adds `_N` to the base until the name is 
 
 ## Keymap
 
-`src/ui/keys.ts` lists every shortcut. `main.ts` calls `watchKeyCodes` once to track the physical key code. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
+`src/ui/keys.ts` lists every shortcut. `main.ts` adds `watchKeyCodes` as a scoped layer to track the physical key code. The same root layer forks `recordVisit`, so `Layer.launch` is the only run call. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
 
 The App keymap listens on the document. It skips keys typed in a field, keys during IME input and keys while a dialog is open. Only Ctrl or ⌘ S still works in a field. The stage keeps Space for panning and Escape for a draft.
 
