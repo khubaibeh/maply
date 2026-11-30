@@ -192,7 +192,8 @@ export class Dirty {
       const members: Array<Element> = []
       let bytes = 64
       for (const id of ids) {
-        const element = byId.get(id)!
+        const element = byId.get(id)
+        if (element === undefined) throw new Error(`page ${page} lists ${id}, which the document lacks`)
         members.push(element)
         bytes += elementBound(element)
       }

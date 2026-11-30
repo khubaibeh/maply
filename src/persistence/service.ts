@@ -620,7 +620,9 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       const project = current
       if (project === null || project.role !== "follower" || waiting !== null) return { kind: "declined" } as const
       const id = project.head.project
-      const head = yield* Effect.orElseSucceed(readHead(id), () => null)
+      const read = yield* Effect.result(readHead(id))
+      if (Result.isFailure(read)) return { kind: "failed", reason: "storage" } as const
+      const head = read.success
       if (head === null) {
         if (current === project) markRemoved(project)
         return { kind: "failed", reason: "removed" } as const
@@ -837,7 +839,12 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       return Effect.void
     })
 
-    yield* tick.pipe(Effect.ignore, Effect.ensuring(Effect.sync(touch)), Effect.repeat(Schedule.spaced(tickMs)), Effect.forkScoped)
+    yield* tick.pipe(
+      Effect.catchCause((cause) => Effect.logError("persistence tick failed", cause)),
+      Effect.ensuring(Effect.sync(touch)),
+      Effect.repeat(Schedule.spaced(tickMs)),
+      Effect.forkScoped
+    )
 
     db.onversionchange = () => Effect.runFork(notifying(page("versionchange")))
 
