@@ -118,10 +118,6 @@ export class Dirty {
     for (const id of ids) this.repairs.add(id)
   }
 
-  get pendingRepairs(): number {
-    return this.repairs.size
-  }
-
   markIds(ids: Iterable<Id>, now: number): void {
     const generation = this.touch(now)
     for (const id of ids) this.ids.set(id, generation)
@@ -244,15 +240,6 @@ export class Dirty {
     if (this.metaMark <= generation) this.metaMark = 0
     if (this.gridMark <= generation) this.gridMark = 0
     if (!this.any) this.oldestAt = null
-  }
-
-  reset(): void {
-    this.ids.clear()
-    this.pages.clear()
-    this.removed.clear()
-    this.metaMark = 0
-    this.gridMark = 0
-    this.oldestAt = null
   }
 }
 

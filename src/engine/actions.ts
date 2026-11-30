@@ -1,40 +1,19 @@
 import { UiSchema } from "@effect/ui"
 import { Schema } from "effect"
-import { align, duplicate, type FieldPatch, moveBy, removeElements, reorder, resizeSelection, restack, setCanvas, setFields, setProjectName } from "../engine/edits.ts"
-import type { EngineCore } from "../engine/engine.ts"
-import { ElementKind } from "../queries/views.ts"
-import { type ClipOut, copySelection, cutSelection, sendToSystem } from "../stage/clipboard.ts"
-
-const writeClip = (out: ClipOut | null): void => {
-  if (out !== null) sendToSystem(out)
-}
-
-const PointEditName = Schema.Literals([
-  "corner",
-  "smooth",
-  "symmetric",
-  "retract",
-  "pull-in",
-  "pull-out",
-  "add",
-  "curve",
-  "straighten",
-  "delete",
-  "open",
-  "join",
-  "close",
-  "delete-segments"
-])
+import { elementTypes } from "../domain/model.ts"
+import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, setCanvas, setFields, setProjectName } from "./edits.ts"
+import type { EngineCore } from "./engine.ts"
+import { pointEditNames } from "./points.ts"
 
 const Patch = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  fill: Schema.optional(Schema.String),
-  stroke: Schema.optional(Schema.String),
-  strokeWidth: Schema.optional(Schema.Number),
-  locked: Schema.optional(Schema.Boolean),
-  visible: Schema.optional(Schema.Boolean),
-  text: Schema.optional(Schema.String),
-  fontSize: Schema.optional(Schema.Number)
+  name: Schema.optionalKey(Schema.String),
+  fill: Schema.optionalKey(Schema.String),
+  stroke: Schema.optionalKey(Schema.String),
+  strokeWidth: Schema.optionalKey(Schema.Number),
+  locked: Schema.optionalKey(Schema.Boolean),
+  visible: Schema.optionalKey(Schema.Boolean),
+  text: Schema.optionalKey(Schema.String),
+  fontSize: Schema.optionalKey(Schema.Number)
 })
 
 export const EngineAction = UiSchema.TaggedEnum({
@@ -45,7 +24,7 @@ export const EngineAction = UiSchema.TaggedEnum({
   SelectRange: {
     to: Schema.String,
     search: Schema.String,
-    types: Schema.Array(ElementKind),
+    types: Schema.Array(Schema.Literals(elementTypes)),
     issuesOnly: Schema.Boolean
   },
   SelectAll: {},
@@ -55,7 +34,7 @@ export const EngineAction = UiSchema.TaggedEnum({
     ids: Schema.NullOr(Schema.Array(Schema.String)),
     patch: Patch,
     label: Schema.String,
-    coalesce: Schema.optional(Schema.String)
+    coalesce: Schema.optionalKey(Schema.String)
   },
   MoveBy: { dx: Schema.Number, dy: Schema.Number, coalesce: Schema.NullOr(Schema.String) },
   Place: { x: Schema.NullOr(Schema.Number), y: Schema.NullOr(Schema.Number), coalesce: Schema.NullOr(Schema.String) },
@@ -73,7 +52,7 @@ export const EngineAction = UiSchema.TaggedEnum({
   Toggle: { field: Schema.Literals(["locked", "visible"]) },
   EnterPoints: { id: Schema.NullOr(Schema.String) },
   ExitPoints: {},
-  PointEdit: { name: PointEditName },
+  PointEdit: { name: Schema.Literals(pointEditNames) },
   PointField: {
     kind: Schema.Literals(["point", "handle"]),
     x: Schema.NullOr(Schema.Number),
@@ -89,21 +68,13 @@ export const EngineAction = UiSchema.TaggedEnum({
 })
 export type EngineAction = typeof EngineAction.Type
 
-const patchOf = (patch: typeof Patch.Type): FieldPatch => {
-  const out: Record<string, unknown> = {}
-  for (const key in patch) {
-    const value = patch[key as keyof typeof patch]
-    if (value !== undefined) out[key] = value
-  }
-  return out as FieldPatch
+export interface ClipPort {
+  readonly copy: () => void
+  readonly cut: () => void
 }
 
-export const applyAction = (core: EngineCore, action: EngineAction): void => {
+export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPort): void => {
   core.settle()
-  if (core.mode() !== "ready" && action._tag !== "SelectSet" && action._tag !== "SelectToggle" &&
-    action._tag !== "SelectRange" && action._tag !== "SelectAll" && action._tag !== "SelectNone" &&
-    action._tag !== "SelectSame" && action._tag !== "Snap" && action._tag !== "Copy" && action._tag !== "ExitPoints" &&
-    action._tag !== "CancelFit") return
   switch (action._tag) {
     case "Undo":
       core.undo()
@@ -142,7 +113,7 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       return
     }
     case "Patch":
-      core.run(setFields(action.ids ?? "selection", patchOf(action.patch), {
+      core.run(setFields(action.ids ?? "selection", action.patch, {
         label: action.label,
         ...(action.coalesce === undefined ? {} : { coalesce: action.coalesce })
       }))
@@ -202,10 +173,10 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       core.setSnap(action.on)
       return
     case "Copy":
-      writeClip(copySelection(core))
+      clip.copy()
       return
     case "Cut":
-      writeClip(cutSelection(core))
+      clip.cut()
       return
     case "EnterPoints": {
       const selection = core.session.selection
@@ -240,7 +211,7 @@ export const applyAction = (core: EngineCore, action: EngineAction): void => {
       core.cancelFit()
       return
     case "CutPath":
-      writeClip(cutSelection(core))
+      clip.cut()
       core.exitPoints()
       return
     case "DuplicatePath":

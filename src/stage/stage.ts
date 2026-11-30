@@ -90,7 +90,7 @@ const outsideDim = 0.55
 const canvasBand = 8
 const canvasCorner = 20
 
-const defaultTheme: StageTheme = { background: "#eceef2", marks: "#8a8a8a", edge: "#d9d9d9" }
+export const defaultTheme: StageTheme = { background: "#ececec", marks: "#8a8a8a", edge: "#d9d9d9" }
 
 const idleFrameLimit = 2
 
@@ -455,8 +455,6 @@ export class Stage {
     this.listen(window, "keydown", (event) => this.routeKey(event as KeyboardEvent), { capture: true })
     this.listen(window, "keyup", (event) => this.spaceKey(event as KeyboardEvent, false), { capture: true })
     this.listen(window, "blur", () => this.releaseSpace())
-    this.listen(window, "focus", () => {})
-    this.listen(window, "resize", () => {})
     this.listen(document, "visibilitychange", () => {
       if (document.visibilityState !== "visible") this.releaseSpace()
     })

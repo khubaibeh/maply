@@ -3,9 +3,10 @@ import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
+import { systemClip } from "../stage/clipboard.ts"
 import { nameIssues } from "../domain/names.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../queries/views.ts"
-import { applyAction, EngineAction } from "./actions.ts"
+import { applyAction, EngineAction } from "../engine/actions.ts"
 import { Icon, type IconName } from "./Icon.ts"
 import { combo, modKey, shiftKey } from "./keys.ts"
 import { FocusInput, RowMenu } from "./mounts.ts"
@@ -16,7 +17,8 @@ export class RunListAction extends Command.Service<RunListAction>()("app/RunList
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    return ({ action }) => Effect.sync(() => applyAction(core, action))
+    const clip = systemClip(core)
+    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
   }))
 }
 

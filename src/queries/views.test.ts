@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { applyAction, EngineAction } from "../components/actions.ts"
+import { applyAction, type ClipPort, EngineAction } from "../engine/actions.ts"
 import { loadedEngine, makeElements } from "../engine/testing.ts"
 import { readDoc, readRows, readSelection, rowsPageSize } from "./views.ts"
 
 const count = 50_000
 const all = { search: "", types: [], issuesOnly: false } as const
+
+const clip: ClipPort = { copy: () => undefined, cut: () => undefined }
 
 describe("panel views at 50k", () => {
   const engine = loadedEngine(makeElements(count, 7))
@@ -42,7 +44,7 @@ describe("panel views at 50k", () => {
   })
 
   it("reads the selection for the right panel", () => {
-    applyAction(engine, EngineAction.SelectAll())
+    applyAction(engine, EngineAction.SelectAll(), clip)
     engine.flush()
     const all = readSelection(engine)
     expect(all.size).toBe(count)
@@ -52,7 +54,7 @@ describe("panel views at 50k", () => {
     const page = readRows(engine, { search: "", types: [], issuesOnly: false, page: 3 })
     expect(page.rows.every((row) => row.selected)).toBe(true)
 
-    applyAction(engine, EngineAction.SelectSet({ ids: ["e10"] }))
+    applyAction(engine, EngineAction.SelectSet({ ids: ["e10"] }), clip)
     engine.flush()
     const one = readSelection(engine)
     expect(one.size).toBe(1)
@@ -60,25 +62,25 @@ describe("panel views at 50k", () => {
   })
 
   it("applies panel edits to the whole selection", () => {
-    applyAction(engine, EngineAction.SelectAll())
-    applyAction(engine, EngineAction.Patch({ ids: null, patch: { fill: "#111111" }, label: "Fill" }))
+    applyAction(engine, EngineAction.SelectAll(), clip)
+    applyAction(engine, EngineAction.Patch({ ids: null, patch: { fill: "#111111" }, label: "Fill" }), clip)
     engine.flush()
     const selection = readSelection(engine)
     expect(selection.fields["fill"]).toEqual({ kind: "same", value: "#111111" })
     expect(readDoc(engine).undo).toBe("Fill")
-    applyAction(engine, EngineAction.Align({ to: "left" }))
+    applyAction(engine, EngineAction.Align({ to: "left" }), clip)
     engine.flush()
     expect(readSelection(engine).box?.x).toBeCloseTo(selection.box!.x, 6)
-    applyAction(engine, EngineAction.Undo())
-    applyAction(engine, EngineAction.Undo())
+    applyAction(engine, EngineAction.Undo(), clip)
+    applyAction(engine, EngineAction.Undo(), clip)
     engine.flush()
     expect(readDoc(engine).undo).toBeNull()
   })
 
   it("keeps edits out while read-only but allows selection", () => {
     engine.setMode("read-only")
-    applyAction(engine, EngineAction.SelectSet({ ids: ["e1"] }))
-    applyAction(engine, EngineAction.Remove())
+    applyAction(engine, EngineAction.SelectSet({ ids: ["e1"] }), clip)
+    applyAction(engine, EngineAction.Remove(), clip)
     engine.flush()
     expect(readSelection(engine).primary).toBe("e1")
     expect(readDoc(engine).total).toBe(count)

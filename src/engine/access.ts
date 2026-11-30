@@ -1,6 +1,8 @@
 import type { EditError } from "./commands.ts"
 
-export type EngineMode = "loading" | "ready" | "read-only" | "closed"
+export const engineModes = ["loading", "ready", "read-only", "closed"] as const
+
+export type EngineMode = typeof engineModes[number]
 
 export type Need = "read" | "point" | "select" | "edit"
 

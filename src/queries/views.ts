@@ -2,29 +2,25 @@ import { heldBox } from "../domain/bounds.ts"
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schedule, Schema, Stream } from "effect"
 import { elementTypes, type ElementType } from "../domain/model.ts"
+import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
+import { pointActionNames } from "../engine/points.ts"
 import type { RowFilter } from "../engine/projections.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Topic, type TopicMask } from "../engine/topics.ts"
 import { Persistence, type PersistenceStatus } from "../persistence/service.ts"
 
-export const ElementKind = Schema.Literals(["rect", "circle", "path", "text", "image"])
+export const ElementKind = Schema.Literals(elementTypes)
 
 export const Box = Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })
 
-export const EngineMode = Schema.Literals(["loading", "ready", "read-only", "closed"])
+export const EngineMode = Schema.Literals(engineModes)
 
 export const DocInfo = Schema.Struct({
   generation: Schema.Number,
   name: Schema.String,
   total: Schema.Number,
-  types: Schema.Struct({
-    rect: Schema.Number,
-    circle: Schema.Number,
-    path: Schema.Number,
-    text: Schema.Number,
-    image: Schema.Number
-  }),
+  types: Schema.Record(ElementKind, Schema.Number),
   issueCount: Schema.Number,
   canvas: Schema.Struct({ ...Box.fields, color: Schema.String }),
   minWidth: Schema.Number,
@@ -55,27 +51,7 @@ export const SelectionInfo = Schema.Struct({
 })
 export type SelectionInfo = typeof SelectionInfo.Type
 
-export const PointActionName = Schema.Literals([
-  "corner",
-  "smooth",
-  "symmetric",
-  "retract",
-  "pull-in",
-  "pull-out",
-  "add",
-  "curve",
-  "straighten",
-  "delete",
-  "delete-fit",
-  "open",
-  "join",
-  "close",
-  "continue",
-  "delete-segments",
-  "transform",
-  "independent",
-  "independent-bend"
-])
+export const PointActionName = Schema.Literals(pointActionNames)
 
 export const PointsInfo = Schema.Struct({
   active: Schema.Boolean,

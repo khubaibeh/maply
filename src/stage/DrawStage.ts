@@ -24,7 +24,7 @@ import {
 import { CameraSaver, readCamera } from "./cameraStore.ts"
 import { pointerFeed } from "./pointer.ts"
 import { cutPathHint } from "./pointInput.ts"
-import { Stage, type StageTheme } from "./stage.ts"
+import { defaultTheme, Stage, type StageTheme } from "./stage.ts"
 import { placeImages, roomOf, viewMargin } from "./imagePlace.ts"
 import { uniqueNames } from "./tools.ts"
 
@@ -69,7 +69,11 @@ export type StageReport =
 const readTheme = (): StageTheme => {
   const style = getComputedStyle(document.documentElement)
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
-  return { background: token("--canvas", "#ececec"), marks: token("--fr", "#8a8a8a"), edge: token("--rule", "#d9d9d9") }
+  return {
+    background: token("--canvas", defaultTheme.background),
+    marks: token("--fr", defaultTheme.marks),
+    edge: token("--rule", defaultTheme.edge)
+  }
 }
 
 const pickImage = (): Promise<File | null> =>

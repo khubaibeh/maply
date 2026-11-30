@@ -86,7 +86,6 @@ export const storeLimits = {
   readRecords: 1000,
   readBytes: 262_144,
   bridgeKeys: 1000,
-  bridgeBytes: 262_144,
   gridRows: 256,
   payloadBytes: 33_554_432
 } as const

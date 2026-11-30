@@ -16,14 +16,12 @@ import {
   editablePath,
   insertPoint,
   joinEnds,
-  modesNeedRepair,
   moveNodes,
   openAt,
   pullHandle,
   repairModes,
   replaceContour,
   retractHandles,
-  reversePath,
   setHandle,
   smooth,
   straighten,
@@ -499,12 +497,6 @@ describe("topology edits", () => {
     expect(grown.path.count).toBe(3)
   })
 
-  it("reverses twice to the identity", () => {
-    const path = circle()
-    const once = reversePath(new Topology(path), 0)
-    const twice = reversePath(new Topology(once), 0)
-    expect(samePath(twice, path)).toBe(true)
-  })
 })
 
 describe("transform points", () => {
@@ -627,10 +619,9 @@ describe("mode repair check", () => {
     for (let i = 0; i < 4000; i++) {
       const path = randomPath(rand)
       expect(pathFault(path)).toBeNull()
-      const fast = modesNeedRepair(path)
-      expect(fast).toBe(slow(path))
-      expect(repairModes(path).repaired > 0).toBe(fast)
-      if (fast) needed++
+      const needs = slow(path)
+      expect(repairModes(path).repaired > 0).toBe(needs)
+      if (needs) needed++
     }
     expect(needed).toBeGreaterThan(400)
     expect(needed).toBeLessThan(3600)

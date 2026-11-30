@@ -33,7 +33,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 
 `ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
 
-Panels send edits as `EngineAction` values to `applyAction`. Edits do nothing unless the engine mode is `ready`. Selection and snap still work in read-only mode.
+Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/clipboard.ts` writes the system clipboard.
 
 ## Element list
 

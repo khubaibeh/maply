@@ -70,7 +70,6 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
   }
 }
 
-export const gestureOrigin = (_intent: GestureIntent, _context: CommandContext): Point | null => null
 
 
 const translateAll = (

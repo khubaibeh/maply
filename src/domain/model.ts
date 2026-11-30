@@ -78,7 +78,7 @@ export type Element = RectElement | CircleElement | PathElement | TextElement | 
 
 export type ElementType = Element["type"]
 
-export const elementTypes: ReadonlyArray<ElementType> = ["rect", "circle", "path", "text", "image"]
+export const elementTypes = ["rect", "circle", "path", "text", "image"] as const satisfies ReadonlyArray<ElementType>
 
 export type Tool = "select" | "hand" | "rect" | "circle" | "path" | "text" | "image"
 

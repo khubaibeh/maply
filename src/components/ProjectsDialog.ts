@@ -4,7 +4,8 @@ import { Effect, Schema, Stream } from "effect"
 import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"
 import { forgetCamera } from "../stage/cameraStore.ts"
-import { applyAction, EngineAction } from "./actions.ts"
+import { applyAction, EngineAction } from "../engine/actions.ts"
+import { systemClip } from "../stage/clipboard.ts"
 import { Icon } from "./Icon.ts"
 import { FocusInput } from "./mounts.ts"
 import { ago, matchProjects, projectCount, type ProjectRow, shapeCount, withLiveName } from "./projects.ts"
@@ -86,7 +87,7 @@ export class RunProjectOp extends Command.Service<RunProjectOp>()("app/RunProjec
       if (op._tag === "Rename") {
         if (current) {
           return Effect.sync(() => {
-            applyAction(core, EngineAction.RenameProject({ name: op.name }))
+            applyAction(core, EngineAction.RenameProject({ name: op.name }), systemClip(core))
             return ProjectsDialogMessage.FinishedRename({ ok: core.document.name === op.name })
           })
         }

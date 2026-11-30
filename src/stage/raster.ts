@@ -222,10 +222,6 @@ export class RasterCore {
         )
         return
       }
-      case "sleep":
-        scene.reset(0, 0)
-        this.post({ kind: "resync", generation: 0 }, [])
-        return
     }
   }
 }

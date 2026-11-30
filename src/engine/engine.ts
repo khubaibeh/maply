@@ -77,7 +77,6 @@ import {
   gestureCheck,
   keepsRatio,
   extendGuides,
-  gestureOrigin,
   handleAt,
   needOf,
   planGesture,
@@ -439,7 +438,6 @@ export class EngineCore {
       const gesture = this.#session.start(intent, this.#document.revision, {
         document: this.#document,
         bounds: null,
-        origin: null,
         snap,
         zoom: this.#camera.zoom,
         snapping: this.#snapping,
@@ -452,7 +450,6 @@ export class EngineCore {
     const gesture = this.#session.start(intent, this.#document.revision, {
       document: this.#document,
       bounds: box,
-      origin: gestureOrigin(intent, context),
       snap,
       zoom: this.#camera.zoom,
       uniform: intent.kind === "resize" && keepsRatio(this.#session.selection, this.#document.byId),

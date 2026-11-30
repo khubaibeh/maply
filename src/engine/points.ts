@@ -1,5 +1,5 @@
 import { holds, limitsFor } from "../domain/bounds.ts"
-import { shapeRect } from "../domain/geometry.ts"
+import { pickBudget, shapeRect } from "../domain/geometry.ts"
 import { type Cubic, nearestOnCubic, snapAngle, type Vec } from "../domain/bezier.ts"
 import { bendCubic, bendQuad } from "../domain/bezier.ts"
 import type { CanvasFrame, Id, PathElement, Point, Rect } from "../domain/model.ts"
@@ -101,7 +101,6 @@ export interface FitPreview {
 }
 
 export const glyphBudget = 600
-export const pickBudget = 20_000
 
 const sameFocus = (a: PointFocus | null, b: PointFocus | null): boolean => {
   if (a === null || b === null) return a === b
@@ -874,7 +873,7 @@ const pathRect = (element: PathElement, path: PathData): Rect => {
   return { x: element.x + pathBox[0]!, y: element.y + pathBox[1]!, width: pathBox[2]! - pathBox[0]!, height: pathBox[3]! - pathBox[1]! }
 }
 
-export const confinePoints = (baseline: PointBaseline, limits: Rect): PointBaseline => {
+const confinePoints = (baseline: PointBaseline, limits: Rect): PointBaseline => {
   const at = baseline.intent.at
   const fits = (out: PointEval) => out.result.kind !== "changed" || holds(limits, pathRect(baseline.element, out.result.path))
   return {
@@ -905,7 +904,7 @@ const overshoot = (box: Rect, limits: Rect, axis: "x" | "y", sign: number): numb
     ? sign > 0 ? box.x + box.width - limits.x - limits.width : limits.x - box.x
     : sign > 0 ? box.y + box.height - limits.y - limits.height : limits.y - box.y
 
-export const stopAtEdge = (
+const stopAtEdge = (
   element: PathElement,
   limits: Rect,
   attempt: (dx: number, dy: number) => EditResult,
@@ -1124,31 +1123,39 @@ const openBaseline = (
   }
 }
 
-export const evaluated = (baseline: PointBaseline, sample: PointSample): PointEval => baseline.evaluate(sample)
 
 export const pointBlock = (element: { readonly locked: boolean; readonly visible: boolean }): string | null =>
   element.locked ? "Unlock the path to edit points" : !element.visible ? "Show the path to edit points" : null
 
-export type PointActionName =
-  | "corner"
-  | "smooth"
-  | "symmetric"
-  | "retract"
-  | "pull-in"
-  | "pull-out"
-  | "add"
-  | "curve"
-  | "straighten"
-  | "delete"
-  | "delete-fit"
-  | "open"
-  | "join"
-  | "close"
-  | "continue"
-  | "delete-segments"
-  | "transform"
-  | "independent"
-  | "independent-bend"
+export const pointEditNames = [
+  "corner",
+  "smooth",
+  "symmetric",
+  "retract",
+  "pull-in",
+  "pull-out",
+  "add",
+  "curve",
+  "straighten",
+  "delete",
+  "open",
+  "join",
+  "close",
+  "delete-segments"
+] as const
+
+export type PointEditName = typeof pointEditNames[number]
+
+export const pointActionNames = [
+  ...pointEditNames,
+  "delete-fit",
+  "continue",
+  "transform",
+  "independent",
+  "independent-bend"
+] as const
+
+export type PointActionName = typeof pointActionNames[number]
 
 export interface PointsInfo {
   readonly active: boolean
@@ -1196,7 +1203,7 @@ const idle: Readonly<Record<PointActionName, string | null>> = {
   "independent-bend": "Not editing points"
 }
 
-export const eligibleSegments = (topo: Topology, value: PointMarks): Array<number> => {
+const eligibleSegments = (topo: Topology, value: PointMarks): Array<number> => {
   const out = new Set(value.segments.filter((segment) => topo.isSegment(segment)))
   const chosen = new Set(value.anchors)
   if (chosen.size > 1) {
@@ -1213,7 +1220,7 @@ export const activeSegment = (value: PointMarks): number | null => {
   return value.segments.length === 1 ? value.segments[0]! : null
 }
 
-export const openEnds = (topo: Topology, value: PointMarks): Array<number> => value.anchors.filter((node) => topo.isEnd(node))
+const openEnds = (topo: Topology, value: PointMarks): Array<number> => value.anchors.filter((node) => topo.isEnd(node))
 
 const deleteNoteOf = (topo: Topology, nodes: ReadonlyArray<number>): string | null => {
   if (nodes.length === 0) return null
@@ -1375,8 +1382,6 @@ export interface PointCommandOut {
   readonly marks?: PointMarks
   readonly coalesce?: string
 }
-
-export type PointEditName = Exclude<PointActionName, "transform" | "independent" | "independent-bend" | "delete-fit" | "continue">
 
 const actionLabels: Readonly<Record<PointEditName, string>> = {
   corner: "Make corner",

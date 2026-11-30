@@ -1,7 +1,7 @@
 import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema } from "effect"
-import { applyAction, EngineAction } from "./components/actions.ts"
+import { applyAction, EngineAction } from "./engine/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
 import { untitledName } from "./components/projects.ts"
@@ -15,6 +15,7 @@ import { TopStrip } from "./components/TopStrip.ts"
 import { repairNotice } from "./domain/pathEdit.ts"
 import { compareOrder, defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
+import { systemClip } from "./stage/clipboard.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
@@ -176,7 +177,8 @@ export class RunAppAction extends Command.Service<RunAppAction>()("app/RunAppAct
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    return ({ action }) => Effect.sync(() => applyAction(core, action))
+    const clip = systemClip(core)
+    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
   }))
 }
 

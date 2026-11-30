@@ -5,6 +5,7 @@ import { keysBetween } from "../domain/order.ts"
 import { contourEnds, normalizePath, PathData, pathFault, pathFromArrays, stampPath } from "../domain/path.ts"
 import { repairModes } from "../domain/pathEdit.ts"
 import { type Command, planned, UNCHANGED } from "../engine/commands.ts"
+import type { ClipPort } from "../engine/actions.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { freshName, newId, topKey } from "../engine/steps.ts"
 
@@ -468,3 +469,14 @@ export const cutSelection = (core: EngineCore): ClipOut | null => {
   )
   return out
 }
+
+export const systemClip = (core: EngineCore): ClipPort => ({
+  copy: () => {
+    const out = copySelection(core)
+    if (out !== null) sendToSystem(out)
+  },
+  cut: () => {
+    const out = cutSelection(core)
+    if (out !== null) sendToSystem(out)
+  }
+})

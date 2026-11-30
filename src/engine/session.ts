@@ -72,7 +72,6 @@ export interface GestureState {
   readonly baseRevision: number
   readonly selection: SelectionRef
   readonly baseBounds: Rect | null
-  readonly origin: Point | null
   readonly preview: Preview
   readonly guides: ReadonlyArray<Guide>
   readonly snap: SnapIndex | null
@@ -91,7 +90,6 @@ export interface SessionKeep {
 export interface GestureStart {
   readonly document: DocumentRead
   readonly bounds: Rect | null
-  readonly origin: Point | null
   readonly snap: SnapIndex | null
   readonly zoom: number
   readonly uniform?: boolean
@@ -297,7 +295,6 @@ export class Session implements SessionRead {
       baseRevision: revision,
       selection: this.selection,
       baseBounds: start.bounds,
-      origin: start.origin,
       preview: initialPreview(intent, start),
       guides: [],
       snap: start.snap,

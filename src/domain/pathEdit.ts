@@ -964,11 +964,6 @@ const reverseShape = (shape: Shape): Shape => {
 const reverseSpan = (span: Span): Span =>
   span.tag === 2 ? { ...span, c: [span.c[2]!, span.c[3]!, span.c[0]!, span.c[1]!] } : span
 
-export const reversePath = (topo: Topology, contourIndex: number): PathData => {
-  const contour = topo.contours[contourIndex]!
-  return rebuild(topo, contourIndex, contourIndex, [reverseShape(shapeOf(topo, contour))]).path
-}
-
 const rotateShape = (shape: Shape, at: number): Shape => {
   if (!shape.closed || at === 0) return shape
   const n = shape.knots.length
@@ -1024,7 +1019,7 @@ const remapOf = (topo: Topology, first: number, last: number, rebuilt: Rebuilt):
   }
 }
 
-export const writeRange = (path: PathData, from: number, to: number, next: PathRecords): PathData => {
+const writeRange = (path: PathData, from: number, to: number, next: PathRecords): PathData => {
   const old = path.records(from, to)
   const n = old.tags.length
   const m = next.tags.length
@@ -1551,7 +1546,7 @@ const handleInto = (records: PathRecords, segment: number, side: 0 | 1, end: num
   return true
 }
 
-export const modesNeedRepair = (path: PathData): boolean => {
+const modesNeedRepair = (path: PathData): boolean => {
   if (!path.hasMeta || !linkedModes(path)) return false
   const only = path.chunks.length === 1 ? path.chunks[0]! : null
   const records: PathRecords = only !== null && only.meta !== null
@@ -1605,8 +1600,6 @@ export const repairModes = (path: PathData): { readonly path: PathData; readonly
 }
 
 export const closedOf = (path: PathData): boolean => path.count > 0 && path.tagAt(path.count - 1) === 4
-
-export const nodeCount = (topo: Topology): number => topo.allNodes().length
 
 export const repairNotice = (count: number): string =>
   count === 1

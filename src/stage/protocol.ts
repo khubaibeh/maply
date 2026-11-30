@@ -32,7 +32,6 @@ export type ToWorker =
   | { readonly kind: "index"; readonly job: number; readonly input: IndexInput }
   | { readonly kind: "snap"; readonly job: number; readonly selectionRevision: number }
   | { readonly kind: "asset"; readonly id: string; readonly bytes: ArrayBuffer; readonly type: string }
-  | { readonly kind: "sleep" }
 
 export interface TileResult {
   readonly spec: TileSpec
