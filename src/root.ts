@@ -1,5 +1,5 @@
 import { Component } from "@effect/ui"
-import { Layer } from "effect"
+import { Cause, Layer, Option } from "effect"
 import {
   AppMessage,
   AppNoDeps,
@@ -14,10 +14,12 @@ import {
 } from "./App.ts"
 import { EngineActions } from "./components/engineAction.ts"
 import { EngineInstance } from "./engine/service.ts"
+import { LocksUnavailable } from "./persistence/ownership.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { viewLayers } from "./queries/views.ts"
 import { ClipboardStore } from "./stage/clipboard.ts"
 import { PointerFeed } from "./stage/pointer.ts"
+import { setupText } from "./ui/text.ts"
 
 const blockedNotice = (waiting: boolean): void => {
   document.getElementById("blocked-notice")?.remove()
@@ -53,6 +55,12 @@ const appLayer = Layer.mergeAll(
   ...viewLayers
 ).pipe(Layer.provideMerge(services))
 
+const setupReason = (cause: Cause.Cause<unknown>): string => {
+  const error = Cause.findErrorOption(cause)
+  return Option.isSome(error) && error.value instanceof LocksUnavailable ? setupText.locks : setupText.storage
+}
+
 export const App = Component.provide(AppNoDeps, [appLayer], {
-  onFailure: () => AppMessage.FailedOpenWorkspace({ reason: "Storage is not available in this browser." })
+  onFailure: (failure: { readonly cause: Cause.Cause<unknown> }) =>
+    AppMessage.FailedOpenWorkspace({ reason: setupReason(failure.cause) })
 })

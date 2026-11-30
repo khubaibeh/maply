@@ -67,3 +67,8 @@ export const takeoverText = (
   if (problem === "handoff-failed") return "The other tab could not save, so it kept editing."
   return "Take over did not finish. Try again."
 }
+
+export const setupText = {
+  storage: "Storage is not available in this browser.",
+  locks: "This page needs a secure (https) connection to save."
+} as const

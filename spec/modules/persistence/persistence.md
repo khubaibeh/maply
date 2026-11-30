@@ -157,7 +157,7 @@ The code in `src/persistence` follows this spec with the changes below.
 | Head | Also stores `nextPage` and `nextPayloadPage` |
 | Meta | Also holds assets, grid block count, `savedAt` and the shape `count`. An add or a remove marks the meta for the next save. Old records have no count, and the list shows none for them |
 | Rename | `rename(project, name)` writes the meta name of a closed project. The open project renames through the engine. A tab that owns the project writes its own name on its next save |
-| Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it. A rejected request opens read-only. With no Web Locks, the persistence layer fails with `LocksUnavailable` |
+| Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it. A rejected request opens read-only. With no Web Locks, the persistence layer fails with `LocksUnavailable`, and the App says "This page needs a secure (https) connection to save." |
 | Create | The first save writes the head row in the same transaction as the pages. A failed first save fails `create`, frees the lock, leaves no project and sets the engine read-only |
 | Write errors | A failed request aborts the save transaction. The save reports `failed` and the old head stays |
 | Close | A failed save on close fails `close` with `unsaved`. The project stays open with its lock and its dirty marks. Open, create and copy close first, so they fail the same way. The App then keeps the project and shows "Could not save this project. It stays open." Delete of the open project skips the save and only frees the lock |
