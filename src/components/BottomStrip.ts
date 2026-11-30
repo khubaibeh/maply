@@ -1,22 +1,18 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import { EngineInstance } from "../engine/service.ts"
-import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { CameraView, DocView, SaveView, type SaveState, SelectionView } from "../queries/views.ts"
 import { zoomLabel } from "../stage/camera.ts"
 import { ShowCursor } from "../stage/pointer.ts"
-import { applyAction } from "../engine/actions.ts"
-import { EngineAction } from "./engineAction.ts"
+import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon } from "./Icon.ts"
 
 export class RunStripAction extends Command.Service<RunStripAction>()("app/RunStripAction", {
   args: { action: EngineAction }
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
-    const core = yield* EngineInstance
-    const clip = systemClip(core, yield* ClipboardStore)
-    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
+    const actions = yield* EngineActions
+    return ({ action }) => actions.run(action)
   }))
 }
 

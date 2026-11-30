@@ -2,12 +2,9 @@ import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema } from "effect"
-import { EngineInstance } from "../engine/service.ts"
-import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { nameIssues } from "../domain/names.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../queries/views.ts"
-import { applyAction } from "../engine/actions.ts"
-import { EngineAction } from "./engineAction.ts"
+import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon } from "./Icon.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
@@ -18,9 +15,8 @@ export class RunListAction extends Command.Service<RunListAction>()("app/RunList
   args: { action: EngineAction }
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
-    const core = yield* EngineInstance
-    const clip = systemClip(core, yield* ClipboardStore)
-    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
+    const actions = yield* EngineActions
+    return ({ action }) => actions.run(action)
   }))
 }
 

@@ -8,6 +8,7 @@ import { loadedEngine } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { DocView, ElementRows, SelectedRowView } from "../queries/views.ts"
 import { ClipboardStore } from "../stage/clipboard.ts"
+import { EngineActions } from "./engineAction.ts"
 import { LeftPanel } from "./LeftPanel.ts"
 
 const named = (names: ReadonlyArray<string>): ReadonlyArray<Element> =>
@@ -30,8 +31,8 @@ const named = (names: ReadonlyArray<string>): ReadonlyArray<Element> =>
 
 const engineLayer = Layer.sync(EngineInstance, () => loadedEngine(named(["door_1", "wall"])))
 
-const layer = Layer.mergeAll(DocView.layer, SelectedRowView.layer, ElementRows.layer, ClipboardStore.layer).pipe(
-  Layer.provideMerge(engineLayer),
+const layer = Layer.mergeAll(DocView.layer, SelectedRowView.layer, ElementRows.layer, EngineActions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(engineLayer, ClipboardStore.layer)),
   Layer.provideMerge(TestHost.layer())
 )
 

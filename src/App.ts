@@ -1,8 +1,7 @@
 import { Command, Mount, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import { applyAction } from "./engine/actions.ts"
-import { EngineAction } from "./components/engineAction.ts"
+import { EngineAction, EngineActions } from "./components/engineAction.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
 import { ProjectsDialog } from "./components/ProjectsDialog.ts"
@@ -14,7 +13,6 @@ import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { EngineInstance } from "./engine/service.ts"
-import { ClipboardStore, systemClip } from "./stage/clipboard.ts"
 import { repairNotice, saveText, storageText, takeoverText } from "./ui/text.ts"
 import { Persistence, saveProblems, takeoverProblems } from "./persistence/service.ts"
 import { makeWorkspace } from "./persistence/workspace.ts"
@@ -102,9 +100,8 @@ export class RunAppAction extends Command.Service<RunAppAction>()("app/RunAppAct
   mode: "queue"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
-    const core = yield* EngineInstance
-    const clip = systemClip(core, yield* ClipboardStore)
-    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
+    const actions = yield* EngineActions
+    return ({ action }) => actions.run(action)
   }))
 }
 

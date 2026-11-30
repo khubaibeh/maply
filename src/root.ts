@@ -12,6 +12,7 @@ import {
   TakeOver,
   WaitBeforeDismissal
 } from "./App.ts"
+import { EngineActions } from "./components/engineAction.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { viewLayers } from "./queries/views.ts"
@@ -29,7 +30,7 @@ const blockedNotice = (waiting: boolean): void => {
   document.body.append(notice)
 }
 
-const services = Persistence.layer.pipe(
+const services = Layer.mergeAll(Persistence.layer, EngineActions.layer).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       Layer.suspend(() => Database.layerWith({ factory: indexedDB, name: "mappd", blocked: blockedNotice })),

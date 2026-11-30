@@ -2,11 +2,8 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { pointBlock } from "../engine/points.ts"
-import { EngineInstance } from "../engine/service.ts"
-import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../queries/views.ts"
-import { applyAction } from "../engine/actions.ts"
-import { EngineAction } from "./engineAction.ts"
+import { EngineAction, EngineActions } from "./engineAction.ts"
 import { focusQuietly } from "../ui/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "./Icon.ts"
@@ -18,9 +15,8 @@ export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPa
   mode: "queue"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
-    const core = yield* EngineInstance
-    const clip = systemClip(core, yield* ClipboardStore)
-    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
+    const actions = yield* EngineActions
+    return ({ action }) => actions.run(action)
   }))
 }
 

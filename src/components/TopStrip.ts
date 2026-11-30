@@ -2,12 +2,9 @@ import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Menu } from "@effect/ui-kit"
 import { Effect, Schedule, Schema, Stream } from "effect"
-import { EngineInstance } from "../engine/service.ts"
-import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { Persistence } from "../persistence/service.ts"
 import { DocView, LockState } from "../queries/views.ts"
-import { applyAction } from "../engine/actions.ts"
-import { EngineAction } from "./engineAction.ts"
+import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon } from "./Icon.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
 import { FocusInput } from "./mounts.ts"
@@ -38,9 +35,8 @@ export class RunTopStripAction extends Command.Service<RunTopStripAction>()("app
   args: { action: EngineAction }
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
-    const core = yield* EngineInstance
-    const clip = systemClip(core, yield* ClipboardStore)
-    return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
+    const actions = yield* EngineActions
+    return ({ action }) => actions.run(action)
   }))
 }
 
