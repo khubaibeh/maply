@@ -233,7 +233,6 @@ interface TaskScheduler {
 const nextTask: Effect.Effect<void> = Effect.suspend(() => {
   const scheduler = (globalThis as { scheduler?: TaskScheduler }).scheduler
   if (scheduler !== undefined && typeof scheduler.yield === "function") return Effect.ignore(Effect.tryPromise(() => scheduler.yield()))
-  if (typeof MessageChannel === "undefined") return Effect.sleep(0)
   return Effect.callback<void>((resume) => {
     const channel = new MessageChannel()
     channel.port1.onmessage = () => {

@@ -89,6 +89,7 @@ export const TrackTips = Mount.makeStream(
           wait(Effect.catchCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("tooltip wait failed", cause)))
         }
         const clock = yield* Clock.Clock
+        const ms = () => Number(clock.monotonicTimeNanosUnsafe()) / 1e6
         return yield* Effect.acquireRelease(
           Effect.sync(() => {
             let current: HTMLElement | null = null
@@ -111,14 +112,14 @@ export const TrackTips = Mount.makeStream(
               current = null
               if (!visible) return
               visible = false
-              hiddenAt = clock.currentTimeMillisUnsafe()
+              hiddenAt = ms()
               Queue.offerUnsafe(queue, { kind: "hide" })
             }
             const begin = (node: HTMLElement, now: boolean) => {
               if (current === node) return
               hide()
               current = node
-              const warm = clock.currentTimeMillisUnsafe() - hiddenAt < tipWarm
+              const warm = ms() - hiddenAt < tipWarm
               if (now || warm) show(node)
               else {
                 pending = node
