@@ -65,7 +65,10 @@ jobs:
           urls=$(grep -oE "https://${PREVIEW_NAME}[.-][^\"[:space:],]*" preview.json | sort -u)
           url=$(printf '%s\n' "$urls" | grep -v 'workers\.dev' | head -n 1)
           url=${url:-$(printf '%s\n' "$urls" | head -n 1)}
-          test -n "$url"
+          if [ -z "$url" ]; then
+            echo "::warning::Preview $PREVIEW_NAME has no URL yet. Deploy prod once to attach its domain."
+            exit 0
+          fi
           gh pr comment "${{ github.event.number }}" --edit-last --create-if-none --body "$(printf '## Preview deployed\n\n**URL:** %s\n\nCommit: %s\n' "$url" "${{ github.event.pull_request.head.sha }}")"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
