@@ -4,18 +4,25 @@ The engine runs in sync, and each open project has one. No part of it may cost s
 
 ## Files
 
+Paths are under `src/engine`.
+
 | File | Holds |
 | --- | --- |
-| `engine.ts` | `Engine` and `EngineController`, the client types |
-| `steps.ts` | Shared steps: gate, plan, commit, apply, publish, select |
-| `parts.ts` | The parts each step reads with `yield*` |
-| `commands.ts` | Commands, plans, outcomes, errors |
+| `engine.ts` | `EngineCore`, its read types and outcomes |
+| `service.ts` | `EngineInstance`, the one service tag |
+| `actions.ts` | `EngineAction` and `applyAction`, the panel command map |
+| `steps.ts` | Shared steps: ids, needs, snaps, gesture checks, names |
+| `commands.ts` | Commands, plans, outcomes, `InvalidReason` |
+| `edits.ts` | Edit builders: add, remove, set fields, move, duplicate |
 | `document.ts` | The document and its read view |
-| `indexes.ts` | Flat R-tree, affine groups, delta forest, names, locks, size heaps, snap targets |
+| `prepare.ts` | The sliced load that builds a document and its index |
+| `indexes.ts` | `Indexes`: names, locks, issues, size heaps, snap targets |
+| `indexCore.ts`, `spatial.ts`, `flatTree.ts`, `heap.ts` | The flat R-tree, affine groups, the delta forest and heaps |
 | `history.ts` | Undo and redo stacks, byte count, pins |
-| `session.ts` | Selection, gestures, preview, camera, the point editor |
+| `session.ts` | Selection, gestures, preview, camera |
+| `points.ts` | The point editor, point picks and point commands |
 | `access.ts` | Modes, needs, phases |
-| `publisher.ts` | Topics, commits, the frame flush |
+| `publisher.ts`, `topics.ts` | Topics, commits, the frame flush |
 | `projections.ts` | Slices, rows, cells, the stage read view |
 
 ## Parts and calls

@@ -1,6 +1,6 @@
 # App shell
 
-`spec/app.ts` lists the shell modules. The code lives in `src/App.ts` and `src/components`. `src/root.ts` wires the services, and `src/main.ts` mounts the app. `src/components/shortcuts.ts` maps keys to shortcuts, and `src/components/StageMenu.ts` builds the canvas menu. `src/persistence/workspace.ts` picks the project to open at start.
+The code lives in `src/App.ts` and `src/components`. `src/root.ts` wires the services, and `src/main.ts` mounts the app. `src/components/shortcuts.ts` maps keys to shortcuts, and `src/components/StageMenu.ts` builds the canvas menu. `src/persistence/workspace.ts` picks the project to open at start.
 
 ## Layout
 

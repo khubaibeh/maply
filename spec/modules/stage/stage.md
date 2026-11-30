@@ -4,13 +4,20 @@ The stage draws the project and owns the frame. A worker draws the pixels, and t
 
 ## Files
 
+Paths are under `src/stage`.
+
 | File | Holds |
 | --- | --- |
-| `stage.ts` | `StageController` and its client type |
-| `parts.ts` | The parts each step reads with `yield*`: input, compositor |
+| `stage.ts` | `Stage`: mount, input, the frame loop and the worker pump |
+| `DrawStage.ts` | The Effect UI mount for `Stage` |
+| `layers.ts` | The layer plan and the compose choice, as pure functions |
 | `tiles.ts` | Tile keys, tiles, the tile cache and its limits |
-| `raster.ts` | The worker port, jobs, results, mirror deltas |
-| `layers.ts` | Drag layers, drag plans, scrub keys |
+| `painter.ts` | Paint plans over tiles and the overview |
+| `port.ts`, `protocol.ts` | The worker port and its messages |
+| `raster.ts`, `raster.worker.ts`, `scene.ts` | The worker side: the scene and tile renders |
+| `mirror.ts` | Mirror deltas sent to the worker |
+| `overlay.ts`, `pointOverlay.ts` | Selection and point overlays |
+| `clipboard.ts`, `pointer.ts` | The clipboard and pointer services |
 
 ## Parts and calls
 

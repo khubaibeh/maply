@@ -4,15 +4,14 @@ This module decides which tab edits a project and how the other tabs follow it. 
 
 ## Files
 
+Paths are under `src/persistence`.
+
 | File | Holds |
 | --- | --- |
-| `project.ts` | `ProjectController` and its client type |
-| `steps.ts` | Shared steps: follow, catch up, install |
-| `parts.ts` | The parts each step reads with `yield*` |
-| `ownership.ts` | Lock state, takeover requests, drafts |
-| `follower.ts` | Sync triggers and the follower state |
-| `bus.ts` | Hints, page lifecycle, the save queue port |
-| `store.ts` | Heads, log slots, catch-up results, limits |
+| `service.ts` | Open, takeover, handoff and follow. `OpenProject.role` holds the ownership state |
+| `ownership.ts` | Owner locks and the wait for them |
+| `follow.ts` | The follower base, change reads and patch plans |
+| `records.ts` | Heads, log slots and limits |
 
 ## The user's case
 

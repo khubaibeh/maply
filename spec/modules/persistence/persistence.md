@@ -4,13 +4,22 @@ This module saves and loads projects in IndexedDB. It holds the save queue and t
 
 ## Files
 
+Paths are under `src/persistence`.
+
 | File | Holds |
 | --- | --- |
-| `persistence.ts` | `PersistenceController` and its client type |
-| `parts.ts` | The parts each step reads with `yield*` |
-| `pages.ts` | Element pages, payload pages, the locator, the codec |
+| `service.ts` | `Persistence`, its client type and the save, follow and takeover flows |
+| `catalog.ts` | Project list, rename and delete |
+| `page.ts` | Page lifecycle events |
+| `workspace.ts` | The project to open at start, and new project names |
+| `records.ts` | Stores, records, keys and limits |
+| `codec.ts` | Element pages and payload pages as bytes |
+| `locator.ts` | Where each element and payload lives |
 | `saves.ts` | Dirty marks, the save freeze, the writer, compaction |
-| `reads.ts` | Stored meta, page batches, the bridge, the reader |
+| `reads.ts` | Snapshots, transactions and `StorageError` |
+| `follow.ts` | The follower base, change reads and patch plans |
+| `ownership.ts` | Web Locks for the owner tab |
+| `blobs.ts` | Image blobs and their collector |
 
 ## Records
 
