@@ -19,7 +19,7 @@ import {
   stores
 } from "./records.ts"
 
-export const storageProblems = ["io", "busy", "corrupt", "install-rejected", "not-owner", "fenced"] as const
+export const storageProblems = ["io", "busy", "corrupt", "install-rejected", "not-owner", "fenced", "unsaved"] as const
 
 export type StorageProblem = typeof storageProblems[number]
 

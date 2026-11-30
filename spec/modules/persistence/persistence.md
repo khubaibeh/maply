@@ -151,16 +151,16 @@ The code in `src/persistence` follows this spec with the changes below.
 | Spec | Build |
 | --- | --- |
 | Status | `status()` returns one `tab` union: `none`, `closed`, `owner`, `handing-off`, `taking-over`, `follower` with `moved` and `behind`, or `removed`. The last save result lives on the open project. `onStatus` tells each watcher when the status changes, so views do not poll |
-| Errors | `StorageError` carries a `reason` from a closed list (`io`, `busy`, `corrupt`, `install-rejected`, `not-owner`, `fenced`) and a `detail`. `flush` fails with `closed`, `not-owner`, `fenced` or `io`. A takeover fails with `removed`, `handoff-failed`, `corrupt`, `busy`, `closed` or `storage`. `src/ui/text.ts` turns each reason into text |
+| Errors | `StorageError` carries a `reason` from a closed list (`io`, `busy`, `corrupt`, `install-rejected`, `not-owner`, `fenced`, `unsaved`) and a `detail`. `flush` fails with `closed`, `not-owner`, `fenced` or `io`. A takeover fails with `removed`, `handoff-failed`, `corrupt`, `busy`, `closed` or `storage`. `src/ui/text.ts` turns each reason into text |
 | Save result lists splits | Splits happen at the freeze, so the result has none |
 | Slot keys | Page and grid keys carry `deleted` |
 | Head | Also stores `nextPage` and `nextPayloadPage` |
 | Meta | Also holds assets, grid block count, `savedAt` and the shape `count`. An add or a remove marks the meta for the next save. Old records have no count, and the list shows none for them |
 | Rename | `rename(project, name)` writes the meta name of a closed project. The open project renames through the engine. A tab that owns the project writes its own name on its next save |
 | Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it. A rejected request opens read-only. With no Web Locks, the persistence layer fails with `LocksUnavailable` |
-| Create | The first save writes the head row in its own transaction. A failed first save fails `create`, frees the lock and leaves no project |
+| Create | The first save writes the head row in the same transaction as the pages. A failed first save fails `create`, frees the lock, leaves no project and sets the engine read-only |
 | Write errors | A failed request aborts the save transaction. The save reports `failed` and the old head stays |
-| Close | A failed save on close fails `close`. The project stays open with its lock and its dirty marks |
+| Close | A failed save on close fails `close` with `unsaved`. The project stays open with its lock and its dirty marks. Open, create and copy close first, so they fail the same way. The App then keeps the project and shows "Could not save this project. It stays open." Delete of the open project skips the save and only frees the lock |
 | Read retries | A snapshot read tries at most 20 times, with 300 ms of quiet before each retry, then fails with `busy` |
 | Load read | Payload pages and element pages read in parallel transactions |
 | Prepare slices | Each 4 ms slice yields through `scheduler.yield`, or a MessageChannel when that is missing |

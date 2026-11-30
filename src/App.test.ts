@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { AppMessage, AppNoDeps, OpenWorkspace } from "./App.ts"
+import { AppMessage, AppNoDeps, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { DrawStage } from "./stage/DrawStage.ts"
 
@@ -57,6 +57,19 @@ describe("App story", () => {
       assert.deepStrictEqual(s.model.pick, { id: 3 })
       s.send(AppMessage.FinishedTool())
       assert.strictEqual(s.model.tool, "select")
+    }))
+
+  it.effect("a new project that cannot save the open one keeps it open and says so", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      s.send(AppMessage.RequestedNewProject({ kind: "blank" }))
+      assert.strictEqual(s.model.phase, "opening")
+      s.resolve(OpenWorkspace, AppMessage.KeptOpenProject())
+      assert.strictEqual(s.model.phase, "ready")
+      assert.isNull(s.model.error)
+      assert.strictEqual(s.model.toast?.text, "Could not save this project. It stays open.")
+      s.resolve(WaitBeforeDismissal, AppMessage.CompletedWaitBeforeDismissal({ id: 3 }))
+      assert.isNull(s.model.toast)
     }))
 
   it.effect("opening the list menu closes the canvas menu", () =>

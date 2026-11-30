@@ -717,7 +717,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       if (project.owner) {
         if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
         const result = yield* saveNow
-        if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "io", detail: result.reason }))
+        if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "unsaved", detail: result.reason }))
       }
       release(project)
     })
@@ -770,7 +770,9 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         }).pipe(Effect.onError(() =>
           Effect.sync(() => {
             held.release()
-            if (current?.head.project === id) current = null
+            if (current?.head.project !== id) return
+            current = null
+            core.setMode("read-only")
           })
         ))
       }))

@@ -28,6 +28,7 @@ type Theme = typeof Theme.Type
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number },
   FailedOpenWorkspace: { reason: Schema.String },
+  KeptOpenProject: {},
   StartedStage: { mode: Schema.String },
   FinishedTool: {},
   Noticed: { text: Schema.String },
@@ -83,7 +84,13 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
       return ({ fresh, project }) =>
         open(fresh, project).pipe(
           Effect.map((opened) => AppMessage.SucceededOpenWorkspace(opened)),
-          Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: storageText[error.reason] })))
+          Effect.catch((error) =>
+            Effect.succeed(
+              error.reason === "unsaved"
+                ? AppMessage.KeptOpenProject()
+                : AppMessage.FailedOpenWorkspace({ reason: storageText[error.reason] })
+            )
+          )
         )
     })
   )
@@ -304,6 +311,9 @@ export const AppNoDeps = AppDef.make({
           seq: (n) => n + 2
         }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 })),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
+    KeptOpenProject: ($) =>
+      $.evolve({ phase: "ready", error: null, toast: { id: $.model.seq + 1, text: storageText.unsaved }, seq: (n) => n + 1 })
+        .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     StartedStage: ($, { mode }) => $.evolve({ mode }),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text }) => $.combine(showToast(text)),

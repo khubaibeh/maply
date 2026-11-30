@@ -497,6 +497,7 @@ describe("storage failures", () => {
     const created = await owner.run(Effect.result(owner.persistence.create(project(makeElements(50, 2)))))
     expect(created._tag).toBe("Failure")
     expect(owner.persistence.status().project).toBeNull()
+    expect(owner.core.mode()).toBe("read-only")
     expect(await owner.run(owner.persistence.list)).toEqual([])
   })
 
@@ -541,7 +542,7 @@ describe("storage failures", () => {
     owner.core.run(moveBy(3, 3))
     fault.on = (store) => store === stores.pages
     const closed = await owner.run(Effect.result(owner.persistence.close))
-    expect(closed._tag).toBe("Failure")
+    expect(closed._tag === "Failure" && closed.failure.reason).toBe("unsaved")
     expect(owner.persistence.status()).toMatchObject({ project: id, dirty: true, tab: { kind: "owner" } })
     fault.on = null
     await owner.run(owner.persistence.close)
