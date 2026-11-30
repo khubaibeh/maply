@@ -340,6 +340,12 @@ export const curveSegments = (topo: Topology, segments: ReadonlyArray<number>): 
   }
 }
 
+export const bendAllowed = (topo: Topology, segment: number, t: number): boolean => {
+  if (!topo.isSegment(segment)) return false
+  const gain = topo.tag(segment) === 3 ? bendQuad(t, 1, 0).gain : bendCubic(t, 1, 0).gain
+  return gain <= bendGainLimit
+}
+
 export const bendSegment = (
   topo: Topology,
   segment: number,
@@ -356,9 +362,8 @@ export const bendSegment = (
     if (next.kind !== "changed") return next
     return { ...next, path: next.path, remap: curved.remap }
   }
+  if (!bendAllowed(topo, segment, t)) return rejected("near-end")
   const tag = topo.tag(segment)
-  const gain = tag === 3 ? bendQuad(t, dx, dy).gain : bendCubic(t, dx, dy).gain
-  if (!(gain <= bendGainLimit)) return rejected("near-end")
   if (dx === 0 && dy === 0) return unchanged
   const patch = new Patch(topo)
   const from = topo.from(segment)

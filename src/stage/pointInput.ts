@@ -1,10 +1,9 @@
 import { canvasCursor, resizeCursor } from "./cursors.ts"
 import type { Point } from "../domain/model.ts"
-import { insertPoint } from "../domain/pathNodes.ts"
+import { bendAllowed, insertPoint } from "../domain/pathNodes.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import {
   activeSegment,
-  bendAllowed,
   type PointIntent,
   type PointPart,
   type PointPick,

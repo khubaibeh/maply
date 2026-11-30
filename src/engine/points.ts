@@ -1,11 +1,9 @@
 import { holds, limitsFor } from "../domain/bounds.ts"
 import { pickBudget, shapeRect } from "../domain/geometry.ts"
 import { type Cubic, nearestOnCubic, snapAngle, type Vec } from "../domain/bezier.ts"
-import { bendCubic, bendQuad } from "../domain/bezier.ts"
 import type { CanvasFrame, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { modeCodes, type PathData } from "../domain/path.ts"
 import {
-  bendGainLimit,
   type Changed,
   corner,
   editablePath,
@@ -18,6 +16,7 @@ import {
   unchanged
 } from "../domain/pathEdit.ts"
 import {
+  bendAllowed,
   bendReach,
   bendSegment,
   convertNodes,
@@ -854,13 +853,6 @@ const ownTargets = (editor: PointEditor, moved: ReadonlySet<number>): { readonly
   }
   return { xs: Float64Array.from(xs).sort(), ys: Float64Array.from(ys).sort() }
 }
-
-export const bendGain = (topo: Topology, segment: number, t: number): number => {
-  if (!topo.isSegment(segment)) return Infinity
-  return topo.tag(segment) === 3 ? bendQuad(t, 1, 0).gain : bendCubic(t, 1, 0).gain
-}
-
-export const bendAllowed = (topo: Topology, segment: number, t: number): boolean => bendGain(topo, segment, t) <= bendGainLimit
 
 const reachIn = (result: EditResult, keys: ReadonlyArray<number>): ReadonlyArray<number> => {
   if (result.kind !== "changed") return keys
