@@ -23,4 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 
-.alchemy
+.cloudflare
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example

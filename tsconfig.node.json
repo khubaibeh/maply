@@ -17,5 +17,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["alchemy.run.ts"]
+  "include": ["cloudflare.config.ts", "vite.config.ts"]
 }
