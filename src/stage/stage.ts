@@ -38,6 +38,7 @@ import { contentStyle, Tools, uniqueName } from "./tools.ts"
 import { Cropper } from "./cropper.ts"
 import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors.ts"
 import { frameAround, heldBox } from "../domain/bounds.ts"
+import { AssetFeed, type AssetProblem, type AssetSource } from "./assetFeed.ts"
 import { FrameLabel } from "./frameLabel.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
@@ -46,10 +47,6 @@ import { type PaintPlan, type Placement, planSet, runPlan } from "./painter.ts"
 import { imagesFit, MainImages } from "./mainImages.ts"
 import type { TileSpec } from "./scene.ts"
 import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./tiles.ts"
-
-export interface AssetSource {
-  load(id: string): Promise<{ readonly bytes: ArrayBuffer; readonly type: string } | null>
-}
 
 export interface StageTheme {
   readonly background: string
@@ -203,6 +200,11 @@ const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureI
 const viewKeyOf = (view: View): string => `${view.x}|${view.y}|${view.zoom}`
 
 const now = (): number => performance.now()
+
+const assetNotice: Record<AssetProblem, string> = {
+  missing: "An image is missing from storage.",
+  unreadable: "Could not read an image from storage."
+}
 const overviewPx = 1024
 const layerReach = 1
 const aboveReach = 0.5
@@ -263,7 +265,7 @@ export class Stage {
   private readonly onCamera: ((view: View) => void) | null
   private cameraKey = ""
   private readonly assets: AssetSource | null
-  private readonly sentAssets = new Set<string>()
+  private readonly assetFeed: AssetFeed | null
   private readonly requested = new Map<string, number>()
   private width = 1
   private height = 1
@@ -350,6 +352,13 @@ export class Stage {
     this.overlay = new Overlay(host)
     const onEvent = options.onEvent ?? (() => {})
     this.onEvent = onEvent
+    const source = this.assets
+    this.assetFeed = source === null ? null : new AssetFeed({
+      source,
+      deliver: (id, asset) => this.port.send({ kind: "asset", id, bytes: asset.bytes, type: asset.type }, [asset.bytes]),
+      report: (_id, problem) => onEvent({ kind: "notice", text: assetNotice[problem] }),
+      now
+    })
     installCursors(host)
     this.textEditor = new TextEditor(host, (result) => this.textDone(result), () => engine.document.canvas)
     this.cropper = new Cropper(host, (id) => this.assets?.load(id) ?? Promise.resolve(null))
@@ -2152,7 +2161,7 @@ export class Stage {
       this.port.send({ kind: "index", job: this.indexJob, input }, [input.slots.buffer, input.boxes.buffer])
     }
     if (engine.replayIndex(Math.max(0.5, budgetMs - (now() - start)))) this.wake()
-    this.loadAssets()
+    this.assetFeed?.sync(this.engine.indexes.docAssetRefs.keys())
     if (!this.mirror.idle) {
       if (!this.pumpQueued) {
         this.pumpQueued = true
@@ -2177,20 +2186,6 @@ export class Stage {
       this.port.send({ kind: "snap", job: this.snapJob, selectionRevision: snapRevision })
     }
     this.requestTiles()
-  }
-
-  private loadAssets(): void {
-    const assets = this.assets
-    if (assets === null) return
-    for (const id of this.engine.indexes.docAssetRefs.keys()) {
-      if (this.sentAssets.has(id)) continue
-      this.sentAssets.add(id)
-      assets.load(id).then((asset) => {
-        if (asset !== null && !this.closed) {
-          this.port.send({ kind: "asset", id, bytes: asset.bytes, type: asset.type }, [asset.bytes])
-        }
-      }, () => {})
-    }
   }
 
   private requestTiles(): void {
@@ -2347,6 +2342,7 @@ export class Stage {
         this.requested.clear()
         return
       case "failed":
+        this.onEvent({ kind: "notice", text: "Drawing stopped. Reload the page to draw again." })
         return
     }
   }
@@ -2375,6 +2371,7 @@ export class Stage {
     if (this.raf !== 0) cancelAnimationFrame(this.raf)
     if (this.pumpTimer !== null) clearTimeout(this.pumpTimer)
     for (const cleanup of this.cleanups.splice(0).reverse()) cleanup()
+    this.assetFeed?.close()
     this.port.close()
     this.tiles.free()
     this.layer?.bitmap.close()

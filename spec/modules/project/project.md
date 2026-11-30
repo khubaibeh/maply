@@ -41,8 +41,10 @@ sequenceDiagram
     O->>O: endSession, release lock, become follower
     O->>B: handoff released
     R->>R: lock granted
-    R->>S: claim: bump epoch, read snapshot
-    R->>R: prepare and install fresh, setMode ready
+    R->>S: read snapshot
+    R->>R: prepare and install fresh
+    R->>S: claim: bump epoch
+    R->>R: setMode ready
   else flush failed
     O->>O: stay owner, setMode ready
     O->>B: handoff failed
@@ -93,6 +95,7 @@ flowchart TD
 | Owner crashes mid-save | No | The transaction aborts. The old head stays |
 | Schema upgrade | No | The tab closes its connection and enters `closed`. A clean reader reloads when visible |
 | Project deleted elsewhere | No | `closed`, with "Save as new project" |
+| Catch-up fails on a storage error or corrupt data | No | Status `behind` holds the reason. The top strip shows it with Reload |
 
 ## Issues
 

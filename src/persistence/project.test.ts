@@ -9,8 +9,10 @@ import { moveBy, removeElements, rename, setProjectName } from "../engine/edits.
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { makeElements, project } from "../engine/testing.ts"
+import { readProject } from "../queries/views.ts"
 import type { LockOptions, Locks } from "./ownership.ts"
 import { repairElement } from "./reads.ts"
+import { type HeadRecord, type PageRecord, stores } from "./records.ts"
 import { type Channel, Database, Persistence, type PersistenceClient } from "./service.ts"
 
 class FakeLocks implements Locks {
@@ -70,9 +72,54 @@ class Hub {
   }
 }
 
+class DeniedLocks implements Locks {
+  request() {
+    return Promise.reject(new Error("denied"))
+  }
+}
+
+type Fault = (store: string, value: unknown) => boolean
+
+const forward = <T extends object>(target: T, swap: (key: PropertyKey) => unknown): T =>
+  new Proxy(target, {
+    get: (inner, key) => {
+      const swapped = swap(key)
+      if (swapped !== undefined) return swapped
+      const value: unknown = Reflect.get(inner, key, inner)
+      return typeof value === "function" ? value.bind(inner) : value
+    },
+    set: (inner, key, value) => Reflect.set(inner, key, value, inner)
+  })
+
+const faulty = (factory: IDBFactory, fault: { on: Fault | null }): IDBFactory => {
+  const store = (inner: IDBObjectStore) =>
+    forward(inner, (key) =>
+      key === "put"
+        ? (value: unknown) => {
+          if (fault.on?.(inner.name, value) !== true) return inner.put(value)
+          inner.add(value)
+          return inner.add(value)
+        }
+        : undefined)
+  const transaction = (inner: IDBTransaction) =>
+    forward(inner, (key) => key === "objectStore" ? (name: string) => store(inner.objectStore(name)) : undefined)
+  const database = (inner: IDBDatabase) =>
+    forward(inner, (key) =>
+      key === "transaction"
+        ? (names: string | Array<string>, mode?: IDBTransactionMode) => transaction(inner.transaction(names, mode))
+        : undefined)
+  return forward(factory, (key) =>
+    key === "open"
+      ? (name: string, version?: number) => {
+        const request = factory.open(name, version)
+        return forward(request, (field) => field === "result" ? database(request.result) : undefined)
+      }
+      : undefined)
+}
+
 interface World {
   readonly factory: IDBFactory
-  readonly locks: FakeLocks
+  readonly locks: Locks
   readonly hub: Hub
 }
 
@@ -91,13 +138,36 @@ afterEach(async () => {
   for (const tab of open.splice(0)) await tab.dispose()
 })
 
-const world = (): World => ({ factory: new IDBFactory(), locks: new FakeLocks(), hub: new Hub() })
+const world = (fault: { on: Fault | null } | null = null, locks: Locks = new FakeLocks()): World => ({
+  factory: fault === null ? new IDBFactory() : faulty(new IDBFactory(), fault),
+  locks,
+  hub: new Hub()
+})
 
-const tab = async (w: World, options: { readonly deaf?: boolean } = {}): Promise<Tab> => {
+const storedHead = (db: IDBDatabase, project: string) =>
+  new Promise<HeadRecord | undefined>((resolve) => {
+    const request = db.transaction(stores.heads, "readonly").objectStore(stores.heads).get(project)
+    request.onsuccess = () => resolve(request.result as HeadRecord | undefined)
+  })
+
+const scramblePages = (db: IDBDatabase) =>
+  new Promise<void>((resolve) => {
+    const tx = db.transaction(stores.pages, "readwrite")
+    const store = tx.objectStore(stores.pages)
+    const request = store.getAll()
+    request.onsuccess = () => {
+      for (const record of request.result as Array<PageRecord>) {
+        store.put({ ...record, data: new Uint8Array(record.data.byteLength).fill(7).buffer })
+      }
+    }
+    tx.oncomplete = () => resolve()
+  })
+
+const tab = async (w: World, options: { readonly deaf?: boolean; readonly locks?: Locks } = {}): Promise<Tab> => {
   let shown = true
   const layer = Persistence.layerWith({
     tickMs: 3_600_000,
-    locks: w.locks,
+    locks: options.locks ?? w.locks,
     channel: options.deaf === true ? null : w.hub.make,
     visible: () => shown
   }).pipe(
@@ -396,6 +466,99 @@ describe("project tabs", () => {
     for (const reader of readers) expect(positions(reader.core)).toEqual(positions(owner.core))
     expect(followed).toBeLessThan(alone + 50 + alone * 0.5)
   }, 180_000)
+})
+
+describe("storage failures", () => {
+  it("fails a save when one put fails and keeps the old head", async () => {
+    const fault: { on: Fault | null } = { on: null }
+    const w = world(fault)
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(400, 3))))
+    const before = positions(owner.core)
+    const seq = owner.persistence.status().seq
+    owner.core.select({ kind: "set", ids: ["e1", "e300"] })
+    owner.core.run(moveBy(7, 7))
+    let puts = 0
+    fault.on = (store) => store === stores.pages && puts++ === 0
+    const result = await owner.run(owner.persistence.save)
+    fault.on = null
+    expect(result?.kind).toBe("failed")
+    expect(owner.persistence.status()).toMatchObject({ seq, dirty: true })
+    expect((await storedHead(owner.db, id))?.seq).toBe(seq)
+    const reader = await tab(w)
+    await reader.run(reader.persistence.open(id))
+    expect(positions(reader.core)).toEqual(before)
+  })
+
+  it("fails create when the first save fails and leaves no project behind", async () => {
+    const w = world({ on: (store) => store === stores.pages })
+    const owner = await tab(w)
+    const created = await owner.run(Effect.result(owner.persistence.create(project(makeElements(50, 2)))))
+    expect(created._tag).toBe("Failure")
+    expect(owner.persistence.status().project).toBeNull()
+    expect(await owner.run(owner.persistence.list)).toEqual([])
+  })
+
+  it("lets go of the lock when open fails after taking it", async () => {
+    const w = world()
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    await owner.run(owner.persistence.close)
+    const broken = await tab(w)
+    broken.core.close()
+    const failed = await broken.run(Effect.result(broken.persistence.open(id)))
+    expect(failed._tag).toBe("Failure")
+    const next = await tab(w)
+    expect(await next.run(next.persistence.open(id))).toMatchObject({ kind: "opened", state: "owner" })
+  })
+
+  it("opens read-only when the lock request fails", async () => {
+    const w = world()
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    await owner.run(owner.persistence.close)
+    const denied = await tab(w, { locks: new DeniedLocks() })
+    expect(await denied.run(denied.persistence.open(id))).toMatchObject({ kind: "opened", state: "follower" })
+    expect(denied.core.access.mode).toBe("read-only")
+  })
+
+  it("keeps the epoch when a take over cannot load", async () => {
+    const { owner, reader, id } = await pair()
+    const epoch = owner.persistence.status().epoch
+    reader.core.close()
+    const result = await reader.run(reader.persistence.takeOver)
+    expect(result).toEqual({ kind: "failed", reason: "closed" })
+    expect((await storedHead(owner.db, id))?.epoch).toBe(epoch)
+  })
+
+  it("keeps the project and its unsaved work when the save on close fails", async () => {
+    const fault: { on: Fault | null } = { on: null }
+    const w = world(fault)
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    owner.core.select({ kind: "set", ids: ["e1"] })
+    owner.core.run(moveBy(3, 3))
+    fault.on = (store) => store === stores.pages
+    const closed = await owner.run(Effect.result(owner.persistence.close))
+    expect(closed._tag).toBe("Failure")
+    expect(owner.persistence.status()).toMatchObject({ project: id, dirty: true, role: "owner" })
+    fault.on = null
+    await owner.run(owner.persistence.close)
+    expect(owner.persistence.status().project).toBeNull()
+  })
+
+  it("tells a reader it fell behind when the owner's pages do not decode", async () => {
+    const { owner, reader } = await pair()
+    reader.show(false)
+    owner.core.select({ kind: "set", ids: ["e2"] })
+    owner.core.run(moveBy(5, 5))
+    await owner.run(owner.persistence.save)
+    await scramblePages(owner.db)
+    reader.show(true)
+    await reader.run(reader.persistence.follow("manual"))
+    expect(reader.persistence.status().behind).not.toBeNull()
+    expect(readProject(reader.persistence.status()).lock).toBe("behind")
+  })
 })
 
 describe("demo fixtures", () => {

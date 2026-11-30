@@ -264,6 +264,13 @@ export const TopStripNoDeps = TopStripDef.make({
             h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedSaveCopy())
               .children("Save as new")
           ),
+        props.lock === "behind" &&
+          h.div.class("notice warn").attr("role", "alert").children(
+            Icon(h, "tab"),
+            "Could not read the other tab's changes.",
+            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedReload())
+              .children("Reload")
+          ),
         props.lock === "closed" &&
           h.div.class("notice warn").attr("role", "alert").children(
             Icon(h, "tab"),

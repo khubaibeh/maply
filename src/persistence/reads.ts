@@ -322,6 +322,8 @@ export class Staging {
   }
 }
 
+const snapshotAttempts = 20
+
 const batchCount = (average: number): number =>
   Math.max(1, Math.min(storeLimits.readRecords, Math.floor(storeLimits.readBytes / Math.max(average, 1024))))
 
@@ -343,7 +345,8 @@ export const readSnapshot = (
   quiet: Effect.Effect<void>
 ): Effect.Effect<Snapshot | Removed | Corrupt, StorageError> =>
   Effect.gen(function*() {
-    for (;;) {
+    for (let attempt = 0; attempt < snapshotAttempts; attempt++) {
+      if (attempt > 0) yield* quiet
       const start = yield* readStart(db, project)
       if (start === null) return REMOVED
       const staging = new Staging()
@@ -369,10 +372,7 @@ export const readSnapshot = (
         if (overlay.grid || bridge.keys.some((key) => key.kind === "meta")) gridChanged = true
         at = bridge.at
       }
-      if (!settled) {
-        yield* quiet
-        continue
-      }
+      if (!settled) continue
       if (gridChanged) {
         const fresh = yield* readStart(db, project)
         if (fresh === null) return REMOVED
@@ -381,4 +381,5 @@ export const readSnapshot = (
       }
       return staging.build(at, start.meta, start.grid)
     }
+    return yield* Effect.fail(new StorageError({ reason: "busy" }))
   })

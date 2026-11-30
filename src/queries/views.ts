@@ -346,7 +346,7 @@ export class SaveView extends Query.StreamService<SaveView>()("views/SaveView", 
   }))
 }
 
-export const LockState = Schema.Literals(["owner", "reader", "waiting", "moved", "removed", "closed", "none"])
+export const LockState = Schema.Literals(["owner", "reader", "behind", "waiting", "moved", "removed", "closed", "none"])
 export type LockState = typeof LockState.Type
 
 export const ProjectInfo = Schema.Struct({ lock: LockState, updating: Schema.Boolean, id: Schema.NullOr(Schema.String) })
@@ -365,7 +365,7 @@ const lockOf = (status: PersistenceStatus): typeof LockState.Type => {
     case "removed":
       return "removed"
     case "follower":
-      return status.moved ? "moved" : "reader"
+      return status.behind !== null ? "behind" : status.moved ? "moved" : "reader"
   }
 }
 

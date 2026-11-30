@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Data, Effect } from "effect"
 import type { ProjectId } from "./records.ts"
 
 export type OwnerState = "owner" | "follower"
@@ -17,20 +17,20 @@ export interface Locks {
   request(name: string, options: LockOptions, callback: (lock: unknown) => Promise<void> | undefined): Promise<unknown>
 }
 
-export const browserLocks = (): Locks | null =>
-  typeof navigator === "undefined" || navigator.locks === undefined ? null : (navigator.locks as unknown as Locks)
+export class LocksUnavailable extends Data.TaggedError("LocksUnavailable")<{}> {}
+
+export const browserLocks: Effect.Effect<Locks, LocksUnavailable> = Effect.suspend(() =>
+  typeof navigator === "undefined" || navigator.locks === undefined
+    ? Effect.fail(new LocksUnavailable())
+    : Effect.succeed(navigator.locks)
+)
 
 const lockName = (project: ProjectId) => `mappd:project:${project}`
 
 const follower: Held = { state: "follower", release: () => {} }
-const free: Held = { state: "owner", release: () => {} }
 
-export const acquireOwner = (locks: Locks | null, project: ProjectId): Effect.Effect<Held> =>
+export const acquireOwner = (locks: Locks, project: ProjectId): Effect.Effect<Held> =>
   Effect.callback<Held>((resume) => {
-    if (locks === null) {
-      resume(Effect.succeed(free))
-      return
-    }
     locks
       .request(lockName(project), { ifAvailable: true }, (lock) => {
         if (lock === null) {
@@ -41,15 +41,11 @@ export const acquireOwner = (locks: Locks | null, project: ProjectId): Effect.Ef
           resume(Effect.succeed({ state: "owner", release: () => done() }))
         })
       })
-      .catch(() => resume(Effect.succeed(free)))
+      .catch(() => resume(Effect.succeed(follower)))
   })
 
-export const waitForOwner = (locks: Locks | null, project: ProjectId, signal: AbortSignal): Effect.Effect<Held | null> =>
+export const waitForOwner = (locks: Locks, project: ProjectId, signal: AbortSignal): Effect.Effect<Held | null> =>
   Effect.callback<Held | null>((resume) => {
-    if (locks === null) {
-      resume(Effect.succeed(free))
-      return
-    }
     if (signal.aborted) {
       resume(Effect.succeed(null))
       return

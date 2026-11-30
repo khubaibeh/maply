@@ -258,9 +258,12 @@ export class Dirty {
   }
 }
 
+export type HeadRow = "present" | "absent"
+
 export interface WriteContext {
   readonly db: IDBDatabase
   readonly head: HeadRecord
+  readonly row: HeadRow
   readonly locator: Locator
   readonly now: () => number
   readonly sliceMs: number
@@ -356,12 +359,12 @@ const runSave = (
     else settle({ kind: "saved", at: next, records: run.records, payloadPages })
   }
   tx.onabort = () => settle(fenced ? { kind: "fenced" } : { kind: "failed", reason: String(tx.error ?? "aborted") })
-  tx.onerror = (event) => event.preventDefault()
   const heads = tx.objectStore(stores.heads)
   const expected = ctx.head
   const read = heads.get(expected.project)
   read.onsuccess = () => {
-    const stored = read.result as HeadRecord | undefined
+    const found = read.result as HeadRecord | undefined
+    const stored = ctx.row === "absent" ? found === undefined ? expected : undefined : found
     if (stored === undefined || stored.epoch !== expected.epoch || stored.incarnation !== expected.incarnation) {
       fenced = true
       tx.abort()

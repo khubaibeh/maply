@@ -14,6 +14,7 @@ export class RasterPort {
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly receive: (message: FromWorker) => void
   private closed = false
+  private broken = false
 
   constructor(receive: (message: FromWorker) => void, preferWorker = true) {
     this.receive = receive
@@ -47,15 +48,20 @@ export class RasterPort {
     if (message.kind === "tiles" || message.kind === "layer" || message.kind === "overview") {
       this.inFlight = Math.max(0, this.inFlight - 1)
     }
-    if (message.kind === "failed" && this.mode === "worker") {
-      this.fallback()
-      return
+    if (message.kind === "failed") {
+      if (this.mode === "worker") {
+        this.fallback()
+        return
+      }
+      this.broken = true
+      this.inFlight = 0
+      this.queue.length = 0
     }
     this.receive(message)
   }
 
   send(message: ToWorker, transfer: Array<Transferable> = []): void {
-    if (this.closed) return
+    if (this.closed || this.broken) return
     if (jobKinds.has(message.kind)) this.inFlight++
     if (this.worker !== null) {
       this.worker.postMessage(message, transfer)

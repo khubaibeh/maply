@@ -146,7 +146,11 @@ The code in `src/persistence` follows this spec with the changes below.
 | Head | Also stores `nextPage` and `nextPayloadPage` |
 | Meta | Also holds assets, grid block count, `savedAt` and the shape `count`. An add or a remove marks the meta for the next save. Old records have no count, and the list shows none for them |
 | Rename | `rename(project, name)` writes the meta name of a closed project. The open project renames through the engine. A tab that owns the project writes its own name on its next save |
-| Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it |
+| Owner and follower | A plain `navigator.locks` request with `ifAvailable` decides it. A rejected request opens read-only. With no Web Locks, the persistence layer fails with `LocksUnavailable` |
+| Create | The first save writes the head row in its own transaction. A failed first save fails `create`, frees the lock and leaves no project |
+| Write errors | A failed request aborts the save transaction. The save reports `failed` and the old head stays |
+| Close | A failed save on close fails `close`. The project stays open with its lock and its dirty marks |
+| Read retries | A snapshot read tries at most 20 times, with 300 ms of quiet before each retry, then fails with `busy` |
 | Load read | Payload pages and element pages read in parallel transactions |
 | Prepare slices | Each 4 ms slice yields through `scheduler.yield`, or a MessageChannel when that is missing |
 | Repair set | `DirtyMarks.markRepairs` holds repaired ids. `freeze` folds them into the dirty ids at the current generation |
