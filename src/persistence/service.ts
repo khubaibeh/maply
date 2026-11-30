@@ -1,5 +1,5 @@
 import type { View } from "../domain/model.ts"
-import { Context, Effect, Layer, Result, Schedule, Semaphore } from "effect"
+import { Clock, Context, Effect, FiberSet, Layer, Result, Schedule, Semaphore } from "effect"
 import type { LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -7,7 +7,7 @@ import { collectBlobs, getBlob, putBlob } from "./blobs.ts"
 import { deleteProject, listProjects, type ProjectSummary, renameProject } from "./catalog.ts"
 import type { Corrupt } from "./format/codec.ts"
 import { Locator } from "./format/locator.ts"
-import { type PageEvent, watchPage } from "./format/page.ts"
+import { type PageEvent, watchPage } from "./page.ts"
 import { baseFrom, type FollowBase, planChanges, type Planned, readChanges, settlePlan } from "./follow.ts"
 import { acquireOwner, browserLocks, type Held, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
 import { readSnapshot, StorageError, type StorageProblem, transact, transactWrite } from "./reads.ts"
@@ -230,28 +230,24 @@ interface TaskScheduler {
   readonly yield: () => Promise<void>
 }
 
-const nextTask: Effect.Effect<void> = Effect.callback<void>((resume) => {
+const nextTask: Effect.Effect<void> = Effect.suspend(() => {
   const scheduler = (globalThis as { scheduler?: TaskScheduler }).scheduler
-  if (scheduler !== undefined && typeof scheduler.yield === "function") {
-    scheduler.yield().then(() => resume(Effect.void), () => resume(Effect.void))
-    return
-  }
-  if (typeof MessageChannel === "undefined") {
-    const timer = setTimeout(() => resume(Effect.void), 0)
-    return Effect.sync(() => clearTimeout(timer))
-  }
-  const channel = new MessageChannel()
-  channel.port1.onmessage = () => {
-    channel.port1.close()
-    resume(Effect.void)
-  }
-  channel.port2.postMessage(null)
-  return Effect.sync(() => channel.port1.close())
+  if (scheduler !== undefined && typeof scheduler.yield === "function") return Effect.ignore(Effect.tryPromise(() => scheduler.yield()))
+  if (typeof MessageChannel === "undefined") return Effect.sleep(0)
+  return Effect.callback<void>((resume) => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.close()
+      resume(Effect.void)
+    }
+    channel.port2.postMessage(null)
+    return Effect.sync(() => channel.port1.close())
+  })
 })
 
 const sameView = (a: View | null, b: View): boolean => a !== null && a.x === b.x && a.y === b.y && a.zoom === b.zoom
 
-const metaOf = (core: ProjectSink, project: ProjectId): MetaSource => ({
+const metaOf = (core: ProjectSink, project: ProjectId, wall: () => number): MetaSource => ({
   meta: (document) => ({
     project,
     name: document.name,
@@ -260,7 +256,7 @@ const metaOf = (core: ProjectSink, project: ProjectId): MetaSource => ({
     blocks: Math.ceil(document.grid.rows.length / storeLimits.gridRows),
     view: { x: core.camera.x, y: core.camera.y, zoom: core.camera.zoom },
     assets: core.documentAssets(),
-    savedAt: Date.now(),
+    savedAt: wall(),
     count: document.byId.size
   })
 })
@@ -273,7 +269,9 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
   Effect.gen(function*() {
     const db = yield* Database
     const core: ProjectSink = yield* EngineInstance
-    const now = options.now ?? (() => performance.now())
+    const clock = yield* Clock.Clock
+    const now = options.now ?? (() => Number(clock.monotonicTimeNanosUnsafe()) / 1e6)
+    const wall = () => clock.currentTimeMillisUnsafe()
     const tickMs = options.tickMs ?? 100
     const quietMs = options.quietMs ?? 5000
     const pollMs = options.pollMs ?? 5000
@@ -282,11 +280,21 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const visible = options.visible ??
       (() => typeof document === "undefined" || document.visibilityState !== "hidden")
     const lock = yield* Semaphore.make(1)
-    const channel: Channel | null = options.channel === undefined
-      ? (typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("mappd"))
-      : options.channel === null
-      ? null
-      : options.channel()
+    const channel: Channel | null = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        options.channel === undefined
+          ? (typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("mappd"))
+          : options.channel === null
+          ? null
+          : options.channel()
+      ),
+      (channel) =>
+        Effect.sync(() => {
+          if (channel === null) return
+          channel.onmessage = null
+          channel.close()
+        })
+    )
     let current: OpenProject | null = null
     let saving = false
     let closed = false
@@ -338,16 +346,12 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         unsubscribe()
         stopWaiting("cancelled")
         current?.held?.release()
-        if (channel !== null) {
-          channel.onmessage = null
-          channel.close()
-        }
       })
     )
 
     const writeOnce = (project: OpenProject) =>
       Effect.gen(function*() {
-        const target = project.dirty.freeze(core.document, project.locator, metaOf(core, project.head.project))
+        const target = project.dirty.freeze(core.document, project.locator, metaOf(core, project.head.project, wall))
         saving = true
         touch()
         const result = yield* Effect.callback<SaveResult>((resume) => {
@@ -703,10 +707,12 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       }
     }
 
+    const run = yield* FiberSet.makeRuntime()
+
     if (channel !== null) {
       channel.onmessage = (event) => {
         const hint = event.data as Hint | null
-        if (hint !== null && typeof hint === "object" && "kind" in hint) Effect.runFork(notifying(receive(hint)))
+        if (hint !== null && typeof hint === "object" && "kind" in hint) run(notifying(receive(hint)))
       }
     }
 
@@ -851,10 +857,17 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       Effect.forkScoped
     )
 
-    db.onversionchange = () => Effect.runFork(notifying(page("versionchange")))
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        db.onversionchange = () => run(notifying(page("versionchange")))
+      }),
+      () =>
+        Effect.sync(() => {
+          db.onversionchange = null
+        })
+    )
 
-    const unwatchPage = watchPage((event) => Effect.runFork(notifying(page(event))))
-    yield* Effect.addFinalizer(() => Effect.sync(unwatchPage))
+    yield* watchPage((event) => run(notifying(page(event))))
 
     const client: PersistenceClient = {
       status,
@@ -877,9 +890,9 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       list,
       remove: (id) => notifying(remove(id)),
       rename: (id, name) => notifying(rename(id, name)),
-      putBlob: (bytes, type) => putBlob(db, bytes, type, Date.now()),
+      putBlob: (bytes, type) => putBlob(db, bytes, type, wall()),
       getBlob: (hash) => getBlob(db, hash),
-      collect: Effect.suspend(() => collectBlobs(db, core.liveAssets(), Date.now()))
+      collect: Effect.suspend(() => collectBlobs(db, core.liveAssets(), wall()))
     }
     return client
   })

@@ -10,7 +10,7 @@ Paths are under `src/persistence`.
 | --- | --- |
 | `service.ts` | `Persistence`, its client type and the save, follow and takeover flows |
 | `catalog.ts` | Project list, rename and delete |
-| `format/page.ts` | Page lifecycle events |
+| `page.ts` | Page lifecycle events, as listeners held by the layer scope |
 | `workspace.ts` | The project to open at start, and new project names |
 | `format/records.ts` | Stores, records, keys and limits |
 | `format/codec.ts` | Element pages and payload pages as bytes |

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Clock, Effect } from "effect"
 import { makeElements } from "../domain/demo.ts"
 import { compareOrder, defaultCanvas, emptyGrid } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
@@ -24,22 +24,9 @@ export interface Opened {
   readonly repaired: number
 }
 
-const rememberProject = (id: string) =>
-  Effect.sync(() => {
-    try {
-      localStorage.setItem(projectKey, id)
-    } catch {
-      return
-    }
-  })
+const rememberProject = (id: string) => Effect.ignore(Effect.try(() => localStorage.setItem(projectKey, id)))
 
-const lastProject = Effect.sync(() => {
-  try {
-    return localStorage.getItem(projectKey)
-  } catch {
-    return null
-  }
-})
+const lastProject = Effect.try(() => localStorage.getItem(projectKey)).pipe(Effect.orElseSucceed(() => null))
 
 export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) => {
   const copy = Effect.gen(function*() {
@@ -59,7 +46,7 @@ export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) 
         name: count === 0 ? untitledName(names) : `Demo ${count.toLocaleString("en")}`,
         canvas: count === 0 ? defaultCanvas : { ...defaultCanvas, width: 10_000, height: 10_000 },
         grid: emptyGrid,
-        elements: count === 0 ? [] : makeElements(count, Date.now() % 1000)
+        elements: count === 0 ? [] : makeElements(count, (yield* Clock.currentTimeMillis) % 1000)
       })
       yield* rememberProject(id)
     })

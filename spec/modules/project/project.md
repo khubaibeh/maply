@@ -199,7 +199,7 @@ The code lives in `src/persistence/service.ts` and `src/persistence/follow.ts`. 
 | --- | --- |
 | `ProjectController` | Part of the persistence service. `OpenProject.role` holds the ownership state |
 | Lock name | `mappd:project:<id>` |
-| Locks and channel | Injected through `PersistenceOptions.locks` and `channel`. The defaults are `navigator.locks` and a `BroadcastChannel` named `mappd` |
+| Locks and channel | Injected through `PersistenceOptions.locks` and `channel`. The defaults are `navigator.locks` and a `BroadcastChannel` named `mappd`. The layer scope owns the channel and the page listeners. Each hint, page event and `versionchange` runs as a fiber in a `FiberSet` that the scope closes |
 | `changesSince` from slot plans | `readChanges` reads the head, the slots and every listed key in one readonly transaction. That makes the read coherent with no bridge |
 | Read caps | Over 1000 records or 256 KiB, the read is a gap. A gap reloads with the chunked snapshot read, which keeps the selection |
 | Follow base | The reader keeps page members and decoded payload chunks. Removed ids are the old members of changed pages that no new page holds |
