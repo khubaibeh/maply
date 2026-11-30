@@ -8,8 +8,8 @@ import { moveBy, removeElements, rename, setProjectName } from "../engine/edits.
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { readProject } from "../queries/views.ts"
-import { repairElement } from "./reads.ts"
-import { stores } from "./records.ts"
+import { readSnapshot, repairElement } from "./reads.ts"
+import { type HeadRecord, stores } from "./records.ts"
 import { DeniedLocks, type Fault, pair, pause, positions, scramblePages, storedHead, tab, until, world } from "./testing.ts"
 
 describe("project tabs", () => {
@@ -333,6 +333,38 @@ describe("storage failures", () => {
     await reader.run(reader.persistence.follow("manual"))
     expect(reader.persistence.status().tab).toMatchObject({ kind: "follower", behind: "corrupt" })
     expect(readProject(reader.persistence.status()).lock).toBe("behind")
+  })
+})
+
+describe("snapshot reads", () => {
+  it("gives up as busy when the head moves under every attempt", async () => {
+    const owner = await tab(world())
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    const moving = new Proxy(owner.db, {
+      get: (inner, key) => {
+        if (key !== "transaction") {
+          const value: unknown = Reflect.get(inner, key, inner)
+          return typeof value === "function" ? value.bind(inner) : value
+        }
+        return (names: Array<string>, mode?: IDBTransactionMode) => {
+          if (names.includes(stores.slots) && mode !== "readwrite") {
+            const heads = inner.transaction(stores.heads, "readwrite").objectStore(stores.heads)
+            const head = heads.get(id)
+            head.onsuccess = () => {
+              const stored = head.result as HeadRecord
+              heads.put({ ...stored, seq: stored.seq + 1 })
+            }
+          }
+          return inner.transaction(names, mode)
+        }
+      }
+    })
+    let waits = 0
+    const read = await owner.run(Effect.result(readSnapshot(moving, id, Effect.sync(() => {
+      waits++
+    }))))
+    expect(read._tag === "Failure" && read.failure.reason).toBe("busy")
+    expect(waits).toBe(19)
   })
 })
 
