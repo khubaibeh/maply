@@ -367,20 +367,22 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           if (target.meta !== null) project.savedView = target.meta.view
           post({ kind: "saved", ...headHint(result.at) })
         } else if (result.kind === "fenced") {
-          becomeFollower(project)
+          becomeFollower(project, null)
         }
         return result
       })
 
-    const becomeFollower = (project: OpenProject) => {
+    const becomeFollower = (project: OpenProject, base: FollowBase | null) => {
       project.held?.release()
       project.held = null
       project.role = "follower"
       project.moved = true
-      project.base = baseFrom(project.head, project.locator, core.document.byId.values())
+      project.base = base
       core.endSession()
       core.setMode("read-only")
     }
+
+    const savedBase = (project: OpenProject) => baseFrom(project.head, project.locator, core.document.byId.values())
 
     const saveNow = Effect.suspend(() => {
       const project = current
@@ -521,7 +523,10 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const catchUp = (project: OpenProject) =>
       Effect.gen(function*() {
         const base = project.base
-        if (base === null) return "done" as const
+        if (base === null) {
+          const outcome = yield* reload(project)
+          return outcome === "busy" ? "busy" as const : "done" as const
+        }
         const changes = yield* readChanges(db, base.head)
         if (current !== project || project.role !== "follower") return "done" as const
         if (changes.kind === "removed") {
@@ -553,7 +558,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const follow = (trigger: SyncTrigger): Effect.Effect<void> =>
       Effect.suspend(() => {
         const project = current
-        if (project === null || project.role !== "follower" || project.base === null) return Effect.void
+        if (project === null || project.role !== "follower") return Effect.void
         if (!visible()) return Effect.void
         if (following) {
           again = true
@@ -612,7 +617,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           post({ kind: "handoff", project: request.project, requestId: request.requestId, result: "failed" })
           return
         }
-        becomeFollower(project)
+        becomeFollower(project, savedBase(project))
         post({ kind: "handoff", project: request.project, requestId: request.requestId, result: "released" })
       }))
 
@@ -794,7 +799,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       const project = current
       if (project === null || !project.owner) return
       const flushed = yield* flushNow(project, false)
-      if (flushed.kind === "saved" && current === project && project.owner) becomeFollower(project)
+      if (flushed.kind === "saved" && current === project && project.owner) becomeFollower(project, savedBase(project))
     }))
 
     const page = (event: PageEvent): Effect.Effect<void> => {

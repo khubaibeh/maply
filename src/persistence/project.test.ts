@@ -10,7 +10,7 @@ import { makeElements } from "../domain/demo.ts"
 import { readProject } from "../queries/views.ts"
 import { readSnapshot, repairElement } from "./reads.ts"
 import { type HeadRecord, stores } from "./records.ts"
-import { DeniedLocks, type Fault, pair, pause, positions, scramblePages, storedHead, tab, until, world } from "./testing.ts"
+import { DeniedLocks, FakeLocks, type Fault, pair, pause, positions, scramblePages, storedHead, tab, until, world } from "./testing.ts"
 
 describe("project tabs", () => {
   it("opens a second tab read-only and follows the owner's saves", async () => {
@@ -320,6 +320,24 @@ describe("storage failures", () => {
     expect(owner.persistence.status().project).toBeNull()
     expect(await owner.run(owner.persistence.list)).toEqual([])
     expect(await storedHead(owner.db, id)).toBeUndefined()
+  })
+
+  it("reloads from disk when another owner fences its save", async () => {
+    const w = world()
+    const first = await tab(w)
+    const id = await first.run(first.persistence.create(project(makeElements(400, 3))))
+    const second = await tab(w, { locks: new FakeLocks() })
+    await second.run(second.persistence.open(id))
+    second.core.select({ kind: "set", ids: ["e4"] })
+    second.core.run(moveBy(30, 30))
+    await second.run(second.persistence.save)
+    first.core.select({ kind: "set", ids: ["e390"] })
+    first.core.run(moveBy(-15, 15))
+    const fenced = await first.run(first.persistence.save)
+    expect(fenced?.kind).toBe("fenced")
+    expect(first.persistence.status().tab.kind).toBe("follower")
+    await first.run(first.persistence.follow("manual"))
+    expect(positions(first.core)).toEqual(positions(second.core))
   })
 
   it("tells a reader it fell behind when the owner's pages do not decode", async () => {

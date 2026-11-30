@@ -75,7 +75,7 @@ flowchart TD
 7. At save start, one sync step freezes the target. It copies the element refs of each dirty page, plus emptied pages, removed ids, payload versions, meta, grid and the dirty generation. Est. ~0.3 ms per 50k.
 8. Commit and undo add only O(changed) dirty marks. They never encode, copy or clone.
 9. A save writes every referenced chunk that has no stored copy. This covers an undo after compaction.
-10. A save is one readwrite transaction, fed in slices from request callbacks. Each slice checks the time after each page and stops after 1 ms. It checks epoch and incarnation inside the transaction. A crash keeps the old head.
+10. A save is one readwrite transaction, fed in slices from request callbacks. Each slice checks the time after each page and stops after 1 ms. It checks epoch and incarnation inside the transaction. A crash keeps the old head. A fenced save makes the tab a follower that reloads from disk, so its unsaved edits never mix with the new owner's pages.
 11. A save acks only the frozen dirty generation. A later edit stays dirty. When a split moves an element, its newer dirty mark moves to the new page.
 12. Compaction runs as its own maintenance save, only in owner quiet with no pending flush. It takes at most 2 payload pages under 50% live and copies their live entries into one new page, if they fit with framing. Then it deletes the old pages.
 13. A maintenance save moves seq and writes a slot that lists the new and deleted payload pages. Its writes stay out of edit write counts.
