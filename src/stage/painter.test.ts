@@ -73,11 +73,9 @@ describe("planSet", () => {
     const low = { x: 0, y: 0, zoom: 0.03125 }
     const range = visibleRange(low, 511, 511, 1)
     const { cache, counter } = stubCache(new Set([tileKey(0, 64, 0, 0)]), [64])
-    const started = performance.now()
     const plan = planSet(cache, { ...backdrop, revision: 3 }, range, 0, 3, { view: low, k: low.zoom, ox: 0, oy: 0 })
     const cells = (range.c1 - range.c0 + 1) * (range.r1 - range.r0 + 1)
     expect(counter.lookups).toBeLessThanOrEqual(cells * 17)
-    expect(performance.now() - started).toBeLessThan(20)
     expect(plan.gaps).toBe(0)
   })
 

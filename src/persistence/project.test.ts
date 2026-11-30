@@ -1,224 +1,16 @@
 import "fake-indexeddb/auto"
-import { Effect, Layer, ManagedRuntime } from "effect"
-import { IDBFactory } from "fake-indexeddb"
-import { afterEach, describe, expect, it } from "vitest"
-import type { Element, PathElement } from "../domain/model.ts"
+import { Effect } from "effect"
+import { describe, expect, it } from "vitest"
+import type { PathElement } from "../domain/model.ts"
 import { modeName, PathBuilder } from "../domain/path.ts"
 import { closedOf } from "../domain/pathEdit.ts"
 import { moveBy, removeElements, rename, setProjectName } from "../engine/edits.ts"
-import type { EngineCore } from "../engine/engine.ts"
-import { EngineInstance } from "../engine/service.ts"
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { readProject } from "../queries/views.ts"
-import type { LockOptions, Locks } from "./ownership.ts"
 import { repairElement } from "./reads.ts"
-import { type HeadRecord, type PageRecord, stores } from "./records.ts"
-import { type Channel, Database, Persistence, type PersistenceClient } from "./service.ts"
-
-class FakeLocks implements Locks {
-  private readonly held = new Set<string>()
-  private readonly queues = new Map<string, Array<() => void>>()
-
-  request(name: string, options: LockOptions, callback: (lock: unknown) => Promise<void> | undefined) {
-    return new Promise<unknown>((resolve, reject) => {
-      const grant = () => {
-        this.held.add(name)
-        Promise.resolve(callback({ name })).then(resolve, reject).finally(() => {
-          this.held.delete(name)
-          this.queues.get(name)?.shift()?.()
-        })
-      }
-      if (!this.held.has(name)) return grant()
-      if (options.ifAvailable === true) {
-        Promise.resolve(callback(null)).then(resolve, reject)
-        return
-      }
-      const queue = this.queues.get(name) ?? []
-      this.queues.set(name, queue)
-      const signal = options.signal
-      const entry = () => {
-        signal?.removeEventListener("abort", onAbort)
-        grant()
-      }
-      const onAbort = () => {
-        const index = queue.indexOf(entry)
-        if (index >= 0) queue.splice(index, 1)
-        reject(signal?.reason)
-      }
-      signal?.addEventListener("abort", onAbort, { once: true })
-      queue.push(entry)
-    })
-  }
-}
-
-class Hub {
-  readonly members = new Set<Channel>()
-
-  make = (): Channel => {
-    const channel: Channel = {
-      onmessage: null,
-      postMessage: (message) => {
-        for (const other of this.members) {
-          if (other === channel) continue
-          setTimeout(() => other.onmessage?.({ data: structuredClone(message) } as MessageEvent), 0)
-        }
-      },
-      close: () => {
-        this.members.delete(channel)
-      }
-    }
-    this.members.add(channel)
-    return channel
-  }
-}
-
-class DeniedLocks implements Locks {
-  request() {
-    return Promise.reject(new Error("denied"))
-  }
-}
-
-type Fault = (store: string, value: unknown) => boolean
-
-const forward = <T extends object>(target: T, swap: (key: PropertyKey) => unknown): T =>
-  new Proxy(target, {
-    get: (inner, key) => {
-      const swapped = swap(key)
-      if (swapped !== undefined) return swapped
-      const value: unknown = Reflect.get(inner, key, inner)
-      return typeof value === "function" ? value.bind(inner) : value
-    },
-    set: (inner, key, value) => Reflect.set(inner, key, value, inner)
-  })
-
-const faulty = (factory: IDBFactory, fault: { on: Fault | null }): IDBFactory => {
-  const store = (inner: IDBObjectStore) =>
-    forward(inner, (key) =>
-      key === "put"
-        ? (value: unknown) => {
-          if (fault.on?.(inner.name, value) !== true) return inner.put(value)
-          inner.add(value)
-          return inner.add(value)
-        }
-        : undefined)
-  const transaction = (inner: IDBTransaction) =>
-    forward(inner, (key) => key === "objectStore" ? (name: string) => store(inner.objectStore(name)) : undefined)
-  const database = (inner: IDBDatabase) =>
-    forward(inner, (key) =>
-      key === "transaction"
-        ? (names: string | Array<string>, mode?: IDBTransactionMode) => transaction(inner.transaction(names, mode))
-        : undefined)
-  return forward(factory, (key) =>
-    key === "open"
-      ? (name: string, version?: number) => {
-        const request = factory.open(name, version)
-        return forward(request, (field) => field === "result" ? database(request.result) : undefined)
-      }
-      : undefined)
-}
-
-interface World {
-  readonly factory: IDBFactory
-  readonly locks: Locks
-  readonly hub: Hub
-}
-
-interface Tab {
-  readonly core: EngineCore
-  readonly persistence: PersistenceClient
-  readonly db: IDBDatabase
-  readonly run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>
-  readonly show: (on: boolean) => void
-  readonly dispose: () => Promise<void>
-}
-
-const open: Array<Tab> = []
-
-afterEach(async () => {
-  for (const tab of open.splice(0)) await tab.dispose()
-})
-
-const world = (fault: { on: Fault | null } | null = null, locks: Locks = new FakeLocks()): World => ({
-  factory: fault === null ? new IDBFactory() : faulty(new IDBFactory(), fault),
-  locks,
-  hub: new Hub()
-})
-
-const storedHead = (db: IDBDatabase, project: string) =>
-  new Promise<HeadRecord | undefined>((resolve) => {
-    const request = db.transaction(stores.heads, "readonly").objectStore(stores.heads).get(project)
-    request.onsuccess = () => resolve(request.result as HeadRecord | undefined)
-  })
-
-const scramblePages = (db: IDBDatabase) =>
-  new Promise<void>((resolve) => {
-    const tx = db.transaction(stores.pages, "readwrite")
-    const store = tx.objectStore(stores.pages)
-    const request = store.getAll()
-    request.onsuccess = () => {
-      for (const record of request.result as Array<PageRecord>) {
-        store.put({ ...record, data: new Uint8Array(record.data.byteLength).fill(7).buffer })
-      }
-    }
-    tx.oncomplete = () => resolve()
-  })
-
-const tab = async (w: World, options: { readonly deaf?: boolean; readonly locks?: Locks } = {}): Promise<Tab> => {
-  let shown = true
-  const layer = Persistence.layerWith({
-    tickMs: 3_600_000,
-    locks: options.locks ?? w.locks,
-    channel: options.deaf === true ? null : w.hub.make,
-    visible: () => shown
-  }).pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        Database.layerWith({ factory: w.factory, name: "mappd-tabs" }),
-        EngineInstance.layerWith({ schedule: () => () => {} })
-      )
-    )
-  )
-  const runtime = ManagedRuntime.make(layer)
-  const [core, persistence, db] = await runtime.runPromise(Effect.all([EngineInstance, Persistence, Database]))
-  const out: Tab = {
-    core,
-    persistence,
-    db,
-    run: (effect) => runtime.runPromise(effect),
-    show: (on) => {
-      shown = on
-    },
-    dispose: () => runtime.dispose()
-  }
-  open.push(out)
-  return out
-}
-
-const until = async (check: () => boolean, timeout = 5000) => {
-  const start = performance.now()
-  while (!check()) {
-    if (performance.now() - start > timeout) throw new Error("timed out")
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-}
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-const positions = (core: EngineCore) =>
-  core.document.order.map((id) => {
-    const element = core.document.byId.get(id)!
-    return element.type === "circle" ? [id, element.cx, element.cy] : "x" in element ? [id, element.x, element.y] : [id]
-  })
-
-const pair = async (elements: ReadonlyArray<Element> = makeElements(400, 3)) => {
-  const w = world()
-  const owner = await tab(w)
-  const id = await owner.run(owner.persistence.create(project(elements)))
-  const reader = await tab(w)
-  const opened = await reader.run(reader.persistence.open(id))
-  return { w, owner, reader, id, opened }
-}
+import { stores } from "./records.ts"
+import { DeniedLocks, type Fault, pair, pause, positions, scramblePages, storedHead, tab, until, world } from "./testing.ts"
 
 describe("project tabs", () => {
   it("opens a second tab read-only and follows the owner's saves", async () => {
@@ -373,7 +165,6 @@ describe("project tabs", () => {
     const id = await first.run(first.persistence.create(project([...makeElements(20, 4), bent])))
     await first.run(first.persistence.close)
     await first.dispose()
-    open.splice(open.indexOf(first), 1)
 
     const second = await tab(w)
     const seq = await second.run(Effect.gen(function*() {
@@ -395,7 +186,6 @@ describe("project tabs", () => {
     expect(second.persistence.status().seq).toBeGreaterThan(seq)
     await second.run(second.persistence.close)
     await second.dispose()
-    open.splice(open.indexOf(second), 1)
 
     const third = await tab(w)
     expect(await third.run(third.persistence.open(id))).toMatchObject({ kind: "opened", repaired: 0 })
@@ -435,38 +225,6 @@ describe("project tabs", () => {
     console.log(`50k move: owner save ${saved.toFixed(0)} ms, reader catch-up ${caught.toFixed(0)} ms (fake-indexeddb)`)
     expect(positions(reader.core)).toEqual(positions(owner.core))
   }, 120_000)
-
-  it("keeps owner saves fast while three readers follow a 50k project", async () => {
-    const w = world()
-    const owner = await tab(w)
-    const id = await owner.run(owner.persistence.create(project(makeElements(50_000, 7, 9_000))))
-    const readers: Array<Tab> = []
-    for (let i = 0; i < 3; i++) {
-      const reader = await tab(w)
-      await reader.run(reader.persistence.open(id))
-      readers.push(reader)
-    }
-    owner.core.select({ kind: "all" })
-    const rounds = async (visible: boolean) => {
-      for (const reader of readers) reader.show(visible)
-      const times: Array<number> = []
-      for (let round = 0; round < 4; round++) {
-        owner.core.run(moveBy(3, 1))
-        const start = performance.now()
-        await owner.run(owner.persistence.save)
-        times.push(performance.now() - start)
-        await pause(round % 2 === 0 ? 30 : 0)
-      }
-      return Math.max(...times)
-    }
-    const alone = await rounds(false)
-    const followed = await rounds(true)
-    const seq = owner.persistence.status().seq
-    await until(() => readers.every((reader) => reader.persistence.status().seq === seq), 60_000)
-    console.log(`owner 50k save, worst of 4: ${alone.toFixed(0)} ms alone, ${followed.toFixed(0)} ms with 3 readers`)
-    for (const reader of readers) expect(positions(reader.core)).toEqual(positions(owner.core))
-    expect(followed).toBeLessThan(alone + 50 + alone * 0.5)
-  }, 180_000)
 })
 
 describe("storage failures", () => {

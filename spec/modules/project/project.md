@@ -183,7 +183,7 @@ The Persistence spec owns these rules. This module depends on them.
 | Test | Gate |
 | --- | --- |
 | Save during a drag | Drag frame p95 and input-to-paint within 0.5 ms of a drag with no save, at 60 and 120 Hz. Include a save already running at gesture start, and one with 500 paths over 64 KB that rewrite their chunks |
-| Readers vs owner saves | Owner save p95 with 1 and 3 visible readers catching up from a 50k move stays within 50 ms of no readers. Count slot and page IO (B5) |
+| Readers vs owner saves | Owner save p95 with 1 and 3 visible readers catching up from a 50k move stays within 50 ms of no readers. Count slot and page IO (B5). `project.timing.test.ts` runs in the `timing` test project, after the unit tests and one file at a time, so other tests do not skew its clock |
 | Reader catch-up | A 50k patch installs in ≤ 1 s. Time and peak memory for a 50k reload |
 | Coherent reads | A random owner edit stream during chunked reads never installs a state that storage never held |
 | Big path | Rename, move and point edits on a 2 MB path while a reader follows. No endless retry |
