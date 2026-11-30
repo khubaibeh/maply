@@ -11,12 +11,14 @@
     "check": "tsc && tsc -p worker && tsc -p tsconfig.node.json && tsc -p spec",
     "test": "vitest",
     "deploy": "alchemy deploy --stage prod",
-    "destroy": "alchemy destroy --stage prod"
+    "destroy": "alchemy destroy --stage prod",
+    "prepare": "effect-tsgo patch --typescript --no-oxlint"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",
     "@alchemy.run/github": "2.0.0-beta.87",
     "@cloudflare/workers-types": "^5.20261125.1",
+    "@effect/tsgo": "0.74.1",
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@22128c6",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
     "@effect/vitest": "^4.1.6",
