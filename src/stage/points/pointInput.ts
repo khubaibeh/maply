@@ -1,4 +1,4 @@
-import { canvasCursor, resizeCursor } from "../cursors.ts"
+import { canvasCursor, resizeCursor } from "../cursors/cursors.ts"
 import type { Point } from "../../domain/model.ts"
 import { bendAllowed, insertPoint } from "../../domain/path/pathNodes.ts"
 import type { EngineCore } from "../../engine/engine.ts"
@@ -10,7 +10,7 @@ import {
   traverse
 } from "../../engine/points.ts"
 import type { GestureIntent, Handle } from "../../engine/session.ts"
-import { type HandleDensity, padBox, pointBox, pointBoxPad, pointHandles } from "../overlays/pointOverlay.ts"
+import { type HandleDensity, padBox, pointBox, pointBoxPad, pointHandles } from "./pointOverlay.ts"
 
 export const mouseRadius = 7
 export const touchRadius = 12

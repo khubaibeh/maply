@@ -149,7 +149,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A change of access, of document generation, or to a continued path drops the draft. A project open drops it before the tool goes back to Select, so it never lands in the old project.
 - No context menu opens while a draft is open.
 - The pen bar shows while the pen is the tool. With no draft, or a draft undone back to no knots, it reads "Click for a corner · drag for a curve" and hides Close and Finish. Redo still brings the knots back.
-- The cursor is main's pen nib (`src/stage/cursors.ts`). Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
+- The cursor is main's pen nib (`src/stage/cursors/cursors.ts`). Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
 - A knot stays inside the canvas. A pull shortens both handles so each stays inside the canvas.
 - The resize handles of the selection hide while the pen is the tool.
 
@@ -162,7 +162,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 ## Point editing
 
-`src/engine/points.ts` holds one `PointEditor` per target path. The stage routes input to it through `src/stage/input/pointInput.ts`.
+`src/engine/points.ts` holds one `PointEditor` per target path. The stage routes input to it through `src/stage/points/pointInput.ts`.
 
 **Entry and exit**
 

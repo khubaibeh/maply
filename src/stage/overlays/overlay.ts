@@ -4,7 +4,7 @@ import { forEachSegment } from "../../domain/path/path.ts"
 import type { EngineCore } from "../../engine/engine.ts"
 import type { Guide, Handle } from "../../engine/session.ts"
 import { innerCornerMin, sideHandleMin } from "../../engine/steps.ts"
-import { type HandleDensity, PointOverlay } from "./pointOverlay.ts"
+import { type HandleDensity, PointOverlay } from "../points/pointOverlay.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 const handles: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]

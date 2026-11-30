@@ -22,7 +22,7 @@ import { beginDraw, drawElement, noAssets } from "./raster/draw.ts"
 import { Overlay } from "./overlays/overlay.ts"
 import { hintText, pointHints } from "../ui/keys.ts"
 import { PenBar } from "./tools/penBar.ts"
-import { PointChip } from "./overlays/pointChip.ts"
+import { PointChip } from "./points/pointChip.ts"
 import {
   hoverPoints,
   pickPart,
@@ -32,11 +32,11 @@ import {
   pressPoints,
   routedKey,
   touchRadius
-} from "./input/pointInput.ts"
+} from "./points/pointInput.ts"
 import { measureText, newTextSize, TextEditor, type TextResult } from "./tools/textEditor.ts"
 import { contentStyle, Tools, uniqueName } from "./tools/tools.ts"
 import { Cropper } from "./tools/cropper.ts"
-import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors.ts"
+import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors/cursors.ts"
 import { frameAround, heldBox } from "../domain/bounds.ts"
 import type { AssetSource } from "./assets.ts"
 import { AssetFeed, type AssetProblem } from "./raster/assetFeed.ts"

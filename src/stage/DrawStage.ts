@@ -19,7 +19,7 @@ import {
 } from "./input/clipboard.ts"
 import { CameraSaver, readCamera } from "./camera/cameraStore.ts"
 import { PointerFeed } from "./input/pointer.ts"
-import { cutPathHint } from "./input/pointInput.ts"
+import { cutPathHint } from "./points/pointInput.ts"
 import type { AssetSource } from "./assets.ts"
 import { defaultTheme, Stage, type StageTheme } from "./stage.ts"
 import { placeImages, roomOf, viewMargin } from "./tools/imagePlace.ts"
