@@ -56,7 +56,6 @@ export const copiedPath = "Copied path"
 const noOpenEnd = "Select one open end to continue the path"
 
 export type StageReport =
-  | { readonly kind: "mode"; readonly mode: string }
   | { readonly kind: "tool-done" }
   | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -394,7 +393,6 @@ export const DrawStage = Mount.makeStream(
             document.removeEventListener("paste", onPaste)
           })
       )
-      Queue.offerUnsafe(queue, { kind: "mode", mode: stage.stats.mode })
       let viewId = -1
       let replaceId = -1
       let pasteId = -1

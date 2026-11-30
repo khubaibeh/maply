@@ -28,7 +28,6 @@ export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number },
   FailedOpenWorkspace: { reason: Schema.String },
   KeptOpenProject: {},
-  StartedStage: { mode: Schema.String },
   FinishedTool: {},
   Noticed: { text: Schema.String },
   PickedTool: { tool: StageTool },
@@ -224,7 +223,6 @@ const AppDef = Html.component({
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
-    mode: Schema.String,
     menu: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number }))
   }),
   message: AppMessage,
@@ -294,7 +292,6 @@ export const AppNoDeps = AppDef.make({
       seq: 0,
       toast: null,
       error: null,
-      mode: "",
       menu: null
     }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
@@ -312,7 +309,6 @@ export const AppNoDeps = AppDef.make({
     KeptOpenProject: ($) =>
       $.evolve({ phase: "ready", error: null, toast: { id: $.model.seq + 1, text: storageText.unsaved }, seq: (n) => n + 1 })
         .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
-    StartedStage: ($, { mode }) => $.evolve({ mode }),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text }) => $.combine(showToast(text)),
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }).run(run(EngineAction.ExitPoints())),
@@ -441,9 +437,7 @@ export const AppNoDeps = AppDef.make({
             .onMount(
               DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick }).pipe(
                 Mount.map((report) =>
-                  report.kind === "mode"
-                    ? AppMessage.StartedStage({ mode: report.mode })
-                    : report.kind === "tool-done"
+                  report.kind === "tool-done"
                     ? AppMessage.FinishedTool()
                     : report.kind === "menu"
                     ? AppMessage.OpenedStageMenu({ x: report.x, y: report.y, width: report.width, height: report.height })
