@@ -1,6 +1,6 @@
 import { canvasCursor, resizeCursor } from "./cursors.ts"
 import type { Point } from "../domain/model.ts"
-import { insertPoint } from "../domain/pathEdit.ts"
+import { insertPoint } from "../domain/pathNodes.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import {
   activeSegment,

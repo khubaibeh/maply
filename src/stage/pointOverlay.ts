@@ -1,6 +1,7 @@
 import type { PathElement, Rect, View } from "../domain/model.ts"
 import type { PathData } from "../domain/path.ts"
-import { handleAt, type HandleRef, Topology } from "../domain/pathEdit.ts"
+import { Topology } from "../domain/pathEdit.ts"
+import { handleAt, type HandleRef } from "../domain/pathNodes.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { glyphBudget, type PointMarks, type PointsRead, shownHandles } from "../engine/points.ts"
 import type { Handle } from "../engine/session.ts"

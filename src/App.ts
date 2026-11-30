@@ -1,34 +1,29 @@
-import { Command, Component, Mount, UiSchema } from "@effect/ui"
+import { Command, Mount, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { applyAction, EngineAction } from "./engine/actions.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
-import { untitledName } from "./components/projects.ts"
 import { ProjectsDialog } from "./components/ProjectsDialog.ts"
-import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./ui/keys.ts"
+import { shortcut, type Shortcut, ViewKind } from "./components/shortcuts.ts"
+import { menuActions, StageMenu } from "./components/StageMenu.ts"
+import { comboLabel, comboParts, pressedCode, shortcutGroups } from "./ui/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
-import { MenuKeys } from "./components/mounts.ts"
 import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
-import { compareOrder, defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { ClipboardStore, systemClip } from "./stage/clipboard.ts"
-import { PointerFeed } from "./stage/pointer.ts"
 import { repairNotice, saveText, storageText, takeoverText } from "./ui/text.ts"
-import { makeElements } from "./domain/demo.ts"
-import { Database, Persistence, saveProblems, takeoverProblems } from "./persistence/service.ts"
-import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
+import { Persistence, saveProblems, takeoverProblems } from "./persistence/service.ts"
+import { makeWorkspace } from "./persistence/workspace.ts"
+import { DocView, PointsView, ProjectView, SelectionView } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
-const projectKey = "mappd:project"
 const themeKey = "mappd:theme"
 
 const Theme = Schema.Literals(["light", "dark"])
 type Theme = typeof Theme.Type
-
-const ViewKind = Schema.Literals(["fit", "in", "out", "actual", "selection"])
 
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number },
@@ -77,45 +72,6 @@ export const AppMessage = UiSchema.TaggedEnum({
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
 type Fresh = typeof Fresh.Type
 
-const blockedNotice = (waiting: boolean): void => {
-  document.getElementById("blocked-notice")?.remove()
-  if (!waiting) return
-  const notice = document.createElement("div")
-  notice.id = "blocked-notice"
-  notice.className = "toast boot"
-  notice.setAttribute("role", "status")
-  notice.textContent = "An older tab of this app holds the storage. Close or reload it to continue."
-  document.body.append(notice)
-}
-
-const services = Persistence.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      Layer.suspend(() => Database.layerWith({ factory: indexedDB, name: "mappd", blocked: blockedNotice })),
-      EngineInstance.layer,
-      PointerFeed.layer,
-      ClipboardStore.layer
-    )
-  )
-)
-
-const rememberProject = (id: string) =>
-  Effect.sync(() => {
-    try {
-      localStorage.setItem(projectKey, id)
-    } catch {
-      return
-    }
-  })
-
-const lastProject = Effect.sync(() => {
-  try {
-    return localStorage.getItem(projectKey)
-  } catch {
-    return null
-  }
-})
-
 export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWorkspace", {
   args: { fresh: Fresh, project: Schema.NullOr(Schema.String) },
   success: AppMessage,
@@ -123,56 +79,12 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
-      const persistence = yield* Persistence
-      const core = yield* EngineInstance
-      const copy = Effect.gen(function*() {
-        const document = core.document
-        const id = yield* persistence.create({
-          name: `${document.name} copy`,
-          canvas: document.canvas,
-          grid: document.grid,
-          elements: Array.from(document.byId.values()).sort(compareOrder)
-        })
-        yield* rememberProject(id)
-      })
-      const create = (count: number) =>
-        Effect.gen(function*() {
-          const names = count === 0 ? (yield* persistence.list).map((entry) => entry.name) : []
-          const id = yield* persistence.create({
-            name: count === 0 ? untitledName(names) : `Demo ${count.toLocaleString("en")}`,
-            canvas: count === 0 ? defaultCanvas : { ...defaultCanvas, width: 10_000, height: 10_000 },
-            grid: emptyGrid,
-            elements: count === 0 ? [] : makeElements(count, Date.now() % 1000)
-          })
-          yield* rememberProject(id)
-        })
-      const reopen = Effect.gen(function*() {
-        const list = yield* persistence.list
-        const newest = list.slice().sort((a, b) => b.savedAt - a.savedAt)[0]
-        const reopened = newest === undefined ? null : yield* persistence.open(newest.project)
-        if (reopened !== null && reopened.kind === "opened") {
-          yield* rememberProject(newest!.project)
-          return reopened.repaired
-        }
-        yield* create(0)
-        return 0
-      })
+      const open = makeWorkspace(yield* Persistence, yield* EngineInstance)
       return ({ fresh, project }) =>
-        Effect.gen(function*() {
-          let repaired = 0
-          if (fresh === "blank") yield* create(0)
-          else if (fresh === "demo") yield* create(50_000)
-          else if (fresh === "copy") yield* copy
-          else {
-            const target = project ?? (yield* lastProject)
-            const opened = target === null ? null : yield* persistence.open(target)
-            if (opened !== null && opened.kind === "opened") {
-              yield* rememberProject(target!)
-              repaired = opened.repaired
-            } else repaired = yield* reopen
-          }
-          return AppMessage.SucceededOpenWorkspace({ name: core.document.name, total: core.document.byId.size, repaired })
-        }).pipe(Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: storageText[error.reason] }))))
+        open(fresh, project).pipe(
+          Effect.map((opened) => AppMessage.SucceededOpenWorkspace(opened)),
+          Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: storageText[error.reason] })))
+        )
     })
   )
 }
@@ -270,262 +182,22 @@ const tools: ReadonlyArray<{ readonly tool: typeof StageTool.Type; readonly icon
   { tool: "image", icon: "image", label: "Image", key: "I" }
 ]
 
-const toolKeys: Record<string, typeof StageTool.Type> = {
-  v: "select",
-  h: "hand",
-  r: "rect",
-  o: "circle",
-  e: "circle",
-  p: "path",
-  t: "text",
-  i: "image"
-}
-
-const zoomKeys: Record<string, typeof ViewKind.Type> = {
-  "+": "in",
-  "=": "in",
-  "-": "out",
-  "_": "out",
-  ")": "actual",
-  "!": "fit",
-  "@": "selection"
-}
-
-const shiftedDigits: Record<string, typeof ViewKind.Type> = { "0": "actual", "1": "fit", "2": "selection" }
-
-const modZoom: Record<string, typeof ViewKind.Type> = {
-  Equal: "in",
-  NumpadAdd: "in",
-  Minus: "out",
-  NumpadSubtract: "out",
-  Digit0: "actual",
-  Numpad0: "actual"
-}
-
-export interface KeyPress {
-  readonly key: string
-  readonly code: string
-  readonly mod: boolean
-  readonly shift: boolean
-  readonly alt: boolean
-}
-
-export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): typeof AppMessage.Type | undefined => {
-  const lower = layoutKey(key, code)
-  const press = (action: EngineAction) => AppMessage.PressedShortcut({ action })
-  if (alt) return undefined
-  if (mod) {
-    const zoom = modZoom[code] ?? (key === "=" || key === "+" ? "in" : key === "-" ? "out" : key === "0" ? "actual" : undefined)
-    if (zoom !== undefined && !(shift && zoom === "actual")) return AppMessage.RequestedView({ kind: zoom })
-    if (lower === "z") return press(shift ? EngineAction.Redo() : EngineAction.Undo())
-    if (lower === "y" && !shift) return press(EngineAction.Redo())
-    if (lower === "a" && !shift) return press(EngineAction.SelectAll())
-    if (lower === "d" && !shift) return press(EngineAction.Duplicate())
-    if (lower === "l" && shift) return AppMessage.PressedToggle({ field: "locked" })
-    if (lower === "h" && shift) return AppMessage.PressedToggle({ field: "visible" })
-    if (key === "]" || key === "}") return press(EngineAction.Reorder({ where: "front" }))
-    if (key === "[" || key === "{") return press(EngineAction.Reorder({ where: "back" }))
-    return undefined
+const shortcutMessage = (found: Shortcut): typeof AppMessage.Type => {
+  switch (found.kind) {
+    case "view":
+      return AppMessage.RequestedView({ kind: found.view })
+    case "edit":
+      return AppMessage.PressedShortcut({ action: found.action })
+    case "toggle":
+      return AppMessage.PressedToggle({ field: found.field })
+    case "help":
+      return AppMessage.RequestedHelp()
+    case "tool":
+      return AppMessage.PickedTool({ tool: found.tool })
   }
-  if (key === "?") return AppMessage.RequestedHelp()
-  if (key === "Delete" || key === "Backspace") return press(EngineAction.Remove())
-  if (key === "]") return press(EngineAction.Reorder({ where: "forward" }))
-  if (key === "[") return press(EngineAction.Reorder({ where: "backward" }))
-  if (key.startsWith("Arrow")) {
-    const step = shift ? 10 : 1
-    const dx = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0
-    const dy = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0
-    return press(EngineAction.MoveBy({ dx, dy, coalesce: "nudge" }))
-  }
-  const digit = code.startsWith("Digit") ? code.slice(5) : null
-  const zoom = shift && digit !== null ? shiftedDigits[digit] : zoomKeys[key] ?? (shift ? shiftedDigits[key] : undefined)
-  if (zoom !== undefined) return AppMessage.RequestedView({ kind: zoom })
-  const tool = shift ? undefined : toolKeys[lower]
-  if (tool !== undefined) return AppMessage.PickedTool({ tool })
-  return undefined
 }
 
 const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && tool !== "hand"
-
-const menuActions: Record<string, EngineAction> = {
-  cut: EngineAction.Cut(),
-  copy: EngineAction.Copy(),
-  duplicate: EngineAction.Duplicate(),
-  delete: EngineAction.Remove(),
-  front: EngineAction.Reorder({ where: "front" }),
-  back: EngineAction.Reorder({ where: "back" }),
-  selectAll: EngineAction.SelectAll(),
-  editPoints: EngineAction.EnterPoints({ id: null }),
-  done: EngineAction.ExitPoints(),
-  copyPath: EngineAction.Copy(),
-  cutPath: EngineAction.CutPath(),
-  duplicatePath: EngineAction.DuplicatePath(),
-  deleteFit: EngineAction.OpenFit(),
-  "pt-corner": EngineAction.PointEdit({ name: "corner" }),
-  "pt-smooth": EngineAction.PointEdit({ name: "smooth" }),
-  "pt-symmetric": EngineAction.PointEdit({ name: "symmetric" }),
-  "pt-add": EngineAction.PointEdit({ name: "add" }),
-  "pt-curve": EngineAction.PointEdit({ name: "curve" }),
-  "pt-straighten": EngineAction.PointEdit({ name: "straighten" }),
-  "pt-retract": EngineAction.PointEdit({ name: "retract" }),
-  "pt-pull-in": EngineAction.PointEdit({ name: "pull-in" }),
-  "pt-pull-out": EngineAction.PointEdit({ name: "pull-out" }),
-  "pt-open": EngineAction.PointEdit({ name: "open" }),
-  "pt-join": EngineAction.PointEdit({ name: "join" }),
-  "pt-close": EngineAction.PointEdit({ name: "close" }),
-  "pt-delete-segments": EngineAction.PointEdit({ name: "delete-segments" }),
-  "pt-delete": EngineAction.PointEdit({ name: "delete" })
-}
-
-interface MenuEntry {
-  readonly item: string
-  readonly label: string
-  readonly keys: string
-  readonly edits: boolean
-  readonly reason?: string | null
-  readonly checked?: boolean
-}
-
-const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsInfo["disabled"]; readonly label: string; readonly keys: string; readonly always: boolean }>> = [
-  [
-    { name: "corner", label: "Make corner", keys: "", always: true },
-    { name: "smooth", label: "Make smooth", keys: "", always: true },
-    { name: "symmetric", label: "Make symmetric", keys: "", always: true }
-  ],
-  [
-    { name: "add", label: "Add point", keys: "", always: false },
-    { name: "curve", label: "Curve", keys: "", always: false },
-    { name: "straighten", label: "Straighten", keys: "", always: false },
-    { name: "retract", label: "Retract handles", keys: "", always: false },
-    { name: "pull-in", label: "Pull in-handle", keys: "", always: false },
-    { name: "pull-out", label: "Pull out-handle", keys: "", always: false },
-    { name: "open", label: "Open path", keys: "", always: false },
-    { name: "join", label: "Join", keys: "", always: false },
-    { name: "close", label: "Close path", keys: "", always: false },
-    { name: "continue", label: "Continue path", keys: "", always: false },
-    { name: "delete-segments", label: "Delete segment", keys: "", always: false }
-  ],
-  [
-    { name: "delete", label: "Delete", keys: "⌫", always: true },
-    { name: "delete-fit", label: "Delete and fit…", keys: combo(shiftKey, "⌫"), always: true }
-  ]
-]
-
-const pointMenuGroups = (points: PointsInfo): ReadonlyArray<ReadonlyArray<MenuEntry>> => [
-  ...pointMenuShape
-    .map((group) =>
-      group
-        .filter((entry) => entry.always || points.disabled[entry.name] === null)
-        .map((entry) => ({
-          item: entry.name === "delete-fit" ? "deleteFit" : `pt-${entry.name}`,
-          label: entry.name === "open" && points.breaks ? "Break path" : entry.label,
-          keys: entry.keys,
-          edits: true,
-          reason: points.disabled[entry.name],
-          ...(entry.name === "corner" || entry.name === "smooth" || entry.name === "symmetric"
-            ? { checked: points.mode === entry.name }
-            : {})
-        }))
-    )
-    .filter((group) => group.length > 0),
-  [
-    { item: "copyPath", label: "Copy path", keys: combo(modKey, "C"), edits: false },
-    { item: "cutPath", label: "Cut path", keys: "", edits: true },
-    { item: "duplicatePath", label: "Duplicate path", keys: "", edits: true }
-  ],
-  [{ item: "done", label: "Done", keys: "Esc", edits: false }]
-]
-
-const menuWidth = 232
-
-const StageMenu = (
-  h: Html.H<typeof AppMessage.Type>,
-  at: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
-  selected: {
-    readonly size: number
-    readonly types: ReadonlyArray<string>
-    readonly fields: Readonly<Record<string, { readonly kind: string; readonly value?: unknown }>>
-  } | null,
-  points: PointsInfo | null,
-  readOnly: boolean
-) => {
-  const size = selected?.size ?? 0
-  const locked = selected?.fields["locked"]
-  const isLocked = locked !== undefined && locked.kind === "same" && locked.value === true
-  const hidden = selected?.fields["visible"]
-  const isHidden = hidden !== undefined && hidden.kind === "same" && hidden.value === false
-  const onePath = size === 1 && selected?.types.length === 1 && selected.types[0] === "path"
-  const editPoints: ReadonlyArray<MenuEntry> = onePath
-    ? [{
-      item: "editPoints",
-      label: "Edit points",
-      keys: "Enter",
-      edits: true,
-      reason: isLocked ? "Unlock the path first" : isHidden ? "Show the path first" : null
-    }]
-    : []
-  const groups: ReadonlyArray<ReadonlyArray<MenuEntry>> = points !== null
-    ? pointMenuGroups(points)
-    : size > 0
-    ? [
-      ...(editPoints.length > 0 ? [editPoints] : []),
-      [
-        { item: "cut", label: "Cut", keys: combo(modKey, "X"), edits: true },
-        { item: "copy", label: "Copy", keys: combo(modKey, "C"), edits: false },
-        { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
-        { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D"), edits: true },
-        { item: "delete", label: "Delete", keys: "⌫", edits: true }
-      ],
-      [
-        { item: "front", label: "Bring to front", keys: combo(modKey, "]"), edits: true },
-        { item: "back", label: "Send to back", keys: combo(modKey, "["), edits: true }
-      ],
-      [
-        { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: combo(shiftKey, modKey, "L"), edits: true },
-        { item: "hide", label: "Hide", keys: combo(shiftKey, modKey, "H"), edits: true },
-        { item: "zoom", label: "Zoom to selection", keys: combo(shiftKey, "2"), edits: false }
-      ]
-    ]
-    : [
-      [
-        { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
-        { item: "selectAll", label: "Select all", keys: combo(modKey, "A"), edits: false },
-        { item: "fit", label: "Fit canvas", keys: combo(shiftKey, "1"), edits: false }
-      ]
-    ]
-  const items = groups.reduce((sum, group) => sum + group.length, 0)
-  const tall = items * 30 + (groups.length - 1) * 9 + 8
-  const left = Math.max(8, Math.min(at.x, at.width - menuWidth - 8))
-  const top = at.y + tall + 8 > at.height ? Math.max(8, at.y - tall) : at.y
-  return h.div
-    .class("menu-popup stage-menu")
-    .attrs({ role: "menu", "aria-label": "Canvas actions" })
-    .onMount(MenuKeys())
-    .style({ left: `${left}px`, top: `${top}px` })
-    .children(
-      groups.flatMap((group, index) => [
-        ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
-        ...group.map((entry) =>
-          h.button
-            .key(entry.item)
-            .class("menu-item")
-            .attrs({
-              type: "button",
-              role: entry.checked === undefined ? "menuitem" : "menuitemradio",
-              ...(entry.checked === undefined ? {} : { "aria-checked": entry.checked ? "true" : "false" }),
-              ...(entry.reason === undefined || entry.reason === null ? {} : { "data-tip": entry.reason, "data-tip-side": "left" })
-            })
-            .disabled((entry.edits && readOnly) || (entry.reason !== undefined && entry.reason !== null))
-            .on("click", AppMessage.ClickedStageMenuItem({ item: entry.item }))
-            .children(
-              entry.checked !== undefined && h.span.class("menu-check").attr("aria-hidden", "true").children(entry.checked ? "✓" : ""),
-              h.span(entry.label),
-              h.span.class("menu-keys").children(entry.keys)
-            )
-        )
-      ])
-    )
-}
 
 const AppDef = Html.component({
   name: "App",
@@ -708,7 +380,8 @@ export const AppNoDeps = AppDef.make({
       const mod = key.ctrl || key.meta
       if (mod && !key.alt && !key.shift && key.key.toLowerCase() === "s") return AppMessage.PressedSave()
       if (key.editable || key.modal) return undefined
-      return shortcut({ key: key.key, code: pressedCode(), mod, shift: key.shift, alt: key.alt })
+      const found = shortcut({ key: key.key, code: pressedCode(), mod, shift: key.shift, alt: key.alt })
+      return found === null ? undefined : shortcutMessage(found)
     }, { preventDefault: true })
   ],
   view: (h, model) => {
@@ -823,7 +496,7 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
-          model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly),
+          model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item })),
           model.toast !== null &&
             h.div.class("toast").attr("role", "alert").children(
               model.toast.text,
@@ -913,20 +586,4 @@ export const AppNoDeps = AppDef.make({
       TipLayer(h, {})
     )
   }
-})
-
-const appLayer = Layer.mergeAll(
-  OpenWorkspace.layer,
-  RunAppAction.layer,
-  ApplyTheme.layer,
-  WaitBeforeDismissal.layer,
-  SaveNow.layer,
-  TakeOver.layer,
-  CancelTakeover.layer,
-  ReloadPage.layer,
-  ...viewLayers
-).pipe(Layer.provideMerge(services))
-
-export const App = Component.provide(AppNoDeps, [appLayer], {
-  onFailure: () => AppMessage.FailedOpenWorkspace({ reason: "Storage is not available in this browser." })
 })

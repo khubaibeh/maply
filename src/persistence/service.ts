@@ -4,17 +4,17 @@ import type { LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { collectBlobs, getBlob, putBlob } from "./blobs.ts"
+import { deleteProject, listProjects, type ProjectSummary, renameProject } from "./catalog.ts"
 import type { Corrupt } from "./codec.ts"
 import { Locator } from "./locator.ts"
+import { type PageEvent, watchPage } from "./page.ts"
 import { baseFrom, type FollowBase, planChanges, type Planned, readChanges, settlePlan } from "./follow.ts"
 import { acquireOwner, browserLocks, type Held, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
 import { readSnapshot, StorageError, type StorageProblem, transact, transactWrite } from "./reads.ts"
 import {
   type BlobRecord,
   type HeadRecord,
-  type MetaRecord,
   openDatabase,
-  projectRange,
   type ProjectId,
   storeLimits,
   stores
@@ -108,20 +108,12 @@ interface TakeoverTicket {
 
 export type SyncTrigger = "hint" | "visible" | "focus" | "pageshow" | "resume" | "timer" | "manual"
 
-export type PageEvent = "hidden" | "visible" | "focus" | "freeze" | "resume" | "pagehide" | "pageshow" | "versionchange"
-
 export type Hint =
   | { readonly kind: "saved"; readonly project: ProjectId; readonly incarnation: string; readonly epoch: number; readonly seq: number }
   | { readonly kind: "deleted"; readonly project: ProjectId }
   | { readonly kind: "takeover"; readonly project: ProjectId; readonly requestId: string; readonly targetEpoch: number }
   | { readonly kind: "handoff"; readonly project: ProjectId; readonly requestId: string; readonly result: "released" | "failed" }
 
-export interface ProjectSummary {
-  readonly project: ProjectId
-  readonly name: string
-  readonly savedAt: number
-  readonly count: number | null
-}
 
 export type TabStatus =
   | { readonly kind: "none" }
@@ -552,8 +544,8 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         }
         const outcome = yield* applyPlan(project, base, plan)
         if (outcome === "stale") {
-          const again = yield* reload(project)
-          return again === "busy" ? "busy" as const : "done" as const
+          const reloaded = yield* reload(project)
+          return reloaded === "busy" ? "busy" as const : "done" as const
         }
         return outcome === "busy" ? "busy" as const : "done" as const
       })
@@ -778,51 +770,14 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         ))
       }))
 
-    const list = transact<ReadonlyArray<ProjectSummary>>(db, [stores.meta], (tx, set) => {
-      const request = tx.objectStore(stores.meta).getAll()
-      request.onsuccess = () =>
-        set((request.result as Array<MetaRecord>).map((meta) => ({
-          project: meta.project,
-          name: meta.name,
-          savedAt: meta.savedAt,
-          count: meta.count ?? null
-        })))
-    })
+    const list = listProjects(db)
 
-    const rename = (projectId: ProjectId, name: string) =>
-      lock.withPermits(1)(transactWrite(db, [stores.meta], (tx) => {
-        const store = tx.objectStore(stores.meta)
-        const request = store.get(projectId)
-        const result = { found: false }
-        request.onsuccess = () => {
-          const meta = request.result as MetaRecord | undefined
-          if (meta === undefined) return
-          result.found = true
-          store.put({ ...meta, name } satisfies MetaRecord)
-        }
-        return result
-      }).pipe(Effect.map((result) => result.found)))
+    const rename = (projectId: ProjectId, name: string) => lock.withPermits(1)(renameProject(db, projectId, name))
 
     const remove = (projectId: ProjectId) =>
       lock.withPermits(1)(Effect.gen(function*() {
         if (current?.head.project === projectId) yield* closeNow
-        yield* transactWrite(
-          db,
-          [stores.heads, stores.meta, stores.pages, stores.payloads, stores.slots, stores.grid],
-          (tx) => {
-            const request = tx.objectStore(stores.heads).get(projectId)
-            request.onsuccess = () => {
-              const head = request.result as HeadRecord | undefined
-              tx.objectStore(stores.heads).delete(projectId)
-              tx.objectStore(stores.meta).delete(projectId)
-              if (head === undefined) return
-              const range = projectRange(projectId, head.incarnation)
-              for (const store of [stores.pages, stores.payloads, stores.slots, stores.grid]) {
-                tx.objectStore(store).delete(range)
-              }
-            }
-          }
-        )
+        yield* deleteProject(db, projectId)
         post({ kind: "deleted", project: projectId })
       }))
 
@@ -879,33 +834,8 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     db.onversionchange = () => Effect.runFork(notifying(page("versionchange")))
 
-    if (typeof document !== "undefined" && typeof window !== "undefined") {
-      const run = (event: PageEvent) => () => Effect.runFork(notifying(page(event)))
-      const visibility = () => Effect.runFork(notifying(page(document.visibilityState === "hidden" ? "hidden" : "visible")))
-      const pageshow = (event: PageTransitionEvent) => {
-        if (event.persisted) Effect.runFork(notifying(page("pageshow")))
-      }
-      const handlers = [
-        ["freeze", run("freeze")],
-        ["resume", run("resume")]
-      ] as const
-      document.addEventListener("visibilitychange", visibility)
-      for (const [name, handler] of handlers) document.addEventListener(name, handler)
-      const pagehide = run("pagehide")
-      const focus = run("focus")
-      window.addEventListener("pagehide", pagehide)
-      window.addEventListener("pageshow", pageshow)
-      window.addEventListener("focus", focus)
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          document.removeEventListener("visibilitychange", visibility)
-          for (const [name, handler] of handlers) document.removeEventListener(name, handler)
-          window.removeEventListener("pagehide", pagehide)
-          window.removeEventListener("pageshow", pageshow)
-          window.removeEventListener("focus", focus)
-        })
-      )
-    }
+    const unwatchPage = watchPage((event) => Effect.runFork(notifying(page(event))))
+    yield* Effect.addFinalizer(() => Effect.sync(unwatchPage))
 
     const client: PersistenceClient = {
       status,

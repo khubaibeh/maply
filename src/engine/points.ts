@@ -6,39 +6,36 @@ import type { CanvasFrame, Id, PathElement, Point, Rect } from "../domain/model.
 import { modeCodes, type PathData } from "../domain/path.ts"
 import {
   bendGainLimit,
-  bendReach,
-  bendSegment,
-  canOpen,
   type Changed,
-  closeContour,
-  convertNodes,
   corner,
-  curveSegments,
-  deletePoints,
-  deleteSegments,
-  insertPoint,
-  joinEnds,
-  moveHandle,
-  openAt,
-  pullHandle,
-  rejected,
-  retractHandles,
-  smooth,
-  straighten,
-  symmetric,
   editablePath,
   type EditProblem,
   type EditResult,
+  rejected,
+  smooth,
+  symmetric,
+  Topology,
+  unchanged
+} from "../domain/pathEdit.ts"
+import {
+  bendReach,
+  bendSegment,
+  convertNodes,
+  curveSegments,
   handleAt,
   type HandleRef,
   handleSegment,
+  insertPoint,
+  moveHandle,
   moveNodes,
+  pullHandle,
   pullPair,
+  retractHandles,
   setHandle,
-  Topology,
-  transformNodes,
-  unchanged
-} from "../domain/pathEdit.ts"
+  straighten,
+  transformNodes
+} from "../domain/pathNodes.ts"
+import { canOpen, closeContour, deletePoints, deleteSegments, joinEnds, openAt } from "../domain/pathShape.ts"
 import type { SnapIndex } from "./indexes.ts"
 import type { Guide, Handle } from "./session.ts"
 
@@ -363,11 +360,15 @@ export type PointsRead = Omit<
   "begin" | "end" | "bind" | "setMarks" | "setHover" | "setFlags" | "openFit" | "clearFit" | "bumpLineage"
 >
 
+interface Editing {
+  readonly target: Id
+  readonly element: PathElement
+  readonly topo: Topology
+}
+
 export class PointEditor {
-  #target: Id | null = null
+  #on: Editing | null = null
   #session = 0
-  #element: PathElement | null = null
-  #topo: Topology | null = null
   #marks: PointMarks = noMarks
   #epoch = 0
   #lineage = 0
@@ -381,7 +382,7 @@ export class PointEditor {
   private static sessions = 0
 
   get target(): Id | null {
-    return this.#target
+    return this.#on?.target ?? null
   }
 
   get session(): number {
@@ -389,11 +390,11 @@ export class PointEditor {
   }
 
   get element(): PathElement | null {
-    return this.#element
+    return this.#on?.element ?? null
   }
 
   get topo(): Topology | null {
-    return this.#topo
+    return this.#on?.topo ?? null
   }
 
   get marks(): PointMarks {
@@ -463,7 +464,7 @@ export class PointEditor {
   }
 
   get active(): boolean {
-    return this.#target !== null && this.#element !== null && this.#topo !== null
+    return this.#on !== null
   }
 
   get boxShown(): boolean {
@@ -471,7 +472,8 @@ export class PointEditor {
   }
 
   begin(element: PathElement): void {
-    this.#target = element.id
+    this.#on = { target: element.id, element, topo: new Topology(editablePath(element.path, element.closed)) }
+    this.index = null
     this.#session = ++PointEditor.sessions
     this.#marks = noMarks
     this.#hover = null
@@ -481,14 +483,12 @@ export class PointEditor {
     this.#independentBend = false
     this.#lineage = 0
     this.#epoch++
-    this.bind(element)
+    this.#revision++
   }
 
   end(): boolean {
-    if (this.#target === null) return false
-    this.#target = null
-    this.#element = null
-    this.#topo = null
+    if (this.#on === null) return false
+    this.#on = null
     this.index = null
     this.#marks = noMarks
     this.#hover = null
@@ -500,14 +500,14 @@ export class PointEditor {
   }
 
   bind(element: PathElement, next: PointMarks | null = null): void {
-    const same = this.#element !== null && this.#element.path === element.path
-    this.#element = element
-    if (!same || this.#topo === null) {
-      this.#topo = new Topology(editablePath(element.path, element.closed))
-      this.index = null
-    }
+    const on = this.#on
+    if (on === null) return
+    const same = on.element.path === element.path
+    const topo = same ? on.topo : new Topology(editablePath(element.path, element.closed))
+    if (!same) this.index = null
+    this.#on = { target: on.target, element, topo }
     const kept = next ?? (same ? this.#marks : noMarks)
-    this.setMarks(validMarks(this.#topo, kept))
+    this.setMarks(validMarks(topo, kept))
     if (this.#hover !== null && !(same && next === null)) this.#hover = null
     this.#revision++
   }
@@ -522,30 +522,35 @@ export class PointEditor {
   }
 
   keep(): PointKeep | null {
-    const element = this.#element
-    if (this.#target === null || element === null) return null
-    return { target: this.#target, session: this.#session, path: element.path, x: element.x, y: element.y, marks: this.#marks }
+    const on = this.#on
+    if (on === null) return null
+    return { target: on.target, session: this.#session, path: on.element.path, x: on.element.x, y: on.element.y, marks: this.#marks }
   }
 
   matches(keep: PointKeep | null, element: PathElement): boolean {
-    return keep !== null && keep.target === this.#target && keep.session === this.#session && keep.path === element.path &&
+    return keep !== null && keep.target === this.target && keep.session === this.#session && keep.path === element.path &&
       keep.x === element.x && keep.y === element.y
   }
 
+  private editing(): Editing {
+    if (this.#on === null) throw new Error("point editor is off")
+    return this.#on
+  }
+
   parts(): PartIndex {
-    if (this.index === null) this.index = new PartIndex(this.#topo!)
+    if (this.index === null) this.index = new PartIndex(this.editing().topo)
     return this.index
   }
 
   world(local: Vec): Vec {
-    const element = this.#element!
+    const element = this.editing().element
     return { x: element.x + local.x, y: element.y + local.y }
   }
 
   pickKnots(input: PickInput): PointPick {
-    const topo = this.#topo
-    const element = this.#element
-    if (topo === null || element === null) return { kind: "none" }
+    const on = this.#on
+    if (on === null) return { kind: "none" }
+    const { topo, element } = on
     const lx = input.x - element.x
     const ly = input.y - element.y
     const r = input.radius
@@ -585,9 +590,9 @@ export class PointEditor {
   }
 
   pickSegment(input: PickInput): PointPick {
-    const topo = this.#topo
-    const element = this.#element
-    if (topo === null || element === null) return { kind: "none" }
+    const on = this.#on
+    if (on === null) return { kind: "none" }
+    const { topo, element } = on
     const lx = input.x - element.x
     const ly = input.y - element.y
     const reach = input.reach
@@ -610,9 +615,9 @@ export class PointEditor {
   }
 
   glyphs(view: Rect, margin: number, budget = glyphBudget): { readonly anchors: Array<number>; readonly selected: number; readonly more: boolean } {
-    const topo = this.#topo
-    const element = this.#element
-    if (topo === null || element === null) return { anchors: [], selected: 0, more: false }
+    const on = this.#on
+    if (on === null) return { anchors: [], selected: 0, more: false }
+    const { topo, element } = on
     const first: Array<number> = []
     const firstSet = new Set<number>()
     const lead = (node: number) => {
@@ -641,7 +646,7 @@ export class PointEditor {
   }
 
   anchorBox(nodes: ReadonlyArray<number>): Rect | null {
-    const topo = this.#topo
+    const topo = this.#on?.topo ?? null
     if (topo === null || nodes.length === 0) return null
     let x0 = Infinity
     let y0 = Infinity

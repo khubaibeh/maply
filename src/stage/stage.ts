@@ -1,4 +1,4 @@
-import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, translation } from "../domain/geometry.ts"
+import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement } from "../domain/geometry.ts"
 import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool, type View } from "../domain/model.ts"
 import { addElements, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
@@ -43,6 +43,7 @@ import { FrameLabel } from "./frameLabel.ts"
 import { type PortMode, RasterPort } from "./port.ts"
 import type { FromWorker } from "./protocol.ts"
 import { Mirror } from "./mirror.ts"
+import { chooseComposition, type Cover, type Hold, type Layer, type Plan, planLayers } from "./layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./painter.ts"
 import { imagesFit, MainImages } from "./mainImages.ts"
 import type { TileSpec } from "./scene.ts"
@@ -126,20 +127,9 @@ export interface StageStats {
   exactAt: number
 }
 
-type Plan = "none" | "all" | "lift"
-
 type Shown = "tiles" | "split" | "moved" | "live" | "layer" | "lifted"
 
 const liveCap = { elements: 400, records: 40_000 } as const
-
-interface Layer {
-  readonly variant: number
-  readonly revision: number
-  readonly x: number
-  readonly y: number
-  readonly scale: number
-  readonly bitmap: ImageBitmap
-}
 
 interface Overview {
   readonly revision: number
@@ -147,15 +137,6 @@ interface Overview {
   readonly y: number
   readonly scale: number
   readonly bitmap: ImageBitmap
-}
-
-interface Hold {
-  readonly dx: number
-  readonly dy: number
-  readonly plan: Plan
-  readonly variant: number
-  readonly revision: number
-  readonly live: boolean
 }
 
 interface Pointer {
@@ -286,14 +267,14 @@ export class Stage {
   private overviewEmpty = -1
   private plan: Plan = "none"
   private liftVariant = 0
-  private liftIds: Set<Id> | null = null
+  private liftIds: ReadonlySet<Id> | null = null
   private layer: Layer | null = null
   private layerJob = 0
   private layerAskedFor = ""
   private hold: Hold | null = null
   private readonly fronts = new Map<number, number>()
   private liveCache: { readonly selection: number; readonly revision: number; readonly elements: ReadonlyArray<Element> | null } | null = null
-  private coverFrom: { readonly variant: number; readonly elements: ReadonlyArray<Element> } | null = null
+  private coverFrom: Cover | null = null
   private coverCache: {
     readonly from: ReadonlyArray<Element>
     readonly revision: number
@@ -1571,20 +1552,11 @@ export class Stage {
       this.hold = null
     }
     const previous = this.liftVariant
-    if (selection.size === 0 || engine.session.points.active) {
-      this.plan = "none"
-      this.liftVariant = 0
-      this.liftIds = null
-    } else if (selection.size >= engine.document.byId.size) {
-      this.plan = "all"
-      this.liftVariant = selection.revision
-      this.liftIds = null
-    } else {
-      this.plan = "lift"
-      this.liftVariant = selection.revision
-      this.liftIds = selection.membership as Set<Id>
-      this.port.send({ kind: "lift", variant: selection.revision, ids: selection.ids })
-    }
+    const next = planLayers(selection, engine.document.byId.size, engine.session.points.active)
+    this.plan = next.kind
+    this.liftVariant = next.kind === "none" ? 0 : next.variant
+    this.liftIds = next.kind === "lift" ? next.ids : null
+    if (next.kind === "lift") this.port.send({ kind: "lift", variant: next.variant, ids: selection.ids })
     if (previous !== 0 && previous !== this.liftVariant) this.tiles.dropVariant(previous)
     if (this.layer !== null && this.layer.variant !== this.liftVariant) {
       this.layer.bitmap.close()
@@ -1925,39 +1897,27 @@ export class Stage {
     const hold = this.hold
     const edited = this.editedId()
     const live = this.liveSet()
-    const liveOk = live !== null && this.liveReady(live)
     let exact = false
     let shown: Shown = "tiles"
     if (transform === null && hold === null && this.split !== null && this.composeSplit(range)) {
       shown = "split"
-    } else if (transform === null && hold === null && this.editsAlone(edited)) {
-      shown = "lifted"
-    } else if (hold !== null && hold.live && hold.plan === "all" && liveOk) {
-      this.drawLive(live!, null, null)
-      shown = "live"
-    } else if (this.plan === "all" && ((transform !== null && transform.moves && !transform.copy) || (hold?.plan === "all" && !hold.live))) {
-      const dx = transform !== null ? transform.matrix.e : hold!.dx
-      const dy = transform !== null ? transform.matrix.f : hold!.dy
-      this.drawSet(range, 0, Math.round(dx * k), Math.round(dy * k))
-      shown = "moved"
-    } else if (this.plan === "all" && transform !== null && !transform.copy && liveOk) {
-      this.drawLive(live!, transform.matrix, null)
-      shown = "live"
-    } else if (
-      this.plan === "lift" && this.liftVariant !== 0 &&
-      ((transform !== null && !transform.copy && (liveOk || transform.moves)) || hold?.plan === "lift" || (edited !== null && this.liftIds?.has(edited) === true)) &&
-      this.setReady(range, this.liftVariant)
-    ) {
-      const layer = this.layer
-      const offset = transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
-      const layerReady = layer !== null && layer.variant === this.liftVariant
-      if (transform !== null) this.coverFrom = null
-      if (liveOk && (hold === null || hold.live)) {
-        this.drawSet(range, this.liftVariant, 0, 0)
-        this.drawLive(live!, transform?.matrix ?? null, edited)
-        shown = "live"
-      } else if (offset !== null && layerReady && edited === null) {
-        this.drawSet(range, this.liftVariant, 0, 0)
+    } else {
+      const liftVariant = this.liftVariant
+      const chosen = chooseComposition({
+        plan: this.plan,
+        liftVariant,
+        liftIds: this.liftIds,
+        transform,
+        hold,
+        live: live !== null && this.liveReady(live) ? live : null,
+        edited,
+        layer: this.layer,
+        cover: this.coverFrom,
+        editsAlone: () => this.editsAlone(edited),
+        liftReady: () => this.setReady(range, liftVariant)
+      })
+      if (transform !== null && chosen.kind.startsWith("lift-")) this.coverFrom = null
+      const drawLayer = (layer: Layer, offset: Affine) => {
         const s = k / layer.scale
         ctx.drawImage(
           layer.bitmap,
@@ -1966,42 +1926,56 @@ export class Stage {
           layer.bitmap.width * s,
           layer.bitmap.height * s
         )
-        shown = "layer"
-      } else if (edited !== null && transform === null && hold === null) {
-        this.drawSet(range, this.liftVariant, 0, 0)
-        shown = "lifted"
-      } else {
-        exact = this.drawSet(range, 0, 0, 0).full
       }
-    } else if (
-      this.plan === "lift" && this.liftVariant !== 0 && edited === null && liveOk &&
-      ((transform !== null && !transform.copy && hold === null) ||
-        (transform === null && hold !== null && hold.live && hold.plan === "lift" && this.coverFrom?.variant === this.liftVariant))
-    ) {
-      const plan = this.drawSet(range, 0, 0, 0)
-      const from = hold === null ? live! : this.coverFrom!.elements
-      if (hold === null || plan.revision !== revision) this.coverUnder(from, fx, fy, fw, fh, frame.color)
-      this.drawLive(live!, transform?.matrix ?? null, null)
-      if (hold === null) this.coverFrom = { variant: this.liftVariant, elements: live! }
-      shown = "live"
-    } else if (transform !== null && transform.copy && liveOk) {
-      exact = this.drawSet(range, 0, 0, 0).full
-      this.drawLive(live!, transform.matrix, null)
-      shown = "live"
-    } else if (transform !== null && transform.copy && transform.moves && this.layer !== null && this.layer.variant === this.liftVariant) {
-      this.drawSet(range, 0, 0, 0)
-      const layer = this.layer
-      const s = k / layer.scale
-      ctx.drawImage(
-        layer.bitmap,
-        Math.round((layer.x - view.x) * k) + Math.round(transform.matrix.e * k),
-        Math.round((layer.y - view.y) * k) + Math.round(transform.matrix.f * k),
-        layer.bitmap.width * s,
-        layer.bitmap.height * s
-      )
-      shown = "layer"
-    } else {
-      exact = this.drawSet(range, 0, 0, 0).full
+      switch (chosen.kind) {
+        case "alone":
+          shown = "lifted"
+          break
+        case "live":
+          this.drawLive(chosen.live, chosen.matrix, null)
+          shown = "live"
+          break
+        case "moved":
+          this.drawSet(range, 0, Math.round(chosen.dx * k), Math.round(chosen.dy * k))
+          shown = "moved"
+          break
+        case "lift-live":
+          this.drawSet(range, liftVariant, 0, 0)
+          this.drawLive(chosen.live, chosen.matrix, chosen.edited)
+          shown = "live"
+          break
+        case "lift-layer":
+          this.drawSet(range, liftVariant, 0, 0)
+          drawLayer(chosen.layer, chosen.offset)
+          shown = "layer"
+          break
+        case "lift-edited":
+          this.drawSet(range, liftVariant, 0, 0)
+          shown = "lifted"
+          break
+        case "cover": {
+          const plan = this.drawSet(range, 0, 0, 0)
+          if (chosen.keep || plan.revision !== revision) this.coverUnder(chosen.from, fx, fy, fw, fh, frame.color)
+          this.drawLive(chosen.live, chosen.matrix, null)
+          if (chosen.keep) this.coverFrom = { variant: liftVariant, elements: chosen.live }
+          shown = "live"
+          break
+        }
+        case "tiles-live":
+          exact = this.drawSet(range, 0, 0, 0).full
+          this.drawLive(chosen.live, chosen.matrix, null)
+          shown = "live"
+          break
+        case "layer":
+          this.drawSet(range, 0, 0, 0)
+          drawLayer(chosen.layer, chosen.offset)
+          shown = "layer"
+          break
+        case "lift-tiles":
+        case "tiles":
+          exact = this.drawSet(range, 0, 0, 0).full
+          break
+      }
     }
     if (hold !== null) {
       const next = hold.plan === "all" && !hold.live ? -1 : 0

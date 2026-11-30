@@ -1,6 +1,6 @@
 # App shell
 
-`spec/app.ts` lists the shell modules. The code lives in `src/App.ts` and `src/components`.
+`spec/app.ts` lists the shell modules. The code lives in `src/App.ts` and `src/components`. `src/root.ts` wires the services, and `src/main.ts` mounts the app. `src/components/shortcuts.ts` maps keys to shortcuts, and `src/components/StageMenu.ts` builds the canvas menu. `src/persistence/workspace.ts` picks the project to open at start.
 
 ## Layout
 
@@ -105,7 +105,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 
 The project menu holds New project, New 50k demo, Rename, All projects…, Delete project… and the 8 newest other projects under Recent. Recent leaves out the open project.
 
-- "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/components/projects.ts` picks it.
+- "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/persistence/workspace.ts` picks it.
 - "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
   - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
   - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine, and its row shows the engine's live name before the save lands. A closed one renames its stored meta.

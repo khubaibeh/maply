@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlPlay, TestGlobalEvents } from "@effect/ui/html/testing
 import { TestHost } from "@effect/ui/testing"
 import { assert, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
-import { App } from "./App.ts"
+import { App } from "./root.ts"
 
 const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
 

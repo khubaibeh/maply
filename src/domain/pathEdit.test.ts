@@ -1,34 +1,31 @@
 import { describe, expect, it } from "vitest"
 import { cubicAt, type Vec } from "./bezier.ts"
 import { aliasBit, modeCodes, PathBuilder, PathData, pathFault, samePath, stampPath } from "./path.ts"
+import { corner, editablePath, type EditResult, smooth, symmetric, Topology } from "./pathEdit.ts"
 import {
   bendReach,
   bendSegment,
+  convertNodes,
+  curveSegments,
+  insertPoint,
+  moveNodes,
+  pullHandle,
+  retractHandles,
+  setHandle,
+  straighten,
+  transformNodes
+} from "./pathNodes.ts"
+import {
   closeContour,
   continueBase,
   continueHandle,
-  convertNodes,
-  corner,
-  curveSegments,
   deletePoints,
   deleteSegments,
-  type EditResult,
-  editablePath,
-  insertPoint,
   joinEnds,
-  moveNodes,
   openAt,
-  pullHandle,
-  repairModes,
-  replaceContour,
-  retractHandles,
-  setHandle,
-  smooth,
-  straighten,
-  symmetric,
-  Topology,
-  transformNodes
-} from "./pathEdit.ts"
+  replaceContour
+} from "./pathShape.ts"
+import { repairModes } from "./pathRepair.ts"
 import { random } from "./demo.ts"
 
 const changed = (result: EditResult) => {

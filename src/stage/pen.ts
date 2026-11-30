@@ -1,6 +1,7 @@
 import { reach } from "../domain/bounds.ts"
 import type { Point, Rect } from "../domain/model.ts"
-import { continueHandle, corner, type DraftShape, modeFor, symmetric } from "../domain/pathEdit.ts"
+import { corner, modeFor, symmetric } from "../domain/pathEdit.ts"
+import { continueHandle, type DraftShape } from "../domain/pathShape.ts"
 import type { Guide } from "../engine/session.ts"
 
 export const dragPx = 3
