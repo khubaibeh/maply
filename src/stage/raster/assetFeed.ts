@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect"
+import { Cause, Data, Effect } from "effect"
 
 export interface LoadedAsset {
   readonly bytes: ArrayBuffer
@@ -43,9 +43,11 @@ export class AssetFeed {
       if (failed !== undefined && at - failed < assetRetryMs) continue
       this.loading.add(id)
       const { source } = this.options
-      source.fork(source.load(id).pipe(Effect.match({
+      source.fork(source.load(id).pipe(Effect.matchCause({
         onSuccess: (asset) => this.settle(id, asset === null ? "missing" : asset),
-        onFailure: () => this.settle(id, "unreadable")
+        onFailure: (cause) => {
+          if (!Cause.hasInterruptsOnly(cause)) this.settle(id, "unreadable")
+        }
       })))
     }
   }

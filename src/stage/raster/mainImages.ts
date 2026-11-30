@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Cause, Effect } from "effect"
 import type { Element } from "../../domain/model.ts"
 import { type AssetSource, AssetUnreadable } from "./assetFeed.ts"
 import type { Assets } from "./draw.ts"
@@ -84,9 +84,10 @@ export class MainImages implements Assets {
           catch: () => new AssetUnreadable()
         })
       ),
-      Effect.match({
+      Effect.matchCause({
         onSuccess: done,
-        onFailure: () => {
+        onFailure: (cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return
           held.failed = true
           this.landed()
         }

@@ -78,6 +78,24 @@ describe("asset feed", () => {
     expect(world.delivered).toEqual(["a", "b", "a", "b"])
   })
 
+  it("reports a load that dies as unreadable", async () => {
+    const reports: Array<readonly [string, AssetProblem]> = []
+    const feed = new AssetFeed({
+      source: {
+        load: () => Effect.die("boom"),
+        fork: (effect) => {
+          Effect.runFork(effect)
+        }
+      },
+      deliver: () => {},
+      report: (id, problem) => reports.push([id, problem]),
+      now: () => 0
+    })
+    feed.sync(["d"])
+    await settle()
+    expect(reports).toEqual([["d", "unreadable"]])
+  })
+
   it("reports a missing asset and sends nothing for it", async () => {
     const world = feedWith(() => Promise.resolve(null))
     world.feed.sync(["b"])
