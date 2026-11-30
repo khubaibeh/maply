@@ -1,5 +1,4 @@
-import type { CanvasFrame, Id } from "../domain/model.ts"
-import type { View } from "../engine/session.ts"
+import type { CanvasFrame, Id, View } from "../domain/model.ts"
 import type { PayloadEntry } from "./codec.ts"
 
 export type ProjectId = string

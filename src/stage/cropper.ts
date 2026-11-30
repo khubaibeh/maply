@@ -1,6 +1,6 @@
 import { canvasCursor, resizeCursor } from "./cursors.ts"
-import type { Id, ImageElement, Point, Rect } from "../domain/model.ts"
-import type { Handle, View } from "../engine/session.ts"
+import type { Id, ImageElement, Point, Rect, View } from "../domain/model.ts"
+import type { Handle } from "../engine/session.ts"
 
 export const cropMin = 4
 

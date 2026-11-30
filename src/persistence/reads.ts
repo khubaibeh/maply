@@ -1,9 +1,8 @@
 import { Data, Effect } from "effect"
-import type { Element, Id, NameGrid } from "../domain/model.ts"
+import type { Element, Id, NameGrid, View } from "../domain/model.ts"
 import { seenStamp, stampPath } from "../domain/path.ts"
 import { repairModes } from "../domain/pathEdit.ts"
 import { defaultCanvas, type LoadedProject } from "../engine/document.ts"
-import type { View } from "../engine/session.ts"
 import { type Corrupt, decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./codec.ts"
 import { Locator } from "./locator.ts"
 import {

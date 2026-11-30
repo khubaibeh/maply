@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { addElements, moveBy, removeElements, rename, reorder, restack, setFields } from "./edits.ts"
 import { EngineCore } from "./engine.ts"
-import { Engine, EngineController, engineLayerWith } from "./service.ts"
+import { EngineInstance } from "./service.ts"
 import { loadedEngine, makeElements, project } from "./testing.ts"
 import { Topic } from "./topics.ts"
 
@@ -12,7 +12,7 @@ const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod:
 describe("engine", () => {
   it("follows the mode table", () => {
     const engine = new EngineCore({ schedule: () => () => {} })
-    expect(engine.access.mode).toBe("loading")
+    expect(engine.mode()).toBe("loading")
     expect(engine.run(moveBy(1, 1))).toEqual({ kind: "rejected", error: { kind: "loading" } })
     expect(engine.select({ kind: "all" }).kind).toBe("rejected")
     expect(engine.pickAt({ x: 0, y: 0 }, 1)).toBeNull()
@@ -23,7 +23,7 @@ describe("engine", () => {
     expect(engine.applyRemote(engine.document.generation, { elements: [], removed: [] }).kind).toBe("rejected")
     engine.close()
     engine.setMode("ready")
-    expect(engine.access.mode).toBe("closed")
+    expect(engine.mode()).toBe("closed")
     expect(engine.slice({ generation: engine.document.generation, topic: "doc" })).toBeNull()
   })
 
@@ -246,14 +246,13 @@ describe("engine", () => {
 })
 
 describe("engine service", () => {
-  effectIt.effect("provides the engine and its controller from one scoped instance", () =>
+  effectIt.effect("provides one scoped engine instance", () =>
     Effect.gen(function*() {
-      const engine = yield* Engine
-      const controller = yield* EngineController
-      const prepared = controller.prepare({ kind: "load", project: project(makeElements(20, 1)) }, "fresh")
+      const engine = yield* EngineInstance
+      const prepared = engine.prepare({ kind: "load", project: project(makeElements(20, 1)) }, "fresh")
       while (!prepared.step(5)) continue
-      expect(typeof controller.install(prepared)).toBe("number")
-      controller.setMode("ready")
+      expect(typeof engine.install(prepared)).toBe("number")
+      engine.setMode("ready")
       expect(engine.select({ kind: "all" }).kind).toBe("selected")
-    }).pipe(Effect.provide(engineLayerWith({ schedule: () => () => {} }))))
+    }).pipe(Effect.provide(EngineInstance.layerWith({ schedule: () => () => {} }))))
 })

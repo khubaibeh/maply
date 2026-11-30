@@ -1,4 +1,4 @@
-import type { View } from "../engine/session.ts"
+import type { View } from "../domain/model.ts"
 import { tileWorld } from "./scene.ts"
 import type { TileCache, TileEntry } from "./tiles.ts"
 import { tileKey, type VisibleRange } from "./tiles.ts"

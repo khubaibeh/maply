@@ -1,5 +1,4 @@
-import type { Id, Rect } from "../domain/model.ts"
-import type { View } from "../engine/session.ts"
+import type { Id, Rect, View } from "../domain/model.ts"
 import { fontFor, textLines } from "./draw.ts"
 import { focusQuietly } from "./focus.ts"
 

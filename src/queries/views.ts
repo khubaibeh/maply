@@ -166,9 +166,6 @@ const follow = <A>(core: EngineCore, topics: TopicMask, read: () => A): Stream.S
       (off) => Effect.sync(off)
     ), { bufferSize: 1, strategy: "sliding" })
 
-const lastLabel = (entries: ReadonlyArray<{ readonly label: string }>): string | null =>
-  entries.length === 0 ? null : entries[entries.length - 1]!.label
-
 let heldCache: { readonly generation: number; readonly revision: number; readonly width: number; readonly height: number } | null = null
 
 const heldSize = (core: EngineCore): { readonly width: number; readonly height: number } => {
@@ -194,10 +191,10 @@ export const readDoc = (core: EngineCore): DocInfo => {
     canvas: { ...doc.canvas },
     minWidth: held.width,
     minHeight: held.height,
-    undo: lastLabel(core.history.undo),
-    redo: lastLabel(core.history.redo),
-    mode: core.access.mode,
-    snap: core.snapping
+    undo: core.history.undo.at(-1)?.label ?? null,
+    redo: core.history.redo.at(-1)?.label ?? null,
+    mode: core.mode(),
+    snap: core.snapOn()
   }
 }
 

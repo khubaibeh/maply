@@ -319,7 +319,7 @@ describe("persistence", () => {
       core.run(rename("e1", "fenced"))
       const result = yield* persistence.save
       expect(result?.kind).toBe("fenced")
-      expect(core.access.mode).toBe("read-only")
+      expect(core.mode()).toBe("read-only")
     }))
   })
 

@@ -1,5 +1,4 @@
-import type { Rect } from "../domain/model.ts"
-import type { View } from "../engine/session.ts"
+import type { Rect, View } from "../domain/model.ts"
 
 export const zoomMin = 0.02
 export const zoomMax = 64

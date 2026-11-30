@@ -235,6 +235,13 @@ const mergeChanges = (first: ChangeSet, second: ChangeSet): ChangeSet => {
   }
 }
 
+export interface HistoryRead {
+  readonly undo: ReadonlyArray<HistoryEntry>
+  readonly redo: ReadonlyArray<HistoryEntry>
+  readonly retainedBytes: number
+  readonly evicted: number
+}
+
 export class History {
   undo: Array<HistoryEntry> = []
   redo: Array<HistoryEntry> = []

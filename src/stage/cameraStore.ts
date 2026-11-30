@@ -1,4 +1,4 @@
-import type { View } from "../engine/session.ts"
+import type { View } from "../domain/model.ts"
 import { clampZoom } from "./camera.ts"
 
 export const cameraKey = (project: string): string => `mappd:camera:${project}`

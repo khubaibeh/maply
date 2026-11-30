@@ -1,8 +1,7 @@
-import type { Element, Id, NameGrid } from "../domain/model.ts"
+import type { ChangeSet, Element, Id, NameGrid } from "../domain/model.ts"
 import { changeAfter, changeBefore, changeId } from "../domain/model.ts"
 import { freshStamp } from "../domain/path.ts"
 import type { DocumentRead } from "../engine/document.ts"
-import type { Commit } from "../engine/publisher.ts"
 import {
   elementBound,
   encodePage,
@@ -95,9 +94,8 @@ export class Dirty {
     return ++this.generation
   }
 
-  mark(commit: Commit, now: number): void {
+  mark(changeSet: ChangeSet, now: number): void {
     const generation = this.touch(now)
-    const changeSet = commit.changeSet
     const elements = changeSet.elements
     let images = false
     let counted = false

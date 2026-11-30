@@ -1,10 +1,10 @@
 import { rectContains, shapeRect } from "../domain/geometry.ts"
-import type { Element, Id, Rect } from "../domain/model.ts"
+import type { Element, Id, Rect, View } from "../domain/model.ts"
 import { forEachSegment } from "../domain/path.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import type { Guide, Handle, View } from "../engine/session.ts"
+import type { Guide, Handle } from "../engine/session.ts"
 import { innerCornerMin, sideHandleMin } from "../engine/steps.ts"
-import { PointOverlay } from "./pointOverlay.ts"
+import { type HandleDensity, PointOverlay } from "./pointOverlay.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 const handles: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
@@ -131,6 +131,10 @@ export class Overlay {
     return this.points.crowded
   }
 
+  get pointsDensity(): HandleDensity {
+    return this.points.density
+  }
+
   constructor(host: HTMLElement) {
     this.svg = make("svg", { class: "stage-overlay" })
     Object.assign(this.svg.style, {
@@ -198,7 +202,7 @@ export class Overlay {
     const pointMarquee = gesture !== null && gesture.preview.kind === "point-marquee" ? gesture.preview : null
     place(this.marquee, marquee?.rect ?? pointMarquee?.rect ?? null, view)
     this.drawHits(engine, marquee, view)
-    const showHandles = box !== null && !selection.locked && gesture === null && !quiet && !state.pen && engine.access.mode === "ready"
+    const showHandles = box !== null && !selection.locked && gesture === null && !quiet && !state.pen && engine.mode() === "ready"
     const screenW = box === null ? 0 : box.width * view.zoom
     const screenH = box === null ? 0 : box.height * view.zoom
     const sides = screenW >= sideHandleMin && screenH >= sideHandleMin

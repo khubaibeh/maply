@@ -1,5 +1,4 @@
-import type { Rect } from "../domain/model.ts"
-import type { View } from "../engine/session.ts"
+import type { Rect, View } from "../domain/model.ts"
 
 const labelGap = 6
 const labelHeight = 16

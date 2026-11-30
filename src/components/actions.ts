@@ -100,7 +100,7 @@ const patchOf = (patch: typeof Patch.Type): FieldPatch => {
 
 export const applyAction = (core: EngineCore, action: EngineAction): void => {
   core.settle()
-  if (core.access.mode !== "ready" && action._tag !== "SelectSet" && action._tag !== "SelectToggle" &&
+  if (core.mode() !== "ready" && action._tag !== "SelectSet" && action._tag !== "SelectToggle" &&
     action._tag !== "SelectRange" && action._tag !== "SelectAll" && action._tag !== "SelectNone" &&
     action._tag !== "SelectSame" && action._tag !== "Snap" && action._tag !== "Copy" && action._tag !== "ExitPoints" &&
     action._tag !== "CancelFit") return

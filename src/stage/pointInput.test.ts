@@ -3,7 +3,7 @@ import type { PathElement } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
 import { PathBuilder } from "../domain/path.ts"
 import { loadedEngine } from "../engine/testing.ts"
-import { pressPoints, routedKey } from "./pointInput.ts"
+import { type PressInput, pressPoints, routedKey } from "./pointInput.ts"
 
 const element: PathElement = {
   id: "p0",
@@ -28,9 +28,10 @@ const editing = () => {
   return engine
 }
 
-const press = (double: boolean, mods: { shift?: boolean; alt?: boolean } = {}) => ({
+const press = (double: boolean, mods: { shift?: boolean; alt?: boolean } = {}): PressInput => ({
   at: { x: 100, y: 0 },
   touch: false,
+  density: "clear",
   shift: mods.shift ?? false,
   alt: mods.alt ?? false,
   double
@@ -57,7 +58,7 @@ describe("anchor double press", () => {
 })
 
 const clickAt = (engine: ReturnType<typeof editing>, x: number, y: number, shift = false) => {
-  const out = pressPoints(engine, { at: { x, y }, touch: false, shift, alt: false, double: false })
+  const out = pressPoints(engine, { at: { x, y }, touch: false, density: "clear", shift, alt: false, double: false })
   if (out.kind !== "start") return out.kind
   out.before()
   const started = engine.startGesture(out.intent)
@@ -81,7 +82,7 @@ describe("plain clicks in point mode", () => {
 
   it("starts a point marquee from empty space with nothing selected, and stays after a drag", () => {
     const engine = editing()
-    const out = pressPoints(engine, { at: { x: 80, y: -40 }, touch: false, shift: false, alt: false, double: false })
+    const out = pressPoints(engine, { at: { x: 80, y: -40 }, touch: false, density: "clear", shift: false, alt: false, double: false })
     if (out.kind !== "start") throw new Error(out.kind)
     expect(engine.session.points.active).toBe(true)
     const started = engine.startGesture(out.intent)
@@ -90,7 +91,7 @@ describe("plain clicks in point mode", () => {
     engine.commitGesture(started.id, { x: 120, y: 40, shift: false, alt: false, mod: false })
     expect(engine.session.points.active).toBe(true)
     expect(engine.session.points.marks.anchors).toEqual([1])
-    const empty = pressPoints(engine, { at: { x: 400, y: 400 }, touch: false, shift: false, alt: false, double: false })
+    const empty = pressPoints(engine, { at: { x: 400, y: 400 }, touch: false, density: "clear", shift: false, alt: false, double: false })
     if (empty.kind !== "start") throw new Error(empty.kind)
     const again = engine.startGesture(empty.intent)
     if (again.kind !== "started") throw new Error(again.kind)
@@ -139,7 +140,7 @@ describe("keys routed from panel focus", () => {
 
 describe("transform points box", () => {
   const pressAt = (engine: ReturnType<typeof editing>, x: number, y: number) =>
-    pressPoints(engine, { at: { x, y }, touch: false, shift: false, alt: false, double: false })
+    pressPoints(engine, { at: { x, y }, touch: false, density: "clear", shift: false, alt: false, double: false })
 
   it("puts its handles outside the selected anchors, so both stay reachable", () => {
     const engine = editing()

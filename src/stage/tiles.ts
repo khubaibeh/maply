@@ -1,7 +1,6 @@
 import { paintBounds } from "../domain/geometry.ts"
-import { changeAfter, changeBefore, changeId, type Id } from "../domain/model.ts"
+import { changeAfter, changeBefore, changeId, type Id, type View } from "../domain/model.ts"
 import type { SceneChange } from "../engine/publisher.ts"
-import type { View } from "../engine/session.ts"
 import type { TileSpec } from "./scene.ts"
 import { tilePx, tileWorld } from "./scene.ts"
 

@@ -1,9 +1,9 @@
-import type { PathElement, Rect } from "../domain/model.ts"
+import type { PathElement, Rect, View } from "../domain/model.ts"
 import type { PathData } from "../domain/path.ts"
 import { handleAt, type HandleRef, Topology } from "../domain/pathEdit.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import { glyphBudget, type PointEditor, type PointMarks, shownHandles } from "../engine/points.ts"
-import type { Handle, View } from "../engine/session.ts"
+import { glyphBudget, type PointMarks, type PointsRead, shownHandles } from "../engine/points.ts"
+import type { Handle } from "../engine/session.ts"
 
 const ns = "http://www.w3.org/2000/svg"
 const anchorHalf = 3.5
@@ -68,7 +68,7 @@ export const segmentPath = (topo: Topology, segment: number, ox: number, oy: num
   return `M${sx(c[0])} ${sy(c[1])}C${sx(c[2])} ${sy(c[3])} ${sx(c[4])} ${sy(c[5])} ${sx(c[6])} ${sy(c[7])}`
 }
 
-const visibleSegments = (editor: PointEditor, scene: PointScene, world: Rect): ReadonlyArray<number> => {
+const visibleSegments = (editor: PointsRead, scene: PointScene, world: Rect): ReadonlyArray<number> => {
   const element = scene.element
   if (scene.topo.count <= outlineRecords || editor.topo === null) {
     const out: Array<number> = []
@@ -100,7 +100,7 @@ export const pointBoxPad = 10
 export const padBox = (box: Rect, pad: number): Rect =>
   ({ x: box.x - pad, y: box.y - pad, width: box.width + pad * 2, height: box.height + pad * 2 })
 
-export const pointBox = (editor: PointEditor, anchors: Rect | null, pad: number): PointBox | null => {
+export const pointBox = (editor: PointsRead, anchors: Rect | null, pad: number): PointBox | null => {
   if (!editor.boxShown || anchors === null) return null
   const box = padBox(anchors, pad)
   const out: Array<{ handle: Handle; x: number; y: number }> = []
@@ -184,8 +184,10 @@ const focusRing = (
   ]
 }
 
-export const pointHandles = (editor: PointEditor, topo: Topology, marks: PointMarks, active: number | null): Array<HandleRef> =>
-  shownHandles(topo, editor.crowded ? { ...marks, anchors: [] } : marks, active, handleLimit)
+export type HandleDensity = "clear" | "crowded"
+
+export const pointHandles = (topo: Topology, marks: PointMarks, active: number | null, density: HandleDensity): Array<HandleRef> =>
+  shownHandles(topo, density === "crowded" ? { ...marks, anchors: [] } : marks, active, handleLimit)
 
 const crowdedAt = (topo: Topology, nodes: ReadonlyArray<number>, z: number): boolean => {
   const shown = new Set(nodes)
@@ -260,6 +262,10 @@ export class PointOverlay {
     return this.root.getAttribute("visibility") === "visible" && this.crowdedNow
   }
 
+  get density(): HandleDensity {
+    return this.crowdedNow ? "crowded" : "clear"
+  }
+
   private crowdedNow = false
 
   update(engine: EngineCore, view: View, width: number, height: number, key: string): void {
@@ -300,7 +306,7 @@ export class PointOverlay {
   }
 
   private drawStill(
-    editor: PointEditor,
+    editor: PointsRead,
     scene: PointScene,
     sweep: { readonly rect: Rect; readonly add: boolean } | null,
     view: View,
@@ -333,10 +339,9 @@ export class PointOverlay {
     const glyphs = editor.glyphs(world, glyphMargin / z, glyphBudget)
     const crowded = glyphs.more || crowdedAt(topo, glyphs.anchors, z)
     this.crowdedNow = crowded
-    editor.crowded = crowded
     const focus = marks.focus
     const active = focus !== null && focus.kind === "segment" ? focus.segment : null
-    const refs = pointHandles(editor, topo, marks, active)
+    const refs = pointHandles(topo, marks, active, crowded ? "crowded" : "clear")
     const armParts: Array<string> = []
     const knobs: Array<SVGElement> = []
     this.handleKeys = new Set()
@@ -409,7 +414,7 @@ export class PointOverlay {
     ))
   }
 
-  private drawLive(editor: PointEditor, scene: PointScene, view: View): void {
+  private drawLive(editor: PointsRead, scene: PointScene, view: View): void {
     const { element, topo, marks } = scene
     const ox = element.x
     const oy = element.y

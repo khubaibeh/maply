@@ -340,114 +340,216 @@ export interface PickInput {
 
 const order = (part: PointPart): number => part.kind === "segment" ? part.segment : part.node
 
+export interface PointFlags {
+  readonly boxOn?: boolean
+  readonly independent?: boolean
+  readonly independentBend?: boolean
+}
+
+const samePart = (a: PointPart | null, b: PointPart | null): boolean => {
+  if (a === null || b === null) return a === b
+  switch (a.kind) {
+    case "anchor":
+      return b.kind === "anchor" && a.node === b.node
+    case "handle":
+      return b.kind === "handle" && a.node === b.node && a.side === b.side
+    case "segment":
+      return b.kind === "segment" && a.segment === b.segment && a.t === b.t
+  }
+}
+
+export type PointsRead = Omit<
+  PointEditor,
+  "begin" | "end" | "bind" | "setMarks" | "setHover" | "setFlags" | "openFit" | "clearFit" | "bumpLineage"
+>
+
 export class PointEditor {
-  target: Id | null = null
-  session = 0
-  element: PathElement | null = null
-  topo: Topology | null = null
-  marks: PointMarks = noMarks
-  epoch = 0
-  lineage = 0
-  hover: PointPart | null = null
-  fit: FitPreview | null = null
-  boxOn = false
-  crowded = false
-  independent = false
-  independentBend = false
-  revision = 0
+  #target: Id | null = null
+  #session = 0
+  #element: PathElement | null = null
+  #topo: Topology | null = null
+  #marks: PointMarks = noMarks
+  #epoch = 0
+  #lineage = 0
+  #hover: PointPart | null = null
+  #fit: FitPreview | null = null
+  #boxOn = false
+  #independent = false
+  #independentBend = false
+  #revision = 0
   private index: PartIndex | null = null
   private static sessions = 0
 
+  get target(): Id | null {
+    return this.#target
+  }
+
+  get session(): number {
+    return this.#session
+  }
+
+  get element(): PathElement | null {
+    return this.#element
+  }
+
+  get topo(): Topology | null {
+    return this.#topo
+  }
+
+  get marks(): PointMarks {
+    return this.#marks
+  }
+
+  get epoch(): number {
+    return this.#epoch
+  }
+
+  get lineage(): number {
+    return this.#lineage
+  }
+
+  get hover(): PointPart | null {
+    return this.#hover
+  }
+
+  get fit(): FitPreview | null {
+    return this.#fit
+  }
+
+  get boxOn(): boolean {
+    return this.#boxOn
+  }
+
+  get independent(): boolean {
+    return this.#independent
+  }
+
+  get independentBend(): boolean {
+    return this.#independentBend
+  }
+
+  get revision(): number {
+    return this.#revision
+  }
+
+  setHover(part: PointPart | null): boolean {
+    if (samePart(part, this.#hover)) return false
+    this.#hover = part
+    this.#revision++
+    return true
+  }
+
+  setFlags(flags: PointFlags): void {
+    if (flags.boxOn !== undefined) this.#boxOn = flags.boxOn
+    if (flags.independent !== undefined) this.#independent = flags.independent
+    if (flags.independentBend !== undefined) this.#independentBend = flags.independentBend
+    this.#revision++
+  }
+
+  openFit(fit: FitPreview): void {
+    this.#fit = fit
+    this.#revision++
+  }
+
+  clearFit(): boolean {
+    if (this.#fit === null) return false
+    this.#fit = null
+    this.#revision++
+    return true
+  }
+
+  bumpLineage(): void {
+    this.#lineage++
+  }
+
   get active(): boolean {
-    return this.target !== null && this.element !== null && this.topo !== null
+    return this.#target !== null && this.#element !== null && this.#topo !== null
   }
 
   get boxShown(): boolean {
-    return this.boxOn && this.marks.anchors.length >= 2
+    return this.#boxOn && this.#marks.anchors.length >= 2
   }
 
   begin(element: PathElement): void {
-    this.target = element.id
-    this.session = ++PointEditor.sessions
-    this.marks = noMarks
-    this.hover = null
-    this.fit = null
-    this.boxOn = false
-    this.crowded = false
-    this.independent = false
-    this.independentBend = false
-    this.lineage = 0
-    this.epoch++
+    this.#target = element.id
+    this.#session = ++PointEditor.sessions
+    this.#marks = noMarks
+    this.#hover = null
+    this.#fit = null
+    this.#boxOn = false
+    this.#independent = false
+    this.#independentBend = false
+    this.#lineage = 0
+    this.#epoch++
     this.bind(element)
   }
 
   end(): boolean {
-    if (this.target === null) return false
-    this.target = null
-    this.element = null
-    this.topo = null
+    if (this.#target === null) return false
+    this.#target = null
+    this.#element = null
+    this.#topo = null
     this.index = null
-    this.marks = noMarks
-    this.hover = null
-    this.fit = null
-    this.boxOn = false
-    this.crowded = false
-    this.epoch++
-    this.revision++
+    this.#marks = noMarks
+    this.#hover = null
+    this.#fit = null
+    this.#boxOn = false
+    this.#epoch++
+    this.#revision++
     return true
   }
 
   bind(element: PathElement, next: PointMarks | null = null): void {
-    const same = this.element !== null && this.element.path === element.path
-    this.element = element
-    if (!same || this.topo === null) {
-      this.topo = new Topology(editablePath(element.path, element.closed))
+    const same = this.#element !== null && this.#element.path === element.path
+    this.#element = element
+    if (!same || this.#topo === null) {
+      this.#topo = new Topology(editablePath(element.path, element.closed))
       this.index = null
     }
-    const kept = next ?? (same ? this.marks : noMarks)
-    this.setMarks(validMarks(this.topo, kept))
-    if (this.hover !== null && !(same && next === null)) this.hover = null
-    this.revision++
+    const kept = next ?? (same ? this.#marks : noMarks)
+    this.setMarks(validMarks(this.#topo, kept))
+    if (this.#hover !== null && !(same && next === null)) this.#hover = null
+    this.#revision++
   }
 
   setMarks(next: PointMarks): boolean {
-    if (sameMarks(next, this.marks)) return false
-    this.marks = next
-    this.epoch++
-    this.fit = null
-    this.revision++
+    if (sameMarks(next, this.#marks)) return false
+    this.#marks = next
+    this.#epoch++
+    this.#fit = null
+    this.#revision++
     return true
   }
 
   keep(): PointKeep | null {
-    const element = this.element
-    if (this.target === null || element === null) return null
-    return { target: this.target, session: this.session, path: element.path, x: element.x, y: element.y, marks: this.marks }
+    const element = this.#element
+    if (this.#target === null || element === null) return null
+    return { target: this.#target, session: this.#session, path: element.path, x: element.x, y: element.y, marks: this.#marks }
   }
 
   matches(keep: PointKeep | null, element: PathElement): boolean {
-    return keep !== null && keep.target === this.target && keep.session === this.session && keep.path === element.path &&
+    return keep !== null && keep.target === this.#target && keep.session === this.#session && keep.path === element.path &&
       keep.x === element.x && keep.y === element.y
   }
 
   parts(): PartIndex {
-    if (this.index === null) this.index = new PartIndex(this.topo!)
+    if (this.index === null) this.index = new PartIndex(this.#topo!)
     return this.index
   }
 
   world(local: Vec): Vec {
-    const element = this.element!
+    const element = this.#element!
     return { x: element.x + local.x, y: element.y + local.y }
   }
 
   pickKnots(input: PickInput): PointPick {
-    const topo = this.topo
-    const element = this.element
+    const topo = this.#topo
+    const element = this.#element
     if (topo === null || element === null) return { kind: "none" }
     const lx = input.x - element.x
     const ly = input.y - element.y
     const r = input.radius
-    const focus = this.marks.focus
+    const focus = this.#marks.focus
     if (focus !== null && focus.kind === "handle") {
       const h = handleAt(topo, focus)
       const p = topo.point(focus.node)
@@ -483,8 +585,8 @@ export class PointEditor {
   }
 
   pickSegment(input: PickInput): PointPick {
-    const topo = this.topo
-    const element = this.element
+    const topo = this.#topo
+    const element = this.#element
     if (topo === null || element === null) return { kind: "none" }
     const lx = input.x - element.x
     const ly = input.y - element.y
@@ -508,8 +610,8 @@ export class PointEditor {
   }
 
   glyphs(view: Rect, margin: number, budget = glyphBudget): { readonly anchors: Array<number>; readonly selected: number; readonly more: boolean } {
-    const topo = this.topo
-    const element = this.element
+    const topo = this.#topo
+    const element = this.#element
     if (topo === null || element === null) return { anchors: [], selected: 0, more: false }
     const first: Array<number> = []
     const firstSet = new Set<number>()
@@ -518,7 +620,7 @@ export class PointEditor {
       firstSet.add(node)
       first.push(node)
     }
-    const focus = this.marks.focus
+    const focus = this.#marks.focus
     if (focus !== null && focus.kind !== "segment") lead(focus.node)
     const x0 = view.x - margin - element.x
     const y0 = view.y - margin - element.y
@@ -526,7 +628,7 @@ export class PointEditor {
     const y1 = view.y + view.height + margin - element.y
     const selected: Array<number> = []
     const rest: Array<number> = []
-    const chosen = new Set(this.marks.anchors)
+    const chosen = new Set(this.#marks.anchors)
     this.parts().anchorsIn(x0, y0, x1, y1, (node) => {
       if (firstSet.has(node)) return
       if (chosen.has(node)) selected.push(node)
@@ -539,7 +641,7 @@ export class PointEditor {
   }
 
   anchorBox(nodes: ReadonlyArray<number>): Rect | null {
-    const topo = this.topo
+    const topo = this.#topo
     if (topo === null || nodes.length === 0) return null
     let x0 = Infinity
     let y0 = Infinity

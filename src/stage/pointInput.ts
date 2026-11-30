@@ -11,7 +11,7 @@ import {
   traverse
 } from "../engine/points.ts"
 import type { GestureIntent, Handle } from "../engine/session.ts"
-import { padBox, pointBox, pointBoxPad, pointHandles } from "./pointOverlay.ts"
+import { type HandleDensity, padBox, pointBox, pointBoxPad, pointHandles } from "./pointOverlay.ts"
 
 export const mouseRadius = 7
 export const touchRadius = 12
@@ -31,9 +31,13 @@ export type PointPress =
   }
   | { readonly kind: "click"; readonly before: () => void }
 
-export interface PressInput {
+export interface PartProbe {
   readonly at: Point
   readonly touch: boolean
+  readonly density: HandleDensity
+}
+
+export interface PressInput extends PartProbe {
   readonly shift: boolean
   readonly alt: boolean
   readonly double: boolean
@@ -48,7 +52,7 @@ export type HoverResult =
 
 const noop = () => {}
 
-export const pickPart = (engine: EngineCore, at: Point, touch: boolean): HoverResult => {
+export const pickPart = (engine: EngineCore, { at, touch, density }: PartProbe): HoverResult => {
   const editor = engine.session.points
   const element = editor.element
   const topo = editor.topo
@@ -60,7 +64,7 @@ export const pickPart = (engine: EngineCore, at: Point, touch: boolean): HoverRe
   const marks = editor.marks
   const hovered = editor.hover !== null && editor.hover.kind === "segment" ? editor.hover.segment : null
   const active = activeSegment(marks) ?? hovered
-  const input = { x: at.x, y: at.y, radius, reach, handles: pointHandles(editor, topo, marks, active), active }
+  const input = { x: at.x, y: at.y, radius, reach, handles: pointHandles(topo, marks, active, density), active }
   const knot: PointPick = editor.pickKnots(input)
   if (knot.kind === "unresolved") return knot
   if (knot.kind === "hit") return { kind: "part", part: knot.part, cursor: canvasCursor.allScroll }
@@ -78,8 +82,9 @@ export const pickPart = (engine: EngineCore, at: Point, touch: boolean): HoverRe
   return { kind: "none" }
 }
 
-export const hoverPoints = (engine: EngineCore, at: Point, touch: boolean): string => {
-  const found = pickPart(engine, at, touch)
+export const hoverPoints = (engine: EngineCore, probe: PartProbe): string => {
+  const at = probe.at
+  const found = pickPart(engine, probe)
   if (found.kind === "unresolved") return ""
   engine.hoverPart(found.kind === "part" ? found.part : null)
   if (found.kind === "part" || found.kind === "box") return found.cursor
@@ -99,7 +104,7 @@ export const pressPoints = (engine: EngineCore, input: PressInput): PointPress =
   const target = editor.target
   if (!editor.active || topo === null || target === null) return { kind: "pass" }
   const at = input.at
-  const found = pickPart(engine, at, input.touch)
+  const found = pickPart(engine, input)
   if (found.kind === "unresolved") return { kind: "done" }
   const marks = editor.marks
   if (found.kind === "box") {

@@ -139,3 +139,9 @@ export const changeAfter = (change: ElementChange): Element | null =>
 
 export const changeId = (change: ElementChange): Id =>
   change.kind === "add" ? change.after.id : change.before.id
+
+export interface View {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+}

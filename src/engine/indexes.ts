@@ -86,6 +86,25 @@ const weightOf = (changeSet: ChangeSet): number => {
   return changeSet.elements.length + 1
 }
 
+export type IndexesRead = Readonly<
+  Pick<
+    Indexes,
+    | "docAssetRefs"
+    | "core"
+    | "slotOf"
+    | "snapTargets"
+    | "search"
+    | "pick"
+    | "issuesOf"
+    | "forest"
+    | "groups"
+    | "base"
+    | "replayCost"
+    | "limits"
+    | "pending"
+  >
+>
+
 export class Indexes implements IndexRead {
   core = new IndexCore()
   spatial: Spatial = Spatial.empty(0)

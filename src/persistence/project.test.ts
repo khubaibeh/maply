@@ -223,7 +223,7 @@ describe("project tabs", () => {
   it("opens a second tab read-only and follows the owner's saves", async () => {
     const { owner, reader, opened } = await pair()
     expect(opened).toEqual({ kind: "opened", state: "follower", repaired: 0 })
-    expect(reader.core.access.mode).toBe("read-only")
+    expect(reader.core.mode()).toBe("read-only")
     expect(reader.persistence.status().role).toBe("follower")
 
     reader.core.select({ kind: "set", ids: ["e5", "e7"] })
@@ -262,10 +262,10 @@ describe("project tabs", () => {
     expect(reader.core.document.byId.has("e3")).toBe(true)
     reader.show(true)
     const back = reader.run(reader.persistence.page("visible"))
-    expect(reader.core.access.mode).toBe("loading")
+    expect(reader.core.mode()).toBe("loading")
     await back
     expect(reader.core.document.byId.has("e3")).toBe(false)
-    expect(reader.core.access.mode).toBe("read-only")
+    expect(reader.core.mode()).toBe("read-only")
   })
 
   it("hands the lock over on take over, and the old owner follows", async () => {
@@ -276,12 +276,12 @@ describe("project tabs", () => {
 
     const result = await reader.run(reader.persistence.takeOver)
     expect(result).toEqual({ kind: "granted" })
-    expect(reader.core.access.mode).toBe("ready")
+    expect(reader.core.mode()).toBe("ready")
     expect(reader.persistence.status().role).toBe("owner")
     expect(reader.persistence.status().epoch).toBe(epoch + 1)
     expect(positions(reader.core)).toEqual(positions(owner.core))
 
-    expect(owner.core.access.mode).toBe("read-only")
+    expect(owner.core.mode()).toBe("read-only")
     expect(owner.persistence.status()).toMatchObject({ role: "follower", moved: true, dirty: false })
     expect(owner.core.history.undo.length).toBe(0)
 
@@ -309,7 +309,7 @@ describe("project tabs", () => {
     await reader.run(reader.persistence.cancelTakeover)
     expect(await pending).toEqual({ kind: "cancelled" })
     expect(reader.persistence.status().role).toBe("follower")
-    expect(reader.core.access.mode).toBe("read-only")
+    expect(reader.core.mode()).toBe("read-only")
     expect(owner.persistence.status().role).toBe("owner")
   })
 
@@ -321,9 +321,9 @@ describe("project tabs", () => {
     const result = await reader.run(reader.persistence.takeOver)
     expect(result).toEqual({ kind: "failed", reason: "handoff-failed" })
     expect(reader.persistence.status().role).toBe("follower")
-    expect(reader.core.access.mode).toBe("read-only")
+    expect(reader.core.mode()).toBe("read-only")
     expect(owner.persistence.status()).toMatchObject({ role: "owner", dirty: true })
-    expect(owner.core.access.mode).toBe("ready")
+    expect(owner.core.mode()).toBe("ready")
     expect(owner.core.history.undo.length).toBe(1)
   })
 
@@ -333,11 +333,11 @@ describe("project tabs", () => {
     owner.core.run(moveBy(-3, 4))
     await owner.run(owner.persistence.page("freeze"))
     expect(owner.persistence.status()).toMatchObject({ role: "follower", moved: true, dirty: false })
-    expect(owner.core.access.mode).toBe("read-only")
+    expect(owner.core.mode()).toBe("read-only")
     expect(await reader.run(reader.persistence.takeOver)).toEqual({ kind: "granted" })
     expect(positions(reader.core)).toEqual(positions(owner.core))
     await owner.run(owner.persistence.page("resume"))
-    expect(owner.core.access.mode).toBe("read-only")
+    expect(owner.core.mode()).toBe("read-only")
   })
 
   it("flushes and stops on a schema upgrade elsewhere", async () => {
@@ -407,7 +407,7 @@ describe("project tabs", () => {
     const { owner, reader, id } = await pair()
     await owner.run(owner.persistence.remove(id))
     await until(() => reader.persistence.status().role === "removed")
-    expect(reader.core.access.mode).toBe("read-only")
+    expect(reader.core.mode()).toBe("read-only")
   })
 
   it("ignores repeated and stale hints", async () => {
@@ -519,7 +519,7 @@ describe("storage failures", () => {
     await owner.run(owner.persistence.close)
     const denied = await tab(w, { locks: new DeniedLocks() })
     expect(await denied.run(denied.persistence.open(id))).toMatchObject({ kind: "opened", state: "follower" })
-    expect(denied.core.access.mode).toBe("read-only")
+    expect(denied.core.mode()).toBe("read-only")
   })
 
   it("keeps the epoch when a take over cannot load", async () => {

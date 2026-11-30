@@ -1,9 +1,9 @@
 import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, translation } from "../domain/geometry.ts"
-import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool } from "../domain/model.ts"
+import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type Tool, type View } from "../domain/model.ts"
 import { addElements, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointBlock } from "../engine/points.ts"
-import { emptySelection, type GestureId, type GestureSample, type Preview, type View } from "../engine/session.ts"
+import { emptySelection, type GestureId, type GestureSample, type Preview } from "../engine/session.ts"
 import {
   clampView,
   doublePress,
@@ -481,7 +481,7 @@ export class Stage {
   private busy(): boolean {
     const engine = this.engine
     const active = this.pointer !== null || this.deferred !== null || this.hold !== null ||
-      engine.session.gesture !== null || engine.publisher.pending !== 0 || this.port.inFlight > 0 ||
+      engine.session.gesture !== null || engine.framesPending() || this.port.inFlight > 0 ||
       !this.tiles.settled || this.hoverPoint !== null
     const view = engine.camera
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${view.x}|${view.y}|${view.zoom}|${
@@ -659,7 +659,7 @@ export class Stage {
       return
     }
     if (tools.creating) {
-      if (engine.access.mode !== "ready") return
+      if (engine.mode() !== "ready") return
       tools.touch = this.touchy
       if (tools.down(at, event.shiftKey, event.altKey, double, event.metaKey || event.ctrlKey)) {
         this.capture(event.pointerId)
@@ -670,7 +670,7 @@ export class Stage {
     if (engine.session.points.active) {
       engine.cancelFit()
       this.chip.clearHint()
-      const press = pressPoints(engine, { at, touch: this.touchy, shift: event.shiftKey, alt: event.altKey, double })
+      const press = pressPoints(engine, { at, touch: this.touchy, density: this.overlay.pointsDensity, shift: event.shiftKey, alt: event.altKey, double })
       if (press.kind === "done") {
         event.preventDefault()
         return
@@ -724,7 +724,7 @@ export class Stage {
       } else {
         const box = engine.view().selection.box
         const inside = box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height
-        if (!event.shiftKey && inside && selection.size > 0 && engine.access.mode === "ready" && !engine.view().selection.locked) {
+        if (!event.shiftKey && inside && selection.size > 0 && engine.mode() === "ready" && !engine.view().selection.locked) {
           pointer.clearOnClick = true
           this.planLayers()
           started = engine.startGesture({ kind: "move", at })
@@ -813,7 +813,7 @@ export class Stage {
   pasteText(text: string, at: Point | null): boolean {
     const engine = this.engine
     const clean = text.replace(/\r\n?/g, "\n")
-    if (engine.access.mode !== "ready" || clean.trim() === "") return false
+    if (engine.mode() !== "ready" || clean.trim() === "") return false
     const loose = measureText(clean, newTextSize, null)
     const size = loose.width > pastedTextWidth ? measureText(clean, newTextSize, pastedTextWidth) : loose
     const spot = textSpot(size, at, engine.camera, this.width, this.height)
@@ -838,7 +838,7 @@ export class Stage {
   editShape(id: Id): boolean {
     this.wake()
     const engine = this.engine
-    if (engine.access.mode !== "ready") return false
+    if (engine.mode() !== "ready") return false
     const element = engine.document.byId.get(id)
     if (element === undefined || (element.locked && element.type !== "path")) return false
     if (element.type === "text") {
@@ -936,7 +936,7 @@ export class Stage {
 
   private markAt(at: Point, touch: boolean): void {
     const engine = this.engine
-    const found = pickPart(engine, at, touch)
+    const found = pickPart(engine, { at, touch, density: this.overlay.pointsDensity })
     if (found.kind !== "part") return
     const part = found.part
     const marks = engine.session.points.marks
@@ -1097,7 +1097,7 @@ export class Stage {
   private canvasEdgeAt(at: Point): Side | null {
     const engine = this.engine
     if (
-      this.tools.tool !== "select" || this.spaceHeld || engine.access.mode !== "ready" || engine.session.points.active ||
+      this.tools.tool !== "select" || this.spaceHeld || engine.mode() !== "ready" || engine.session.points.active ||
       this.cropper.open || this.textEditor.open
     ) return null
     const frame = engine.document.canvas
@@ -1663,7 +1663,7 @@ export class Stage {
         engine.hover(null)
       } else {
         if (engine.session.points.active && this.tools.tool === "select") {
-          this.host.style.cursor = this.spaceHeld ? "" : hoverPoints(engine, point, this.touchy)
+          this.host.style.cursor = this.spaceHeld ? "" : hoverPoints(engine, { at: point, touch: this.touchy, density: this.overlay.pointsDensity })
           const hit = this.spaceHeld ? null : engine.pickAt(point, 3 / engine.camera.zoom)
           engine.hover(hit === engine.session.points.target ? null : hit)
         } else {
@@ -1691,7 +1691,7 @@ export class Stage {
       this.onCamera?.(view)
       this.followCamera(view)
     }
-    const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}|${engine.session.selection.revision}|${engine.document.revision}|${engine.document.generation}|${engine.access.mode}`
+    const toolKey = `${this.tools.revision}|${view.x}|${view.y}|${view.zoom}|${engine.session.selection.revision}|${engine.document.revision}|${engine.document.generation}|${engine.mode()}`
     if (toolKey !== this.toolKey) {
       this.toolKey = toolKey
       this.tools.render()
@@ -1728,7 +1728,7 @@ export class Stage {
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
-    }|${engine.access.mode}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
+    }|${engine.mode()}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
       this.framePreview === null ? "" : `${this.framePreview.x},${this.framePreview.y},${this.framePreview.width},${this.framePreview.height}`
     }`
     if (key === this.overlayKey) return

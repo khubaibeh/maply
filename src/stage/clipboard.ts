@@ -437,7 +437,7 @@ export const pasteElements = (
   box: Rect,
   at: { readonly x: number; readonly y: number } | null
 ): boolean => {
-  if (elements.length === 0 || core.access.mode !== "ready") return false
+  if (elements.length === 0 || core.mode() !== "ready") return false
   const view = core.camera
   const offset = at === null
     ? pasteOffset(box, view, viewport.width, viewport.height)
@@ -450,7 +450,7 @@ export const pasteClip = (core: EngineCore, at: { readonly x: number; readonly y
   clip !== null && pasteElements(core, clip.elements, clip.box, at)
 
 export const cutSelection = (core: EngineCore): ClipOut | null => {
-  if (core.access.mode !== "ready") return null
+  if (core.mode() !== "ready") return null
   const out = copySelection(core)
   if (out === null) return null
   const ids = core.session.selection.ids

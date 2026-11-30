@@ -264,7 +264,7 @@ export class Tools {
   }
 
   continueFrom(id: Id, node: number): boolean {
-    if (this.tool !== "path" || this.pen !== null || this.engine.access.mode !== "ready") return false
+    if (this.tool !== "path" || this.pen !== null || this.engine.mode() !== "ready") return false
     const element = this.engine.document.byId.get(id)
     if (element === undefined || element.type !== "path" || element.locked || !element.visible) return false
     return this.startContinue(element, node)
@@ -333,7 +333,7 @@ export class Tools {
     const engine = this.engine
     if (
       this.pen !== null || engine.session.selection !== rings.selection || engine.document.byId.get(rings.element.id) !== rings.element ||
-      engine.access.mode !== "ready" || this.finishedHere.has(rings.element.id)
+      engine.mode() !== "ready" || this.finishedHere.has(rings.element.id)
     ) {
       this.rings = null
       return null
@@ -395,7 +395,7 @@ export class Tools {
     const engine = this.engine
     const base = this.penBase
     if (
-      engine.access.mode !== "ready" || engine.document.generation !== this.penGeneration ||
+      engine.mode() !== "ready" || engine.document.generation !== this.penGeneration ||
       (base !== null && engine.document.byId.get(base.element.id) !== base.element)
     ) {
       this.dropPen()
@@ -411,7 +411,7 @@ export class Tools {
       mods,
       zoom: engine.camera.zoom,
       radius: this.touch ? touchKnot : mouseKnot,
-      snap: engine.snapping ? (p) => this.snapped(p, false) : null,
+      snap: engine.snapOn() ? (p) => this.snapped(p, false) : null,
       frame: engine.document.canvas
     }
   }
@@ -429,7 +429,7 @@ export class Tools {
   private snapped(raw: Point, mod: boolean): { readonly x: number; readonly y: number; readonly snappedX: boolean; readonly snappedY: boolean } {
     const engine = this.engine
     const at = this.inFrame(raw)
-    if (mod || !engine.snapping) return { x: at.x, y: at.y, snappedX: false, snappedY: false }
+    if (mod || !engine.snapOn()) return { x: at.x, y: at.y, snappedX: false, snappedY: false }
     const hit = snapPoint(engine.indexes.snapTargets(emptySelection), engine.document.canvas, at, engine.camera.zoom)
     const kept = this.inFrame(hit)
     return { x: kept.x, y: kept.y, snappedX: hit.snappedX && kept.x === hit.x, snappedY: hit.snappedY && kept.y === hit.y }

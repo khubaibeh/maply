@@ -220,7 +220,7 @@ export const DrawStage = Mount.makeStream(
       const onDragOver = (event: DragEvent) => {
         if (!hasFiles(event)) return
         event.preventDefault()
-        if (event.dataTransfer !== null) event.dataTransfer.dropEffect = core.access.mode === "ready" ? "copy" : "none"
+        if (event.dataTransfer !== null) event.dataTransfer.dropEffect = core.mode() === "ready" ? "copy" : "none"
       }
       const onDragLeave = (event: DragEvent) => {
         if (!hasFiles(event)) return
@@ -235,7 +235,7 @@ export const DrawStage = Mount.makeStream(
         const all = Array.from(event.dataTransfer?.files ?? [])
         const images = all.filter((file) => file.type.startsWith("image/"))
         if (images.length < all.length) notice("Only images can be dropped")
-        if (images.length === 0 || core.access.mode !== "ready") return
+        if (images.length === 0 || core.mode() !== "ready") return
         const rect = node.getBoundingClientRect()
         const view = core.camera
         void insert(images, null, {
@@ -312,7 +312,7 @@ export const DrawStage = Mount.makeStream(
       const onPaste = (event: ClipboardEvent) => {
         if (typing(event) || document.querySelector("dialog[open]") !== null) return
         const data = event.clipboardData
-        if (data === null || core.access.mode !== "ready") return
+        if (data === null || core.mode() !== "ready") return
         const read = readClipData(data)
         if (read.kind !== "none") {
           event.preventDefault()
@@ -354,7 +354,7 @@ export const DrawStage = Mount.makeStream(
         return null
       }
       const menuPaste = async (at: { readonly x: number; readonly y: number }): Promise<void> => {
-        if (core.access.mode !== "ready") return
+        if (core.mode() !== "ready") return
         const items = await readSystem()
         if (items !== null) {
           const html = await readType(items, "text/html")
@@ -402,7 +402,7 @@ export const DrawStage = Mount.makeStream(
             pickId = pick.id
             void pickImage().then((file) => {
               Queue.offerUnsafe(queue, { kind: "tool-done" })
-              if (file !== null && core.access.mode === "ready") void insert([file], null, null)
+              if (file !== null && core.mode() === "ready") void insert([file], null, null)
             })
           }
           if (drop !== null && drop.id !== dropId) {

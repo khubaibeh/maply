@@ -13,7 +13,7 @@ import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { repairNotice } from "./domain/pathEdit.ts"
-import { defaultCanvas, emptyGrid } from "./engine/document.ts"
+import { compareOrder, defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { makeElements } from "./engine/testing.ts"
 import { Database, Persistence } from "./persistence/service.ts"
@@ -124,7 +124,7 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
           name: `${document.name} copy`,
           canvas: document.canvas,
           grid: document.grid,
-          elements: document.order.map((key) => document.byId.get(key)!)
+          elements: Array.from(document.byId.values()).sort(compareOrder)
         })
         yield* rememberProject(id)
       })

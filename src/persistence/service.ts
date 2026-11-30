@@ -1,8 +1,8 @@
+import type { View } from "../domain/model.ts"
 import { Context, Effect, Layer, Result, Schedule, Semaphore } from "effect"
 import type { LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
-import type { View } from "../engine/session.ts"
 import { collectBlobs, getBlob, putBlob } from "./blobs.ts"
 import type { Corrupt } from "./codec.ts"
 import { Locator } from "./locator.ts"
@@ -31,6 +31,23 @@ import {
   writeCompaction,
   writeTarget
 } from "./saves.ts"
+
+export type ProjectSink = Pick<
+  EngineCore,
+  | "document"
+  | "camera"
+  | "prepare"
+  | "install"
+  | "applyRemote"
+  | "moveCamera"
+  | "setMode"
+  | "mode"
+  | "endSession"
+  | "onCommit"
+  | "documentAssets"
+  | "liveAssets"
+  | "gestureActive"
+>
 
 export interface StorageOptions {
   readonly factory: IDBFactory
@@ -203,7 +220,7 @@ const nextTask: Effect.Effect<void> = Effect.callback<void>((resume) => {
 
 const sameView = (a: View | null, b: View): boolean => a !== null && a.x === b.x && a.y === b.y && a.zoom === b.zoom
 
-const metaOf = (core: EngineCore, project: ProjectId): MetaSource => ({
+const metaOf = (core: ProjectSink, project: ProjectId): MetaSource => ({
   meta: (document) => ({
     project,
     name: document.name,
@@ -211,7 +228,7 @@ const metaOf = (core: EngineCore, project: ProjectId): MetaSource => ({
     headers: document.grid.headers,
     blocks: Math.ceil(document.grid.rows.length / storeLimits.gridRows),
     view: { x: core.camera.x, y: core.camera.y, zoom: core.camera.zoom },
-    assets: Array.from(core.indexes.docAssetRefs.keys()),
+    assets: core.documentAssets(),
     savedAt: Date.now(),
     count: document.byId.size
   })
@@ -224,7 +241,7 @@ const headHint = (at: HeadRecord) => ({ project: at.project, incarnation: at.inc
 export const makePersistence = (options: PersistenceOptions = {}) =>
   Effect.gen(function*() {
     const db = yield* Database
-    const core = yield* EngineInstance
+    const core: ProjectSink = yield* EngineInstance
     const now = options.now ?? (() => performance.now())
     const tickMs = options.tickMs ?? 100
     const quietMs = options.quietMs ?? 5000
@@ -253,7 +270,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     const post = (hint: Hint) => channel?.postMessage(hint)
 
-    const unsubscribe = core.onCommit((commit) => current?.dirty.mark(commit, now()))
+    const unsubscribe = core.onCommit((commit) => current?.dirty.mark(commit.changeSet, now()))
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         unsubscribe()
@@ -502,7 +519,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           Effect.ensuring(Effect.sync(() => {
             following = false
             updating = false
-            if (returning && core.access.mode === "loading") core.setMode("read-only")
+            if (returning && core.mode() === "loading") core.setMode("read-only")
           })),
           Effect.flatMap((deferred) =>
             deferred
@@ -731,12 +748,6 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         post({ kind: "deleted", project: projectId })
       }))
 
-    const liveAssets = (): Set<string> => {
-      const live = new Set<string>(core.indexes.docAssetRefs.keys())
-      for (const asset of core.history.pins.keys()) live.add(asset)
-      return live
-    }
-
     const freeze = lock.withPermits(1)(Effect.gen(function*() {
       const project = current
       if (project === null || !project.owner) return
@@ -781,7 +792,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         return follow("timer")
       }
       if (!project.owner || saving) return Effect.void
-      if (project.dirty.due(at) && core.session.gesture === null) return Effect.asVoid(save)
+      if (project.dirty.due(at) && !core.gestureActive()) return Effect.asVoid(save)
       if (!project.dirty.any && at - project.dirty.lastAt >= quietMs) return Effect.asVoid(maintain)
       return Effect.void
     })
@@ -849,7 +860,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       rename,
       putBlob: (bytes, type) => putBlob(db, bytes, type, Date.now()),
       getBlob: (hash) => getBlob(db, hash),
-      collect: Effect.suspend(() => collectBlobs(db, liveAssets(), Date.now()))
+      collect: Effect.suspend(() => collectBlobs(db, core.liveAssets(), Date.now()))
     }
     return client
   })

@@ -1,10 +1,10 @@
 import { mapBox, shapeRect } from "../domain/geometry.ts"
-import type { CanvasFrame, ElementType, Id, NameIssue, Rect } from "../domain/model.ts"
+import type { CanvasFrame, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
-import type { Document } from "./document.ts"
-import type { Indexes } from "./indexes.ts"
+import type { Document, DocumentRead } from "./document.ts"
+import type { Indexes, IndexesRead } from "./indexes.ts"
 import { type PointsInfo, pointsInfo } from "./points.ts"
-import type { Camera, Guide, Session, View } from "./session.ts"
+import type { Camera, Guide, Session, SessionRead } from "./session.ts"
 import { Topic, type TopicMask, type TopicName } from "./topics.ts"
 
 export interface Versioned {
@@ -165,6 +165,8 @@ interface CachedOrder {
   readonly key: string
   readonly ids: ReadonlyArray<Id>
 }
+
+export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
 
 export class Projections implements RowOrder {
   readonly limits = { rows: 500, cells: 20_000 }
@@ -391,8 +393,8 @@ export class Projections implements RowOrder {
 }
 
 export interface SceneRead {
-  readonly document: Document
-  readonly indexes: Indexes
-  readonly session: Pick<Session, "selection" | "hovered" | "gesture">
+  readonly document: DocumentRead
+  readonly indexes: IndexesRead
+  readonly session: Pick<SessionRead, "selection" | "hovered" | "gesture">
   readonly camera: View
 }

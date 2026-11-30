@@ -1,10 +1,10 @@
 import { clampShift, limitsFor, scaleInto } from "../domain/bounds.ts"
 import { normalizeRect, translation } from "../domain/geometry.ts"
-import type { Affine, ChangeSet, Id, Point, Rect } from "../domain/model.ts"
+import type { Affine, ChangeSet, Id, Point, Rect, View } from "../domain/model.ts"
 import type { Direction, DocumentRead } from "./document.ts"
 import type { EditResult } from "../domain/pathEdit.ts"
 import type { SnapIndex } from "./indexes.ts"
-import { type PointBaseline, PointEditor, type PointIntent, type PointMarks, type Readout } from "./points.ts"
+import { type PointBaseline, PointEditor, type PointIntent, type PointMarks, type PointsRead, type Readout } from "./points.ts"
 import type { RowFilter } from "./projections.ts"
 import { Topic, type TopicMask } from "./topics.ts"
 
@@ -87,11 +87,6 @@ export interface SessionKeep {
   readonly anchor: Id | null
 }
 
-export interface View {
-  readonly x: number
-  readonly y: number
-  readonly zoom: number
-}
 
 export interface GestureStart {
   readonly document: DocumentRead
@@ -221,7 +216,15 @@ export const snapPoint = (snap: SnapIndex | null, canvas: Rect | undefined, at: 
   }
 }
 
-export class Session {
+export interface SessionRead {
+  readonly selection: SelectionRef
+  readonly anchor: Id | null
+  readonly hovered: Id | null
+  readonly gesture: GestureState | null
+  readonly points: PointsRead
+}
+
+export class Session implements SessionRead {
   selection: SelectionRef = emptySelection
   anchor: Id | null = null
   hovered: Id | null = null
@@ -229,6 +232,15 @@ export class Session {
   readonly points = new PointEditor()
   private document: DocumentRead | null = null
   private zoom = 1
+
+  keepAnchor(anchor: Id): void {
+    this.anchor = anchor
+  }
+
+  setGuides(guides: ReadonlyArray<Guide>): void {
+    const gesture = this.gesture as Mutable<GestureState> | null
+    if (gesture !== null) gesture.guides = guides
+  }
 
   replace(selection: SelectionRef): TopicMask {
     if (selection === this.selection) return 0
