@@ -172,7 +172,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Canvas styles | Fill, stroke and line width change only when the value changes |
 | Worker failure | The main thread rasters in timer slices |
 | Main-thread raster failure | The port frees its job slots, takes no more jobs and the stage shows a notice |
-| Image load | `AssetFeed` marks an image sent only once it loads. A failed or missing image shows one notice and retries after 5 s |
+| Image load | `AssetFeed` marks an image sent only once it loads. A failed or missing image shows one notice and retries after 5 s. A worker resync calls `forget`, so every image goes to the new raster core again |
 | Camera | `camera.ts` holds the zoom ladder, wheel limits, pan clamp, fit and edge pan |
 | DPR | The first frame after a wake compares `devicePixelRatio` with the measured one and re-measures on a change, such as a move to another screen. Headless Chromium fires no media query change for a DPR override, so the gate moves the pointer to wake the stage |
 | Text editing | `textEditor.ts` puts a textarea over the text. The edited text hides by the lift tiles while the box is open. Until those land, the textarea draws its text clear so no second copy shows. Typing keeps that state. `layoutText` wraps at the right canvas edge and moves the box up at the bottom edge; the commit uses the same layout. The room to the edge is not rounded. In wrap mode the box is exactly the wrap width, with no right padding, so it ends at the edge. Its height is the text height |

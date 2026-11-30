@@ -57,6 +57,19 @@ describe("asset feed", () => {
     expect(world.loads).toEqual(["a", "a", "a"])
   })
 
+  it("sends every image again after forget, as after a worker resync", async () => {
+    const world = feedWith(() => Promise.resolve(asset))
+    world.feed.sync(["a", "b"])
+    await settle()
+    world.feed.sync(["a", "b"])
+    await settle()
+    expect(world.delivered).toEqual(["a", "b"])
+    world.feed.forget()
+    world.feed.sync(["a", "b"])
+    await settle()
+    expect(world.delivered).toEqual(["a", "b", "a", "b"])
+  })
+
   it("reports a missing asset and sends nothing for it", async () => {
     const world = feedWith(() => Promise.resolve(null))
     world.feed.sync(["b"])

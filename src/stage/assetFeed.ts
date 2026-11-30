@@ -44,6 +44,10 @@ export class AssetFeed {
     }
   }
 
+  forget(): void {
+    this.sent.clear()
+  }
+
   close(): void {
     this.closed = true
   }

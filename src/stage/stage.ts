@@ -2298,6 +2298,7 @@ export class Stage {
         return
       case "resync":
         this.mirror.snapshot()
+        this.assetFeed?.forget()
         this.requested.clear()
         this.indexJob = 0
         this.snapJob = 0
