@@ -202,6 +202,23 @@ describe("persistence", () => {
     expect(after).toEqual(before)
   }, 60_000)
 
+  it("reports each status change to watchers without a poll", async () => {
+    const seen = await run(new IDBFactory(), Effect.gen(function*() {
+      const persistence = yield* Persistence
+      const core = yield* EngineInstance
+      yield* persistence.create(project(makeElements(50, 3)))
+      const seen: Array<string> = []
+      const off = persistence.onStatus((status) => seen.push(status.saving ? "saving" : status.dirty ? "dirty" : "clean"))
+      core.select({ kind: "set", ids: ["e1"] })
+      core.run(moveBy(5, 5))
+      yield* persistence.save
+      off()
+      core.run(moveBy(5, 5))
+      return seen
+    }))
+    expect(seen).toEqual(["dirty", "saving", "clean"])
+  })
+
   it("splits a page over 64 KiB and keeps every page under the cap", async () => {
     const factory = new IDBFactory()
     const { id, before } = await run(factory, Effect.gen(function*() {

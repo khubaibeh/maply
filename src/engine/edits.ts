@@ -1,4 +1,4 @@
-import { scaleProblem, scaleReason, scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
+import { scaleProblem, scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path.ts"
 import { closedOf } from "../domain/pathEdit.ts"
@@ -57,7 +57,7 @@ export const removeElements = (ids: ReadonlyArray<Id> | "selection" = "selection
   const targets = targetIds(ids, context)
   if (targets.length === 0) return UNCHANGED
   const gone = missing(targets, context)
-  if (gone !== undefined) return reject({ kind: "invalid", reason: `missing ${gone}` })
+  if (gone !== undefined) return invalid({ kind: "missing", id: gone })
   const elements: Array<ElementChange> = targets.map((id) => ({ kind: "remove", before: context.document.byId.get(id)! }))
   return planned({ changeSet: { label: "Delete", elements }, selectionAfter: { kind: "none" } })
 }
@@ -70,7 +70,7 @@ export const setFields = (
 (context) => {
   const targets = targetIds(ids, context)
   const gone = missing(targets, context)
-  if (gone !== undefined) return reject({ kind: "invalid", reason: `missing ${gone}` })
+  if (gone !== undefined) return invalid({ kind: "missing", id: gone })
   const elements: Array<ElementChange> = []
   const keys = Object.keys(patch) as Array<keyof FieldPatch>
   for (const id of targets) {
@@ -161,7 +161,7 @@ export const reorder = (where: "front" | "back" | "forward" | "backward"): Comma
       hi = byId.get(order[at]!)!.orderKey
     }
   }
-  if (lo !== null && hi !== null && lo >= hi) return invalid("order keys collide")
+  if (lo !== null && hi !== null && lo >= hi) return invalid({ kind: "order-collision" })
   const keys = keysBetween(lo, hi, ids.length)
   const elements: Array<ElementChange> = ids.map((id, i) => {
     const before = byId.get(id)!
@@ -175,9 +175,9 @@ export type StackSide = "above" | "below"
 export const restack = (ids: ReadonlyArray<Id>, target: Id, side: StackSide): Command => (context) => {
   const { byId, order, rank } = context.document
   const lost = missing(ids, context)
-  if (lost !== undefined) return reject({ kind: "invalid", reason: `missing ${lost}` })
+  if (lost !== undefined) return invalid({ kind: "missing", id: lost })
   const at = rank.get(target)
-  if (at === undefined) return reject({ kind: "invalid", reason: `missing ${target}` })
+  if (at === undefined) return invalid({ kind: "missing", id: target })
   if (ids.length === 0) return UNCHANGED
   const moving = new Set(ids)
   const sorted = [...moving].sort((a, b) => rank.get(a)! - rank.get(b)!)
@@ -201,7 +201,7 @@ export const restack = (ids: ReadonlyArray<Id>, target: Id, side: StackSide): Co
     lo = byId.get(id)!.orderKey
     seen++
   }
-  if (lo !== null && hi !== null && lo >= hi) return invalid("order keys collide")
+  if (lo !== null && hi !== null && lo >= hi) return invalid({ kind: "order-collision" })
   const keys = keysBetween(lo, hi, sorted.length)
   const elements: Array<ElementChange> = sorted.map((id, i) => {
     const before = byId.get(id)!
@@ -253,8 +253,8 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (selection.size === 0) return UNCHANGED
   const locked = lockedIn(selection, context.indexes.locked)
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
-  if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid("the width is zero, so it cannot scale")
-  if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid("the height is zero, so it cannot scale")
+  if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid({ kind: "zero-size" })
+  if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid({ kind: "zero-size" })
   const ratio = keepsRatio(selection, context.document.byId) && box.width > 0 && box.height > 0
   const asked = size.width ?? (ratio && size.height !== undefined ? box.width * size.height / box.height : box.width)
   const tall = ratio && size.width !== undefined ? box.height * asked / box.width : size.height ?? box.height
@@ -269,7 +269,7 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (sx === 1 && sy === 1) return UNCHANGED
   const matrix = scaling(sx, sy, box.x, box.y)
   const problem = scaleProblem(matrix, false)
-  if (problem !== null) return invalid(scaleReason(problem))
+  if (problem !== null) return invalid({ kind: "scale", problem })
   const byId = context.document.byId
   const elements: Array<ElementChange> = selection.ids.map((id) => {
     const before = byId.get(id)!
@@ -308,7 +308,7 @@ export const setCells = (
   const grid = context.document.grid
   const changes: Array<CellChange> = []
   for (const cell of cells) {
-    if (cell.row < 0 || cell.col < 0) return invalid("negative cell")
+    if (cell.row < 0 || cell.col < 0) return invalid({ kind: "negative-cell" })
     const before = grid.rows[cell.row]?.[cell.col] ?? ""
     if (before !== cell.value) changes.push({ row: cell.row, col: cell.col, before, after: cell.value })
   }

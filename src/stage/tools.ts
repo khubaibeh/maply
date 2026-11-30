@@ -1,3 +1,4 @@
+import { editProblemText } from "../ui/text.ts"
 import { scaleInto } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
 import type { Element, Id, PathElement, Point, Rect, Tool } from "../domain/model.ts"
@@ -623,7 +624,7 @@ export class Tools {
       }
       const result = replaceContour(new Topology(element.path), base.contour, shiftShape(shape, -element.x, -element.y))
       if (result.kind === "rejected") {
-        this.callbacks.notice(result.reason)
+        this.callbacks.notice(editProblemText[result.problem])
         return
       }
       if (result.kind === "unchanged") return

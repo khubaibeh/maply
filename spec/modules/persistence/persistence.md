@@ -141,6 +141,8 @@ The code in `src/persistence` follows this spec with the changes below.
 
 | Spec | Build |
 | --- | --- |
+| Status | `status()` returns one `tab` union: `none`, `closed`, `owner`, `handing-off`, `taking-over`, `follower` with `moved` and `behind`, or `removed`. The last save result lives on the open project. `onStatus` tells each watcher when the status changes, so views do not poll |
+| Errors | `StorageError` carries a `reason` from a closed list (`io`, `busy`, `corrupt`, `install-rejected`, `not-owner`, `fenced`) and a `detail`. `flush` fails with `closed`, `not-owner`, `fenced` or `io`. A takeover fails with `removed`, `handoff-failed`, `corrupt`, `busy`, `closed` or `storage`. `src/ui/text.ts` turns each reason into text |
 | Save result lists splits | Splits happen at the freeze, so the result has none |
 | Slot keys | Page and grid keys carry `deleted` |
 | Head | Also stores `nextPage` and `nextPayloadPage` |

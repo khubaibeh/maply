@@ -19,7 +19,14 @@ import {
   stores
 } from "./records.ts"
 
-export class StorageError extends Data.TaggedError("StorageError")<{ readonly reason: string }> {}
+export const storageProblems = ["io", "busy", "corrupt", "install-rejected", "not-owner", "fenced"] as const
+
+export type StorageProblem = typeof storageProblems[number]
+
+export class StorageError extends Data.TaggedError("StorageError")<{
+  readonly reason: StorageProblem
+  readonly detail: string
+}> {}
 
 export interface Snapshot {
   readonly kind: "snapshot"
@@ -68,7 +75,7 @@ interface Start {
 
 export const REMOVED: Removed = { kind: "removed" }
 
-const failure = (error: unknown) => new StorageError({ reason: String(error) })
+const failure = (error: unknown) => new StorageError({ reason: "io", detail: String(error) })
 
 export const transact = <A>(
   db: IDBDatabase,
@@ -85,7 +92,7 @@ export const transact = <A>(
     }
     let value: { readonly a: A } | null = null
     tx.oncomplete = () =>
-      resume(value === null ? Effect.fail(new StorageError({ reason: "no result" })) : Effect.succeed(value.a))
+      resume(value === null ? Effect.fail(new StorageError({ reason: "io", detail: "no result" })) : Effect.succeed(value.a))
     tx.onabort = () => resume(Effect.fail(failure(tx.error ?? "aborted")))
     try {
       body(tx, (a) => {
@@ -110,12 +117,12 @@ export const transactWrite = <A>(db: IDBDatabase, names: ReadonlyArray<string>, 
     try {
       tx = db.transaction(names as Array<string>, "readwrite")
     } catch (error) {
-      resume(Effect.fail(new StorageError({ reason: String(error) })))
+      resume(Effect.fail(failure(error)))
       return
     }
     let value: A
     tx.oncomplete = () => resume(Effect.succeed(value))
-    tx.onabort = () => resume(Effect.fail(new StorageError({ reason: String(tx.error ?? "aborted") })))
+    tx.onabort = () => resume(Effect.fail(failure(tx.error ?? "aborted")))
     value = body(tx)
   })
 
@@ -380,5 +387,5 @@ export const readSnapshot = (
       }
       return staging.build(at, start.meta, start.grid)
     }
-    return yield* Effect.fail(new StorageError({ reason: "busy" }))
+    return yield* Effect.fail(new StorageError({ reason: "busy", detail: "the snapshot kept moving" }))
   })

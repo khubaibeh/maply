@@ -224,7 +224,7 @@ export class EngineCore {
       return this.#document.revision === revision ? outcome : reject(Errors.stale)
     } catch (error) {
       this.report(error)
-      return invalid(error instanceof Error ? error.message : String(error))
+      return invalid({ kind: "defect" })
     } finally {
       this.#access.leave()
     }
@@ -233,12 +233,12 @@ export class EngineCore {
   private verify(changeSet: ChangeSet): EditError | null {
     const transform = changeSet.transform
     if (transform !== undefined && transform.certified) {
-      return transform.members.length === changeSet.elements.length ? null : { kind: "invalid", reason: "members" }
+      return transform.members.length === changeSet.elements.length ? null : { kind: "invalid", reason: { kind: "members" } }
     }
     const byId = this.#document.byId
     for (const change of changeSet.elements) {
       if (change.kind === "add") {
-        if (byId.has(change.after.id)) return { kind: "invalid", reason: `duplicate ${change.after.id}` }
+        if (byId.has(change.after.id)) return { kind: "invalid", reason: { kind: "duplicate", id: change.after.id } }
       } else if (byId.get(change.before.id) !== change.before) return Errors.stale
     }
     return null
@@ -256,7 +256,7 @@ export class EngineCore {
     if (failed !== null) return reject(failed)
     const measured = measure(plan.changeSet)
     if (measured.largestPayload > historyLimits.payload) {
-      return invalid(`payload of ${measured.largestPayload} bytes is over the ${historyLimits.payload} byte limit`)
+      return invalid({ kind: "payload", bytes: measured.largestPayload })
     }
     const pointsBefore = this.#session.points.keep()
     let invalidated = this.apply(plan.changeSet, "forward")
@@ -422,7 +422,7 @@ export class EngineCore {
     if (pointIntent(intent)) {
       this.syncPoints()
       const editor = this.#session.points
-      if (!editor.active) return invalid("Not editing points")
+      if (!editor.active) return invalid({ kind: "edit", problem: "not-editing" })
       let baseline = null
       if (intent.kind !== "point-marquee") {
         const built = pointBaseline(editor, intent, {
@@ -432,7 +432,7 @@ export class EngineCore {
           snapping: this.#snapping
         }, (box, handle, at, sample, snapper) =>
           resizeBox(box, handle, at, sample, false, snapper, false))
-        if (typeof built === "string") return invalid(built)
+        if (typeof built === "string") return invalid({ kind: "edit", problem: built })
         baseline = built
       }
       const gesture = this.#session.start(intent, this.#document.revision, {
@@ -502,9 +502,9 @@ export class EngineCore {
     const denied = this.gate("edit")
     if (denied !== null) return reject(denied)
     const element = this.#document.byId.get(id)
-    if (element === undefined || element.type !== "path") return invalid("Only paths have points")
+    if (element === undefined || element.type !== "path") return invalid({ kind: "edit", problem: "not-path" })
     if (element.locked) return reject({ kind: "locked", ids: [id] })
-    if (!element.visible) return invalid("Show this path to edit its points")
+    if (!element.visible) return invalid({ kind: "edit", problem: "hidden" })
     const editor = this.#session.points
     if (editor.target !== null && editor.target !== id) this.leavePoints()
     const selection = this.#session.selection
@@ -523,7 +523,7 @@ export class EngineCore {
     if (denied !== null) return reject(denied)
     this.syncPoints()
     const editor = this.#session.points
-    if (!editor.active) return invalid("Not editing points")
+    if (!editor.active) return invalid({ kind: "edit", problem: "not-editing" })
     if (editor.setMarks(selectMarks(editor, intent))) this.#publisher.mark(Topic.points)
     return SELECTED
   }
@@ -547,9 +547,9 @@ export class EngineCore {
     this.syncPoints()
     const editor = this.#session.points
     const element = editor.element
-    if (!editor.active || element === null) return invalid("Not editing points")
+    if (!editor.active || element === null) return invalid({ kind: "edit", problem: "not-editing" })
     const out = command(editor)
-    if (out.result.kind === "rejected") return invalid(out.result.reason)
+    if (out.result.kind === "rejected") return invalid({ kind: "edit", problem: out.result.problem })
     if (out.result.kind === "unchanged") return UNCHANGED
     const changed = out.result
     const after = out.marks ?? marksAfter(editor.marks, changed)
@@ -578,9 +578,9 @@ export class EngineCore {
     if (denied !== null) return reject(denied)
     this.syncPoints()
     const editor = this.#session.points
-    if (!editor.active || editor.element === null) return invalid("Not editing points")
+    if (!editor.active || editor.element === null) return invalid({ kind: "edit", problem: "not-editing" })
     const { result, marks } = fitCandidate(editor)
-    if (result.kind === "rejected") return invalid(result.reason)
+    if (result.kind === "rejected") return invalid({ kind: "edit", problem: result.problem })
     if (result.kind === "unchanged") return UNCHANGED
     editor.openFit({ element: editor.element, result, marks })
     this.#publisher.mark(Topic.points)
@@ -726,7 +726,7 @@ export class EngineCore {
       prepared.source === "patch" &&
       (prepared.baseRevision !== this.#document.revision || prepared.baseGeneration !== this.#document.generation)
     ) return reject(Errors.stale)
-    if (!(prepared instanceof PreparedLoad)) return reject({ kind: "invalid", reason: "foreign prepare" })
+    if (!(prepared instanceof PreparedLoad)) return invalid({ kind: "foreign-prepare" })
     const result = prepared.result()
     this.#document.swap(result.content)
     this.#indexes.swap(result.core, { ...result.index, generation: this.#document.generation })

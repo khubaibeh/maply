@@ -12,12 +12,12 @@ import { MenuKeys } from "./components/mounts.ts"
 import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
-import { repairNotice } from "./domain/pathEdit.ts"
 import { compareOrder, defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { systemClip } from "./stage/clipboard.ts"
+import { repairNotice, saveText, storageText, takeoverText } from "./ui/text.ts"
 import { makeElements } from "./engine/testing.ts"
-import { Database, Persistence } from "./persistence/service.ts"
+import { Database, Persistence, saveProblems, takeoverProblems } from "./persistence/service.ts"
 import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
@@ -56,14 +56,17 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedCancelTakeover: {},
   RequestedSaveCopy: {},
   RequestedReload: {},
-  CompletedTakeOver: { kind: Schema.String, reason: Schema.String },
+  CompletedTakeOver: {
+    kind: Schema.Literals(["granted", "cancelled", "failed", "declined"]),
+    reason: Schema.NullOr(Schema.Literals(takeoverProblems))
+  },
   ClosedHelp: {},
   RequestedAllProjects: {},
   RequestedDeleteProject: {},
   ClosedProjects: {},
   DeletedOpenProject: { name: Schema.String },
   PressedSave: {},
-  CompletedSave: { ok: Schema.Boolean, reason: Schema.String },
+  CompletedSave: { problem: Schema.NullOr(Schema.Literals(saveProblems)) },
   PressedToggle: { field: Schema.Literals(["locked", "visible"]) },
   OpenedStageMenu: { x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number },
   ClickedStageMenuItem: { item: Schema.String },
@@ -166,7 +169,7 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
             } else repaired = yield* reopen
           }
           return AppMessage.SucceededOpenWorkspace({ name: core.document.name, total: core.document.byId.size, repaired })
-        }).pipe(Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: error.reason }))))
+        }).pipe(Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenWorkspace({ reason: storageText[error.reason] }))))
     })
   )
 }
@@ -216,7 +219,7 @@ export class TakeOver extends Command.Service<TakeOver>()("app/TakeOver", {
     return () =>
       persistence.takeOver.pipe(
         Effect.map((result) =>
-          AppMessage.CompletedTakeOver({ kind: result.kind, reason: result.kind === "failed" ? result.reason : "" })
+          AppMessage.CompletedTakeOver({ kind: result.kind, reason: result.kind === "failed" ? result.reason : null })
         )
       )
   }))
@@ -238,7 +241,7 @@ export class SaveNow extends Command.Service<SaveNow>()("app/SaveNow", {
     return () =>
       persistence.flush.pipe(
         Effect.map((result) =>
-          AppMessage.CompletedSave({ ok: result.kind === "saved", reason: result.kind === "failed" ? result.reason : "" })
+          AppMessage.CompletedSave({ problem: result.kind === "failed" ? result.reason : null })
         )
       )
   }))
@@ -246,13 +249,6 @@ export class SaveNow extends Command.Service<SaveNow>()("app/SaveNow", {
 
 export class ReloadPage extends Command.Service<ReloadPage>()("app/ReloadPage", {}) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.sync(() => location.reload())))
-}
-
-const takeoverText = (kind: string, reason: string): string | null => {
-  if (kind === "granted") return "You can edit here now."
-  if (kind !== "failed" || reason === "removed") return null
-  if (reason === "handoff-failed") return "The other tab could not save, so it kept editing."
-  return "Take over did not finish. Try again."
 }
 
 export const initialTheme = (): Theme => {
@@ -642,8 +638,7 @@ export const AppNoDeps = AppDef.make({
     ClosedProjects: ($) => $.evolve({ projects: null }),
     DeletedOpenProject: ($, { name }) => $.combine(reopenAfterDelete(name)),
     PressedSave: ($) => $.evolve({}).run(SaveNow.make()),
-    CompletedSave: ($, { ok, reason }) =>
-      $.combine(showToast(ok ? "Saved." : reason === "not-owner" ? "This tab cannot save. Take over first." : "Save failed. Your work is still here.")),
+    CompletedSave: ($, { problem }) => $.combine(showToast(saveText(problem))),
     PressedToggle: ($, { field }) => $.evolve({}).run(run(EngineAction.Toggle({ field }))),
     RequestedView: requestView,
     RequestedFocusSelection: ($) =>

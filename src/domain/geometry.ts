@@ -234,21 +234,6 @@ export const scaleProblem = (m: Affine, reflect: boolean): ScaleProblem | null =
   return null
 }
 
-export const scaleReason = (problem: ScaleProblem): string => {
-  switch (problem) {
-    case "non-finite":
-      return "the size is not a finite number"
-    case "shear":
-      return "shear and rotation are not supported"
-    case "zero-axis":
-      return "a size of zero is not allowed"
-    case "reflection":
-      return "the size must be positive"
-    case "singular":
-      return "the scale is too extreme"
-  }
-}
-
 export const transformElement = (element: Element, m: Affine): Element => {
   if (m.b !== 0 || m.c !== 0) throw new Error("shear and rotation are not supported")
   if (isTranslation(m)) return translateElement(element, m.e, m.f)

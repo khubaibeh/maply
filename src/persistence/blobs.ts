@@ -12,7 +12,7 @@ const hex = (buffer: ArrayBuffer): string => {
 export const hashBytes = (bytes: ArrayBuffer) =>
   Effect.tryPromise({
     try: () => crypto.subtle.digest("SHA-256", bytes),
-    catch: (error) => new StorageError({ reason: String(error) })
+    catch: (error) => new StorageError({ reason: "io", detail: String(error) })
   }).pipe(Effect.map(hex))
 
 export const putBlob = (db: IDBDatabase, bytes: ArrayBuffer, type: string, now: number) =>

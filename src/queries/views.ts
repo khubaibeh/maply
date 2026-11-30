@@ -1,6 +1,6 @@
 import { heldBox } from "../domain/bounds.ts"
 import { Query } from "@effect/ui"
-import { Effect, Queue, Schedule, Schema, Stream } from "effect"
+import { Effect, Queue, Schema, Stream } from "effect"
 import { elementTypes, type ElementType } from "../domain/model.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
@@ -8,7 +8,8 @@ import { pointActionNames } from "../engine/points.ts"
 import type { RowFilter } from "../engine/projections.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Topic, type TopicMask } from "../engine/topics.ts"
-import { Persistence, type PersistenceStatus } from "../persistence/service.ts"
+import { Persistence, type PersistenceClient, type PersistenceStatus } from "../persistence/service.ts"
+import { editProblemText } from "../ui/text.ts"
 
 export const ElementKind = Schema.Literals(elementTypes)
 
@@ -86,7 +87,12 @@ export const readPoints = (core: EngineCore): PointsInfo => {
     point: points.point === null ? null : { x: points.point.x, y: points.point.y },
     box: points.box === null ? null : { ...points.box },
     handle: points.handle === null ? null : { x: points.handle.x, y: points.handle.y, side: points.handle.side },
-    disabled: { ...points.disabled },
+    disabled: Object.fromEntries(
+      pointActionNames.map((name) => {
+        const problem = points.disabled[name]
+        return [name, problem === null ? null : editProblemText[problem]]
+      })
+    ),
     deleteNote: points.deleteNote,
     fit: { ...points.fit },
     boxOn: points.boxOn,
@@ -299,9 +305,22 @@ export class SelectedRowView extends Query.StreamService<SelectedRowView>()("vie
   }))
 }
 
+const watchStatus = <A>(
+  persistence: PersistenceClient,
+  read: (status: PersistenceStatus) => A
+): Stream.Stream<A> =>
+  Stream.callback<A>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        Queue.offerUnsafe(queue, read(persistence.status()))
+        return persistence.onStatus((status) => Queue.offerUnsafe(queue, read(status)))
+      }),
+      (off) => Effect.sync(off)
+    ), { bufferSize: 1, strategy: "sliding" })
+
 const saveStateOf = (status: PersistenceStatus): SaveState => {
   if (status.project === null) return "none"
-  if (status.state !== "owner") return "read-only"
+  if (status.tab.kind !== "owner" && status.tab.kind !== "handing-off") return "read-only"
   if (status.saving) return "saving"
   if (status.last !== null && status.last.kind === "failed" && status.dirty) return "failed"
   return status.dirty ? "unsaved" : "saved"
@@ -314,8 +333,7 @@ export class SaveView extends Query.StreamService<SaveView>()("views/SaveView", 
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const persistence = yield* Persistence
     return () =>
-      Stream.fromEffectSchedule(Effect.sync(() => saveStateOf(persistence.status())), Schedule.spaced("250 millis"))
-        .pipe(Stream.changes)
+      watchStatus(persistence, saveStateOf).pipe(Stream.changes)
   }))
 }
 
@@ -326,9 +344,10 @@ export const ProjectInfo = Schema.Struct({ lock: LockState, updating: Schema.Boo
 export type ProjectInfo = typeof ProjectInfo.Type
 
 const lockOf = (status: PersistenceStatus): typeof LockState.Type => {
-  if (status.closed) return "closed"
-  switch (status.role) {
-    case null:
+  switch (status.tab.kind) {
+    case "closed":
+      return "closed"
+    case "none":
       return "none"
     case "owner":
     case "handing-off":
@@ -338,7 +357,7 @@ const lockOf = (status: PersistenceStatus): typeof LockState.Type => {
     case "removed":
       return "removed"
     case "follower":
-      return status.behind !== null ? "behind" : status.moved ? "moved" : "reader"
+      return status.tab.behind !== null ? "behind" : status.tab.moved ? "moved" : "reader"
   }
 }
 
@@ -355,8 +374,7 @@ export class ProjectView extends Query.StreamService<ProjectView>()("views/Proje
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const persistence = yield* Persistence
     return () =>
-      Stream.fromEffectSchedule(Effect.sync(() => readProject(persistence.status())), Schedule.spaced("120 millis"))
-        .pipe(Stream.changesWith((a, b) => a.lock === b.lock && a.updating === b.updating && a.id === b.id))
+      watchStatus(persistence, readProject).pipe(Stream.changesWith((a, b) => a.lock === b.lock && a.updating === b.updating && a.id === b.id))
   }))
 }
 

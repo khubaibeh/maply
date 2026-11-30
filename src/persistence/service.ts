@@ -8,7 +8,7 @@ import type { Corrupt } from "./codec.ts"
 import { Locator } from "./locator.ts"
 import { baseFrom, type FollowBase, planChanges, type Planned, readChanges, settlePlan } from "./follow.ts"
 import { acquireOwner, browserLocks, type Held, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
-import { readSnapshot, StorageError, transact, transactWrite } from "./reads.ts"
+import { readSnapshot, StorageError, type StorageProblem, transact, transactWrite } from "./reads.ts"
 import {
   type BlobRecord,
   type HeadRecord,
@@ -77,17 +77,34 @@ export type OpenOutcome =
   | { readonly kind: "removed" }
   | Corrupt
 
+export const saveProblems = ["closed", "not-owner", "fenced", "io"] as const
+
+export type SaveProblem = typeof saveProblems[number]
+
 export type Flushed =
   | { readonly kind: "saved"; readonly seq: number }
-  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "failed"; readonly reason: SaveProblem }
 
 export type Role = "owner" | "follower" | "taking-over" | "handing-off" | "removed"
 
 export type TakeoverResult =
   | { readonly kind: "granted" }
   | { readonly kind: "cancelled" }
-  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "failed"; readonly reason: TakeoverProblem }
   | { readonly kind: "declined" }
+
+export const takeoverProblems = ["removed", "handoff-failed", "corrupt", "busy", "closed", "storage"] as const
+
+export type TakeoverProblem = typeof takeoverProblems[number]
+
+type TakeoverStop = "cancelled" | "handoff-failed"
+
+interface TakeoverTicket {
+  readonly project: OpenProject
+  readonly requestId: string
+  readonly abort: AbortController
+  stop: TakeoverStop
+}
 
 export type SyncTrigger = "hint" | "visible" | "focus" | "pageshow" | "resume" | "timer" | "manual"
 
@@ -106,24 +123,45 @@ export interface ProjectSummary {
   readonly count: number | null
 }
 
+export type TabStatus =
+  | { readonly kind: "none" }
+  | { readonly kind: "closed" }
+  | { readonly kind: "owner" }
+  | { readonly kind: "handing-off" }
+  | { readonly kind: "taking-over" }
+  | { readonly kind: "follower"; readonly moved: boolean; readonly behind: StorageProblem | null }
+  | { readonly kind: "removed" }
+
 export interface PersistenceStatus {
   readonly project: ProjectId | null
-  readonly state: OwnerState | null
-  readonly role: Role | null
-  readonly moved: boolean
+  readonly tab: TabStatus
   readonly updating: boolean
   readonly synced: "patch" | "reload" | null
-  readonly closed: boolean
   readonly dirty: boolean
   readonly saving: boolean
   readonly seq: number
   readonly epoch: number
   readonly last: SaveResult | null
-  readonly behind: string | null
+}
+
+const sameTab = (a: TabStatus, b: TabStatus): boolean =>
+  a.kind === b.kind && (a.kind !== "follower" || b.kind !== "follower" || (a.moved === b.moved && a.behind === b.behind))
+
+const sameStatus = (a: PersistenceStatus, b: PersistenceStatus): boolean =>
+  a.project === b.project && sameTab(a.tab, b.tab) && a.updating === b.updating && a.synced === b.synced &&
+  a.dirty === b.dirty && a.saving === b.saving && a.seq === b.seq && a.epoch === b.epoch && a.last === b.last
+
+const tabOf = (project: OpenProject | null, closed: boolean): TabStatus => {
+  if (closed) return { kind: "closed" }
+  if (project === null) return { kind: "none" }
+  return project.role === "follower"
+    ? { kind: "follower", moved: project.moved, behind: project.behind }
+    : { kind: project.role }
 }
 
 export interface PersistenceClient {
   readonly status: () => PersistenceStatus
+  readonly onStatus: (watcher: (status: PersistenceStatus) => void) => () => void
   readonly create: (project: LoadedProject) => Effect.Effect<ProjectId, StorageError>
   readonly open: (project: ProjectId) => Effect.Effect<OpenOutcome, StorageError>
   readonly close: Effect.Effect<void, StorageError>
@@ -150,7 +188,7 @@ export class Database extends Context.Service<Database, IDBDatabase>()("mappd/Da
         Effect.callback<IDBDatabase, StorageError>((resume) => {
           const cancel = openDatabase(options.factory, options.name, (result) =>
             resume(
-              result instanceof Error ? Effect.fail(new StorageError({ reason: result.message })) : Effect.succeed(result)
+              result instanceof Error ? Effect.fail(new StorageError({ reason: "io", detail: result.message })) : Effect.succeed(result)
             ), options.blocked)
           return Effect.sync(cancel)
         }),
@@ -179,7 +217,8 @@ class OpenProject {
   base: FollowBase | null = null
   moved = false
   row: HeadRow
-  behind: string | null = null
+  behind: StorageProblem | null = null
+  last: SaveResult | null = null
 
   constructor(head: HeadRecord, held: Held, locator: Locator, view: View | null, row: HeadRow) {
     this.head = head
@@ -258,23 +297,54 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       : options.channel()
     let current: OpenProject | null = null
     let saving = false
-    let last: SaveResult | null = null
     let closed = false
     let following = false
     let again = false
     let updating = false
     let synced: "patch" | "reload" | null = null
     let polledAt = now()
-    let waiting: { readonly project: OpenProject; readonly requestId: string; readonly abort: AbortController } | null =
-      null
+    let waiting: TakeoverTicket | null = null
+    const watchers = new Set<(status: PersistenceStatus) => void>()
+    let shown: PersistenceStatus | null = null
+
+    const status = (): PersistenceStatus => ({
+      project: current?.head.project ?? null,
+      tab: tabOf(current, closed),
+      updating,
+      synced,
+      dirty: current?.dirty.any ?? false,
+      saving,
+      seq: current?.head.seq ?? 0,
+      epoch: current?.head.epoch ?? 0,
+      last: current?.last ?? null
+    })
+
+    const touch = () => {
+      if (watchers.size === 0) return
+      const next = status()
+      if (shown !== null && sameStatus(shown, next)) return
+      shown = next
+      for (const watcher of watchers) watcher(next)
+    }
+
+    const notifying = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.ensuring(effect, Effect.sync(touch))
+
+    const stopWaiting = (why: TakeoverStop) => {
+      if (waiting === null) return
+      waiting.stop = why
+      waiting.abort.abort()
+    }
 
     const post = (hint: Hint) => channel?.postMessage(hint)
 
-    const unsubscribe = core.onCommit((commit) => current?.dirty.mark(commit.changeSet, now()))
+    const unsubscribe = core.onCommit((commit) => {
+      current?.dirty.mark(commit.changeSet, now())
+      touch()
+    })
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         unsubscribe()
-        waiting?.abort.abort()
+        stopWaiting("cancelled")
         current?.held?.release()
         if (channel !== null) {
           channel.onmessage = null
@@ -287,6 +357,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       Effect.gen(function*() {
         const target = project.dirty.freeze(core.document, project.locator, metaOf(core, project.head.project))
         saving = true
+        touch()
         const result = yield* Effect.callback<SaveResult>((resume) => {
           const abort = writeTarget(
             { db, head: project.head, row: project.row, locator: project.locator, now, sliceMs: saveTiming.sliceMs },
@@ -295,7 +366,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           )
           return Effect.sync(abort)
         }).pipe(Effect.ensuring(Effect.sync(() => (saving = false))))
-        last = result
+        project.last = result
         if (result.kind === "saved") {
           project.row = "present"
           project.dirty.ack(target)
@@ -337,7 +408,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         if (!project.dirty.any) return { kind: "saved", seq: project.head.seq } as const
         const result = yield* writeOnce(project)
         if (result.kind === "saved") return { kind: "saved", seq: result.at.seq } as const
-        return { kind: "failed", reason: result.kind === "fenced" ? "fenced" : result.reason } as const
+        return { kind: "failed", reason: result.kind === "fenced" ? "fenced" : "io" } as const
       })
 
     const flush: Effect.Effect<Flushed> = lock.withPermits(1)(Effect.suspend(() => flushNow(current, false)))
@@ -382,7 +453,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const install = (loaded: LoadedProject, view: View | null) =>
       Effect.gen(function*() {
         const outcome = yield* prepareLoad(loaded, "fresh")
-        if (outcome !== "installed") return yield* Effect.fail(new StorageError({ reason: "install rejected" }))
+        if (outcome !== "installed") return yield* Effect.fail(new StorageError({ reason: "install-rejected", detail: outcome }))
         if (view !== null) core.moveCamera(view)
       })
 
@@ -423,7 +494,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           markRemoved(project)
           return "skipped" as const
         }
-        if (snapshot.kind === "corrupt") return yield* Effect.fail(new StorageError({ reason: `corrupt ${snapshot.reason}` }))
+        if (snapshot.kind === "corrupt") return yield* Effect.fail(new StorageError({ reason: "corrupt", detail: snapshot.reason }))
         const outcome = yield* prepareLoad(snapshot.project, "session")
         if (outcome !== "installed") return outcome
         project.head = snapshot.at
@@ -498,6 +569,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         }
         following = true
         updating = true
+        touch()
         const returning = trigger === "visible" || trigger === "pageshow" || trigger === "resume"
         if (returning) core.setMode("loading")
         return Effect.gen(function*() {
@@ -536,6 +608,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         const project = current
         if (project === null || !project.owner || request.targetEpoch !== project.head.epoch) return
         project.role = "handing-off"
+        touch()
         core.setMode("read-only")
         const flushed = yield* flushNow(project, true)
         if (current !== project) return
@@ -561,17 +634,17 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         return { kind: "failed", reason: "removed" } as const
       }
       if (current !== project || project.role !== "follower") return { kind: "declined" } as const
-      const ticket = { project, requestId: randomId(), abort: new AbortController() }
+      const ticket: TakeoverTicket = { project, requestId: randomId(), abort: new AbortController(), stop: "cancelled" }
       waiting = ticket
       project.role = "taking-over"
+      touch()
       post({ kind: "takeover", project: id, requestId: ticket.requestId, targetEpoch: head.epoch })
       const held = yield* waitForOwner(locks, id, ticket.abort.signal)
       if (waiting === ticket) waiting = null
       if (held === null || current !== project) {
         held?.release()
         if (current === project && project.role === "taking-over") project.role = "follower"
-        const reason = (ticket.abort.signal.reason as string | undefined) ?? "cancelled"
-        return reason === "cancelled" ? { kind: "cancelled" } as const : { kind: "failed", reason } as const
+        return ticket.stop === "cancelled" ? { kind: "cancelled" } as const : { kind: "failed", reason: ticket.stop } as const
       }
       return yield* lock.withPermits(1)(Effect.gen(function*() {
         core.setMode("loading")
@@ -588,7 +661,8 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           project.dirty.markRepairs(snapshot.repairs)
           return "installed" as const
         }))
-        if (Result.isSuccess(result) && result.success === "installed") {
+        const outcome = Result.isSuccess(result) ? result.success : "storage" as const
+        if (outcome === "installed") {
           project.held = held
           project.role = "owner"
           project.base = null
@@ -597,18 +671,18 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           return { kind: "granted" } as const
         }
         held.release()
-        if (Result.isSuccess(result) && result.success === "removed") {
+        if (outcome === "removed") {
           markRemoved(project)
           return { kind: "failed", reason: "removed" } as const
         }
         project.role = "follower"
         core.setMode("read-only")
-        return { kind: "failed", reason: Result.isSuccess(result) ? result.success : result.failure.reason } as const
+        return { kind: "failed", reason: outcome } as const
       }))
     })
 
     const cancelTakeover = Effect.sync(() => {
-      waiting?.abort.abort("cancelled")
+      stopWaiting("cancelled")
     })
 
     const receive = (hint: Hint): Effect.Effect<void> => {
@@ -619,7 +693,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           return yieldTo(hint)
         case "handoff":
           if (hint.result === "failed" && waiting !== null && waiting.requestId === hint.requestId) {
-            waiting.abort.abort("handoff-failed")
+            stopWaiting("handoff-failed")
           }
           return Effect.void
         case "saved":
@@ -633,18 +707,18 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     if (channel !== null) {
       channel.onmessage = (event) => {
         const hint = event.data as Hint | null
-        if (hint !== null && typeof hint === "object" && "kind" in hint) Effect.runFork(receive(hint))
+        if (hint !== null && typeof hint === "object" && "kind" in hint) Effect.runFork(notifying(receive(hint)))
       }
     }
 
     const closeNow = Effect.gen(function*() {
       const project = current
       if (project === null) return
-      waiting?.abort.abort("cancelled")
+      stopWaiting("cancelled")
       if (project.owner) {
         if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
         const result = yield* saveNow
-        if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: result.reason }))
+        if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "io", detail: result.reason }))
       }
       project.held?.release()
       project.held = null
@@ -680,7 +754,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         const id = `p_${randomId()}`
         const head: HeadRecord = { project: id, incarnation: randomId(), epoch: 1, seq: 0, nextPage: 1, nextPayloadPage: 1 }
         const held = yield* acquireOwner(locks, id)
-        if (held.state !== "owner") return yield* Effect.fail(new StorageError({ reason: "not-owner" }))
+        if (held.state !== "owner") return yield* Effect.fail(new StorageError({ reason: "not-owner", detail: "another tab holds the lock" }))
         return yield* Effect.gen(function*() {
           yield* install(project, null)
           const opened = new OpenProject(head, held, new Locator(), null, "absent")
@@ -689,7 +763,11 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           opened.dirty.markAll(core.document, now())
           const result = yield* writeOnce(opened)
           if (result.kind !== "saved") {
-            return yield* Effect.fail(new StorageError({ reason: result.kind === "fenced" ? "fenced" : result.reason }))
+            return yield* Effect.fail(
+              result.kind === "fenced"
+                ? new StorageError({ reason: "fenced", detail: "another tab moved the head" })
+                : new StorageError({ reason: "io", detail: result.reason })
+            )
           }
           return id
         }).pipe(Effect.onError(() =>
@@ -797,15 +875,15 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       return Effect.void
     })
 
-    yield* tick.pipe(Effect.ignore, Effect.repeat(Schedule.spaced(tickMs)), Effect.forkScoped)
+    yield* tick.pipe(Effect.ignore, Effect.ensuring(Effect.sync(touch)), Effect.repeat(Schedule.spaced(tickMs)), Effect.forkScoped)
 
-    db.onversionchange = () => Effect.runFork(page("versionchange"))
+    db.onversionchange = () => Effect.runFork(notifying(page("versionchange")))
 
     if (typeof document !== "undefined" && typeof window !== "undefined") {
-      const run = (event: PageEvent) => () => Effect.runFork(page(event))
-      const visibility = () => Effect.runFork(page(document.visibilityState === "hidden" ? "hidden" : "visible"))
+      const run = (event: PageEvent) => () => Effect.runFork(notifying(page(event)))
+      const visibility = () => Effect.runFork(notifying(page(document.visibilityState === "hidden" ? "hidden" : "visible")))
       const pageshow = (event: PageTransitionEvent) => {
-        if (event.persisted) Effect.runFork(page("pageshow"))
+        if (event.persisted) Effect.runFork(notifying(page("pageshow")))
       }
       const handlers = [
         ["freeze", run("freeze")],
@@ -830,34 +908,26 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     }
 
     const client: PersistenceClient = {
-      status: () => ({
-        project: current?.head.project ?? null,
-        state: current === null ? null : current.owner ? "owner" : "follower",
-        role: current?.role ?? null,
-        moved: current?.moved ?? false,
-        updating,
-        synced,
-        closed,
-        dirty: current?.dirty.any ?? false,
-        saving,
-        seq: current?.head.seq ?? 0,
-        epoch: current?.head.epoch ?? 0,
-        last,
-        behind: current?.behind ?? null
-      }),
-      create,
-      open,
-      close,
-      save,
-      flush,
-      maintain,
-      follow,
-      takeOver,
-      cancelTakeover,
-      page,
+      status,
+      onStatus: (watcher) => {
+        watchers.add(watcher)
+        return () => {
+          watchers.delete(watcher)
+        }
+      },
+      create: (loaded) => notifying(create(loaded)),
+      open: (id) => notifying(open(id)),
+      close: notifying(close),
+      save: notifying(save),
+      flush: notifying(flush),
+      maintain: notifying(maintain),
+      follow: (trigger) => notifying(follow(trigger)),
+      takeOver: notifying(takeOver),
+      cancelTakeover: notifying(cancelTakeover),
+      page: (event) => notifying(page(event)),
       list,
-      remove,
-      rename,
+      remove: (id) => notifying(remove(id)),
+      rename: (id, name) => notifying(rename(id, name)),
       putBlob: (bytes, type) => putBlob(db, bytes, type, Date.now()),
       getBlob: (hash) => getBlob(db, hash),
       collect: Effect.suspend(() => collectBlobs(db, core.liveAssets(), Date.now()))

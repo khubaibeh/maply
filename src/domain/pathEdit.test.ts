@@ -32,7 +32,7 @@ import {
 import { random } from "../engine/testing.ts"
 
 const changed = (result: EditResult) => {
-  if (result.kind !== "changed") throw new Error(result.kind === "rejected" ? result.reason : "unchanged")
+  if (result.kind !== "changed") throw new Error(result.kind === "rejected" ? result.problem : "unchanged")
   return result
 }
 

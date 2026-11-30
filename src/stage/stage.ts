@@ -47,6 +47,7 @@ import { type PaintPlan, type Placement, planSet, runPlan } from "./painter.ts"
 import { imagesFit, MainImages } from "./mainImages.ts"
 import type { TileSpec } from "./scene.ts"
 import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./tiles.ts"
+import { editProblemText } from "../ui/text.ts"
 
 export interface StageTheme {
   readonly background: string
@@ -856,7 +857,7 @@ export class Stage {
     if (element.type === "path") {
       const blocked = pointBlock(element)
       if (blocked !== null) {
-        this.onEvent({ kind: "notice", text: blocked })
+        this.onEvent({ kind: "notice", text: editProblemText[blocked] })
         return true
       }
       const entered = engine.enterPoints(id).kind === "entered"

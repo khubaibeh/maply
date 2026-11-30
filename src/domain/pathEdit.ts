@@ -56,14 +56,47 @@ export interface Changed {
   readonly fallback: boolean
 }
 
+export type EditProblem =
+  | "point-gone"
+  | "no-handle"
+  | "no-segment"
+  | "no-direction"
+  | "segment-gone"
+  | "near-end"
+  | "outside-segment"
+  | "needs-two-sides"
+  | "two-ends"
+  | "contour-closed"
+  | "contour-empty"
+  | "point-no-segment"
+  | "not-editing"
+  | "select-two-points"
+  | "locked"
+  | "hidden"
+  | "select-point"
+  | "select-one-point"
+  | "select-one-segment"
+  | "select-segment"
+  | "already-curve"
+  | "already-curves"
+  | "already-straight"
+  | "select-point-or-segment"
+  | "one-open-contour"
+  | "one-open-end"
+  | "not-a-number"
+  | "select-handle"
+  | "no-incoming"
+  | "no-outgoing"
+  | "not-path"
+
 export type EditResult =
   | { readonly kind: "unchanged" }
-  | { readonly kind: "rejected"; readonly reason: string }
+  | { readonly kind: "rejected"; readonly problem: EditProblem }
   | Changed
 
 export const unchanged: EditResult = { kind: "unchanged" }
 
-export const rejected = (reason: string): EditResult => ({ kind: "rejected", reason })
+export const rejected = (problem: EditProblem): EditResult => ({ kind: "rejected", problem })
 
 const contourEnd = (contour: Contour): number => contour.close >= 0 ? contour.close + 1 : contour.last + 1
 
@@ -457,9 +490,9 @@ export const setHandle = (
   target: Vec,
   independent: boolean
 ): EditResult => {
-  if (!topo.isNode(ref.node)) return rejected("That point is gone")
+  if (!topo.isNode(ref.node)) return rejected("point-gone")
   const segment = handleSegment(topo, ref)
-  if (segment < 0 || !topo.curved(segment)) return rejected("That side has no handle")
+  if (segment < 0 || !topo.curved(segment)) return rejected("no-handle")
   const current = topo.handle(segment, ref.side === "in" ? 1 : 0)!
   if (current.x === target.x && current.y === target.y) return unchanged
   const patch = new Patch(topo)
@@ -486,7 +519,7 @@ export const setHandle = (
 
 export const moveHandle = (topo: Topology, ref: HandleRef, dx: number, dy: number, independent: boolean): EditResult => {
   const at = handleAt(topo, ref)
-  if (at === null) return rejected("That side has no handle")
+  if (at === null) return rejected("no-handle")
   return setHandle(topo, ref, { x: at.x + dx, y: at.y + dy }, independent)
 }
 
@@ -523,11 +556,11 @@ const autoDirection = (view: View, node: number): Vec | null => {
 }
 
 export const pullHandle = (topo: Topology, node: number, side: "in" | "out"): EditResult => {
-  if (!topo.isNode(node)) return rejected("That point is gone")
+  if (!topo.isNode(node)) return rejected("point-gone")
   const segment = side === "in" ? topo.incoming(node) : topo.outgoing(node)
-  if (segment < 0 || topo.tag(segment) === 4) return rejected("That side has no segment")
+  if (segment < 0 || topo.tag(segment) === 4) return rejected("no-segment")
   const dir = autoDirection(topo, node)
-  if (dir === null) return rejected("No usable direction here")
+  if (dir === null) return rejected("no-direction")
   const patch = new Patch(topo)
   placeHandle(patch, node, side, dir, chordTo(patch, node, side) / 3)
   patch.reconcile([node])
@@ -738,7 +771,7 @@ export const bendSegment = (
   dy: number,
   independent: boolean
 ): EditResult => {
-  if (!topo.isSegment(segment)) return rejected("That segment is gone")
+  if (!topo.isSegment(segment)) return rejected("segment-gone")
   if (topo.tag(segment) === 4) {
     const curved = curveSegments(topo, [segment])
     if (curved.kind !== "changed") return curved
@@ -748,7 +781,7 @@ export const bendSegment = (
   }
   const tag = topo.tag(segment)
   const gain = tag === 3 ? bendQuad(t, dx, dy).gain : bendCubic(t, dx, dy).gain
-  if (!(gain <= bendGainLimit)) return rejected("Too close to an end to bend")
+  if (!(gain <= bendGainLimit)) return rejected("near-end")
   if (dx === 0 && dy === 0) return unchanged
   const patch = new Patch(topo)
   const from = topo.from(segment)
@@ -842,8 +875,8 @@ export const transformNodes = (
 }
 
 export const insertPoint = (topo: Topology, segment: number, t: number): EditResult => {
-  if (!topo.isSegment(segment)) return rejected("That segment is gone")
-  if (!(t > 0 && t < 1)) return rejected("Pick a spot inside the segment")
+  if (!topo.isSegment(segment)) return rejected("segment-gone")
+  if (!(t > 0 && t < 1)) return rejected("outside-segment")
   const tag = topo.tag(segment)
   const from = topo.from(segment)
   const to = topo.to(segment)
@@ -1347,7 +1380,7 @@ export const canOpen = (topo: Topology, node: number): boolean =>
   topo.isNode(node) && topo.incoming(node) >= 0 && topo.outgoing(node) >= 0
 
 export const openAt = (topo: Topology, node: number): EditResult => {
-  if (!canOpen(topo, node)) return rejected("Pick a point with a segment on each side")
+  if (!canOpen(topo, node)) return rejected("needs-two-sides")
   const c = topo.contourOf[node]!
   const shape = shapeOf(topo, topo.contours[c]!)
   const at = shape.knots.findIndex((knot) => knot.key === node)
@@ -1381,7 +1414,7 @@ const mergedMode = (a: Knot, b: Knot): number => {
 }
 
 export const joinEnds = (topo: Topology, a: number, b: number): EditResult => {
-  if (a === b || !topo.isEnd(a) || !topo.isEnd(b)) return rejected("Select exactly two open ends")
+  if (a === b || !topo.isEnd(a) || !topo.isEnd(b)) return rejected("two-ends")
   const ca = topo.contourOf[a]!
   const cb = topo.contourOf[b]!
   const pa = topo.point(a)
@@ -1438,8 +1471,8 @@ export const joinEnds = (topo: Topology, a: number, b: number): EditResult => {
 
 export const closeContour = (topo: Topology, contourIndex: number): EditResult => {
   const contour = topo.contours[contourIndex]
-  if (contour === undefined || contour.close >= 0) return rejected("This contour is closed")
-  if (contour.last === contour.start) return rejected("This contour has no segment")
+  if (contour === undefined || contour.close >= 0) return rejected("contour-closed")
+  if (contour.last === contour.start) return rejected("contour-empty")
   return joinEnds(topo, contour.start, contour.last)
 }
 
@@ -1601,11 +1634,6 @@ export const repairModes = (path: PathData): { readonly path: PathData; readonly
 
 export const closedOf = (path: PathData): boolean => path.count > 0 && path.tagAt(path.count - 1) === 4
 
-export const repairNotice = (count: number): string =>
-  count === 1
-    ? "Fixed 1 point type that did not match its handles"
-    : `Fixed ${count.toLocaleString("en")} point types that did not match their handles`
-
 const chain = (first: Changed, next: EditResult): EditResult => {
   if (next.kind === "rejected") return next
   if (next.kind === "unchanged") return first
@@ -1619,9 +1647,9 @@ const chain = (first: Changed, next: EditResult): EditResult => {
 }
 
 export const pullPair = (topo: Topology, node: number, target: Vec): EditResult => {
-  if (!topo.isNode(node)) return rejected("That point is gone")
+  if (!topo.isNode(node)) return rejected("point-gone")
   const incident = [topo.incoming(node), topo.outgoing(node)].filter((segment) => segment >= 0)
-  if (incident.length === 0) return rejected("That point has no segment")
+  if (incident.length === 0) return rejected("point-no-segment")
   const p = topo.point(node)
   if (p.x === target.x && p.y === target.y) return unchanged
   const curved = curveSegments(topo, incident)

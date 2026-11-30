@@ -4,7 +4,6 @@ import {
   rectContains,
   resizeMember,
   scaleProblem,
-  scaleReason,
   shapeRect,
   transformElement
 } from "../domain/geometry.ts"
@@ -60,7 +59,7 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
     case "move":
     case "resize":
     case "style": {
-      if (context.selection.size === 0) return { kind: "invalid", reason: "empty selection" }
+      if (context.selection.size === 0) return { kind: "invalid", reason: { kind: "empty-selection" } }
       if (intent.kind === "style") return null
       const locked = lockedIn(context.selection, context.indexes.locked)
       return locked.length > 0 ? { kind: "locked", ids: locked } : null
@@ -217,7 +216,7 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
         })
       }
       const problem = scaleProblem(matrix, true)
-      if (problem !== null) return invalid(scaleReason(problem))
+      if (problem !== null) return invalid({ kind: "scale", problem })
       const translation = isTranslation(matrix)
       const group = ids.length > 1
       const elements = translateAll(

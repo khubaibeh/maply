@@ -1,4 +1,6 @@
+import type { ScaleProblem } from "../domain/geometry.ts"
 import type { ChangeSet, Id } from "../domain/model.ts"
+import type { EditProblem } from "../domain/pathEdit.ts"
 import type { DocumentRead } from "./document.ts"
 import type { IndexRead } from "./indexes.ts"
 import type { Commit } from "./publisher.ts"
@@ -12,7 +14,21 @@ export type EditError =
   | { readonly kind: "closed" }
   | { readonly kind: "busy" }
   | { readonly kind: "stale" }
-  | { readonly kind: "invalid"; readonly reason: string }
+  | { readonly kind: "invalid"; readonly reason: InvalidReason }
+
+export type InvalidReason =
+  | { readonly kind: "missing"; readonly id: Id }
+  | { readonly kind: "duplicate"; readonly id: Id }
+  | { readonly kind: "members" }
+  | { readonly kind: "empty-selection" }
+  | { readonly kind: "foreign-prepare" }
+  | { readonly kind: "order-collision" }
+  | { readonly kind: "zero-size" }
+  | { readonly kind: "negative-cell" }
+  | { readonly kind: "scale"; readonly problem: ScaleProblem }
+  | { readonly kind: "payload"; readonly bytes: number }
+  | { readonly kind: "defect" }
+  | { readonly kind: "edit"; readonly problem: EditProblem }
 
 export interface CommandContext {
   readonly document: DocumentRead
@@ -97,7 +113,7 @@ export const reject = (error: EditError): Rejected => {
   return hit
 }
 
-export const invalid = (reason: string): Rejected => reject({ kind: "invalid", reason })
+export const invalid = (reason: InvalidReason): Rejected => reject({ kind: "invalid", reason })
 
 export const planned = (plan: EditPlan): Planned => ({ kind: "planned", plan })
 

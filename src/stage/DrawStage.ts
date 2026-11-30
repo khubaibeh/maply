@@ -1,7 +1,7 @@
 import { Mount } from "@effect/ui"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import type { Point, Rect } from "../domain/model.ts"
-import { repairNotice } from "../domain/pathEdit.ts"
+import { repairNotice } from "../ui/text.ts"
 import { addElements, setFields } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"

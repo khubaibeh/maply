@@ -530,23 +530,23 @@ describe("point commands", () => {
 
   it("explains disabled actions", () => {
     const engine = editing([pathEl(0, zigzag())])
-    expect(points(engine).disabled.add).toBe("Select one segment first")
+    expect(points(engine).disabled.add).toBe("select-one-segment")
     expect(engine.pointAction("join").kind).toBe("rejected")
   })
 
   it("offers Continue only on one open end", () => {
     const engine = editing([pathEl(0, zigzag())])
-    expect(points(engine).disabled.continue).toBe("Select one open end")
+    expect(points(engine).disabled.continue).toBe("one-open-end")
     engine.selectPoints({ kind: "anchor", node: 3, toggle: false })
     expect(points(engine).disabled.continue).toBeNull()
     engine.selectPoints({ kind: "anchor", node: 1, toggle: false })
-    expect(points(engine).disabled.continue).toBe("Select one open end")
+    expect(points(engine).disabled.continue).toBe("one-open-end")
     engine.selectPoints({ kind: "anchor", node: 0, toggle: false })
     engine.selectPoints({ kind: "anchor", node: 3, toggle: true })
-    expect(points(engine).disabled.continue).toBe("Select one open end")
+    expect(points(engine).disabled.continue).toBe("one-open-end")
     const closed = editing([pathEl(0, new PathBuilder().moveTo(0, 0).lineTo(100, 0).lineTo(100, 100).close().build())])
     closed.selectPoints({ kind: "anchor", node: 0, toggle: false })
-    expect(points(closed).disabled.continue).toBe("Select one open end")
+    expect(points(closed).disabled.continue).toBe("one-open-end")
   })
 })
 

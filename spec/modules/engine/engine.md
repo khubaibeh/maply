@@ -282,6 +282,7 @@ The code in `src/engine` follows this spec with the changes below.
 | Handles | A corner reaches 6 screen px. Side handles cover the edge between the corners and turn off under 24 screen px. Under 10 screen px a corner counts only outside the box |
 | `Engine` and `EngineController` | One `EngineCore` class holds every part in private fields. Callers read through read types: `DocumentRead`, `SessionRead`, `IndexesRead`, `HistoryRead`, `ProjectionsRead` and `View`. `mode()`, `snapOn()`, `framesPending()`, `gestureActive()`, `documentAssets()` and `liveAssets()` answer the rest. Persistence sees only `ProjectSink`. `EngineInstance` is the one service tag |
 | Point editor | `PointEditor` keeps its fields private. Session calls `setHover`, `setFlags`, `openFit`, `clearFit` and `bumpLineage`. Readers get `PointsRead`. The overlay owns handle density and passes it to each pick |
+| Reasons | `EditError` `invalid` carries an `InvalidReason` union, never text. Path and point edits fail with an `EditProblem` literal. `pointsInfo().disabled` holds `EditProblem | null`. `src/ui/text.ts` holds the text for each problem, and the views map it once |
 | Copy names | Duplicate, Alt-drag and paste give each copy the next free `base_N` (`freshName`) |
 | Align | One element aligns to the canvas frame. Centres round to whole units |
 

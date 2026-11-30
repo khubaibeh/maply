@@ -27,6 +27,7 @@ import {
   straighten,
   symmetric,
   editablePath,
+  type EditProblem,
   type EditResult,
   handleAt,
   type HandleRef,
@@ -949,7 +950,7 @@ export const pointBaseline = (
   intent: PointIntent,
   source: SnapSource,
   resize: ResizeFn
-): PointBaseline | string => {
+): PointBaseline | EditProblem => {
   const built = openBaseline(editor, intent, source, resize)
   if (typeof built === "string") return built
   return confinePoints(built, limitsFor(source.canvas, shapeRect(built.element)))
@@ -960,17 +961,17 @@ const openBaseline = (
   intent: PointIntent,
   source: SnapSource,
   resize: ResizeFn
-): PointBaseline | string => {
+): PointBaseline | EditProblem => {
   const element = editor.element
   const topo = editor.topo
-  if (element === null || topo === null || editor.target === null) return "Not editing points"
+  if (element === null || topo === null || editor.target === null) return "not-editing"
   const base = editor.marks
   const common = { target: editor.target, element, topo, marks: base, session: editor.session, intent }
   const zoom = source.zoom
   const reach = snapReach / zoom
   switch (intent.kind) {
     case "anchors": {
-      if (!topo.isNode(intent.node)) return "That point is gone"
+      if (!topo.isNode(intent.node)) return "point-gone"
       if (intent.pull) {
         return {
           ...common,
@@ -1032,7 +1033,7 @@ const openBaseline = (
     case "handle": {
       const ref: HandleRef = { node: intent.node, side: intent.side }
       const start = handleAt(topo, ref)
-      if (start === null) return "That side has no handle"
+      if (start === null) return "no-handle"
       return {
         ...common,
         label: "Edit handle",
@@ -1048,8 +1049,8 @@ const openBaseline = (
       }
     }
     case "bend": {
-      if (!topo.isSegment(intent.segment)) return "That segment is gone"
-      if (!bendAllowed(topo, intent.segment, intent.t)) return "Too close to an end to bend"
+      if (!topo.isSegment(intent.segment)) return "segment-gone"
+      if (!bendAllowed(topo, intent.segment, intent.t)) return "near-end"
       return {
         ...common,
         label: "Bend segment",
@@ -1069,7 +1070,7 @@ const openBaseline = (
     case "point-box": {
       const nodes = base.anchors
       const box = editor.anchorBox(nodes)
-      if (box === null || nodes.length < 2) return "Select 2 or more points"
+      if (box === null || nodes.length < 2) return "select-two-points"
       const snapper = (sample: PointSample) =>
         sample.mod || !source.snapping
           ? null
@@ -1124,8 +1125,8 @@ const openBaseline = (
 }
 
 
-export const pointBlock = (element: { readonly locked: boolean; readonly visible: boolean }): string | null =>
-  element.locked ? "Unlock the path to edit points" : !element.visible ? "Show the path to edit points" : null
+export const pointBlock = (element: { readonly locked: boolean; readonly visible: boolean }): EditProblem | null =>
+  element.locked ? "locked" : !element.visible ? "hidden" : null
 
 export const pointEditNames = [
   "corner",
@@ -1167,7 +1168,7 @@ export interface PointsInfo {
   readonly point: Point | null
   readonly box: Rect | null
   readonly handle: (Point & { readonly side: "in" | "out" }) | null
-  readonly disabled: Readonly<Record<PointActionName, string | null>>
+  readonly disabled: Readonly<Record<PointActionName, EditProblem | null>>
   readonly deleteNote: string | null
   readonly fit: { readonly open: boolean; readonly fallback: boolean }
   readonly boxOn: boolean
@@ -1181,26 +1182,26 @@ export interface PointsInfo {
 const modeLabel = (mode: number): "corner" | "smooth" | "symmetric" =>
   mode === modeCodes.smooth ? "smooth" : mode === modeCodes.symmetric ? "symmetric" : "corner"
 
-const idle: Readonly<Record<PointActionName, string | null>> = {
-  corner: "Not editing points",
-  smooth: "Not editing points",
-  symmetric: "Not editing points",
-  retract: "Not editing points",
-  "pull-in": "Not editing points",
-  "pull-out": "Not editing points",
-  add: "Not editing points",
-  curve: "Not editing points",
-  straighten: "Not editing points",
-  delete: "Not editing points",
-  "delete-fit": "Not editing points",
-  open: "Not editing points",
-  join: "Not editing points",
-  close: "Not editing points",
-  continue: "Not editing points",
-  "delete-segments": "Not editing points",
-  transform: "Not editing points",
-  independent: "Not editing points",
-  "independent-bend": "Not editing points"
+const idle: Readonly<Record<PointActionName, EditProblem | null>> = {
+  corner: "not-editing",
+  smooth: "not-editing",
+  symmetric: "not-editing",
+  retract: "not-editing",
+  "pull-in": "not-editing",
+  "pull-out": "not-editing",
+  add: "not-editing",
+  curve: "not-editing",
+  straighten: "not-editing",
+  delete: "not-editing",
+  "delete-fit": "not-editing",
+  open: "not-editing",
+  join: "not-editing",
+  close: "not-editing",
+  continue: "not-editing",
+  "delete-segments": "not-editing",
+  transform: "not-editing",
+  independent: "not-editing",
+  "independent-bend": "not-editing"
 }
 
 const eligibleSegments = (topo: Topology, value: PointMarks): Array<number> => {
@@ -1303,12 +1304,12 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
   const segments = eligibleSegments(topo, value)
   const active = activeSegment(value)
   const ends = openEnds(topo, value)
-  const none = nodes.length === 0 ? "Select a point first" : null
+  const none = nodes.length === 0 ? "select-point" : null
   const pullNode = focusNode ?? single
   const pullReason = (side: "in" | "out") => {
-    if (pullNode === null) return "Select one point first"
+    if (pullNode === null) return "select-one-point"
     const segment = side === "in" ? topo.incoming(pullNode) : topo.outgoing(pullNode)
-    return segment < 0 || topo.tag(segment) === 4 ? `This point has no ${side === "in" ? "incoming" : "outgoing"} segment` : null
+    return segment < 0 || topo.tag(segment) === 4 ? side === "in" ? "no-incoming" : "no-outgoing" : null
   }
   const lines = segments.filter((segment) => !topo.curved(segment))
   const curves = segments.filter((segment) => topo.curved(segment))
@@ -1319,27 +1320,27 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
     const contour = topo.contours[Array.from(at)[0]!]!
     return contour.close < 0 && contour.last > contour.start ? contour : null
   })()
-  const disabled: Record<PointActionName, string | null> = {
+  const disabled: Record<PointActionName, EditProblem | null> = {
     corner: none,
     smooth: none,
     symmetric: none,
     retract: none,
     "pull-in": pullReason("in"),
     "pull-out": pullReason("out"),
-    add: active === null ? "Select one segment first" : null,
-    curve: segments.length === 0 ? "Select a segment first" : lines.length === 0 ? segments.length === 1 ? "Already a curve. Drag it to bend." : "Already curves. Drag one to bend it." : null,
-    straighten: segments.length === 0 ? "Select a segment first" : curves.length === 0 ? "These segments are straight" : null,
-    delete: nodes.length === 0 && value.segments.length === 0 ? "Select a point or segment first" : null,
+    add: active === null ? "select-one-segment" : null,
+    curve: segments.length === 0 ? "select-segment" : lines.length === 0 ? segments.length === 1 ? "already-curve" : "already-curves" : null,
+    straighten: segments.length === 0 ? "select-segment" : curves.length === 0 ? "already-straight" : null,
+    delete: nodes.length === 0 && value.segments.length === 0 ? "select-point-or-segment" : null,
     "delete-fit": none,
-    open: single === null ? "Select one point first" : canOpen(topo, single) ? null : "This point needs a segment on each side",
+    open: single === null ? "select-one-point" : canOpen(topo, single) ? null : "needs-two-sides",
     join: ends.length !== 2 || nodes.length !== 2
-      ? "Select exactly two open ends"
+      ? "two-ends"
       : contourOfEnds !== null && contourOfEnds[0] === contourOfEnds[1] && topo.contours[contourOfEnds[0]!]!.last === topo.contours[contourOfEnds[0]!]!.start
-      ? "Select exactly two open ends"
+      ? "two-ends"
       : null,
-    close: closeTarget === null ? "Select points on one open contour" : null,
-    continue: single === null || !topo.isEnd(single) ? "Select one open end" : null,
-    "delete-segments": value.segments.length === 0 ? "Select a segment first" : null,
+    close: closeTarget === null ? "one-open-contour" : null,
+    continue: single === null || !topo.isEnd(single) ? "one-open-end" : null,
+    "delete-segments": value.segments.length === 0 ? "select-segment" : null,
     transform: null,
     independent: null,
     "independent-bend": null
@@ -1471,7 +1472,7 @@ export const pointAction = (editor: PointEditor, name: PointEditName): PointComm
 
 export const fitCandidate = (editor: PointEditor): { readonly result: EditResult; readonly marks: PointMarks } => {
   const nodes = editor.marks.anchors
-  if (nodes.length === 0) return { result: rejected("Select a point first"), marks: editor.marks }
+  if (nodes.length === 0) return { result: rejected("select-point"), marks: editor.marks }
   const result = deletePoints(editor.topo!, nodes, true)
   return { result, marks: result.kind === "changed" ? keepAfterDelete(result) : editor.marks }
 }
@@ -1513,13 +1514,13 @@ export const fieldEdit = (editor: PointEditor, field: PointField, limits: Rect |
     limits === null ? attempt(dx, dy) : stopAtEdge(element, limits, attempt, dx, dy)
   const value = editor.marks
   const finite = (v: number | undefined) => v === undefined || Number.isFinite(v)
-  if (!finite(field.x) || !finite(field.y)) return { result: rejected("Enter a number"), label: "Edit point" }
+  if (!finite(field.x) || !finite(field.y)) return { result: rejected("not-a-number"), label: "Edit point" }
   const lineage = `${editor.target}:${editor.session}:${editor.lineage}:${editor.epoch}`
   if (field.kind === "handle") {
     const ref = focusRef(value)
-    if (ref === null) return { result: rejected("Select a handle first"), label: "Edit handle" }
+    if (ref === null) return { result: rejected("select-handle"), label: "Edit handle" }
     const at = handleAt(topo, ref)
-    if (at === null) return { result: rejected("That side has no handle"), label: "Edit handle" }
+    if (at === null) return { result: rejected("no-handle"), label: "Edit handle" }
     const to = { x: field.x === undefined ? at.x : field.x - element.x, y: field.y === undefined ? at.y : field.y - element.y }
     return {
       result: inside((x, y) => setHandle(topo, ref, { x: at.x + x, y: at.y + y }, editor.independent), to.x - at.x, to.y - at.y),
@@ -1528,7 +1529,7 @@ export const fieldEdit = (editor: PointEditor, field: PointField, limits: Rect |
     }
   }
   const nodes = value.anchors
-  if (nodes.length === 0) return { result: rejected("Select a point first"), label: "Move points" }
+  if (nodes.length === 0) return { result: rejected("select-point"), label: "Move points" }
   const origin = nodes.length === 1 ? editor.world(topo.point(nodes[0]!)) : editor.anchorBox(nodes)!
   const dx = field.x === undefined ? 0 : field.x - origin.x
   const dy = field.y === undefined ? 0 : field.y - origin.y
