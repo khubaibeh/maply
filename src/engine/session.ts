@@ -226,18 +226,21 @@ export class Session implements SessionRead {
   selection: SelectionRef = emptySelection
   anchor: Id | null = null
   hovered: Id | null = null
-  gesture: GestureState | null = null
+  private live: Mutable<GestureState> | null = null
   readonly points = new PointEditor()
   private document: DocumentRead | null = null
   private zoom = 1
+
+  get gesture(): GestureState | null {
+    return this.live
+  }
 
   keepAnchor(anchor: Id): void {
     this.anchor = anchor
   }
 
   setGuides(guides: ReadonlyArray<Guide>): void {
-    const gesture = this.gesture as Mutable<GestureState> | null
-    if (gesture !== null) gesture.guides = guides
+    if (this.live !== null) this.live.guides = guides
   }
 
   replace(selection: SelectionRef): TopicMask {
@@ -289,7 +292,7 @@ export class Session implements SessionRead {
   start(intent: GestureIntent, revision: number, start: GestureStart): GestureState {
     this.document = start.document
     this.zoom = start.zoom
-    const gesture: GestureState = {
+    const gesture: Mutable<GestureState> = {
       id: nextGesture++,
       intent,
       baseRevision: revision,
@@ -303,12 +306,12 @@ export class Session implements SessionRead {
       snapping: start.snapping ?? true,
       points: start.points ?? null
     }
-    this.gesture = gesture
+    this.live = gesture
     return gesture
   }
 
   preview(sample: GestureSample): void {
-    const gesture = this.gesture as Mutable<GestureState> | null
+    const gesture = this.live
     if (gesture === null) return
     const intent = gesture.intent
     if (!gesture.moved && intent.kind !== "style") {
@@ -421,8 +424,8 @@ export class Session implements SessionRead {
   }
 
   end(): GestureState | null {
-    const gesture = this.gesture
-    this.gesture = null
+    const gesture = this.live
+    this.live = null
     return gesture
   }
 
@@ -430,7 +433,7 @@ export class Session implements SessionRead {
     this.selection = emptySelection
     this.anchor = null
     this.hovered = null
-    this.gesture = null
+    this.live = null
     this.points.end()
   }
 
