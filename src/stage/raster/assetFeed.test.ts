@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { AssetFeed, type AssetProblem, assetRetryMs, AssetUnreadable, type LoadedAsset } from "./assetFeed.ts"
+import { AssetUnreadable, type LoadedAsset } from "../assets.ts"
+import { AssetFeed, type AssetProblem, assetRetryMs } from "./assetFeed.ts"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 

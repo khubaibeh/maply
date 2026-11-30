@@ -20,7 +20,7 @@ import {
 import { CameraSaver, readCamera } from "./camera/cameraStore.ts"
 import { PointerFeed } from "./input/pointer.ts"
 import { cutPathHint } from "./input/pointInput.ts"
-import type { AssetSource } from "./raster/assetFeed.ts"
+import type { AssetSource } from "./assets.ts"
 import { defaultTheme, Stage, type StageTheme } from "./stage.ts"
 import { placeImages, roomOf, viewMargin } from "./tools/imagePlace.ts"
 import { uniqueNames } from "./tools/tools.ts"
@@ -105,15 +105,14 @@ const readSystem: Effect.Effect<ClipboardItems | null> = Effect.suspend(() =>
     : Effect.tryPromise(() => navigator.clipboard.read()).pipe(Effect.orElseSucceed(() => null))
 )
 
-const readType = (items: ClipboardItems, type: string): Effect.Effect<Blob | null> =>
-  Effect.gen(function*() {
-    for (const item of items) {
-      if (!item.types.includes(type)) continue
-      const blob = yield* Effect.option(Effect.tryPromise(() => item.getType(type)))
-      if (Option.isSome(blob)) return blob.value
-    }
-    return null
-  })
+const readType = Effect.fnUntraced(function*(items: ClipboardItems, type: string) {
+  for (const item of items) {
+    if (!item.types.includes(type)) continue
+    const blob = yield* Effect.option(Effect.tryPromise(() => item.getType(type)))
+    if (Option.isSome(blob)) return blob.value
+  }
+  return null
+})
 
 const readText = (blob: Blob): Effect.Effect<string> => Effect.tryPromise(() => blob.text()).pipe(Effect.orElseSucceed(() => ""))
 
@@ -155,15 +154,14 @@ export const DrawStage = Mount.makeStream(
           ),
         fork: run
       }
-      const store = (file: File) =>
-        Effect.gen(function*() {
-          const natural = yield* measureImage(file)
-          const bytes = yield* Effect.tryPromise({ try: () => file.arrayBuffer(), catch: unreadable })
-          const type = file.type || "application/octet-stream"
-          const id = yield* persistence.putBlob(bytes, type)
-          clipboard.remember(id, bytes, type)
-          return { id, ...natural }
-        })
+      const store = Effect.fnUntraced(function*(file: File) {
+        const natural = yield* measureImage(file)
+        const bytes = yield* Effect.tryPromise({ try: () => file.arrayBuffer(), catch: unreadable })
+        const type = file.type || "application/octet-stream"
+        const id = yield* persistence.putBlob(bytes, type)
+        clipboard.remember(id, bytes, type)
+        return { id, ...natural }
+      })
       const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
       const failed = (error: ImageUnreadable | StorageError) =>
         notice(error.message !== "" ? error.message : "This image could not be read.")
@@ -379,30 +377,29 @@ export const DrawStage = Mount.makeStream(
         }
         if (clipboard.paste(core, null, viewSize())) event.preventDefault()
       }
-      const menuPaste = (at: { readonly x: number; readonly y: number }): Effect.Effect<void> =>
-        Effect.gen(function*() {
-          if (core.mode() !== "ready") return
-          const items = yield* readSystem
-          if (items !== null) {
-            const html = yield* readType(items, "text/html")
-            const read = html === null ? null : readClipHtml(yield* readText(html))
-            if (read !== null && read.kind !== "none") {
-              if (read.kind === "bad") notice(read.notice)
-              else pastePayload(read.payload, at)
-              return
-            }
-            const imageType = items.flatMap((item) => item.types).find((type) => type.startsWith("image/"))
-            const image = imageType === undefined ? null : yield* readType(items, imageType)
-            if (image !== null) {
-              yield* insert([new File([image], "pasted", { type: image.type })], null, worldOf(at))
-              return
-            }
-            const plain = yield* readType(items, "text/plain")
-            const text = plain === null ? "" : yield* readText(plain)
-            if (text.trim() !== "" && text !== clipboard.plain() && pasteText(text, worldOf(at))) return
+      const menuPaste = Effect.fnUntraced(function*(at: { readonly x: number; readonly y: number }) {
+        if (core.mode() !== "ready") return
+        const items = yield* readSystem
+        if (items !== null) {
+          const html = yield* readType(items, "text/html")
+          const read = html === null ? null : readClipHtml(yield* readText(html))
+          if (read !== null && read.kind !== "none") {
+            if (read.kind === "bad") notice(read.notice)
+            else pastePayload(read.payload, at)
+            return
           }
-          if (!clipboard.paste(core, at, viewSize())) notice(nothingToPaste)
-        })
+          const imageType = items.flatMap((item) => item.types).find((type) => type.startsWith("image/"))
+          const image = imageType === undefined ? null : yield* readType(items, imageType)
+          if (image !== null) {
+            yield* insert([new File([image], "pasted", { type: image.type })], null, worldOf(at))
+            return
+          }
+          const plain = yield* readType(items, "text/plain")
+          const text = plain === null ? "" : yield* readText(plain)
+          if (text.trim() !== "" && text !== clipboard.plain() && pasteText(text, worldOf(at))) return
+        }
+        if (!clipboard.paste(core, at, viewSize())) notice(nothingToPaste)
+      })
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           document.addEventListener("copy", onCopy)

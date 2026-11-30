@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { canvasCursor, resizeCursor } from "../cursors.ts"
-import type { AssetSource } from "../raster/assetFeed.ts"
+import type { AssetSource } from "../assets.ts"
 import type { Id, ImageElement, Point, Rect, View } from "../../domain/model.ts"
 import type { Handle } from "../../engine/session.ts"
 

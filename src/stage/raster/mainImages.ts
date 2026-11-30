@@ -1,6 +1,6 @@
 import { Cause, Effect } from "effect"
 import type { Element } from "../../domain/model.ts"
-import { type AssetSource, AssetUnreadable } from "./assetFeed.ts"
+import { type AssetSource, AssetUnreadable } from "../assets.ts"
 import type { Assets } from "./draw.ts"
 
 interface Held {
