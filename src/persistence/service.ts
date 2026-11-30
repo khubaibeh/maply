@@ -703,6 +703,13 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       }
     }
 
+    const release = (project: OpenProject) => {
+      stopWaiting("cancelled")
+      project.held?.release()
+      project.held = null
+      if (current === project) current = null
+    }
+
     const closeNow = Effect.gen(function*() {
       const project = current
       if (project === null) return
@@ -712,9 +719,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         const result = yield* saveNow
         if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "io", detail: result.reason }))
       }
-      project.held?.release()
-      project.held = null
-      current = null
+      release(project)
     })
 
     const close = lock.withPermits(1)(closeNow)
@@ -776,7 +781,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     const remove = (projectId: ProjectId) =>
       lock.withPermits(1)(Effect.gen(function*() {
-        if (current?.head.project === projectId) yield* closeNow
+        if (current !== null && current.head.project === projectId) release(current)
         yield* deleteProject(db, projectId)
         post({ kind: "deleted", project: projectId })
       }))

@@ -548,6 +548,21 @@ describe("storage failures", () => {
     expect(owner.persistence.status().project).toBeNull()
   })
 
+  it("deletes the open project even when its pages cannot save", async () => {
+    const fault: { on: Fault | null } = { on: null }
+    const w = world(fault)
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    owner.core.select({ kind: "set", ids: ["e1"] })
+    owner.core.run(moveBy(3, 3))
+    fault.on = (store) => store === stores.pages
+    const removed = await owner.run(Effect.result(owner.persistence.remove(id)))
+    expect(removed._tag).toBe("Success")
+    expect(owner.persistence.status().project).toBeNull()
+    expect(await owner.run(owner.persistence.list)).toEqual([])
+    expect(await storedHead(owner.db, id)).toBeUndefined()
+  })
+
   it("tells a reader it fell behind when the owner's pages do not decode", async () => {
     const { owner, reader } = await pair()
     reader.show(false)
