@@ -29,7 +29,7 @@ import {
   Topology,
   transformNodes
 } from "./pathEdit.ts"
-import { random } from "../engine/testing.ts"
+import { random } from "./demo.ts"
 
 const changed = (result: EditResult) => {
   if (result.kind !== "changed") throw new Error(result.kind === "rejected" ? result.problem : "unchanged")

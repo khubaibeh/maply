@@ -5,7 +5,8 @@ import { addElements, moveBy, removeElements, rename, setFields } from "./edits.
 import type { EngineCore } from "./engine.ts"
 import { entryCost, type HistoryEntry, historyLimits } from "./history.ts"
 import type { SelectionRef } from "./session.ts"
-import { loadedEngine, makeElements, random } from "./testing.ts"
+import { loadedEngine } from "./testing.ts"
+import { makeElements, random } from "../domain/demo.ts"
 
 const fieldBytes = (value: unknown): number => {
   if (typeof value === "number" || typeof value === "boolean" || value === null) return 8

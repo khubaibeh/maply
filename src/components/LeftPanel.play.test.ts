@@ -4,8 +4,10 @@ import { assert, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import type { Element } from "../domain/model.ts"
 import { EngineInstance } from "../engine/service.ts"
-import { loadedEngine, makeElements } from "../engine/testing.ts"
+import { loadedEngine } from "../engine/testing.ts"
+import { makeElements } from "../domain/demo.ts"
 import { DocView, ElementRows, SelectedRowView } from "../queries/views.ts"
+import { ClipboardStore } from "../stage/clipboard.ts"
 import { LeftPanel } from "./LeftPanel.ts"
 
 const named = (names: ReadonlyArray<string>): ReadonlyArray<Element> =>
@@ -28,7 +30,7 @@ const named = (names: ReadonlyArray<string>): ReadonlyArray<Element> =>
 
 const engineLayer = Layer.sync(EngineInstance, () => loadedEngine(named(["door_1", "wall"])))
 
-const layer = Layer.mergeAll(DocView.layer, SelectedRowView.layer, ElementRows.layer).pipe(
+const layer = Layer.mergeAll(DocView.layer, SelectedRowView.layer, ElementRows.layer, ClipboardStore.layer).pipe(
   Layer.provideMerge(engineLayer),
   Layer.provideMerge(TestHost.layer())
 )

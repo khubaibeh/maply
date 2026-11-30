@@ -1,3 +1,4 @@
+import { Context, Layer } from "effect"
 import { fitGroup } from "../domain/bounds.ts"
 import { shapeRect, translateElement } from "../domain/geometry.ts"
 import type { Element, Rect } from "../domain/model.ts"
@@ -44,40 +45,7 @@ interface Clip {
   readonly text: string
 }
 
-let clip: Clip | null = null
-let viewport = { width: 1, height: 1 }
 
-const assets = new Map<string, { readonly bytes: ArrayBuffer; readonly type: string }>()
-let cachedBytes = 0
-
-export const rememberAsset = (id: string, bytes: ArrayBuffer, type: string): void => {
-  const old = assets.get(id)
-  if (old !== undefined) {
-    assets.delete(id)
-    assets.set(id, old)
-    return
-  }
-  if (bytes.byteLength > assetLimits.cacheBytes) return
-  assets.set(id, { bytes, type })
-  cachedBytes += bytes.byteLength
-  for (const [key, value] of assets) {
-    if (cachedBytes <= assetLimits.cacheBytes) break
-    assets.delete(key)
-    cachedBytes -= value.bytes.byteLength
-  }
-}
-
-export const setViewport = (width: number, height: number): void => {
-  viewport = { width, height }
-}
-
-export const hasClip = (): boolean => clip !== null
-
-export const clipPlain = (): string | null => clip === null ? null : clip.text
-
-export const clearClip = (): void => {
-  clip = null
-}
 
 const boxOf = (elements: ReadonlyArray<Element>): Rect => {
   let x0 = Infinity
@@ -148,7 +116,18 @@ const escapeHtml = (text: string): string =>
 const unescapeHtml = (text: string): string =>
   text.replace(/&quot;/g, "\"").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&")
 
-export const encodeClip = (token: string, elements: ReadonlyArray<Element>, box: Rect, text: string): ClipOut => {
+export interface CachedAsset {
+  readonly bytes: ArrayBuffer
+  readonly type: string
+}
+
+export const encodeClip = (
+  token: string,
+  elements: ReadonlyArray<Element>,
+  box: Rect,
+  text: string,
+  assets: ReadonlyMap<string, CachedAsset>
+): ClipOut => {
   const carried: Record<string, ClipAsset> = {}
   let budget: number = assetLimits.clipBytes
   for (const element of elements) {
@@ -306,48 +285,9 @@ export const readClipData = (data: { getData(type: string): string }): ClipRead 
   return html === "" ? noClip : readClipHtml(html)
 }
 
-export const ownClip = (payload: ClipPayload): boolean => clip !== null && clip.token === payload.token
-
 export type PutAsset = (bytes: ArrayBuffer, type: string) => Promise<string>
 
-export const importAssets = async (payload: ClipPayload, put: PutAsset): Promise<ReadonlyArray<Element>> => {
-  const moved = new Map<string, string>()
-  for (const [id, asset] of Object.entries(payload.assets)) {
-    try {
-      const bytes = fromBase64(asset.data)
-      const stored = await put(bytes, asset.type)
-      rememberAsset(stored, bytes, asset.type)
-      moved.set(id, stored)
-    } catch {
-      continue
-    }
-  }
-  if (moved.size === 0) return payload.elements
-  return payload.elements.map((element) => {
-    if (element.type !== "image" || element.assetId === null) return element
-    const next = moved.get(element.assetId)
-    return next === undefined || next === element.assetId ? element : { ...element, assetId: next }
-  })
-}
 
-export const copySelection = (core: EngineCore): ClipOut | null => {
-  core.settle()
-  const selection = core.session.selection
-  if (selection.size === 0) return null
-  const rank = core.document.rank
-  const ids = selection.ids.slice().sort((a, b) => rank.get(a)! - rank.get(b)!)
-  const elements: Array<Element> = []
-  for (const id of ids) {
-    const element = core.document.byId.get(id)
-    if (element !== undefined) elements.push(element)
-  }
-  if (elements.length === 0) return null
-  const token = Math.random().toString(36).slice(2)
-  const box = boxOf(elements)
-  const text = plainText(elements)
-  clip = { token, elements, box, text }
-  return encodeClip(token, elements, box, text)
-}
 
 export const writeClipData = (data: DataTransfer, out: ClipOut): void => {
   data.setData("text/plain", out.text)
@@ -432,51 +372,144 @@ const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number):
   })
 }
 
+export interface ViewSize {
+  readonly width: number
+  readonly height: number
+}
+
 export const pasteElements = (
   core: EngineCore,
   elements: ReadonlyArray<Element>,
   box: Rect,
-  at: { readonly x: number; readonly y: number } | null
+  at: { readonly x: number; readonly y: number } | null,
+  size: ViewSize
 ): boolean => {
   if (elements.length === 0 || core.mode() !== "ready") return false
   const view = core.camera
   const offset = at === null
-    ? pasteOffset(box, view, viewport.width, viewport.height)
+    ? pasteOffset(box, view, size.width, size.height)
     : { dx: Math.round(view.x + at.x / view.zoom - box.x), dy: Math.round(view.y + at.y / view.zoom - box.y) }
   core.run(pasteCommand(elements, offset.dx, offset.dy))
   return true
 }
 
-export const pasteClip = (core: EngineCore, at: { readonly x: number; readonly y: number } | null = null): boolean =>
-  clip !== null && pasteElements(core, clip.elements, clip.box, at)
 
-export const cutSelection = (core: EngineCore): ClipOut | null => {
-  if (core.mode() !== "ready") return null
-  const out = copySelection(core)
-  if (out === null) return null
-  const ids = core.session.selection.ids
-  core.run((context) =>
-    planned({
-      changeSet: {
-        label: "Cut",
-        elements: ids.flatMap((id) => {
-          const before = context.document.byId.get(id)
-          return before === undefined ? [] : [{ kind: "remove" as const, before }]
-        })
-      },
-      selectionAfter: { kind: "none" }
+
+export class Clipboard {
+  #clip: Clip | null = null
+  readonly #assets = new Map<string, CachedAsset>()
+  #cachedBytes = 0
+  readonly #token: () => string
+
+  constructor(token: () => string) {
+    this.#token = token
+  }
+
+  remember(id: string, bytes: ArrayBuffer, type: string): void {
+    const old = this.#assets.get(id)
+    if (old !== undefined) {
+      this.#assets.delete(id)
+      this.#assets.set(id, old)
+      return
+    }
+    if (bytes.byteLength > assetLimits.cacheBytes) return
+    this.#assets.set(id, { bytes, type })
+    this.#cachedBytes += bytes.byteLength
+    for (const [key, value] of this.#assets) {
+      if (this.#cachedBytes <= assetLimits.cacheBytes) break
+      this.#assets.delete(key)
+      this.#cachedBytes -= value.bytes.byteLength
+    }
+  }
+
+  plain(): string | null {
+    return this.#clip === null ? null : this.#clip.text
+  }
+
+  owns(payload: ClipPayload): boolean {
+    return this.#clip !== null && this.#clip.token === payload.token
+  }
+
+  encode(token: string, elements: ReadonlyArray<Element>, box: Rect, text: string): ClipOut {
+    return encodeClip(token, elements, box, text, this.#assets)
+  }
+
+  copy(core: EngineCore): ClipOut | null {
+    core.settle()
+    const selection = core.session.selection
+    if (selection.size === 0) return null
+    const elements: Array<Element> = []
+    for (const id of selection.ids) {
+      const element = core.document.byId.get(id)
+      if (element !== undefined) elements.push(element)
+    }
+    if (elements.length === 0) return null
+    const rank = core.document.rank
+    elements.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
+    const token = this.#token()
+    const box = boxOf(elements)
+    const text = plainText(elements)
+    this.#clip = { token, elements, box, text }
+    return this.encode(token, elements, box, text)
+  }
+
+  cut(core: EngineCore): ClipOut | null {
+    if (core.mode() !== "ready") return null
+    const out = this.copy(core)
+    if (out === null) return null
+    const ids = core.session.selection.ids
+    core.run((context) =>
+      planned({
+        changeSet: {
+          label: "Cut",
+          elements: ids.flatMap((id) => {
+            const before = context.document.byId.get(id)
+            return before === undefined ? [] : [{ kind: "remove" as const, before }]
+          })
+        },
+        selectionAfter: { kind: "none" }
+      })
+    )
+    return out
+  }
+
+  paste(core: EngineCore, at: { readonly x: number; readonly y: number } | null, size: ViewSize): boolean {
+    const clip = this.#clip
+    return clip !== null && pasteElements(core, clip.elements, clip.box, at, size)
+  }
+
+  async importAssets(payload: ClipPayload, put: PutAsset): Promise<ReadonlyArray<Element>> {
+    const moved = new Map<string, string>()
+    for (const [id, asset] of Object.entries(payload.assets)) {
+      try {
+        const bytes = fromBase64(asset.data)
+        const stored = await put(bytes, asset.type)
+        this.remember(stored, bytes, asset.type)
+        moved.set(id, stored)
+      } catch {
+        continue
+      }
+    }
+    if (moved.size === 0) return payload.elements
+    return payload.elements.map((element) => {
+      if (element.type !== "image" || element.assetId === null) return element
+      const next = moved.get(element.assetId)
+      return next === undefined || next === element.assetId ? element : { ...element, assetId: next }
     })
-  )
-  return out
+  }
 }
 
-export const systemClip = (core: EngineCore): ClipPort => ({
+export class ClipboardStore extends Context.Service<ClipboardStore, Clipboard>()("mappd/Clipboard") {
+  static readonly layer = Layer.sync(ClipboardStore, () => new Clipboard(() => Math.random().toString(36).slice(2)))
+}
+
+export const systemClip = (core: EngineCore, clipboard: Clipboard): ClipPort => ({
   copy: () => {
-    const out = copySelection(core)
+    const out = clipboard.copy(core)
     if (out !== null) sendToSystem(out)
   },
   cut: () => {
-    const out = cutSelection(core)
+    const out = clipboard.cut(core)
     if (out !== null) sendToSystem(out)
   }
 })

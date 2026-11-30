@@ -5,7 +5,7 @@ import { PathBuilder } from "../domain/path.ts"
 import { defaultCanvas, emptyGrid } from "../engine/document.ts"
 import { moveBy } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
-import { makeElements, random } from "../engine/testing.ts"
+import { makeElements, random } from "../domain/demo.ts"
 import { Database, Persistence } from "../persistence/service.ts"
 import { Stage, type StageStats } from "../stage/stage.ts"
 

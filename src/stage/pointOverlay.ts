@@ -32,7 +32,19 @@ export interface PointScene {
 
 const noReach: ReadonlyArray<number> = []
 
-export const pointScene = (engine: EngineCore): PointScene | null => {
+class TopologyMemo {
+  #path: PathData | null = null
+  #topo: Topology | null = null
+
+  of(path: PathData): Topology {
+    if (this.#path === path && this.#topo !== null) return this.#topo
+    this.#path = path
+    this.#topo = new Topology(path)
+    return this.#topo
+  }
+}
+
+const pointScene = (engine: EngineCore, memo: TopologyMemo): PointScene | null => {
   const editor = engine.session.points
   const element = editor.element
   const topo = editor.topo
@@ -40,23 +52,13 @@ export const pointScene = (engine: EngineCore): PointScene | null => {
   const gesture = engine.session.gesture
   const preview = gesture !== null && gesture.preview.kind === "points" ? gesture.preview : null
   if (preview !== null && preview.result.kind === "changed") {
-    return { element, topo: candidateTopo(preview.result.path), marks: preview.marks, reach: preview.reach, moving: true }
+    return { element, topo: memo.of(preview.result.path), marks: preview.marks, reach: preview.reach, moving: true }
   }
   const fit = editor.fit
   if (fit !== null && fit.element === element) {
-    return { element, topo: candidateTopo(fit.result.path), marks: fit.marks, reach: [], moving: false }
+    return { element, topo: memo.of(fit.result.path), marks: fit.marks, reach: [], moving: false }
   }
   return { element, topo, marks: preview?.marks ?? editor.marks, reach: preview?.reach ?? noReach, moving: preview !== null }
-}
-
-let lastPath: PathData | null = null
-let lastTopo: Topology | null = null
-
-const candidateTopo = (path: PathData): Topology => {
-  if (lastPath === path && lastTopo !== null) return lastTopo
-  lastPath = path
-  lastTopo = new Topology(path)
-  return lastTopo
 }
 
 export const segmentPath = (topo: Topology, segment: number, ox: number, oy: number, view: View): string => {
@@ -227,6 +229,7 @@ export class PointOverlay {
   private key = ""
   private parts: ReadonlyArray<unknown> = []
   private handleKeys = new Set<string>()
+  readonly #topologies = new TopologyMemo()
 
   constructor() {
     this.root = make("g", { class: "ov-points" })
@@ -272,7 +275,7 @@ export class PointOverlay {
     if (key === this.key) return
     this.key = key
     const editor = engine.session.points
-    const scene = pointScene(engine)
+    const scene = pointScene(engine, this.#topologies)
     if (scene === null) {
       this.root.setAttribute("visibility", "hidden")
       this.parts = []

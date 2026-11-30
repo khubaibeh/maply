@@ -103,7 +103,7 @@ export type EnterOutcome = { readonly kind: "entered" } | Rejected
 
 export type PointCommand = (editor: PointEditor) => PointCommandOut
 
-const clock = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now())
+const clock = (): number => performance.now()
 
 
 export class EngineCore {

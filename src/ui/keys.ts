@@ -12,10 +12,12 @@ export const combo = (...keys: ReadonlyArray<string>): string => keys.join(isMac
 
 let lastCode = ""
 
-if (typeof window !== "undefined") {
-  window.addEventListener("keydown", (event) => {
+export const watchKeyCodes = (target: Window): () => void => {
+  const keep = (event: KeyboardEvent) => {
     lastCode = event.code
-  }, { capture: true })
+  }
+  target.addEventListener("keydown", keep, { capture: true })
+  return () => target.removeEventListener("keydown", keep, { capture: true })
 }
 
 export const pressedCode = (): string => lastCode

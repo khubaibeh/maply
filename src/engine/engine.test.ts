@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest"
 import { addElements, moveBy, removeElements, rename, reorder, restack, setFields } from "./edits.ts"
 import { EngineCore } from "./engine.ts"
 import { EngineInstance } from "./service.ts"
-import { loadedEngine, makeElements, project } from "./testing.ts"
+import { loadedEngine, project } from "./testing.ts"
+import { makeElements } from "../domain/demo.ts"
 import { Topic } from "./topics.ts"
 
 const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod: true })

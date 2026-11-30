@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { applyAction, type ClipPort, EngineAction } from "../engine/actions.ts"
-import { loadedEngine, makeElements } from "../engine/testing.ts"
-import { readDoc, readRows, readSelection, rowsPageSize } from "./views.ts"
+import { loadedEngine } from "../engine/testing.ts"
+import { makeElements } from "../domain/demo.ts"
+import { makeDocReader, readRows, readSelection, rowsPageSize } from "./views.ts"
 
 const count = 50_000
 const all = { search: "", types: [], issuesOnly: false } as const
+
+const readDoc = makeDocReader()
 
 const clip: ClipPort = { copy: () => undefined, cut: () => undefined }
 

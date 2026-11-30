@@ -3,14 +3,14 @@ import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { pointBlock } from "../engine/points.ts"
 import { EngineInstance } from "../engine/service.ts"
-import { systemClip } from "../stage/clipboard.ts"
+import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "../engine/actions.ts"
-import { focusQuietly } from "../stage/focus.ts"
+import { focusQuietly } from "../ui/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "./Icon.ts"
-import { combo, modKey } from "./keys.ts"
-import { kindIcons, kindNames } from "./LeftPanel.ts"
+import { combo, modKey } from "../ui/keys.ts"
+import { kindIcons, kindNames } from "./kinds.ts"
 
 export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPanelAction", {
   args: { action: EngineAction },
@@ -18,7 +18,7 @@ export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPa
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    const clip = systemClip(core)
+    const clip = systemClip(core, yield* ClipboardStore)
     return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
   }))
 }

@@ -7,22 +7,17 @@ import { EngineInstance } from "../engine/service.ts"
 import { Persistence } from "../persistence/service.ts"
 import {
   type ClipPayload,
+  type ViewSize,
   capPastedText,
-  clipPlain,
-  copySelection,
-  cutSelection,
-  importAssets,
-  ownClip,
-  pasteClip,
+  ClipboardStore,
   pasteElements,
   readClipData,
   readClipHtml,
-  rememberAsset,
   textCutNotice,
   writeClipData
 } from "./clipboard.ts"
 import { CameraSaver, readCamera } from "./cameraStore.ts"
-import { pointerFeed } from "./pointer.ts"
+import { PointerFeed } from "./pointer.ts"
 import { cutPathHint } from "./pointInput.ts"
 import { defaultTheme, Stage, type StageTheme } from "./stage.ts"
 import { placeImages, roomOf, viewMargin } from "./imagePlace.ts"
@@ -109,15 +104,17 @@ export const DrawStage = Mount.makeStream(
     }
   },
   (node: HTMLElement, _args, changes) =>
-    Stream.callback<StageReport, never, EngineInstance | Persistence>(Effect.fnUntraced(function*(queue) {
+    Stream.callback<StageReport, never, EngineInstance | Persistence | PointerFeed | ClipboardStore>(Effect.fnUntraced(function*(queue) {
       const core = yield* EngineInstance
+      const clipboard = yield* ClipboardStore
+      const pointerFeed = yield* PointerFeed
       const persistence = yield* Persistence
       const load = (id: string) =>
         Effect.runPromise(
           persistence.getBlob(id).pipe(
             Effect.map((record) => {
               if (record === null) return null
-              rememberAsset(id, record.bytes, record.type)
+              clipboard.remember(id, record.bytes, record.type)
               return { bytes: record.bytes.slice(0), type: record.type }
             }),
             Effect.option,
@@ -129,7 +126,7 @@ export const DrawStage = Mount.makeStream(
         const bytes = await file.arrayBuffer()
         const type = file.type || "application/octet-stream"
         const id = await Effect.runPromise(persistence.putBlob(bytes, type))
-        rememberAsset(id, bytes, type)
+        clipboard.remember(id, bytes, type)
         return { id, ...natural }
       }
       const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
@@ -282,13 +279,17 @@ export const DrawStage = Mount.makeStream(
           notice(cutPathHint)
           return
         }
-        const out = event.type === "cut" ? cutSelection(core) : copySelection(core)
+        const out = event.type === "cut" ? clipboard.cut(core) : clipboard.copy(core)
         if (out === null || event.clipboardData === null) return
         event.preventDefault()
         writeClipData(event.clipboardData, out)
         if (event.type === "copy" && core.session.points.active) stage.showPointHint(copiedPath)
       }
       const put = (bytes: ArrayBuffer, type: string) => Effect.runPromise(persistence.putBlob(bytes, type))
+      const viewSize = (): ViewSize => {
+        const box = node.getBoundingClientRect()
+        return { width: Math.max(1, box.width), height: Math.max(1, box.height) }
+      }
       const centre = (): Point => {
         const view = core.camera
         const box = node.getBoundingClientRect()
@@ -299,12 +300,12 @@ export const DrawStage = Mount.makeStream(
         return { x: view.x + at.x / view.zoom, y: view.y + at.y / view.zoom }
       }
       const pastePayload = (payload: ClipPayload, at: { readonly x: number; readonly y: number } | null): void => {
-        if (ownClip(payload)) {
-          pasteClip(core, at)
+        if (clipboard.owns(payload)) {
+          clipboard.paste(core, at, viewSize())
           return
         }
-        void importAssets(payload, put).then((elements) => {
-          if (pasteElements(core, elements, payload.box, at) && payload.repaired > 0) notice(repairNotice(payload.repaired))
+        void clipboard.importAssets(payload, put).then((elements) => {
+          if (pasteElements(core, elements, payload.box, at, viewSize()) && payload.repaired > 0) notice(repairNotice(payload.repaired))
         }, () => notice("This paste could not be read."))
       }
       const pasteText = (text: string, at: Point | null): boolean => {
@@ -331,12 +332,12 @@ export const DrawStage = Mount.makeStream(
           return
         }
         const text = data.getData("text/plain")
-        if (text.trim() !== "" && text !== clipPlain()) {
+        if (text.trim() !== "" && text !== clipboard.plain()) {
           event.preventDefault()
           pasteText(text, pointer)
           return
         }
-        if (pasteClip(core)) event.preventDefault()
+        if (clipboard.paste(core, null, viewSize())) event.preventDefault()
       }
       const readSystem = async (): Promise<ClipboardItems | null> => {
         if (navigator.clipboard === undefined || typeof navigator.clipboard.read !== "function") return null
@@ -376,9 +377,9 @@ export const DrawStage = Mount.makeStream(
           }
           const plain = await readType(items, "text/plain")
           const text = plain === null ? "" : await plain.text()
-          if (text.trim() !== "" && text !== clipPlain() && pasteText(text, worldOf(at))) return
+          if (text.trim() !== "" && text !== clipboard.plain() && pasteText(text, worldOf(at))) return
         }
-        if (!pasteClip(core, at)) notice(nothingToPaste)
+        if (!clipboard.paste(core, at, viewSize())) notice(nothingToPaste)
       }
       yield* Effect.acquireRelease(
         Effect.sync(() => {

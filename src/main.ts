@@ -3,6 +3,7 @@ import { BrowserHost } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
 import "./app.css"
 import { App, initialTheme } from "./App.ts"
+import { watchKeyCodes } from "./ui/keys.ts"
 import { recordVisit } from "./visit.ts"
 
 const Main = BrowserHost.mount(App, { initialTheme: initialTheme() }, document.getElementById("app")!).pipe(
@@ -12,6 +13,8 @@ const Main = BrowserHost.mount(App, { initialTheme: initialTheme() }, document.g
       : Layer.empty
   )
 )
+
+watchKeyCodes(window)
 
 Effect.runFork(recordVisit)
 

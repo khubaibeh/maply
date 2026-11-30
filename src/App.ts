@@ -6,7 +6,7 @@ import { BottomStrip } from "./components/BottomStrip.ts"
 import { Icon, type IconName } from "./components/Icon.ts"
 import { untitledName } from "./components/projects.ts"
 import { ProjectsDialog } from "./components/ProjectsDialog.ts"
-import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./components/keys.ts"
+import { combo, comboLabel, comboParts, layoutKey, modKey, pressedCode, shiftKey, shortcutGroups } from "./ui/keys.ts"
 import { LeftPanel } from "./components/LeftPanel.ts"
 import { MenuKeys } from "./components/mounts.ts"
 import { TipLayer } from "./components/Tips.ts"
@@ -14,9 +14,10 @@ import { RightPanel } from "./components/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { compareOrder, defaultCanvas, emptyGrid } from "./engine/document.ts"
 import { EngineInstance } from "./engine/service.ts"
-import { systemClip } from "./stage/clipboard.ts"
+import { ClipboardStore, systemClip } from "./stage/clipboard.ts"
+import { PointerFeed } from "./stage/pointer.ts"
 import { repairNotice, saveText, storageText, takeoverText } from "./ui/text.ts"
-import { makeElements } from "./engine/testing.ts"
+import { makeElements } from "./domain/demo.ts"
 import { Database, Persistence, saveProblems, takeoverProblems } from "./persistence/service.ts"
 import { DocView, type PointsInfo, PointsView, ProjectView, SelectionView, viewLayers } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
@@ -91,7 +92,9 @@ const services = Persistence.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       Layer.suspend(() => Database.layerWith({ factory: indexedDB, name: "mappd", blocked: blockedNotice })),
-      EngineInstance.layer
+      EngineInstance.layer,
+      PointerFeed.layer,
+      ClipboardStore.layer
     )
   )
 )
@@ -180,7 +183,7 @@ export class RunAppAction extends Command.Service<RunAppAction>()("app/RunAppAct
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    const clip = systemClip(core)
+    const clip = systemClip(core, yield* ClipboardStore)
     return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
   }))
 }
@@ -299,7 +302,15 @@ const modZoom: Record<string, typeof ViewKind.Type> = {
   Numpad0: "actual"
 }
 
-export const shortcut = (key: string, mod: boolean, shift: boolean, alt: boolean, code = pressedCode()): typeof AppMessage.Type | undefined => {
+export interface KeyPress {
+  readonly key: string
+  readonly code: string
+  readonly mod: boolean
+  readonly shift: boolean
+  readonly alt: boolean
+}
+
+export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): typeof AppMessage.Type | undefined => {
   const lower = layoutKey(key, code)
   const press = (action: EngineAction) => AppMessage.PressedShortcut({ action })
   if (alt) return undefined
@@ -697,7 +708,7 @@ export const AppNoDeps = AppDef.make({
       const mod = key.ctrl || key.meta
       if (mod && !key.alt && !key.shift && key.key.toLowerCase() === "s") return AppMessage.PressedSave()
       if (key.editable || key.modal) return undefined
-      return shortcut(key.key, mod, key.shift, key.alt)
+      return shortcut({ key: key.key, code: pressedCode(), mod, shift: key.shift, alt: key.alt })
     }, { preventDefault: true })
   ],
   view: (h, model) => {

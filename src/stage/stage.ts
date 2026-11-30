@@ -16,11 +16,11 @@ import {
   wheelZoomFactor,
   zoomAt
 } from "./camera.ts"
-import { setViewport, textSpot } from "./clipboard.ts"
-import { focusQuietly } from "./focus.ts"
+import { textSpot } from "./clipboard.ts"
+import { focusQuietly } from "../ui/focus.ts"
 import { beginDraw, drawElement, noAssets } from "./draw.ts"
 import { Overlay } from "./overlay.ts"
-import { hintText, pointHints } from "../components/keys.ts"
+import { hintText, pointHints } from "../ui/keys.ts"
 import { PenBar } from "./penBar.ts"
 import { PointChip } from "./pointChip.ts"
 import {
@@ -273,6 +273,7 @@ export class Stage {
   private dpr = 1
   private raf = 0
   private pumpTimer: ReturnType<typeof setTimeout> | null = null
+  private deferTimer: ReturnType<typeof setTimeout> | null = null
   private readonly pumpChannel = new MessageChannel()
   private pumpQueued = false
   private job = 1
@@ -503,7 +504,6 @@ export class Stage {
     this.canvas.height = Math.round(this.height * this.dpr)
     this.overlayKey = ""
     this.composeParts = []
-    setViewport(this.width, this.height)
     this.wake()
   }
 
@@ -629,7 +629,11 @@ export class Stage {
       ;(active as HTMLElement).blur()
       focusQuietly(this.host)
       this.deferred = { down: event, up: null }
-      setTimeout(() => this.flushDeferred(), 16)
+      if (this.deferTimer !== null) clearTimeout(this.deferTimer)
+      this.deferTimer = setTimeout(() => {
+        this.deferTimer = null
+        this.flushDeferred()
+      }, 16)
       return
     }
     focusQuietly(this.host)
@@ -2369,6 +2373,7 @@ export class Stage {
     this.closed = true
     if (this.raf !== 0) cancelAnimationFrame(this.raf)
     if (this.pumpTimer !== null) clearTimeout(this.pumpTimer)
+    if (this.deferTimer !== null) clearTimeout(this.deferTimer)
     for (const cleanup of this.cleanups.splice(0).reverse()) cleanup()
     this.assetFeed?.close()
     this.port.close()

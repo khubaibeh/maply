@@ -16,7 +16,7 @@ import {
   splitCubic,
   splitQuad
 } from "./bezier.ts"
-import { random } from "../engine/testing.ts"
+import { random } from "./demo.ts"
 
 const curves: ReadonlyArray<readonly [string, Cubic]> = [
   ["arch", [0, 0, 30, -60, 90, -60, 120, 0]],

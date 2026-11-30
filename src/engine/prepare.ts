@@ -25,7 +25,7 @@ export interface PreparedResult {
 
 type Phase = "collect" | "core" | "sort" | "index" | "done" | "cancelled"
 
-const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now())
+const now = (): number => performance.now()
 
 export class PreparedLoad implements Prepared {
   readonly source: PrepareSource["kind"]

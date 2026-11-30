@@ -253,7 +253,7 @@ New names come from `uniqueName`, which adds `_N` to the base until the name is 
 
 ## Keymap
 
-`src/components/keys.ts` lists every shortcut. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
+`src/ui/keys.ts` lists every shortcut. `main.ts` calls `watchKeyCodes` once to track the physical key code. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
 
 The App keymap listens on the document. It skips keys typed in a field, keys during IME input and keys while a dialog is open. Only Ctrl or ⌘ S still works in a field. The stage keeps Space for panning and Escape for a draft.
 

@@ -1,6 +1,6 @@
 import type { Id, Rect, View } from "../domain/model.ts"
 import { fontFor, textLines } from "./draw.ts"
-import { focusQuietly } from "./focus.ts"
+import { focusQuietly } from "../ui/focus.ts"
 
 export interface TextTarget {
   readonly id: Id | null

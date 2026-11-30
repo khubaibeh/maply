@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Element } from "../domain/model.ts"
 import { aliasBit, modeName, PathBuilder, pathFromArrays } from "../domain/path.ts"
-import { capPastedText, clipNewer, clipType, clipUnreadable, decodeClip, encodeClip, importAssets, plainText, readClipData, readClipHtml, rememberAsset, textSpot } from "./clipboard.ts"
+import { capPastedText, Clipboard, clipNewer, clipType, clipUnreadable, decodeClip, plainText, readClipData, readClipHtml, textSpot } from "./clipboard.ts"
 
 const base = { locked: false, visible: true }
 
@@ -70,9 +70,11 @@ const image: Element = {
 
 const box = { x: 0, y: 0, width: 100, height: 100 }
 
+const clipboard = new Clipboard(() => "token")
+
 describe("clip codec", () => {
   it("round-trips shapes and paths through JSON", () => {
-    const out = encodeClip("t1", [rect, path], box, plainText([rect, path]))
+    const out = clipboard.encode("t1", [rect, path], box, plainText([rect, path]))
     const payload = decodeClip(out.json)!
     expect(payload.token).toBe("t1")
     expect(payload.elements[0]).toEqual(rect)
@@ -90,7 +92,7 @@ describe("clip codec", () => {
         .cubicHome(20, 5, -5, 5, 0, 0).close().build(),
       closed: true
     }
-    const out = encodeClip("t5", [curved], box, "")
+    const out = clipboard.encode("t5", [curved], box, "")
     expect((JSON.parse(out.json) as { version: number }).version).toBe(2)
     const back = decodeClip(out.json)!.elements[0]!
     if (back.type !== "path") throw new Error("not a path")
@@ -120,7 +122,7 @@ describe("clip codec", () => {
   })
 
   it("rejects a version 2 path with a bad meta count or a broken alias", () => {
-    const out = JSON.parse(encodeClip("t6", [path], box, "").json) as {
+    const out = JSON.parse(clipboard.encode("t6", [path], box, "").json) as {
       elements: Array<{ path: { meta: Array<number> } }>
     }
     const short = structuredClone(out)
@@ -135,14 +137,14 @@ describe("clip codec", () => {
   })
 
   it("reads the clip back out of the HTML copy", () => {
-    const out = encodeClip("t2", [note], box, plainText([note]))
+    const out = clipboard.encode("t2", [note], box, plainText([note]))
     const read = readClipHtml(out.html)
     expect(read.kind === "clip" ? read.payload.elements[0] : null).toEqual(note)
     expect(readClipHtml("<p>hello</p>")).toEqual({ kind: "none" })
   })
 
   it("names a clip that does not decode, so the paste never falls back to its names", () => {
-    const out = JSON.parse(encodeClip("t7", [path], box, "").json) as { version: number; elements: Array<{ path: { meta: Array<number> } }> }
+    const out = JSON.parse(clipboard.encode("t7", [path], box, "").json) as { version: number; elements: Array<{ path: { meta: Array<number> } }> }
     const reserved = structuredClone(out)
     reserved.elements[0]!.path.meta[1]! |= 8
     const data = (json: string) => ({ getData: (type: string) => (type === clipType ? json : type === "text/plain" ? "path_1" : "") })
@@ -161,17 +163,17 @@ describe("clip codec", () => {
   it("rejects foreign or broken JSON", () => {
     expect(decodeClip("not json")).toBe(null)
     expect(decodeClip(JSON.stringify({ kind: "other" }))).toBe(null)
-    const out = JSON.parse(encodeClip("t3", [rect], box, "").json) as { elements: Array<Record<string, unknown>> }
+    const out = JSON.parse(clipboard.encode("t3", [rect], box, "").json) as { elements: Array<Record<string, unknown>> }
     out.elements[0]!.x = "ten"
     expect(decodeClip(JSON.stringify(out))).toBe(null)
   })
 
   it("carries image bytes and stores them on paste", async () => {
-    rememberAsset("hash-1", Uint8Array.of(1, 2, 3).buffer, "image/png")
-    const payload = decodeClip(encodeClip("t4", [image], box, "").json)!
+    clipboard.remember("hash-1", Uint8Array.of(1, 2, 3).buffer, "image/png")
+    const payload = decodeClip(clipboard.encode("t4", [image], box, "").json)!
     expect(Object.keys(payload.assets)).toEqual(["hash-1"])
     const stored: Array<number> = []
-    const elements = await importAssets(payload, async (bytes) => {
+    const elements = await clipboard.importAssets(payload, async (bytes) => {
       stored.push(...new Uint8Array(bytes))
       return "hash-2"
     })

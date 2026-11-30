@@ -3,12 +3,13 @@ import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema } from "effect"
 import { EngineInstance } from "../engine/service.ts"
-import { systemClip } from "../stage/clipboard.ts"
+import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
 import { nameIssues } from "../domain/names.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../queries/views.ts"
 import { applyAction, EngineAction } from "../engine/actions.ts"
-import { Icon, type IconName } from "./Icon.ts"
-import { combo, modKey, shiftKey } from "./keys.ts"
+import { Icon } from "./Icon.ts"
+import { kindIcons, kindNames } from "./kinds.ts"
+import { combo, modKey, shiftKey } from "../ui/keys.ts"
 import { FocusInput, RowMenu } from "./mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
@@ -17,25 +18,9 @@ export class RunListAction extends Command.Service<RunListAction>()("app/RunList
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    const clip = systemClip(core)
+    const clip = systemClip(core, yield* ClipboardStore)
     return ({ action }) => Effect.sync(() => applyAction(core, action, clip))
   }))
-}
-
-export const kindIcons: Record<typeof ElementKind.Type, IconName> = {
-  rect: "rect",
-  circle: "circle",
-  path: "path",
-  text: "text",
-  image: "image"
-}
-
-export const kindNames: Record<typeof ElementKind.Type, string> = {
-  rect: "Rectangle",
-  circle: "Circle",
-  path: "Path",
-  text: "Text",
-  image: "Image"
 }
 
 const issueText: Record<string, string> = {

@@ -1,4 +1,4 @@
-import { altKey, shiftKey } from "../components/keys.ts"
+import { altKey, shiftKey } from "../ui/keys.ts"
 import type { Tools } from "./tools.ts"
 
 export const penHint = "Enter to finish · Esc to discard"

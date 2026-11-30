@@ -4,7 +4,8 @@ import type { Id, Rect } from "../domain/model.ts"
 import { addElements, moveBy, removeElements, setFields } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
 import { buildIndex, type IndexInput } from "./indexes.ts"
-import { loadedEngine, makeElements, random } from "./testing.ts"
+import { loadedEngine } from "./testing.ts"
+import { makeElements, random } from "../domain/demo.ts"
 
 const box = new Float64Array(4)
 

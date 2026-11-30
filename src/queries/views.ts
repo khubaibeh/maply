@@ -5,7 +5,7 @@ import { elementTypes, type ElementType } from "../domain/model.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointActionNames } from "../engine/points.ts"
-import type { RowFilter } from "../engine/projections.ts"
+import type { RowFilter, Slices } from "../engine/projections.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Topic, type TopicMask } from "../engine/topics.ts"
 import { Persistence, type PersistenceClient, type PersistenceStatus } from "../persistence/service.ts"
@@ -148,37 +148,53 @@ const follow = <A>(core: EngineCore, topics: TopicMask, read: () => A): Stream.S
       (off) => Effect.sync(off)
     ), { bufferSize: 1, strategy: "sliding" })
 
-let heldCache: { readonly generation: number; readonly revision: number; readonly width: number; readonly height: number } | null = null
+interface HeldSize {
+  readonly generation: number
+  readonly revision: number
+  readonly width: number
+  readonly height: number
+}
 
-const heldSize = (core: EngineCore): { readonly width: number; readonly height: number } => {
+const measureHeld = (core: EngineCore, last: HeldSize | null): HeldSize => {
   const document = core.document
-  if (heldCache !== null && heldCache.generation === document.generation && heldCache.revision === document.revision) return heldCache
+  if (last !== null && last.generation === document.generation && last.revision === document.revision) return last
   const canvas = document.canvas
   const held = heldBox(document.byId.values(), canvas)
   const width = held === null ? 0 : Math.ceil(held.x + held.width - canvas.x)
   const height = held === null ? 0 : Math.ceil(held.y + held.height - canvas.y)
-  heldCache = { generation: document.generation, revision: document.revision, width, height }
-  return heldCache
+  return { generation: document.generation, revision: document.revision, width, height }
 }
 
-export const readDoc = (core: EngineCore): DocInfo => {
-  const doc = core.projections.get("doc")
-  const held = core.session.selection.size === 0 ? heldSize(core) : { width: 0, height: 0 }
-  return {
-    generation: doc.generation,
-    name: doc.name,
-    total: doc.total,
-    types: { ...doc.types },
-    issueCount: doc.issueCount,
-    canvas: { ...doc.canvas },
-    minWidth: held.width,
-    minHeight: held.height,
-    undo: core.history.undo.at(-1)?.label ?? null,
-    redo: core.history.redo.at(-1)?.label ?? null,
-    mode: core.mode(),
-    snap: core.snapOn()
+const noHeld = { width: 0, height: 0 }
+
+export const makeDocReader = (): (core: EngineCore) => DocInfo => {
+  let last: HeldSize | null = null
+  return (core) => {
+    const doc = core.projections.get("doc")
+    if (core.session.selection.size !== 0) return readDocWith(core, doc, noHeld)
+    last = measureHeld(core, last)
+    return readDocWith(core, doc, last)
   }
 }
+
+const readDocWith = (
+  core: EngineCore,
+  doc: Slices["doc"],
+  held: { readonly width: number; readonly height: number }
+): DocInfo => ({
+  generation: doc.generation,
+  name: doc.name,
+  total: doc.total,
+  types: { ...doc.types },
+  issueCount: doc.issueCount,
+  canvas: { ...doc.canvas },
+  minWidth: held.width,
+  minHeight: held.height,
+  undo: core.history.undo.at(-1)?.label ?? null,
+  redo: core.history.redo.at(-1)?.label ?? null,
+  mode: core.mode(),
+  snap: core.snapOn()
+})
 
 export const readSelection = (core: EngineCore): SelectionInfo => {
   const selection = core.projections.get("selection")
@@ -229,6 +245,7 @@ export class DocView extends Query.StreamService<DocView>()("views/DocView", {
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
+    const readDoc = makeDocReader()
     return () => follow(core, Topic.doc | Topic.access | Topic.grid | Topic.selection, () => readDoc(core))
   }))
 }
