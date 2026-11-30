@@ -16,8 +16,8 @@ Paths are under `src/engine`.
 | `edits.ts` | Edit builders: add, remove, set fields, move, duplicate |
 | `document.ts` | The document and its read view |
 | `prepare.ts` | The sliced load that builds a document and its index |
-| `indexes.ts` | `Indexes`: names, locks, issues, size heaps, snap targets |
-| `indexCore.ts`, `spatial.ts`, `flatTree.ts`, `heap.ts` | The flat R-tree, affine groups, the delta forest and heaps |
+| `indexes/indexes.ts` | `Indexes`: names, locks, issues, size heaps, snap targets |
+| `indexes/indexCore.ts`, `indexes/spatial.ts`, `indexes/flatTree.ts`, `indexes/heap.ts` | The flat R-tree, affine groups, the delta forest and heaps |
 | `history.ts` | Undo and redo stacks, byte count, pins |
 | `session.ts` | Selection, gestures, preview, camera |
 | `points.ts` | The point editor, point picks and point commands |
@@ -288,7 +288,7 @@ The code in `src/engine` follows this spec with the changes below.
 | Guides | `extendGuides` stretches a guide to cover the nearest shape on that line and the frame |
 | Handles | A corner reaches 6 screen px. Side handles cover the edge between the corners and turn off under 24 screen px. Under 10 screen px a corner counts only outside the box |
 | `Engine` and `EngineController` | One `EngineCore` class holds every part in private fields. Callers read through read types: `DocumentRead`, `SessionRead`, `IndexesRead`, `HistoryRead`, `ProjectionsRead` and `View`. `mode()`, `snapOn()`, `framesPending()`, `gestureActive()`, `documentAssets()` and `liveAssets()` answer the rest. Persistence sees only `ProjectSink`. `EngineInstance` is the one service tag |
-| Path edits | `src/domain/pathEdit.ts` holds the topology, the patch and the result types. `pathNodes.ts` moves knots and handles and bends segments. `pathShape.ts` deletes, opens, joins, closes and continues contours. `pathRepair.ts` repairs node modes on load |
+| Path edits | `src/domain/path/pathEdit.ts` holds the topology, the patch and the result types. `pathNodes.ts` moves knots and handles and bends segments. `pathShape.ts` deletes, opens, joins, closes and continues contours. `pathRepair.ts` repairs node modes on load |
 | Point editor | `PointEditor` keeps its fields private. One nullable state holds the target, element and topology, so they are set or clear together. Session calls `setHover`, `setFlags`, `openFit`, `clearFit` and `bumpLineage`. Readers get `PointsRead`. The overlay owns handle density and passes it to each pick |
 | Reasons | `EditError` `invalid` carries an `InvalidReason` union, never text. Path and point edits fail with an `EditProblem` literal. `pointsInfo().disabled` holds `EditProblem | null`. `src/ui/text.ts` holds the text for each problem, and the views map it once |
 | Copy names | Duplicate, Alt-drag and paste give each copy the next free `base_N` (`freshName`) |

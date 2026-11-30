@@ -2,7 +2,7 @@ import { UiSchema } from "@effect/ui"
 import { Context, Effect, Layer } from "effect"
 import { applyAction, engineActionCases } from "../engine/actions.ts"
 import { EngineInstance } from "../engine/service.ts"
-import { ClipboardStore, systemClip } from "../stage/clipboard.ts"
+import { ClipboardStore, systemClip } from "../stage/input/clipboard.ts"
 
 export const EngineAction = UiSchema.TaggedEnum(engineActionCases)
 export type EngineAction = typeof EngineAction.Type

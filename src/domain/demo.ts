@@ -1,6 +1,6 @@
 import type { Element, Point } from "./model.ts"
 import { sequentialKeys } from "./order.ts"
-import { PathBuilder, type PathData } from "./path.ts"
+import { PathBuilder, type PathData } from "./path/path.ts"
 
 export const random = (seed: number) => {
   let state = seed >>> 0 || 1

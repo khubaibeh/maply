@@ -5,9 +5,9 @@ import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { collectBlobs, getBlob, putBlob } from "./blobs.ts"
 import { deleteProject, listProjects, type ProjectSummary, renameProject } from "./catalog.ts"
-import type { Corrupt } from "./codec.ts"
-import { Locator } from "./locator.ts"
-import { type PageEvent, watchPage } from "./page.ts"
+import type { Corrupt } from "./format/codec.ts"
+import { Locator } from "./format/locator.ts"
+import { type PageEvent, watchPage } from "./format/page.ts"
 import { baseFrom, type FollowBase, planChanges, type Planned, readChanges, settlePlan } from "./follow.ts"
 import { acquireOwner, browserLocks, type Held, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
 import { readSnapshot, StorageError, type StorageProblem, transact, transactWrite } from "./reads.ts"
@@ -18,7 +18,7 @@ import {
   type ProjectId,
   storeLimits,
   stores
-} from "./records.ts"
+} from "./format/records.ts"
 import {
   Dirty,
   type HeadRow,

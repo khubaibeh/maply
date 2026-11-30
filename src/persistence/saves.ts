@@ -1,6 +1,6 @@
 import type { ChangeSet, Element, Id, NameGrid } from "../domain/model.ts"
 import { changeAfter, changeBefore, changeId } from "../domain/model.ts"
-import { freshStamp } from "../domain/path.ts"
+import { freshStamp } from "../domain/path/path.ts"
 import type { DocumentRead } from "../engine/document.ts"
 import {
   elementBound,
@@ -12,8 +12,8 @@ import {
   type PayloadEntry,
   type PayloadRef,
   refKey
-} from "./codec.ts"
-import { elementPayloads, type Locator, type PayloadPageInfo } from "./locator.ts"
+} from "./format/codec.ts"
+import { elementPayloads, type Locator, type PayloadPageInfo } from "./format/locator.ts"
 import {
   type GridRecord,
   type HeadRecord,
@@ -26,7 +26,7 @@ import {
   type SlotRecord,
   storeLimits,
   stores
-} from "./records.ts"
+} from "./format/records.ts"
 
 export interface FrozenPage {
   readonly page: number

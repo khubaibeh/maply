@@ -1,6 +1,6 @@
-import { type Cubic, nearestOnCubic, segmentNearest, splitCubic } from "./bezier.ts"
+import { type Cubic, nearestOnCubic, segmentNearest, splitCubic } from "./path/bezier.ts"
 import type { Affine, Element, PathElement, Rect } from "./model.ts"
-import { mapPath, type SpanVisitor, walkPath } from "./path.ts"
+import { mapPath, type SpanVisitor, walkPath } from "./path/path.ts"
 
 export const identity: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
 

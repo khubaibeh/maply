@@ -1,5 +1,5 @@
 import type { ChangeSet, Element, ElementChange, NameGrid } from "../domain/model.ts"
-import { PathData } from "../domain/path.ts"
+import { PathData } from "../domain/path/path.ts"
 import type { PointKeep } from "./points.ts"
 import type { SelectionRef } from "./session.ts"
 

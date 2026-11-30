@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { type BlobRecord, type MetaRecord, stores } from "./records.ts"
+import { type BlobRecord, type MetaRecord, stores } from "./format/records.ts"
 import { StorageError, transact, transactWrite as write } from "./reads.ts"
 
 const hex = (buffer: ArrayBuffer): string => {

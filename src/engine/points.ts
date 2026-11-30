@@ -1,8 +1,8 @@
 import { holds, limitsFor } from "../domain/bounds.ts"
 import { pickBudget, shapeRect } from "../domain/geometry.ts"
-import { type Cubic, nearestOnCubic, snapAngle, type Vec } from "../domain/bezier.ts"
+import { type Cubic, nearestOnCubic, snapAngle, type Vec } from "../domain/path/bezier.ts"
 import type { CanvasFrame, Id, PathElement, Point, Rect } from "../domain/model.ts"
-import { modeCodes, type PathData } from "../domain/path.ts"
+import { modeCodes, type PathData } from "../domain/path/path.ts"
 import {
   type Changed,
   corner,
@@ -14,7 +14,7 @@ import {
   symmetric,
   Topology,
   unchanged
-} from "../domain/pathEdit.ts"
+} from "../domain/path/pathEdit.ts"
 import {
   bendAllowed,
   bendReach,
@@ -33,9 +33,9 @@ import {
   setHandle,
   straighten,
   transformNodes
-} from "../domain/pathNodes.ts"
-import { canOpen, closeContour, deletePoints, deleteSegments, joinEnds, openAt } from "../domain/pathShape.ts"
-import type { SnapIndex } from "./indexes.ts"
+} from "../domain/path/pathNodes.ts"
+import { canOpen, closeContour, deletePoints, deleteSegments, joinEnds, openAt } from "../domain/path/pathShape.ts"
+import type { SnapIndex } from "./indexes/indexes.ts"
 import type { Guide, Handle } from "./session.ts"
 
 export type PointFocus =

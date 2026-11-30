@@ -9,8 +9,8 @@ import {
 } from "../domain/geometry.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
-import { stampPath } from "../domain/path.ts"
-import { type Changed, closedOf, sameKeys } from "../domain/pathEdit.ts"
+import { stampPath } from "../domain/path/path.ts"
+import { type Changed, closedOf, sameKeys } from "../domain/path/pathEdit.ts"
 import type { Need } from "./access.ts"
 import {
   type CommandContext,

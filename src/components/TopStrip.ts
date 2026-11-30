@@ -8,7 +8,7 @@ import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon } from "./Icon.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
 import { FocusInput } from "./mounts.ts"
-import { ago } from "./projects.ts"
+import { ago } from "./projects/projects.ts"
 
 const ProjectEntry = Schema.Struct({ project: Schema.String, name: Schema.String, savedAt: Schema.Number })
 

@@ -1,10 +1,10 @@
 import { Data, Effect } from "effect"
 import type { Element, Id, NameGrid, View } from "../domain/model.ts"
-import { seenStamp, stampPath } from "../domain/path.ts"
-import { repairModes } from "../domain/pathRepair.ts"
+import { seenStamp, stampPath } from "../domain/path/path.ts"
+import { repairModes } from "../domain/path/pathRepair.ts"
 import { defaultCanvas, type LoadedProject } from "../engine/document.ts"
-import { type Corrupt, decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./codec.ts"
-import { Locator } from "./locator.ts"
+import { type Corrupt, decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./format/codec.ts"
+import { Locator } from "./format/locator.ts"
 import {
   type GridRecord,
   type HeadRecord,
@@ -17,7 +17,7 @@ import {
   type SlotRecord,
   storeLimits,
   stores
-} from "./records.ts"
+} from "./format/records.ts"
 
 export const storageProblems = ["io", "busy", "corrupt", "install-rejected", "not-owner", "fenced", "unsaved"] as const
 

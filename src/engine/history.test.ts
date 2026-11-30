@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ChangeSet, Element } from "../domain/model.ts"
-import { PathBuilder, PathData, setPoint } from "../domain/path.ts"
+import { PathBuilder, PathData, setPoint } from "../domain/path/path.ts"
 import { addElements, moveBy, removeElements, rename, setFields } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
 import { entryCost, type HistoryEntry, historyLimits } from "./history.ts"

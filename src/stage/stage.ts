@@ -15,14 +15,14 @@ import {
   wheelPixels,
   wheelZoomFactor,
   zoomAt
-} from "./camera.ts"
-import { textSpot } from "./clipboard.ts"
+} from "./camera/camera.ts"
+import { textSpot } from "./input/clipboard.ts"
 import { focusQuietly } from "../ui/focus.ts"
-import { beginDraw, drawElement, noAssets } from "./draw.ts"
-import { Overlay } from "./overlay.ts"
+import { beginDraw, drawElement, noAssets } from "./raster/draw.ts"
+import { Overlay } from "./overlays/overlay.ts"
 import { hintText, pointHints } from "../ui/keys.ts"
-import { PenBar } from "./penBar.ts"
-import { PointChip } from "./pointChip.ts"
+import { PenBar } from "./tools/penBar.ts"
+import { PointChip } from "./overlays/pointChip.ts"
 import {
   hoverPoints,
   pickPart,
@@ -32,22 +32,22 @@ import {
   pressPoints,
   routedKey,
   touchRadius
-} from "./pointInput.ts"
-import { measureText, newTextSize, TextEditor, type TextResult } from "./textEditor.ts"
-import { contentStyle, Tools, uniqueName } from "./tools.ts"
-import { Cropper } from "./cropper.ts"
+} from "./input/pointInput.ts"
+import { measureText, newTextSize, TextEditor, type TextResult } from "./tools/textEditor.ts"
+import { contentStyle, Tools, uniqueName } from "./tools/tools.ts"
+import { Cropper } from "./tools/cropper.ts"
 import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors.ts"
 import { frameAround, heldBox } from "../domain/bounds.ts"
-import { AssetFeed, type AssetProblem, type AssetSource } from "./assetFeed.ts"
-import { FrameLabel } from "./frameLabel.ts"
-import { type PortMode, RasterPort } from "./port.ts"
-import type { FromWorker } from "./protocol.ts"
-import { Mirror } from "./mirror.ts"
-import { chooseComposition, type Cover, type Hold, type Layer, type Plan, planLayers } from "./layers.ts"
-import { type PaintPlan, type Placement, planSet, runPlan } from "./painter.ts"
-import { imagesFit, MainImages } from "./mainImages.ts"
-import type { TileSpec } from "./scene.ts"
-import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./tiles.ts"
+import { AssetFeed, type AssetProblem, type AssetSource } from "./raster/assetFeed.ts"
+import { FrameLabel } from "./overlays/frameLabel.ts"
+import { type PortMode, RasterPort } from "./raster/port.ts"
+import type { FromWorker } from "./raster/protocol.ts"
+import { Mirror } from "./raster/mirror.ts"
+import { chooseComposition, type Cover, type Hold, type Layer, type Plan, planLayers } from "./compose/layers.ts"
+import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
+import { imagesFit, MainImages } from "./raster/mainImages.ts"
+import type { TileSpec } from "./raster/scene.ts"
+import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./compose/tiles.ts"
 import { editProblemText } from "../ui/text.ts"
 
 export interface StageTheme {

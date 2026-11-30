@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { transact, transactWrite } from "./reads.ts"
-import { type HeadRecord, type MetaRecord, projectRange, type ProjectId, stores } from "./records.ts"
+import { type HeadRecord, type MetaRecord, projectRange, type ProjectId, stores } from "./format/records.ts"
 
 export interface ProjectSummary {
   readonly project: ProjectId

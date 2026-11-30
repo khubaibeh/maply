@@ -1,0 +1,268 @@
+import { Command, Component, Mount, Query, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Effect, Schema, Stream } from "effect"
+import { EngineInstance } from "../../engine/service.ts"
+import { Persistence } from "../../persistence/service.ts"
+import { forgetCamera } from "../../stage/camera/cameraStore.ts"
+import { EngineAction, EngineActions } from "../engineAction.ts"
+import { Icon } from "../Icon.ts"
+import { FocusInput } from "../mounts.ts"
+import { ago, matchProjects, projectCount, type ProjectRow, shapeCount, withLiveName } from "./projects.ts"
+
+const ProjectRowSchema = Schema.Struct({
+  project: Schema.String,
+  name: Schema.String,
+  savedAt: Schema.Number,
+  count: Schema.NullOr(Schema.Number),
+  current: Schema.Boolean
+})
+
+export class AllProjects extends Query.StreamService<AllProjects>()("views/AllProjects", {
+  args: { version: Schema.Number },
+  success: Schema.Array(ProjectRowSchema),
+  idleTimeToLive: "5 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    return () =>
+      Stream.fromEffect(
+        persistence.list.pipe(
+          Effect.map((list): Array<ProjectRow> => {
+            const current = persistence.status().project
+            return [...list]
+              .sort((a, b) => b.savedAt - a.savedAt)
+              .map((entry) => ({ ...entry, current: entry.project === current }))
+          }),
+          Effect.orElseSucceed(() => [])
+        )
+      )
+  }))
+}
+
+const Target = Schema.Struct({ project: Schema.String, name: Schema.String })
+
+export const ProjectsDialogMessage = UiSchema.TaggedEnum({
+  UpdatedSearch: { value: Schema.String },
+  ClickedOpen: { project: Schema.String },
+  ClickedRename: { project: Schema.String, name: Schema.String },
+  UpdatedDraft: { value: Schema.String },
+  PressedDraftKey: { key: Schema.String },
+  BlurredDraft: {},
+  ClickedDelete: { project: Schema.String, name: Schema.String },
+  ClickedCancelDelete: {},
+  ClickedConfirmDelete: {},
+  Closed: {},
+  FinishedRename: { ok: Schema.Boolean },
+  FinishedDelete: { name: Schema.String, current: Schema.Boolean, ok: Schema.Boolean }
+})
+
+export const ProjectsDialogEvents = UiSchema.TaggedEnum({
+  RequestedClose: {},
+  RequestedOpen: { project: Schema.String },
+  DeletedOpenProject: { name: Schema.String },
+  Noticed: { text: Schema.String }
+})
+
+export const ProjectsDialogProps = Schema.Struct({
+  open: Schema.NullOr(Schema.Literals(["all", "delete"])),
+  current: Schema.NullOr(Target),
+  readOnly: Schema.Boolean
+})
+
+const ProjectOp = UiSchema.TaggedEnum({
+  Rename: { project: Schema.String, name: Schema.String },
+  Delete: { project: Schema.String, name: Schema.String }
+})
+
+export class RunProjectOp extends Command.Service<RunProjectOp>()("app/RunProjectOp", {
+  args: { op: ProjectOp },
+  success: ProjectsDialogMessage
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const persistence = yield* Persistence
+    const core = yield* EngineInstance
+    const actions = yield* EngineActions
+    return ({ op }) => {
+      const current = persistence.status().project === op.project
+      if (op._tag === "Rename") {
+        if (current) {
+          return actions.run(EngineAction.RenameProject({ name: op.name })).pipe(
+            Effect.map(() => ProjectsDialogMessage.FinishedRename({ ok: core.document.name === op.name }))
+          )
+        }
+        return persistence.rename(op.project, op.name).pipe(
+          Effect.map((ok) => ProjectsDialogMessage.FinishedRename({ ok })),
+          Effect.orElseSucceed(() => ProjectsDialogMessage.FinishedRename({ ok: false }))
+        )
+      }
+      return persistence.remove(op.project).pipe(
+        Effect.tap(() => Effect.sync(() => forgetCamera(op.project))),
+        Effect.as(ProjectsDialogMessage.FinishedDelete({ name: op.name, current, ok: true })),
+        Effect.orElseSucceed(() => ProjectsDialogMessage.FinishedDelete({ name: op.name, current, ok: false }))
+      )
+    }
+  }))
+}
+
+const ProjectsDialogDef = Html.component({
+  name: "ProjectsDialog",
+  props: ProjectsDialogProps,
+  model: Schema.Struct({
+    search: Schema.String,
+    renaming: Schema.NullOr(Schema.String),
+    draft: Schema.String,
+    confirm: Schema.NullOr(Target),
+    version: Schema.Number,
+    busy: Schema.Boolean
+  }),
+  message: ProjectsDialogMessage,
+  events: ProjectsDialogEvents,
+  queries: {
+    projects: { query: AllProjects, args: ({ model, props }) => props.open === "all" ? { version: model.version } : undefined }
+  }
+})
+
+const run = (op: typeof ProjectOp.Type) => RunProjectOp.make({ op })
+
+const commitRename = ProjectsDialogDef.update(($) => {
+  const project = $.model.renaming
+  const name = $.model.draft.trim()
+  const step = $.evolve({ renaming: null })
+  if (project === null || name === "") return step
+  const rows = $.queries.projects
+  const before = rows._tag === "Success" ? withLiveName(rows.value, $.props.current).find((row) => row.project === project)?.name : undefined
+  if (before === name) return step
+  return step.run(run(ProjectOp.Rename({ project, name })))
+})
+
+const reset = { search: "", renaming: null, draft: "", confirm: null, busy: false } as const
+
+export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
+  init: () => ({ ...reset, version: 0 }),
+  update: {
+    UpdatedSearch: ($, { value }) => $.evolve({ search: value }),
+    ClickedOpen: ($, { project }) => $.evolve(reset).emit(ProjectsDialogEvents.RequestedOpen({ project })),
+    ClickedRename: ($, { project, name }) => $.evolve({ renaming: project, draft: name }),
+    UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
+    PressedDraftKey: ($, { key }) => key === "Enter" ? $.combine(commitRename) : $.evolve({ renaming: null }),
+    BlurredDraft: ($) => $.model.renaming === null ? $.model : $.combine(commitRename),
+    ClickedDelete: ($, { project, name }) => $.evolve({ confirm: { project, name }, renaming: null }),
+    ClickedCancelDelete: ($) =>
+      $.props.open === "delete" ? $.evolve(reset).emit(ProjectsDialogEvents.RequestedClose()) : $.evolve({ confirm: null }),
+    ClickedConfirmDelete: ($) => {
+      const target = $.model.confirm ?? ($.props.open === "delete" ? $.props.current : null)
+      if (target === null || $.model.busy) return $.model
+      return $.evolve({ busy: true }).run(run(ProjectOp.Delete(target)))
+    },
+    Closed: ($) => $.evolve(reset).emit(ProjectsDialogEvents.RequestedClose()),
+    FinishedRename: ($, { ok }) => {
+      const step = $.evolve({ version: (n) => n + 1 })
+      return ok ? step : step.emit(ProjectsDialogEvents.Noticed({ text: "The project could not be renamed." }))
+    },
+    FinishedDelete: ($, { name, current, ok }) => {
+      if (!ok) {
+        return $.evolve({ busy: false }).emit(ProjectsDialogEvents.Noticed({ text: "The project could not be deleted." }))
+      }
+      const step = $.evolve({ confirm: null, busy: false, version: (n) => n + 1 })
+      if (current) return step.evolve(reset).emit(ProjectsDialogEvents.DeletedOpenProject({ name }))
+      const notice = step.emit(ProjectsDialogEvents.Noticed({ text: `Deleted “${name}”.` }))
+      return $.props.open === "delete" ? notice.evolve(reset).emit(ProjectsDialogEvents.RequestedClose()) : notice
+    }
+  },
+  view: (h, model) => {
+    const props = h.props
+    const target = model.confirm ?? (props.open === "delete" ? props.current : null)
+    const rows = h.queries.projects
+    const all = rows._tag === "Success" ? withLiveName(rows.value, props.current) : []
+    const shown = matchProjects(all, model.search)
+    return h.dialog
+      .class("dialog projects-dialog")
+      .attr("aria-labelledby", "projects-title")
+      .modal(props.open !== null)
+      .on("cancel", ProjectsDialogMessage.Closed())
+      .on("close", ProjectsDialogMessage.Closed())
+      .children(
+        target !== null
+          ? h.div.class("confirm").attr("role", "alertdialog").attr("aria-describedby", "projects-warning").children(
+            h.div.class("dialog-head").children(
+              h.h2.attr("id", "projects-title").children(`Delete “${target.name}”?`)
+            ),
+            h.p.class("confirm-text").attr("id", "projects-warning").children(
+              "This removes the project and all its shapes from this browser. You cannot undo it."
+            ),
+            h.div.class("confirm-actions").children(
+              h.button.class("btn outline").attrs({ type: "button", autofocus: "" })
+                .on("click", ProjectsDialogMessage.ClickedCancelDelete())
+                .children("Cancel"),
+              h.button.class("btn solid danger").attr("type", "button")
+                .disabled(model.busy)
+                .on("click", ProjectsDialogMessage.ClickedConfirmDelete())
+                .children("Delete project")
+            )
+          )
+          : h.div.class("projects").children(
+            h.div.class("dialog-head").children(
+              h.h2.attr("id", "projects-title").children("All projects"),
+              h.button
+                .class("btn icon-only")
+                .attrs({ type: "button", "aria-label": "Close" })
+                .on("click", ProjectsDialogMessage.Closed())
+                .children(Icon(h, "close"))
+            ),
+            h.div.class("search projects-search").attr("role", "search").children(
+              Icon(h, "search"),
+              h.input
+                .attrs({ type: "search", placeholder: "Search projects", "aria-label": "Search projects", spellcheck: "false", autofocus: "" })
+                .value(model.search)
+                .on("input", ({ value }) => ProjectsDialogMessage.UpdatedSearch({ value }))
+            ),
+            h.p.class("projects-count").attr("aria-live", "polite").children(
+              projectCount(shown.length, all.length)
+            ),
+            h.ul.class("projects-list").attr("aria-label", "Projects").children(
+              shown.map((row) =>
+                h.li.key(row.project).class("project-row", row.current && "current").children(
+                  model.renaming === row.project
+                    ? h.input
+                      .class("project-input")
+                      .attrs({ type: "text", "aria-label": `New name for ${row.name}`, spellcheck: "false", maxlength: "120" })
+                      .value(model.draft)
+                      .on("input", ({ value }) => ProjectsDialogMessage.UpdatedDraft({ value }))
+                      .on("keydown", ({ key }) =>
+                        key === "Enter" || key === "Escape" ? ProjectsDialogMessage.PressedDraftKey({ key }) : undefined, {
+                        preventDefault: true
+                      })
+                      .on("blur", ProjectsDialogMessage.BlurredDraft())
+                      .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
+                    : h.button
+                      .class("btn project-open")
+                      .attrs({ type: "button", "aria-label": `Open ${row.name}` })
+                      .disabled(row.current)
+                      .on("click", ProjectsDialogMessage.ClickedOpen({ project: row.project }))
+                      .children(
+                        h.span.class("project-title").children(row.name),
+                        h.span.class("project-meta").children(
+                          row.current ? `Open now · ${shapeCount(row.count)}` : `${shapeCount(row.count)} · ${ago(row.savedAt)}`
+                        )
+                      ),
+                  h.button
+                    .class("btn small icon-only quiet")
+                    .attrs({ type: "button", "aria-label": `Rename ${row.name}`, "data-tip": "Rename" })
+                    .disabled(row.current && props.readOnly)
+                    .on("click", ProjectsDialogMessage.ClickedRename({ project: row.project, name: row.name }))
+                    .children(Icon(h, "pencil")),
+                  h.button
+                    .class("btn small icon-only quiet")
+                    .attrs({ type: "button", "aria-label": `Delete ${row.name}`, "data-tip": "Delete" })
+                    .on("click", ProjectsDialogMessage.ClickedDelete({ project: row.project, name: row.name }))
+                    .children(Icon(h, "trash"))
+                )
+              )
+            ),
+            shown.length === 0 && h.p.class("projects-empty").children(all.length === 0 ? "No projects yet." : "No project matches.")
+          )
+      )
+  }
+})
+
+export const ProjectsDialog = Component.provide(ProjectsDialogNoDeps, [RunProjectOp.layer, AllProjects.layer])

@@ -1,7 +1,7 @@
 import type { Element, Id, NameGrid } from "../domain/model.ts"
 import type { RemotePatch } from "../engine/document.ts"
-import { decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./codec.ts"
-import { elementPayloads, type Locator } from "./locator.ts"
+import { decodePage, decodePayload, type Payload, type PayloadRef, refKey } from "./format/codec.ts"
+import { elementPayloads, type Locator } from "./format/locator.ts"
 import { repairElement, transact } from "./reads.ts"
 import {
   type GridRecord,
@@ -13,7 +13,7 @@ import {
   type SlotRecord,
   storeLimits,
   stores
-} from "./records.ts"
+} from "./format/records.ts"
 
 export interface FollowBase {
   head: HeadRecord

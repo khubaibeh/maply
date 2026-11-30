@@ -1,5 +1,5 @@
 import { Data, Effect } from "effect"
-import type { ProjectId } from "./records.ts"
+import type { ProjectId } from "./format/records.ts"
 
 export type OwnerState = "owner" | "follower"
 

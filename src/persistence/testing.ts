@@ -8,7 +8,7 @@ import { EngineInstance } from "../engine/service.ts"
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import type { LockOptions, Locks } from "./ownership.ts"
-import { type HeadRecord, type PageRecord, stores } from "./records.ts"
+import { type HeadRecord, type PageRecord, stores } from "./format/records.ts"
 import { type Channel, Database, Persistence, type PersistenceClient } from "./service.ts"
 
 export class FakeLocks implements Locks {

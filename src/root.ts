@@ -17,8 +17,8 @@ import { EngineInstance } from "./engine/service.ts"
 import { LocksUnavailable } from "./persistence/ownership.ts"
 import { Database, Persistence } from "./persistence/service.ts"
 import { viewLayers } from "./queries/views.ts"
-import { ClipboardStore } from "./stage/clipboard.ts"
-import { PointerFeed } from "./stage/pointer.ts"
+import { ClipboardStore } from "./stage/input/clipboard.ts"
+import { PointerFeed } from "./stage/input/pointer.ts"
 import { setupText } from "./ui/text.ts"
 
 const blockedNotice = (waiting: boolean): void => {

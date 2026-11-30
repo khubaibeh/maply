@@ -11,7 +11,7 @@ Paths are under `src/persistence`.
 | `service.ts` | Open, takeover, handoff and follow. `OpenProject.role` holds the ownership state |
 | `ownership.ts` | Owner locks and the wait for them |
 | `follow.ts` | The follower base, change reads and patch plans |
-| `records.ts` | Heads, log slots and limits |
+| `format/records.ts` | Heads, log slots and limits |
 
 ## The user's case
 

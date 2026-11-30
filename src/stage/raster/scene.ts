@@ -1,0 +1,240 @@
+import { paintBounds, transformElement } from "../../domain/geometry.ts"
+import type { Affine, Element, Id } from "../../domain/model.ts"
+import { type Assets, beginDraw, type Context2D, drawElement, setFill } from "./draw.ts"
+
+const cellSize = 512
+const bigCells = 64
+
+export interface TileSpec {
+  readonly scale: number
+  readonly col: number
+  readonly row: number
+}
+
+export const tilePx = 512
+
+const tinyPx = 2
+
+const tinyColor = (element: Element): string | null => {
+  if (element.type === "image") return null
+  if (element.fill !== "none") return element.fill
+  if (element.type === "text") return null
+  return element.stroke !== "none" && element.strokeWidth > 0 ? element.stroke : null
+}
+
+export const tileWorld = (scale: number): number => tilePx / scale
+
+export class RasterScene {
+  readonly byId = new Map<Id, Element>()
+  generation = 0
+  revision = 0
+  private sorted: Array<Element> = []
+  private boxes = new Float64Array(0)
+  private cells = new Map<number, Array<number>>()
+  private big: Array<number> = []
+  private seen = new Uint32Array(0)
+  private stamp = 0
+  private dirty = true
+  readonly bounds = new Float64Array(4)
+
+  reset(generation: number, revision: number): void {
+    this.byId.clear()
+    this.generation = generation
+    this.revision = revision
+    this.dirty = true
+  }
+
+  put(element: Element): void {
+    this.byId.set(element.id, element)
+    this.dirty = true
+  }
+
+  remove(id: Id): void {
+    if (this.byId.delete(id)) this.dirty = true
+  }
+
+  transform(ids: ReadonlyArray<Id>, matrix: Affine): void {
+    for (const id of ids) {
+      const element = this.byId.get(id)
+      if (element !== undefined) this.byId.set(id, transformElement(element, matrix))
+    }
+    this.dirty = true
+  }
+
+  get size(): number {
+    return this.byId.size
+  }
+
+  private settle(): void {
+    if (!this.dirty) return
+    this.dirty = false
+    const sorted = Array.from(this.byId.values())
+    sorted.sort((a, b) =>
+      a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+    )
+    this.sorted = sorted
+    const n = sorted.length
+    const boxes = new Float64Array(n * 4)
+    const cells = new Map<number, Array<number>>()
+    const big: Array<number> = []
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (let i = 0; i < n; i++) {
+      const element = sorted[i]!
+      paintBounds(element, boxes, i * 4)
+      const x0 = boxes[i * 4]!
+      const y0 = boxes[i * 4 + 1]!
+      const x1 = boxes[i * 4 + 2]!
+      const y1 = boxes[i * 4 + 3]!
+      if (element.visible) {
+        if (x0 < minX) minX = x0
+        if (y0 < minY) minY = y0
+        if (x1 > maxX) maxX = x1
+        if (y1 > maxY) maxY = y1
+      }
+      const c0 = Math.floor(x0 / cellSize)
+      const c1 = Math.floor(x1 / cellSize)
+      const r0 = Math.floor(y0 / cellSize)
+      const r1 = Math.floor(y1 / cellSize)
+      if ((c1 - c0 + 1) * (r1 - r0 + 1) > bigCells) {
+        big.push(i)
+        continue
+      }
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const key = (r + 32768) * 65536 + (c + 32768)
+          const list = cells.get(key)
+          if (list === undefined) cells.set(key, [i])
+          else list.push(i)
+        }
+      }
+    }
+    this.boxes = boxes
+    this.cells = cells
+    this.big = big
+    if (this.seen.length < n) this.seen = new Uint32Array(n)
+    this.stamp = 0
+    this.seen.fill(0)
+    this.bounds[0] = minX
+    this.bounds[1] = minY
+    this.bounds[2] = maxX
+    this.bounds[3] = maxY
+  }
+
+  query(minX: number, minY: number, maxX: number, maxY: number, out: Array<number>): Array<number> {
+    this.settle()
+    out.length = 0
+    const stamp = ++this.stamp
+    const seen = this.seen
+    const boxes = this.boxes
+    const test = (i: number) => {
+      if (seen[i] === stamp) return
+      seen[i] = stamp
+      if (boxes[i * 4]! > maxX || boxes[i * 4 + 2]! < minX || boxes[i * 4 + 1]! > maxY || boxes[i * 4 + 3]! < minY) {
+        return
+      }
+      out.push(i)
+    }
+    const c0 = Math.floor(minX / cellSize)
+    const c1 = Math.floor(maxX / cellSize)
+    const r0 = Math.floor(minY / cellSize)
+    const r1 = Math.floor(maxY / cellSize)
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > this.cells.size) {
+      for (let i = 0; i < this.sorted.length; i++) test(i)
+      return out
+    }
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const list = this.cells.get((r + 32768) * 65536 + (c + 32768))
+        if (list !== undefined) for (let k = 0; k < list.length; k++) test(list[k]!)
+      }
+    }
+    for (const i of this.big) test(i)
+    out.sort((a, b) => a - b)
+    return out
+  }
+
+  at(index: number): Element {
+    return this.sorted[index]!
+  }
+
+  sceneBounds(): Float64Array {
+    this.settle()
+    return this.bounds
+  }
+
+  draw(
+    ctx: Context2D,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    scale: number,
+    assets: Assets,
+    filter: ((element: Element) => boolean) | null,
+    scratch: Array<number>
+  ): number {
+    const hits = this.query(minX, minY, maxX, maxY, scratch)
+    const boxes = this.boxes
+    const tiny = tinyPx / scale
+    let drawn = 0
+    beginDraw(ctx)
+    for (let k = 0; k < hits.length; k++) {
+      const i = hits[k]!
+      const element = this.sorted[i]!
+      if (filter !== null && !filter(element)) continue
+      drawn++
+      const x = boxes[i * 4]!
+      const y = boxes[i * 4 + 1]!
+      const w = boxes[i * 4 + 2]! - x
+      const h = boxes[i * 4 + 3]! - y
+      if (w < tiny && h < tiny && element.type !== "image") {
+        if (!element.visible) continue
+        const color = tinyColor(element)
+        if (color === null) continue
+        setFill(ctx, color)
+        ctx.fillRect(x, y, w, h)
+        continue
+      }
+      drawElement(ctx, element, assets, scale)
+    }
+    return drawn
+  }
+}
+
+export const renderTile = (
+  ctx: Context2D,
+  scene: RasterScene,
+  spec: TileSpec,
+  assets: Assets,
+  filter: ((element: Element) => boolean) | null,
+  scratch: Array<number>
+): void => {
+  const world = tileWorld(spec.scale)
+  const x0 = spec.col * world
+  const y0 = spec.row * world
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, tilePx, tilePx)
+  ctx.setTransform(spec.scale, 0, 0, spec.scale, -x0 * spec.scale, -y0 * spec.scale)
+  scene.draw(ctx, x0, y0, x0 + world, y0 + world, spec.scale, assets, filter, scratch)
+}
+
+export const renderRegion = (
+  ctx: Context2D,
+  scene: RasterScene,
+  x: number,
+  y: number,
+  scale: number,
+  width: number,
+  height: number,
+  assets: Assets,
+  filter: ((element: Element) => boolean) | null,
+  scratch: Array<number>
+): void => {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, width, height)
+  ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale)
+  scene.draw(ctx, x, y, x + width / scale, y + height / scale, scale, assets, filter, scratch)
+}

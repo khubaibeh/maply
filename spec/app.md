@@ -33,7 +33,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 
 `ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
 
-Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/clipboard.ts` writes the system clipboard.
+Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/input/clipboard.ts` writes the system clipboard.
 
 ## Element list
 
@@ -47,7 +47,7 @@ The list shows the top of the stack first. A drag on a row moves it in the stack
 - Escape cancels the drag. The click after a drag does not change the selection.
 - The list is virtual, so the line only lands next to rows on screen. With a filter on, the rows land next to the row under the line, and rows the filter hides keep their place.
 
-`RowDrag` in `src/components/rowDrag.ts` is a mount on the list. It reads row boxes from the DOM through `data-index` and `data-id`, and sends one drop with the pressed row, the target row and the side. `EngineAction.Restack` takes the selection when the pressed row is in it. `restack` in `src/engine/edits.ts` gives the rows new order keys between the target and its neighbour, skipping the moved rows. A drop that keeps the order changes nothing.
+`RowDrag` in `src/components/panels/rowDrag.ts` is a mount on the list. It reads row boxes from the DOM through `data-index` and `data-id`, and sends one drop with the pressed row, the target row and the side. `EngineAction.Restack` takes the selection when the pressed row is in it. `restack` in `src/engine/edits.ts` gives the rows new order keys between the target and its neighbour, skipping the moved rows. A drop that keeps the order changes nothing.
 
 Row names use the sans font, like the rest of the panel.
 
@@ -114,22 +114,22 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - "Open" on a row closes the dialog and opens the project.
 - A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
 - After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.
-- `ProjectsDialog` in `src/components/ProjectsDialog.ts` holds the list, the search, the rename draft and the confirm. `AllProjects` reads the list again after each rename or delete.
+- `ProjectsDialog` in `src/components/projects/ProjectsDialog.ts` holds the list, the search, the rename draft and the confirm. `AllProjects` reads the list again after each rename or delete.
 
 ## Stage tools
 
-`src/stage/tools.ts` drafts new elements:
+`src/stage/tools/tools.ts` drafts new elements:
 
 - Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units. A drag that starts or ends outside the canvas uses the nearest point on the canvas edge, so the draft box stays inside.
-- Text takes a click or a drag. It opens a text box in place (`src/stage/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing. Text that grows past the right canvas edge wraps there. Text that grows past the bottom edge moves up, but never above the top edge.
+- Text takes a click or a drag. It opens a text box in place (`src/stage/tools/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing. Text that grows past the right canvas edge wraps there. Text that grows past the bottom edge moves up, but never above the top edge.
 - Path is the pen. The next section holds its rules.
-- Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. `src/stage/imagePlace.ts` holds these rules.
+- Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. `src/stage/tools/imagePlace.ts` holds these rules.
 - Escape cancels a rect, circle or text draft. For the pen, see below. After a draft, the tool goes back to Select.
 - Shift-click or double-click on a rail draw tool locks it. The image tool is the one case where a double click opens the picker instead. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
 
 ## Pen
 
-`src/stage/pen.ts` holds the draft as a pure model in Float64 world points. `tools.ts` feeds it pointer samples and draws it. `penBar.ts` shows the pen bar.
+`src/stage/tools/pen.ts` holds the draft as a pure model in Float64 world points. `tools.ts` feeds it pointer samples and draws it. `penBar.ts` shows the pen bar.
 
 - A click adds a Corner knot. A drag of 3 CSS px or more adds a Symmetric knot: the out-handle follows the pointer, and the in-handle mirrors it.
 - Only sides with a neighbour segment get handles. Two clicks make an `L`.
@@ -162,7 +162,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 ## Point editing
 
-`src/engine/points.ts` holds one `PointEditor` per target path. The stage routes input to it through `src/stage/pointInput.ts`.
+`src/engine/points.ts` holds one `PointEditor` per target path. The stage routes input to it through `src/stage/input/pointInput.ts`.
 
 **Entry and exit**
 
@@ -239,7 +239,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
   - `text/plain` holds the text of the text shapes, or else the shape names.
 - The menu Copy and Cut run `execCommand("copy")` to reach the same copy handler. If that fails, they write plain text only.
 - A paste reads the custom type first, then the HTML copy. A clip from the same tab pastes from memory. A clip from another tab stores its image bytes first and points the copies at the stored hashes.
-- A clip that is present but does not decode stops the paste, so its plain text never pastes as names. A clip from a newer build shows "This clip comes from a newer version of mappd. Reload to paste it." Any other bad clip shows "This clip could not be read." `readClipData` and `readClipHtml` in `src/stage/clipboard.ts` tell the cases apart. The canvas menu Paste does the same for the HTML clip.
+- A clip that is present but does not decode stops the paste, so its plain text never pastes as names. A clip from a newer build shows "This clip comes from a newer version of mappd. Reload to paste it." Any other bad clip shows "This clip could not be read." `readClipData` and `readClipHtml` in `src/stage/input/clipboard.ts` tell the cases apart. The canvas menu Paste does the same for the HTML clip.
 - Image bytes come from a 48 MB cache that fills as the stage loads or adds images. One clip carries at most 12 MB. An image outside the cache keeps its hash, and other tabs on the same origin read it from the shared blob store.
 - Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
 - An image file pastes as an image at the pointer, or at the view centre.

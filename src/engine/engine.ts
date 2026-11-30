@@ -28,7 +28,7 @@ import {
 } from "./commands.ts"
 import { type Direction, Document, type DocumentRead, type PrepareSource, type RemotePatch } from "./document.ts"
 import { History, historyLimits, type HistoryRead, measure } from "./history.ts"
-import { type BuiltIndex, type IndexInput, Indexes, type IndexesRead, type SnapIndex } from "./indexes.ts"
+import { type BuiltIndex, type IndexInput, Indexes, type IndexesRead, type SnapIndex } from "./indexes/indexes.ts"
 import { type Prepared, PreparedLoad } from "./prepare.ts"
 import {
   type CellsRequest,

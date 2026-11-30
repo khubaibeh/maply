@@ -15,13 +15,13 @@ import {
   readClipHtml,
   textCutNotice,
   writeClipData
-} from "./clipboard.ts"
-import { CameraSaver, readCamera } from "./cameraStore.ts"
-import { PointerFeed } from "./pointer.ts"
-import { cutPathHint } from "./pointInput.ts"
+} from "./input/clipboard.ts"
+import { CameraSaver, readCamera } from "./camera/cameraStore.ts"
+import { PointerFeed } from "./input/pointer.ts"
+import { cutPathHint } from "./input/pointInput.ts"
 import { defaultTheme, Stage, type StageTheme } from "./stage.ts"
-import { placeImages, roomOf, viewMargin } from "./imagePlace.ts"
-import { uniqueNames } from "./tools.ts"
+import { placeImages, roomOf, viewMargin } from "./tools/imagePlace.ts"
+import { uniqueNames } from "./tools/tools.ts"
 
 export const StageTool = Schema.Literals(["select", "hand", "rect", "circle", "path", "text", "image"])
 export type StageTool = typeof StageTool.Type

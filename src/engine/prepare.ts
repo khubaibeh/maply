@@ -1,8 +1,8 @@
 import { paintBounds } from "../domain/geometry.ts"
 import type { CanvasFrame, Element, Id, NameGrid } from "../domain/model.ts"
 import { compareOrder, type DocumentContent, type DocumentRead, type PrepareSource } from "./document.ts"
-import { IndexCore } from "./indexCore.ts"
-import { type BuiltIndex, buildIndex, type IndexInput } from "./indexes.ts"
+import { IndexCore } from "./indexes/indexCore.ts"
+import { type BuiltIndex, buildIndex, type IndexInput } from "./indexes/indexes.ts"
 import type { SessionKeep } from "./session.ts"
 
 export interface Prepared {

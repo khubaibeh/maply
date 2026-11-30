@@ -3,15 +3,15 @@ import { Effect, Fiber, Layer } from "effect"
 import { IDBFactory } from "fake-indexeddb"
 import { describe, expect, it } from "vitest"
 import type { Element } from "../domain/model.ts"
-import { PathBuilder, PathData, setPoint } from "../domain/path.ts"
+import { PathBuilder, PathData, setPoint } from "../domain/path/path.ts"
 import { addElements, moveBy, removeElements, rename, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
-import { decodePage, decodePayload, encodePage, encodePayload, type Payload, refKey } from "./codec.ts"
+import { decodePage, decodePayload, encodePage, encodePayload, type Payload, refKey } from "./format/codec.ts"
 import { Database, Persistence } from "./service.ts"
-import { type HeadRecord, type PageRecord, stores } from "./records.ts"
+import { type HeadRecord, type PageRecord, stores } from "./format/records.ts"
 
 const plain = (element: Element): unknown => {
   if (element.type !== "path") return element

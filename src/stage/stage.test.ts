@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { paintBounds, translateElement } from "../domain/geometry.ts"
 import type { ChangeSet, Element } from "../domain/model.ts"
-import { PathBuilder } from "../domain/path.ts"
+import { PathBuilder } from "../domain/path/path.ts"
 import { makeElements, random } from "../domain/demo.ts"
-import { fromPlain, toPlain } from "./draw.ts"
-import { Mirror } from "./mirror.ts"
-import type { ToWorker } from "./protocol.ts"
-import { RasterScene, tileWorld } from "./scene.ts"
-import { bucketFor, TileCache, tileKey, visibleRange } from "./tiles.ts"
+import { fromPlain, toPlain } from "./raster/draw.ts"
+import { Mirror } from "./raster/mirror.ts"
+import type { ToWorker } from "./raster/protocol.ts"
+import { RasterScene, tileWorld } from "./raster/scene.ts"
+import { bucketFor, TileCache, tileKey, visibleRange } from "./compose/tiles.ts"
 
 const fakeBitmap = () => ({ close: () => undefined }) as unknown as ImageBitmap
 

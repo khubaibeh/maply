@@ -1,4 +1,4 @@
-import type { PathData } from "./path.ts"
+import type { PathData } from "./path/path.ts"
 
 export type Id = string
 
@@ -23,7 +23,7 @@ export interface Affine {
   readonly f: number
 }
 
-export type { PathChunk, PathData, SegmentTag } from "./path.ts"
+export type { PathChunk, PathData, SegmentTag } from "./path/path.ts"
 
 interface Base {
   readonly id: Id

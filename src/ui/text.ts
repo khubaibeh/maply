@@ -1,4 +1,4 @@
-import type { EditProblem } from "../domain/pathEdit.ts"
+import type { EditProblem } from "../domain/path/pathEdit.ts"
 import type { StorageProblem } from "../persistence/reads.ts"
 import type { SaveProblem, TakeoverProblem } from "../persistence/service.ts"
 

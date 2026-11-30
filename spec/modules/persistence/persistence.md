@@ -10,11 +10,11 @@ Paths are under `src/persistence`.
 | --- | --- |
 | `service.ts` | `Persistence`, its client type and the save, follow and takeover flows |
 | `catalog.ts` | Project list, rename and delete |
-| `page.ts` | Page lifecycle events |
+| `format/page.ts` | Page lifecycle events |
 | `workspace.ts` | The project to open at start, and new project names |
-| `records.ts` | Stores, records, keys and limits |
-| `codec.ts` | Element pages and payload pages as bytes |
-| `locator.ts` | Where each element and payload lives |
+| `format/records.ts` | Stores, records, keys and limits |
+| `format/codec.ts` | Element pages and payload pages as bytes |
+| `format/locator.ts` | Where each element and payload lives |
 | `saves.ts` | Dirty marks, the save freeze, the writer, compaction |
 | `reads.ts` | Snapshots, transactions and `StorageError` |
 | `follow.ts` | The follower base, change reads and patch plans |
@@ -89,7 +89,7 @@ flowchart TD
 
 ## Path payloads
 
-`codec.ts` writes each path chunk as one payload entry. `path.ts` owns the record layout.
+`format/codec.ts` writes each path chunk as one payload entry. `src/domain/path/path.ts` owns the record layout.
 
 | Bytes | Holds |
 | --- | --- |

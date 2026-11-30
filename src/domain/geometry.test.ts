@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { hitElement, pickPath, resizeMember, roundElement, scaleProblem, shapeRect, transformElement } from "./geometry.ts"
 import type { Affine, Element, PathElement } from "./model.ts"
-import { chunkSegments, PathBuilder, PathData } from "./path.ts"
+import { chunkSegments, PathBuilder, PathData } from "./path/path.ts"
 
 const base = { id: "a", name: "a", orderKey: "a0", locked: false, visible: true }
 

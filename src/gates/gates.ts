@@ -1,7 +1,7 @@
 import { Effect, Layer, ManagedRuntime } from "effect"
 import type { CanvasFrame, Element, Id, PathElement } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
-import { PathBuilder } from "../domain/path.ts"
+import { PathBuilder } from "../domain/path/path.ts"
 import { defaultCanvas, emptyGrid } from "../engine/document.ts"
 import { moveBy } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
