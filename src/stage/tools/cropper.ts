@@ -1,4 +1,6 @@
+import { Effect } from "effect"
 import { canvasCursor, resizeCursor } from "../cursors.ts"
+import type { AssetSource } from "../raster/assetFeed.ts"
 import type { Id, ImageElement, Point, Rect, View } from "../../domain/model.ts"
 import type { Handle } from "../../engine/session.ts"
 
@@ -94,8 +96,6 @@ export interface CropResult {
   readonly crop: Rect
 }
 
-export type AssetLoad = (id: string) => Promise<{ readonly bytes: ArrayBuffer; readonly type: string } | null>
-
 export class Cropper {
   target: ImageElement | null = null
   draft: CropDraft | null = null
@@ -107,12 +107,12 @@ export class Cropper {
   private readonly window: HTMLDivElement
   private readonly shown: HTMLImageElement
   private readonly handles: Array<HTMLDivElement>
-  private readonly load: AssetLoad
+  private readonly source: AssetSource | null
   private url: string | null = null
   private placed = ""
 
-  constructor(host: HTMLElement, load: AssetLoad) {
-    this.load = load
+  constructor(host: HTMLElement, source: AssetSource | null) {
+    this.source = source
     this.root = document.createElement("div")
     this.root.className = "stage-crop"
     this.root.hidden = true
@@ -151,13 +151,19 @@ export class Cropper {
     this.root.hidden = false
     this.revision++
     const asset = element.assetId
-    if (asset === null) return
-    void this.load(asset).then((loaded) => {
-      if (loaded === null || this.target !== element) return
-      this.url = URL.createObjectURL(new Blob([loaded.bytes], { type: loaded.type }))
-      this.ghost.src = this.url
-      this.shown.src = this.url
-    }, () => {})
+    const source = this.source
+    if (asset === null || source === null) return
+    source.fork(source.load(asset).pipe(
+      Effect.tap((loaded) =>
+        Effect.sync(() => {
+          if (loaded === null || this.target !== element) return
+          this.url = URL.createObjectURL(new Blob([loaded.bytes], { type: loaded.type }))
+          this.ghost.src = this.url
+          this.shown.src = this.url
+        })
+      ),
+      Effect.ignore
+    ))
   }
 
   grabAt(view: View, x: number, y: number): CropGrab | null {

@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Element } from "../../domain/model.ts"
 import { aliasBit, modeName, PathBuilder, pathFromArrays } from "../../domain/path/path.ts"
@@ -173,10 +174,11 @@ describe("clip codec", () => {
     const payload = decodeClip(clipboard.encode("t4", [image], box, "").json)!
     expect(Object.keys(payload.assets)).toEqual(["hash-1"])
     const stored: Array<number> = []
-    const elements = await clipboard.importAssets(payload, async (bytes) => {
-      stored.push(...new Uint8Array(bytes))
-      return "hash-2"
-    })
+    const elements = await Effect.runPromise(clipboard.importAssets(payload, (bytes) =>
+      Effect.sync(() => {
+        stored.push(...new Uint8Array(bytes))
+        return "hash-2"
+      })))
     expect(stored).toEqual([1, 2, 3])
     expect(elements[0]).toMatchObject({ type: "image", assetId: "hash-2" })
   })

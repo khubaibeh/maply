@@ -1,4 +1,4 @@
-import { Context, Layer } from "effect"
+import { Context, Effect, Layer, Option, Result } from "effect"
 import { fitGroup } from "../../domain/bounds.ts"
 import { shapeRect, translateElement } from "../../domain/geometry.ts"
 import type { Element, Rect } from "../../domain/model.ts"
@@ -206,13 +206,12 @@ const decodeElement = (value: unknown, version: number): Element | null => {
   }
 }
 
+const parseJson = (json: string): Result.Result<unknown, unknown> => Result.try(() => JSON.parse(json) as unknown)
+
 export const decodeClip = (json: string): ClipPayload | null => {
-  let value: unknown
-  try {
-    value = JSON.parse(json)
-  } catch {
-    return null
-  }
+  const parsed = parseJson(json)
+  if (Result.isFailure(parsed)) return null
+  const value = parsed.success
   if (!isRecord(value) || value.kind !== "mappd-clip" || (value.version !== 1 && value.version !== clipVersion) || typeof value.token !== "string") return null
   if (!isRecord(value.box) || !fieldsOk(value.box, ["x", "y", "width", "height"], [])) return null
   if (!Array.isArray(value.elements) || value.elements.length === 0) return null
@@ -259,12 +258,10 @@ export type ClipRead =
 const noClip: ClipRead = { kind: "none" }
 
 const newerClip = (json: string): boolean => {
-  try {
-    const value: unknown = JSON.parse(json)
-    return isRecord(value) && value.kind === "mappd-clip" && typeof value.version === "number" && value.version > clipVersion
-  } catch {
-    return false
-  }
+  const parsed = parseJson(json)
+  if (Result.isFailure(parsed)) return false
+  const value = parsed.success
+  return isRecord(value) && value.kind === "mappd-clip" && typeof value.version === "number" && value.version > clipVersion
 }
 
 export const readClipJson = (json: string): ClipRead => {
@@ -285,7 +282,7 @@ export const readClipData = (data: { getData(type: string): string }): ClipRead 
   return html === "" ? noClip : readClipHtml(html)
 }
 
-export type PutAsset = (bytes: ArrayBuffer, type: string) => Promise<string>
+export type PutAsset<E> = (bytes: ArrayBuffer, type: string) => Effect.Effect<string, E>
 
 
 
@@ -478,24 +475,26 @@ export class Clipboard {
     return clip !== null && pasteElements(core, clip.elements, clip.box, at, size)
   }
 
-  async importAssets(payload: ClipPayload, put: PutAsset): Promise<ReadonlyArray<Element>> {
-    const moved = new Map<string, string>()
-    for (const [id, asset] of Object.entries(payload.assets)) {
-      try {
-        const bytes = fromBase64(asset.data)
-        const stored = await put(bytes, asset.type)
-        this.remember(stored, bytes, asset.type)
-        moved.set(id, stored)
-      } catch {
-        continue
-      }
-    }
-    if (moved.size === 0) return payload.elements
-    return payload.elements.map((element) => {
-      if (element.type !== "image" || element.assetId === null) return element
-      const next = moved.get(element.assetId)
-      return next === undefined || next === element.assetId ? element : { ...element, assetId: next }
-    })
+  importAssets<E>(payload: ClipPayload, put: PutAsset<E>): Effect.Effect<ReadonlyArray<Element>> {
+    const carry = (id: string, asset: ClipAsset) =>
+      Effect.try(() => fromBase64(asset.data)).pipe(
+        Effect.flatMap((bytes) =>
+          put(bytes, asset.type).pipe(Effect.tap((stored) => Effect.sync(() => this.remember(stored, bytes, asset.type))))
+        ),
+        Effect.map((stored) => [id, stored] as const),
+        Effect.option
+      )
+    return Effect.forEach(Object.entries(payload.assets), ([id, asset]) => carry(id, asset)).pipe(
+      Effect.map((results) => {
+        const moved = new Map(results.flatMap((result) => Option.isSome(result) ? [result.value] : []))
+        if (moved.size === 0) return payload.elements
+        return payload.elements.map((element) => {
+          if (element.type !== "image" || element.assetId === null) return element
+          const next = moved.get(element.assetId)
+          return next === undefined || next === element.assetId ? element : { ...element, assetId: next }
+        })
+      })
+    )
   }
 }
 

@@ -1,5 +1,6 @@
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { AssetFeed, type AssetProblem, assetRetryMs, type LoadedAsset } from "./assetFeed.ts"
+import { AssetFeed, type AssetProblem, assetRetryMs, AssetUnreadable, type LoadedAsset } from "./assetFeed.ts"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -12,9 +13,16 @@ const feedWith = (load: (id: string) => Promise<LoadedAsset | null>) => {
   const loads: Array<string> = []
   const feed = new AssetFeed({
     source: {
-      load: (id) => {
-        loads.push(id)
-        return load(id)
+      load: (id) =>
+        Effect.tryPromise({
+          try: () => {
+            loads.push(id)
+            return load(id)
+          },
+          catch: () => new AssetUnreadable()
+        }),
+      fork: (effect) => {
+        Effect.runFork(effect)
       }
     },
     deliver: (id) => delivered.push(id),

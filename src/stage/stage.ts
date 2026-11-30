@@ -321,7 +321,7 @@ export class Stage {
     this.onPointer = options.onPointer ?? null
     this.onCamera = options.onCamera ?? null
     this.assets = options.assets ?? null
-    this.images = new MainImages((id) => this.assets?.load(id) ?? Promise.resolve(null), () => this.wake())
+    this.images = new MainImages(this.assets, () => this.wake())
     if (getComputedStyle(host).position === "static") host.style.position = "relative"
     host.style.overflow = "hidden"
     host.style.touchAction = "none"
@@ -344,7 +344,7 @@ export class Stage {
     })
     installCursors(host)
     this.textEditor = new TextEditor(host, (result) => this.textDone(result), () => engine.document.canvas)
-    this.cropper = new Cropper(host, (id) => this.assets?.load(id) ?? Promise.resolve(null))
+    this.cropper = new Cropper(host, this.assets)
     this.chip = new PointChip(host, engine, () => this.wake())
     this.frameLabel = new FrameLabel(host, () => {
       if (this.cropper.open) this.finishCrop()

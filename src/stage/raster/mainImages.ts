@@ -1,4 +1,6 @@
+import { Effect } from "effect"
 import type { Element } from "../../domain/model.ts"
+import { type AssetSource, AssetUnreadable } from "./assetFeed.ts"
 import type { Assets } from "./draw.ts"
 
 interface Held {
@@ -24,14 +26,11 @@ export class MainImages implements Assets {
   private tick = 0
   private closed = false
 
-  private readonly load: (id: string) => Promise<{ readonly bytes: ArrayBuffer; readonly type: string } | null>
+  private readonly source: AssetSource | null
   private readonly landed: () => void
 
-  constructor(
-    load: (id: string) => Promise<{ readonly bytes: ArrayBuffer; readonly type: string } | null>,
-    landed: () => void
-  ) {
-    this.load = load
+  constructor(source: AssetSource | null, landed: () => void) {
+    this.source = source
     this.landed = landed
   }
 
@@ -64,20 +63,35 @@ export class MainImages implements Assets {
     const held: Held = { bitmap: null, used: ++this.tick, failed: false }
     this.held.set(id, held)
     this.trim()
-    this.load(id)
-      .then((asset) => asset === null ? null : createImageBitmap(new Blob([asset.bytes], { type: asset.type })))
-      .then((bitmap) => {
-        if (this.closed || this.held.get(id) !== held) {
-          bitmap?.close()
-          return
+    const done = (bitmap: ImageBitmap | null) => {
+      if (this.closed || this.held.get(id) !== held) {
+        bitmap?.close()
+        return
+      }
+      held.bitmap = bitmap
+      held.failed = bitmap === null
+      this.landed()
+    }
+    const source = this.source
+    if (source === null) {
+      queueMicrotask(() => done(null))
+      return
+    }
+    source.fork(source.load(id).pipe(
+      Effect.flatMap((asset) =>
+        asset === null ? Effect.succeed(null) : Effect.tryPromise({
+          try: () => createImageBitmap(new Blob([asset.bytes], { type: asset.type })),
+          catch: () => new AssetUnreadable()
+        })
+      ),
+      Effect.match({
+        onSuccess: done,
+        onFailure: () => {
+          held.failed = true
+          this.landed()
         }
-        held.bitmap = bitmap
-        held.failed = bitmap === null
-        this.landed()
-      }, () => {
-        held.failed = true
-        this.landed()
       })
+    ))
   }
 
   private trim(): void {

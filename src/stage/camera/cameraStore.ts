@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import type { View } from "../../domain/model.ts"
 import { clampZoom } from "./camera.ts"
 
@@ -58,22 +59,33 @@ export const forgetCamera = (project: string, store: (KeyStore & { removeItem(ke
 
 export class CameraSaver {
   private pending: { readonly project: string; readonly view: View } | null = null
-  private timer: ReturnType<typeof setTimeout> | null = null
+  private waiting = false
+  private round = 0
+  private readonly fork: (effect: Effect.Effect<void>) => void
   private readonly store: () => KeyStore | null
 
-  constructor(store: () => KeyStore | null = browserStore) {
+  constructor(fork: (effect: Effect.Effect<void>) => void, store: () => KeyStore | null = browserStore) {
+    this.fork = fork
     this.store = store
   }
 
   note(project: string, view: View): void {
     if (this.pending !== null && this.pending.project !== project) this.flush()
     this.pending = { project, view }
-    if (this.timer === null) this.timer = setTimeout(() => this.flush(), cameraSaveMs)
+    if (this.waiting) return
+    this.waiting = true
+    const round = this.round
+    this.fork(Effect.andThen(
+      Effect.sleep(cameraSaveMs),
+      Effect.sync(() => {
+        if (this.round === round) this.flush()
+      })
+    ))
   }
 
   flush(): void {
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = null
+    this.waiting = false
+    this.round++
     const pending = this.pending
     this.pending = null
     if (pending !== null) writeCamera(pending.project, pending.view, this.store())

@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CameraSaver, cameraKey, cameraSaveMs, type KeyStore, readCamera, writeCamera } from "./cameraStore.ts"
 
@@ -40,7 +41,9 @@ describe("camera store", () => {
   it("saves at most once per window and flushes on demand", () => {
     vi.useFakeTimers()
     const store = memory()
-    const saver = new CameraSaver(() => store)
+    const saver = new CameraSaver((effect) => {
+      Effect.runFork(effect)
+    }, () => store)
     for (let i = 0; i < 20; i++) saver.note("p1", { x: i, y: 0, zoom: 1 })
     expect(store.writes).toBe(0)
     vi.advanceTimersByTime(cameraSaveMs)
@@ -53,7 +56,9 @@ describe("camera store", () => {
 
   it("saves the old project before it notes a new one", () => {
     const store = memory()
-    const saver = new CameraSaver(() => store)
+    const saver = new CameraSaver((effect) => {
+      Effect.runFork(effect)
+    }, () => store)
     saver.note("p1", { x: 1, y: 1, zoom: 1 })
     saver.note("p2", { x: 2, y: 2, zoom: 1 })
     expect(readCamera("p1", store)?.x).toBe(1)

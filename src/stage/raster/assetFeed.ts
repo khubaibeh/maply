@@ -1,10 +1,15 @@
+import { Data, Effect } from "effect"
+
 export interface LoadedAsset {
   readonly bytes: ArrayBuffer
   readonly type: string
 }
 
+export class AssetUnreadable extends Data.TaggedError("AssetUnreadable")<{}> {}
+
 export interface AssetSource {
-  load(id: string): Promise<LoadedAsset | null>
+  readonly load: (id: string) => Effect.Effect<LoadedAsset | null, AssetUnreadable>
+  readonly fork: (effect: Effect.Effect<void>) => void
 }
 
 export type AssetProblem = "missing" | "unreadable"
@@ -37,10 +42,11 @@ export class AssetFeed {
       const failed = this.failedAt.get(id)
       if (failed !== undefined && at - failed < assetRetryMs) continue
       this.loading.add(id)
-      this.options.source.load(id).then(
-        (asset) => this.settle(id, asset === null ? "missing" : asset),
-        () => this.settle(id, "unreadable")
-      )
+      const { source } = this.options
+      source.fork(source.load(id).pipe(Effect.match({
+        onSuccess: (asset) => this.settle(id, asset === null ? "missing" : asset),
+        onFailure: () => this.settle(id, "unreadable")
+      })))
     }
   }
 

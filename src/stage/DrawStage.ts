@@ -1,9 +1,10 @@
 import { Mount } from "@effect/ui"
-import { Effect, Option, Queue, Schema, Stream } from "effect"
+import { Data, Effect, FiberSet, Option, Queue, Schema, Stream } from "effect"
 import type { Point, Rect } from "../domain/model.ts"
 import { repairNotice } from "../ui/text.ts"
 import { addElements, setFields } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
+import type { StorageError } from "../persistence/reads.ts"
 import { Persistence } from "../persistence/service.ts"
 import {
   type ClipPayload,
@@ -19,6 +20,7 @@ import {
 import { CameraSaver, readCamera } from "./camera/cameraStore.ts"
 import { PointerFeed } from "./input/pointer.ts"
 import { cutPathHint } from "./input/pointInput.ts"
+import type { AssetSource } from "./raster/assetFeed.ts"
 import { defaultTheme, Stage, type StageTheme } from "./stage.ts"
 import { placeImages, roomOf, viewMargin } from "./tools/imagePlace.ts"
 import { uniqueNames } from "./tools/tools.ts"
@@ -70,22 +72,50 @@ const readTheme = (): StageTheme => {
   }
 }
 
-const pickImage = (): Promise<File | null> =>
-  new Promise((resolve) => {
-    const input = document.createElement("input")
-    input.type = "file"
-    input.accept = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-    input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true })
-    input.addEventListener("cancel", () => resolve(null), { once: true })
-    input.click()
+class ImageUnreadable extends Data.TaggedError("ImageUnreadable")<{ readonly message: string }> {}
+
+const unreadable = (cause: unknown) => new ImageUnreadable({ message: cause instanceof Error ? cause.message : "" })
+
+const pickImage: Effect.Effect<File | null> = Effect.callback<File | null>((resume) => {
+  const input = document.createElement("input")
+  input.type = "file"
+  input.accept = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+  input.addEventListener("change", () => resume(Effect.succeed(input.files?.[0] ?? null)), { once: true })
+  input.addEventListener("cancel", () => resume(Effect.succeed(null)), { once: true })
+  input.click()
+})
+
+const measureImage = (file: Blob) =>
+  Effect.tryPromise({ try: () => createImageBitmap(file), catch: unreadable }).pipe(
+    Effect.map((bitmap) => {
+      const size = { width: bitmap.width, height: bitmap.height }
+      bitmap.close()
+      return size
+    })
+  )
+
+const nextFrame: Effect.Effect<void> = Effect.callback<void>((resume) => {
+  const frame = requestAnimationFrame(() => resume(Effect.void))
+  return Effect.sync(() => cancelAnimationFrame(frame))
+})
+
+const readSystem: Effect.Effect<ClipboardItems | null> = Effect.suspend(() =>
+  navigator.clipboard === undefined || typeof navigator.clipboard.read !== "function"
+    ? Effect.succeed(null)
+    : Effect.tryPromise(() => navigator.clipboard.read()).pipe(Effect.orElseSucceed(() => null))
+)
+
+const readType = (items: ClipboardItems, type: string): Effect.Effect<Blob | null> =>
+  Effect.gen(function*() {
+    for (const item of items) {
+      if (!item.types.includes(type)) continue
+      const blob = yield* Effect.option(Effect.tryPromise(() => item.getType(type)))
+      if (Option.isSome(blob)) return blob.value
+    }
+    return null
   })
 
-const measureImage = async (file: Blob): Promise<{ width: number; height: number }> => {
-  const bitmap = await createImageBitmap(file)
-  const size = { width: bitmap.width, height: bitmap.height }
-  bitmap.close()
-  return size
-}
+const readText = (blob: Blob): Effect.Effect<string> => Effect.tryPromise(() => blob.text()).pipe(Effect.orElseSucceed(() => ""))
 
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes("Files") === true
 
@@ -108,8 +138,9 @@ export const DrawStage = Mount.makeStream(
       const clipboard = yield* ClipboardStore
       const pointerFeed = yield* PointerFeed
       const persistence = yield* Persistence
-      const load = (id: string) =>
-        Effect.runPromise(
+      const run = yield* FiberSet.makeRuntime()
+      const assets: AssetSource = {
+        load: (id) =>
           persistence.getBlob(id).pipe(
             Effect.map((record) => {
               if (record === null) return null
@@ -118,47 +149,54 @@ export const DrawStage = Mount.makeStream(
             }),
             Effect.option,
             Effect.map(Option.getOrNull)
-          )
-        )
-      const store = async (file: File): Promise<{ id: string; width: number; height: number }> => {
-        const natural = await measureImage(file)
-        const bytes = await file.arrayBuffer()
-        const type = file.type || "application/octet-stream"
-        const id = await Effect.runPromise(persistence.putBlob(bytes, type))
-        clipboard.remember(id, bytes, type)
-        return { id, ...natural }
+          ),
+        fork: (effect) => {
+          run(effect)
+        }
       }
+      const store = (file: File) =>
+        Effect.gen(function*() {
+          const natural = yield* measureImage(file)
+          const bytes = yield* Effect.tryPromise({ try: () => file.arrayBuffer(), catch: unreadable })
+          const type = file.type || "application/octet-stream"
+          const id = yield* persistence.putBlob(bytes, type)
+          clipboard.remember(id, bytes, type)
+          return { id, ...natural }
+        })
       const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
-      const failed = (error: unknown) =>
-        notice(error instanceof Error && error.message !== "" ? error.message : "This image could not be read.")
+      const failed = (error: ImageUnreadable | StorageError) =>
+        notice(error.message !== "" ? error.message : "This image could not be read.")
       const room = (): Rect => {
         const view = core.camera
         const box = node.getBoundingClientRect()
         const seen = { x: view.x, y: view.y, width: box.width / view.zoom, height: box.height / view.zoom }
         return roomOf(core.document.canvas, seen, viewMargin / view.zoom)
       }
-      const insert = (files: ReadonlyArray<File>, rect: Rect | null, at: Point | null) =>
-        Promise.all(files.map(store)).then((assets) => {
-          const boxes = placeImages(assets, rect, at, core.document.canvas, room())
-          const names = uniqueNames(core, "image", assets.length)
-          core.run(addElements(assets.map((asset, i) => ({
-            type: "image" as const,
-            name: names[i]!,
-            locked: false,
-            visible: true,
-            ...boxes[i]!,
-            assetId: asset.id,
-            crop: { x: 0, y: 0, width: 1, height: 1 },
-            bindable: false
-          })), assets.length > 1 ? "Add images" : "Add image"))
-        }, failed)
+      const insert = (files: ReadonlyArray<File>, rect: Rect | null, at: Point | null): Effect.Effect<void> =>
+        Effect.forEach(files, store, { concurrency: "unbounded" }).pipe(Effect.match({
+          onFailure: failed,
+          onSuccess: (stored) => {
+            const boxes = placeImages(stored, rect, at, core.document.canvas, room())
+            const names = uniqueNames(core, "image", stored.length)
+            core.run(addElements(stored.map((asset, i) => ({
+              type: "image" as const,
+              name: names[i]!,
+              locked: false,
+              visible: true,
+              ...boxes[i]!,
+              assetId: asset.id,
+              crop: { x: 0, y: 0, width: 1, height: 1 },
+              bindable: false
+            })), stored.length > 1 ? "Add images" : "Add image"))
+          }
+        }))
       let pointer: Point | null = null
       let restored: string | null = null
-      const saver = new CameraSaver()
+      const saver = new CameraSaver(assets.fork)
       const stage = yield* Effect.acquireRelease(
         Effect.sync(() =>
           new Stage(node, core, {
-            assets: { load },
+            assets,
             theme: readTheme(),
             onPointer: (at) => {
               pointer = at
@@ -171,11 +209,7 @@ export const DrawStage = Mount.makeStream(
             onEvent: (event) => {
               if (event.kind === "tool-done" || event.kind === "notice") Queue.offerUnsafe(queue, event)
               else if (event.kind === "context-menu") Queue.offerUnsafe(queue, { kind: "menu", x: event.x, y: event.y, width: event.width, height: event.height })
-              else {
-                void pickImage().then((file) => {
-                  if (file !== null) void insert([file], event.rect, event.at)
-                })
-              }
+              else run(pickImage.pipe(Effect.flatMap((file) => file === null ? Effect.void : insert([file], event.rect, event.at))))
             }
           })
         ),
@@ -238,10 +272,10 @@ export const DrawStage = Mount.makeStream(
         if (images.length === 0 || core.mode() !== "ready") return
         const rect = node.getBoundingClientRect()
         const view = core.camera
-        void insert(images, null, {
+        run(insert(images, null, {
           x: view.x + (event.clientX - rect.left) / view.zoom,
           y: view.y + (event.clientY - rect.top) / view.zoom
-        })
+        }))
       }
       const guard = (event: DragEvent) => {
         if (hasFiles(event)) event.preventDefault()
@@ -284,7 +318,6 @@ export const DrawStage = Mount.makeStream(
         writeClipData(event.clipboardData, out)
         if (event.type === "copy" && core.session.points.active) stage.showPointHint(copiedPath)
       }
-      const put = (bytes: ArrayBuffer, type: string) => Effect.runPromise(persistence.putBlob(bytes, type))
       const viewSize = (): ViewSize => {
         const box = node.getBoundingClientRect()
         return { width: Math.max(1, box.width), height: Math.max(1, box.height) }
@@ -303,9 +336,9 @@ export const DrawStage = Mount.makeStream(
           clipboard.paste(core, at, viewSize())
           return
         }
-        void clipboard.importAssets(payload, put).then((elements) => {
+        run(clipboard.importAssets(payload, persistence.putBlob).pipe(Effect.map((elements) => {
           if (pasteElements(core, elements, payload.box, at, viewSize()) && payload.repaired > 0) notice(repairNotice(payload.repaired))
-        }, () => notice("This paste could not be read."))
+        })))
       }
       const pasteText = (text: string, at: Point | null): boolean => {
         const capped = capPastedText(text)
@@ -327,7 +360,7 @@ export const DrawStage = Mount.makeStream(
         const file = Array.from(data.files).find((item) => item.type.startsWith("image/"))
         if (file !== undefined) {
           event.preventDefault()
-          void insert([file], null, pointer ?? centre())
+          run(insert([file], null, pointer ?? centre()))
           return
         }
         const text = data.getData("text/plain")
@@ -338,48 +371,30 @@ export const DrawStage = Mount.makeStream(
         }
         if (clipboard.paste(core, null, viewSize())) event.preventDefault()
       }
-      const readSystem = async (): Promise<ClipboardItems | null> => {
-        if (navigator.clipboard === undefined || typeof navigator.clipboard.read !== "function") return null
-        try {
-          return await navigator.clipboard.read()
-        } catch {
-          return null
-        }
-      }
-      const readType = async (items: ClipboardItems, type: string): Promise<Blob | null> => {
-        for (const item of items) {
-          if (!item.types.includes(type)) continue
-          try {
-            return await item.getType(type)
-          } catch {
-            continue
+      const menuPaste = (at: { readonly x: number; readonly y: number }): Effect.Effect<void> =>
+        Effect.gen(function*() {
+          if (core.mode() !== "ready") return
+          const items = yield* readSystem
+          if (items !== null) {
+            const html = yield* readType(items, "text/html")
+            const read = html === null ? null : readClipHtml(yield* readText(html))
+            if (read !== null && read.kind !== "none") {
+              if (read.kind === "bad") notice(read.notice)
+              else pastePayload(read.payload, at)
+              return
+            }
+            const imageType = items.flatMap((item) => item.types).find((type) => type.startsWith("image/"))
+            const image = imageType === undefined ? null : yield* readType(items, imageType)
+            if (image !== null) {
+              yield* insert([new File([image], "pasted", { type: image.type })], null, worldOf(at))
+              return
+            }
+            const plain = yield* readType(items, "text/plain")
+            const text = plain === null ? "" : yield* readText(plain)
+            if (text.trim() !== "" && text !== clipboard.plain() && pasteText(text, worldOf(at))) return
           }
-        }
-        return null
-      }
-      const menuPaste = async (at: { readonly x: number; readonly y: number }): Promise<void> => {
-        if (core.mode() !== "ready") return
-        const items = await readSystem()
-        if (items !== null) {
-          const html = await readType(items, "text/html")
-          const read = html === null ? null : readClipHtml(await html.text())
-          if (read !== null && read.kind !== "none") {
-            if (read.kind === "bad") notice(read.notice)
-            else pastePayload(read.payload, at)
-            return
-          }
-          const imageType = items.flatMap((item) => item.types).find((type) => type.startsWith("image/"))
-          const image = imageType === undefined ? null : await readType(items, imageType)
-          if (image !== null) {
-            await insert([new File([image], "pasted", { type: image.type })], null, worldOf(at))
-            return
-          }
-          const plain = await readType(items, "text/plain")
-          const text = plain === null ? "" : await plain.text()
-          if (text.trim() !== "" && text !== clipboard.plain() && pasteText(text, worldOf(at))) return
-        }
-        if (!clipboard.paste(core, at, viewSize())) notice(nothingToPaste)
-      }
+          if (!clipboard.paste(core, at, viewSize())) notice(nothingToPaste)
+        })
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           document.addEventListener("copy", onCopy)
@@ -403,10 +418,10 @@ export const DrawStage = Mount.makeStream(
         Effect.sync(() => {
           if (pick !== null && pick.id !== pickId) {
             pickId = pick.id
-            void pickImage().then((file) => {
+            run(pickImage.pipe(Effect.flatMap((file) => {
               Queue.offerUnsafe(queue, { kind: "tool-done" })
-              if (file !== null && core.mode() === "ready") void insert([file], null, null)
-            })
+              return file !== null && core.mode() === "ready" ? insert([file], null, null) : Effect.void
+            })))
           }
           if (drop !== null && drop.id !== dropId) {
             dropId = drop.id
@@ -422,8 +437,8 @@ export const DrawStage = Mount.makeStream(
             if (view.kind === "open") {
               saver.flush()
               restored = null
-              requestAnimationFrame(restore)
-            } else if (view.kind === "fit") requestAnimationFrame(() => stage.fit())
+              run(Effect.andThen(nextFrame, Effect.sync(restore)))
+            } else if (view.kind === "fit") run(Effect.andThen(nextFrame, Effect.sync(() => stage.fit())))
             else if (view.kind === "in") stage.zoomStep(1)
             else if (view.kind === "out") stage.zoomStep(-1)
             else if (view.kind === "selection") stage.fitSelection()
@@ -431,7 +446,7 @@ export const DrawStage = Mount.makeStream(
           }
           if (paste !== null && paste.id !== pasteId) {
             pasteId = paste.id
-            void menuPaste(paste)
+            run(menuPaste(paste))
           }
           if (replace !== null && replace.id !== replaceId) {
             replaceId = replace.id
@@ -440,12 +455,14 @@ export const DrawStage = Mount.makeStream(
               stage.editShape(element)
               return
             }
-            void pickImage().then((file) => {
-              if (file === null) return
-              store(file).then((asset) => {
-                core.run(setFields([element], { assetId: asset.id }, { label: "Replace image" }))
-              }, failed)
-            })
+            run(pickImage.pipe(Effect.flatMap((file) =>
+              file === null ? Effect.void : store(file).pipe(Effect.match({
+                onFailure: failed,
+                onSuccess: (asset) => {
+                  core.run(setFields([element], { assetId: asset.id }, { label: "Replace image" }))
+                }
+              }))
+            )))
           }
         })).pipe(Effect.forkScoped)
     }))
