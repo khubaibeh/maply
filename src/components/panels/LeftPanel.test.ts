@@ -128,6 +128,17 @@ describe("LeftPanel story", () => {
       s.resolve(RunListAction, Component.noop)
     }))
 
+  it.effect("a type chip picks one kind, and a second click goes back to all", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.ClickedKind({ kind: "rect" })).keepPending("selected").keepPending("pages")
+      assert.deepStrictEqual(s.model.types, ["rect"])
+      s.send(LeftPanelMessage.ClickedKind({ kind: "circle" })).keepPending("selected").keepPending("pages")
+      assert.deepStrictEqual(s.model.types, ["circle"])
+      s.send(LeftPanelMessage.ClickedKind({ kind: "circle" })).keepPending("pages")
+      assert.deepStrictEqual(s.model.types, [])
+    }))
+
   it.effect("a rename trims the draft, and an empty or unchanged draft keeps the name", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))

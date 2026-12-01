@@ -55,7 +55,7 @@ const RowState = { id: Schema.String, name: Schema.String, selected: Schema.Bool
 export const LeftPanelMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
   ClickedClearSearch: {},
-  ToggledKind: { kind: ElementKind },
+  ClickedKind: { kind: ElementKind },
   ClickedAllKinds: {},
   ToggledIssues: {},
   ClickedRow: { id: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
@@ -205,9 +205,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
   update: {
     UpdatedSearch: ($, { value }) => $.evolve({ search: value, ...resetScroll }),
     ClickedClearSearch: ($) => $.evolve({ search: "", ...resetScroll }),
-    ToggledKind: ($, { kind }) =>
+    ClickedKind: ($, { kind }) =>
       $.evolve({
-        types: (types) => types.includes(kind) ? types.filter((type) => type !== kind) : kinds.filter((type) => type === kind || types.includes(type)),
+        types: (types) => types.length === 1 && types[0] === kind ? [] : [kind],
         ...resetScroll
       }),
     ClickedAllKinds: ($) => $.evolve({ types: [], ...resetScroll }),
@@ -461,7 +461,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               "aria-label": `${kindNames[kind]}, ${n.toLocaleString("en")}`,
               "data-tip": `${kindNames[kind]} · ${n.toLocaleString("en")}`
             })
-            .on("click", LeftPanelMessage.ToggledKind({ kind }))
+            .on("click", LeftPanelMessage.ClickedKind({ kind }))
             .children(Icon(h, kindIcons[kind]))
         }),
         h.span.class("grow"),
