@@ -1,0 +1,388 @@
+# App shell
+
+The code lives in `src/App.ts` and `src/components`. `src/root.ts` wires the services, and `src/main.ts` mounts the app. `src/components/shortcuts.ts` maps keys to shortcuts, and `src/components/StageMenu.ts` builds the canvas menu. `src/persistence/workspace.ts` picks the project to open at start.
+
+## Layout
+
+The shell is one CSS grid with five areas:
+
+| Area | Size | Module |
+| --- | --- | --- |
+| Top | 40 px | `TopStrip` |
+| Left | 280 px | `LeftPanel` |
+| Middle | Rest | Stage, image toolbar, hints and toasts |
+| Right | 40 px rail and 264 px panel | Tool rail and `RightPanel` |
+| Bottom | 32 px | `BottomStrip` |
+
+The shell turns off text selection. Inputs, text areas and the text editor keep it. A press on the stage clears any page selection.
+
+The app needs a window of at least 1100 × 660 px. A smaller window shows a notice in place of the shell. The app has no phone layout.
+
+## Data flow
+
+Panels never hold engine state. Each panel reads one of the views in `src/queries/views.ts`:
+
+| View | Topics | Used by |
+| --- | --- | --- |
+| `DocView` | doc, access, grid | Top strip, left panel head, right panel canvas, bottom strip |
+| `SelectionView` | selection, summary, doc, access | Right panel, bottom strip |
+| `CameraView` | camera | Bottom strip zoom |
+| `ElementRows` | rows for one filter and page | Left panel list |
+| `SaveView` | persistence status | Bottom strip |
+| `PointsView` | points, doc, access | Right panel, stage menu |
+
+`ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
+
+Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/input/clipboard.ts` writes the system clipboard.
+
+## Element list
+
+The list shows the top of the stack first. A search changes the order. `rankByName` in `src/engine/projections.ts` puts an exact name first, then names that start with the text, then names that hold it. Shorter names come first in each group, then names in text order. So `rect_1` lists before `rect_10` and `rect_19999`. Row drags do nothing while a search is on, because the order is not the stack.
+
+A drag on a row moves it in the stack:
+
+- The drag starts after the pointer moves 4 px. A line shows where the rows will land.
+- Near the top or bottom 28 px of the list, the list scrolls by itself. It goes faster closer to the edge.
+- A drag on a selected row moves every selected row, and they keep their order. A drag on another row moves only that row.
+- While the drag runs, the moving rows show at 45% opacity. A style rule from `movingRule` dims them, so rows that scroll into view dim too. The rule goes away on drop or Escape.
+- The drop selects the moved rows and makes one undo step. Locked rows move too.
+- Escape cancels the drag. The click after a drag does not change the selection.
+- The list is virtual, so the line only lands next to rows on screen. With a type or issue filter on, the rows land next to the row under the line, and rows the filter hides keep their place.
+
+`RowDrag` in `src/components/panels/rowDrag.ts` is a mount on the list. It reads row boxes from the DOM through `data-index` and `data-id`, and sends one drop with the pressed row, the target row and the side. `EngineAction.Restack` takes the selection when the pressed row is in it. `restack` in `src/engine/edits.ts` gives the rows new order keys between the target and its neighbour, skipping the moved rows. A drop that keeps the order changes nothing.
+
+Row names use the sans font, like the rest of the panel.
+
+### Layer menu
+
+A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
+
+- A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
+- The items come in four groups: Focus on canvas and Rename; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
+- In read-only mode, every item but Focus on canvas is disabled.
+- The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
+- The first item takes focus. Arrows, Home and End move between items. Escape or Tab closes the menu and gives focus back to the row. The row shows its focus ring only when the menu opened from a key. A press outside the menu and a window resize close it too.
+- Opening the layer menu closes the stage menu.
+
+`RowMenu` in `src/components/mounts.ts` places the menu and handles its keys. The menu is a manual popover, so it sits above the panels. It is the last child of the panel, so it never shifts the list rows.
+
+### Rename
+
+A double-click on a row name, or Rename in the menu, turns the name into a field.
+
+- Enter or a click away saves the name. Escape cancels.
+- The name is trimmed. An empty or unchanged name keeps the old one.
+- A name that breaks the name rules still saves, and the row shows its warning. While typing, the field shows the problem in a tooltip and gets a warning ring.
+- One rename makes one undo step.
+- In read-only mode, a double-click only selects the row.
+
+## Tooltips
+
+Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `TipLayer` in `src/components/Tips.ts` shows one tooltip at a time in the top layer, so no panel or divider covers it.
+
+- A tooltip shows 450 ms after the pointer rests on a control. Within 300 ms of the last one, the next shows at once. The wait is a sleep in a `FiberHandle`, so a new wait ends the old one and the mount scope ends both.
+- Keyboard focus shows a tooltip at once.
+- A press, Escape, wheel, scroll or window blur hides it.
+- A tooltip hides when its control leaves the page, as when Delete removes the row under the pointer.
+- A tooltip flips to the other side when it has no room, then moves to stay 8 px inside the window.
+- When a control changes its `data-tip`, the open tooltip follows. The rename field uses this for its live warning.
+- Disabled controls show their tooltip at full strength.
+
+## Lock notices
+
+`ProjectView` turns the persistence status into one lock state. The top strip shows a notice for each state:
+
+| State | Notice | Action |
+| --- | --- | --- |
+| `reader` | Open in another tab | Take over |
+| `waiting` | Asking the other tab to let go | Cancel |
+| `moved` | Editing moved to another tab | Take back |
+| `removed` | Another tab deleted this project | Save as new |
+| `closed` | A newer mappd opened in another tab | Reload |
+
+While a reader catches up, the stage shows "Updating from the other tab". It appears only after 250 ms, so short catch-ups do not flash. In any state but `owner`, the draw tools turn off and fields turn read-only.
+
+## Projects
+
+The project menu holds New project, New 50k demo, Rename, All projects…, Delete project… and the 8 newest other projects under Recent. Recent leaves out the open project.
+
+- "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/persistence/workspace.ts` picks it.
+- "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
+  - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
+  - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine, and its row shows the engine's live name before the save lands. A closed one renames its stored meta.
+  - Delete asks first, in the same dialog.
+- "Delete project…" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
+- "Open" on a row closes the dialog and opens the project.
+- A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
+- After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.
+- `ProjectsDialog` in `src/components/projects/ProjectsDialog.ts` holds the list, the search, the rename draft and the confirm. `AllProjects` reads the list again after each rename or delete.
+
+## Stage tools
+
+`src/stage/tools/tools.ts` drafts new elements:
+
+- Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units. A drag that starts or ends outside the canvas uses the nearest point on the canvas edge, so the draft box stays inside.
+- Text takes a click or a drag. It opens a text box in place (`src/stage/tools/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing. Text that grows past the right canvas edge wraps there. Text that grows past the bottom edge moves up, but never above the top edge.
+- Path is the pen. The next section holds its rules.
+- Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. `src/stage/tools/imagePlace.ts` holds these rules.
+- Escape cancels a rect, circle or text draft. For the pen, see below. After a draft, the tool goes back to Select.
+- Shift-click or double-click on a rail draw tool locks it. The image tool is the one case where a double click opens the picker instead. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
+
+## Pen
+
+`src/stage/tools/pen.ts` holds the draft as a pure model in Float64 world points. `tools.ts` feeds it pointer samples and draws it. `penBar.ts` shows the pen bar.
+
+- A click adds a Corner knot. A drag of 3 CSS px or more adds a Symmetric knot: the out-handle follows the pointer, and the in-handle mirrors it.
+- Only sides with a neighbour segment get handles. Two clicks make an `L`.
+- A pull from a snapped anchor moves the handle by the pointer travel, so a straight drag gives a straight handle.
+- On hover, a snap to another shape shows its guide across the view, and a ghost anchor marks where the click lands.
+- Live Alt during a pull frees the out-handle. The in-handle stays where it was when Alt went down. The knot then stores Corner. Alt up couples the handles again. The Independent button in the pen bar frees the out-handle without Alt.
+- Shift gives 45° steps for handles, and for a click from the previous knot. Ctrl or ⌘ turns snapping off.
+- Anchors snap within 6 CSS px to the frame, to the box lines of other shapes, and to the draft's own knots. Under Shift, only targets on the 45° line snap. Handles never snap.
+- Each key change re-runs the last sample, and the release uses the final state.
+- A click on the last knot retracts its out-handle. A drag from it pulls a free out-handle. Neither adds a knot.
+- With 2 or more knots, the first knot shows a close ring within 8 CSS px. A click on it closes the path. A drag on it sets the first knot's in-handle under that knot's mode, and draws and lights the closing edge while it moves.
+- A closed pen path gets the creation fill. An open one gets fill `none`.
+- Enter, a double click or Finish ends a draft of 2 or more knots. A double click adds its knot on the first press and finishes on the second.
+- Escape during a press cancels only that press. Escape on an idle draft discards it. The bar reads "Enter to finish · Esc to discard".
+- Backspace or Delete removes the last knot. Ctrl or ⌘ Z and Shift Ctrl or ⌘ Z undo and redo draft steps. Draft steps never enter document history.
+- A tool switch cancels a pending press, then finishes a valid draft. A draft under 2 knots adds nothing.
+- A change of access, of document generation, or to a continued path drops the draft. A project open drops it before the tool goes back to Select, so it never lands in the old project.
+- No context menu opens while a draft is open.
+- The pen bar shows while the pen is the tool. With no draft, or a draft undone back to no knots, it reads "Click for a corner · drag for a curve" and hides Close and Finish. Redo still brings the knots back.
+- The cursor is main's pen nib (`src/stage/cursors/cursors.ts`). Over the close ring it adds a circle, over a Continue ring a slash, and over the last knot a caret.
+- A knot stays inside the canvas. A pull shortens both handles so each stays inside the canvas.
+- The resize handles of the selection hide while the pen is the tool.
+
+**Continue.** When the pen starts with one open path selected, its open ends show Continue rings. A press on a ring resumes that path from that end.
+
+- The rings disarm on a new draft, a selection change, New path in the bar, or a path this pen finished. A press with Ctrl or ⌘ skips them.
+- The first new handle follows the end's stored mode. Symmetric mirrors the incoming handle. Smooth points the other way at chord/3. Corner starts collapsed.
+- "Continue path" in point mode, from the panel or the menu, does the same for one selected open end. It leaves point mode and switches to the pen.
+- The finish replaces the contour in place. A stale or locked path refuses with a notice.
+
+## Point editing
+
+`src/engine/points.ts` holds one `PointEditor` per target path. The stage routes input to it through `src/stage/points/pointInput.ts`.
+
+**Entry and exit**
+
+- Double click on a path, Enter with one selected path, or "Edit points" enters. Entry needs edit access, an unlocked path and a visible path.
+- Escape, Enter, Done, a tool pick, a press on another shape, a selection change, the loss of the target or of access, and a project switch all exit through one engine routine.
+- Escape first cancels a running gesture or the fit preview. Otherwise it exits at once.
+- The chip reads "Editing points · Esc to finish". Keys in point mode never reach the App keymap. Fields and IME keep theirs.
+- A capture listener on the window routes Escape, Delete, Backspace, the arrows and Ctrl or ⌘ A, X and D to the point editor. It does so when focus sits on a panel button. It skips text fields, open menus and dialogs.
+- Each point key first settles a released gesture. A key while a point drag is still down does nothing.
+- A plain click on empty space or on the fill clears the point selection. A second such click with nothing selected leaves point mode and keeps the path selected. Shift keeps the selection.
+- A press on empty space always starts a point marquee. A drag from there selects points and stays in point mode, even with nothing selected before.
+- When point mode starts while focus sits on the page or a button, such as Edit points or a list row, the canvas takes focus.
+- A double click on another path while editing points leaves, selects that path and enters it.
+- A right-click in point mode never leaves it. On a part it selects that part, unless it is already selected. On empty space or another shape it keeps the selection. The menu shows the point actions, the path actions and Done.
+- Enter on a selected locked or hidden path shows "Unlock the path to edit points" or "Show the path to edit points". The disabled Edit points button gives the same reason. A press never picks a locked or hidden shape, so a double click cannot reach one.
+
+**Picks**
+
+- Mouse picks reach 7 CSS px and touch picks 12 CSS px. Segments add 5 CSS px to the painted half stroke.
+- The press order is the focused handle, then anchors and handles by distance, then box handles, then segments, then a point marquee.
+- Glyphs draw for parts in view, at most 600. Focused, hovered and selected parts come first. A spatial query still reaches every part.
+
+**Edits**
+
+- A drag moves the selected anchors and their own handles. Shift locks one axis. The grabbed anchor snaps to the frame, to other shapes and to the path's own still anchors. A drop on another anchor never merges.
+- A handle drag follows the knot's mode. Alt moves one side and stores Corner.
+- A segment drag bends it. The linked default touches at most 3 spans. Alt, or "Bend one span" in the panel, bends only that span. A bend with a gain over 8 does not run.
+- A double click on a segment inserts one point, exactly, so the shape never moves.
+- The panel and the menu run Corner, Smooth, Symmetric, Retract handles, Pull in-handle, Pull out-handle, Add point, Curve, Straighten, Open path, Join, Close path, Continue path and Delete segment. A disabled action shows its reason.
+- Delete removes points, or the selected segments. "Delete and fit…" opens a preview named "Approximate curve fit", with Apply and Cancel. A note says when a contour or the whole path goes.
+- While the fit preview is open, the chip reads "Approximate curve fit · Enter to apply · Esc to cancel". Apply is the main button. The panel shows only the fit block, and its head hides Done, so Apply and Cancel are the only buttons. A dashed line shows the old curve.
+- The panel groups its buttons under Point, Handles, Segment, Path, Delete and Options. A group with no enabled action hides. On a middle knot of an open contour, Open path reads "Break path". Action buttons sit in equal columns: three for a group of three, two otherwise. The three Options are switch rows, and each tip says what its switch does.
+- The menu marks the mode of the selected points with a check.
+- The X and Y fields use world points. With several points they move the point box.
+- Arrows nudge the points or the focused handle by 1, or 10 with Shift. A focused handle wins over the selected anchors. Nudges coalesce until the selection changes.
+- Transform points stays on for the session. Its box shows whenever 2 or more points are selected, 10 px out from them.
+- Glyphs use a white fill with a blue outline, and a solid blue fill when selected, in both themes. The focus ring is 2 px in the app focus colour, with a halo in the stage colour.
+- When the view holds too many points to tell apart, no anchor glyphs show and the chip reads "Zoom in to see points". Hover, selection and the marquee still work.
+- Tab moves focus over anchors, handles and segments. The focused part shows a ring. A collapsed handle shows its ring 14 CSS px out from the anchor, and arrows on it pull the handle out.
+- Shift+Enter toggles the focused anchor or segment in the selection.
+- The chip live region speaks each new focus, such as "Point 2 of 4, Corner", "Out-handle, point 1" or "Segment 2", with ", selected" when it is selected. Other changes speak the selection summary.
+- The cursor is "grabbing" while an anchor, handle or segment drag is down. Over empty space it is the plain arrow, because a press there selects with a band and adds no point.
+- A point marquee shows its hits while it moves.
+- Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing. Ctrl or ⌘ C shows "Copied path". A hint clears after a few seconds, or on the next point key or press.
+
+## Canvas interaction
+
+`src/stage/input/stageInput.ts` turns pointer and wheel input into gestures:
+
+- A press on a selected shape in a multi-selection narrows the selection to it on release, unless it drags.
+- Shift with a press on a selected shape takes it out of the selection only on a release with no drag. A drag moves the whole selection, locked to one axis. Shift with a press on a shape outside the selection adds it at once, and a drag moves the new selection.
+- A release fixes the gesture's last point. Moves after the release only update the hover, so a quick move after a click does not drag. A mouse move with no button held ends a gesture that missed its release, at the last point.
+- A press on empty space inside the selection box moves the selection. A click there without a drag clears it.
+- A press on a locked shape starts a marquee. Locked and hidden shapes never get a hover outline.
+- The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
+- A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
+- A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
+- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
+- Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, enters point editing. A double click needs both presses in the same tool, point session and pen draft.
+- Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
+- A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
+- The wheel pans. Ctrl or ⌘ with the wheel, and a pinch, zoom by at most 1.2× per event. Line and page wheel modes turn into pixels.
+- Shift with the wheel pans across.
+- A drag near the stage edge pans the camera, and the gesture follows the new camera.
+- The stage keeps the last pointer spot while the mouse is over it. On every camera change, such as a wheel pan, a zoom key or a fit, it maps that spot to the new world point. The bottom strip, the hover hit test and the paste spot then use the fresh point.
+- The camera keeps 96 px of the frame and content box on screen. Fit covers the frame and all content.
+- A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
+- With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and a preview of the new frame. Release sets the canvas as one undo step, and the save picks it up like any edit. A drag that ends at the start size records nothing. Escape drops the preview and leaves history as it was.
+- The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
+- Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back.
+- Copy and cut write three types to the system clipboard:
+  - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.
+  - `text/html` holds the same JSON in a `data-mappd-clip` attribute, so the async clipboard can read it back.
+  - `text/plain` holds the text of the text shapes, or else the shape names.
+- The menu Copy and Cut run `execCommand("copy")` to reach the same copy handler. If that fails, they write plain text only.
+- A paste reads the custom type first, then the HTML copy. A clip from the same tab pastes from memory. A clip from another tab stores its image bytes first and points the copies at the stored hashes.
+- A clip that is present but does not decode stops the paste, so its plain text never pastes as names. A clip from a newer build shows "This clip comes from a newer version of mappd. Reload to paste it." Any other bad clip shows "This clip could not be read." `readClipData` and `readClipHtml` in `src/stage/input/clipboard.ts` tell the cases apart. The canvas menu Paste does the same for the HTML clip.
+- Image bytes come from a 48 MB cache that fills as the stage loads or adds images. One clip carries at most 12 MB. An image outside the cache keeps its hash, and other tabs on the same origin read it from the shared blob store.
+- Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
+- An image file pastes as an image at the pointer, or at the view centre.
+- Plain text from outside pastes as one text shape at the pointer, or at the view centre. It keeps its line breaks and wraps at 640 px. The new shape gets the selection. Text equal to this tab's own copy pastes the clip instead.
+- A text paste keeps the first 50,000 characters and shows a toast when it cuts. A text taller than the view puts its top-left at the pointer. With no pointer it starts 24 px below the top of the view.
+- The canvas menu keeps Paste on. It reads `navigator.clipboard.read()` in the same order: the HTML clip, then an image, then plain text. With no access or no content it uses the clip in memory. With nothing at all it shows "Nothing to paste".
+- An engine action in the same tick as a mouse release still lands. The engine commits the released gesture before it checks for `busy`. Lock and hide read the selection inside the engine, after that commit.
+- The camera saves per project to `localStorage` under `mappd:camera:<project>`. It saves at most once per 500 ms while it moves, and again on `pagehide`. On open it comes back through the pan clamp. A project with no saved camera fits.
+
+New names come from `uniqueName`. It takes the type prefix from `namePrefix` (`rect`, `circle`, `path`, `txt` or `img`) and adds `_N` until the name is free. The 50k demo names its elements the same way.
+
+## Keymap
+
+`src/ui/keys.ts` lists every shortcut. `main.ts` adds `watchKeyCodes` as a scoped layer to track the physical key code. The same root layer forks `recordVisit`, so `Layer.launch` is the only run call. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
+
+The App keymap listens on the document. It skips keys typed in a field, keys during IME input and keys while a dialog is open. Only Ctrl or ⌘ S still works in a field. The stage keeps Space for panning and Escape for a draft.
+
+| Group | Keys |
+| --- | --- |
+| Tools | V, H, R, O, P, T, I. E is a second key for the circle |
+| Edit | Undo, redo, select all, duplicate, delete, nudge by 1 or 10, lock, hide, clear selection |
+| Order | `]` and `[` move one step. With Ctrl or ⌘ they move to the front or back |
+| Clipboard | Ctrl or ⌘ X, C and V. Copy works in read-only mode |
+| View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
+| Drawing | Shift, Alt and Ctrl or ⌘ while drawing. Pen keys: click, drag, Alt drag, Shift click, Enter or double click, Escape, Backspace, draft undo and redo, Ctrl or ⌘ click to skip rings |
+| Points | Enter or double click, Escape, Shift click, select all, Tab, Shift Enter, arrows, Delete, Shift Delete, and the held keys for segments, handles, pulls, axis lock and snap |
+| List | Double-click a row to rename it. Right-click or Shift F10 opens the layer menu |
+| App | Ctrl or ⌘ S saves now. `?` shows the shortcuts |
+
+Zoom steps follow a ladder from 2% to 6400%. The strip shows whole percents, with one decimal under 10%.
+
+Letters and digits read `event.code` when the key is not a Latin letter. Tool keys then work on other layouts, and Shift with a digit works on layouts that put symbols there.
+
+On a Mac the keys show ⌘ and ⌥. Elsewhere they show Ctrl and Alt.
+
+Number fields take sums such as `200+50`. A value that does not parse goes back to the shown value. A drag on the X, Y, W, H, size and width tags scrubs the value. One scrub makes one undo entry.
+
+## Accessibility
+
+- The shell uses `header`, `nav`, `main`, `aside` and `footer` landmarks, each with a label.
+- Every icon button has an `aria-label`. Every icon has `aria-hidden`.
+- The stage is focusable, and a hidden note describes how to use it with keys.
+- Toasts use `role="alert"`. Lock notices, save state and counts are live regions.
+- The help dialog is a native modal. It keeps focus inside and gives it back on close.
+- Muted text meets 4.5:1 contrast on both panel colours in both themes.
+- `prefers-reduced-motion` cuts every animation to 1 ms.
+
+## Theme
+
+Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--rule` for the canvas, so the stage follows the theme. The light canvas is grey, so the white frame stands out. Content outside the frame shows dimmed. Selection uses one blue (`--sel`) in both themes, on the canvas and in the element list. A selected row gets a 14% blue tint and a 2 px blue left bar. Ink (`--acc`) marks pressed buttons only. Handles have a white fill, a blue border and a halo, so they show on any fill. The choice is kept in `localStorage` under `mappd:theme`. An inline script in `index.html` sets it before the first paint.
+
+## Measured
+
+`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
+
+| Gate | Limit | Measured |
+| --- | --- | --- |
+| Size notice | Shown below 1100 × 660, hidden above | Pass |
+| Theme switch survives reload | — | Pass |
+| Tool keys and help dialog | — | Pass |
+| Named controls, unique ids, hidden icons, landmarks | Zero faults | Zero |
+| New 50k demo to panels | ≤ 4 s | 0.92 s |
+| First list rows at 50k | ≤ 500 ms | 73 ms |
+| List search at 50k | ≤ 500 ms | 213 ms |
+| Select all reaches every panel at 50k | ≤ 500 ms | 277 ms |
+| Second tab opens read-only | — | 1.4 s |
+| Reader follows a 50k delete | ≤ 3 s | 1.1 s |
+| Take over | ≤ 3 s | 0.41 s |
+| Idle app: main thread busy over 2 s | ≤ 100 ms | 13 ms |
+| Canvas follows a DPR change | Backing size 2×, then 1× | Pass |
+| Draw gives whole sizes | Integer X, W and H | Pass |
+| Field value survives a click on the canvas | Typed value kept | Pass |
+| Small shape (18 units) moves instead of resizing | Width stays | Pass |
+| Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |
+| Size pill stays inside the stage | Pill box inside the stage near the bottom-right corner | Pass |
+| Size pill on draw and move | `W × H`, then the final `X, Y`, hidden after | Pass |
+| Marquee overlay follows every step | Rect width matches each sample | Pass |
+| Marquee starts on a locked shape | Selects the shape inside | Pass |
+| Double click finishes a path | One more element, Select tool | Pass |
+| Text tool types in place | Tool keys stay quiet | Pass |
+| Double click opens a selected text | Editor has focus, at the centre and at the edge | Pass |
+| Frame label shows canvas settings | Label text, selection cleared, canvas fields shown | Pass |
+| Tool lock keeps the tool | Two drafts, dot shown, Escape frees it | Pass |
+| Crop from an edge | X grows, W shrinks, right edge stays, one undo restores it | Pass |
+| Crop button opens and Escape cancels | Width kept | Pass |
+| Space pans without stage focus, then lets go | Pan matches the drag | Pass |
+| Paste in another tab with fresh names | HTML clip written, two pastes give two names, one selected | Pass |
+| Canvas menu pastes from the system clipboard | One more shape | Pass |
+| Plain text pastes as a selected text shape | One selected text with both lines | Pass |
+| Empty paste says so | Paste on, toast "Nothing to paste", no new shape | Pass |
+| A clip that does not decode never pastes its names | A broken clip and a version 3 clip each show their notice, no new shape | Pass |
+| Camera comes back after a reload | Same zoom and the same world point under the pointer | Pass |
+| Pointer follows a wheel pan | Readout moves with the wheel, and a text paste centres on the new point | Pass |
+| Hover clears when a wheel pan moves the shape away | Hover outline hidden after the wheel | Pass |
+| Huge text paste is cut and starts at the pointer, on the canvas | Toast shown, left edge at the pointer, top on the canvas | Pass |
+| A new project gets a numbered name | `Untitled 2` | Pass |
+| All projects lists and searches | Both projects listed with a shape count, search leaves one and reads `1 of 2 projects`, Rename shows the pencil | Pass |
+| Rename a closed project from the list | New name listed, old name gone | Pass |
+| Delete a project from the list | Confirm names it, row gone | Pass |
+| Delete the open project and open another | Confirm warns, another project opens and can be edited | Pass |
+| List drag moves a locked row | Drop line shown, the row lands on top | Pass |
+| One undo puts a dragged row back | Order as before | Pass |
+| List drag keeps the order of several rows | Two selected rows land at the bottom in order and stay selected | Pass |
+| Escape cancels a list drag | Order as before | Pass |
+| List drag dims the moving rows until drop or Escape | Only the pressed row, or every selected row, below 60% opacity, none after | Pass |
+| Layer names use the sans font | Row font is `--sans` | Pass |
+| Tooltips sit in the top layer, inside the window, at full strength | Disabled chip and rail tips open as popovers, inside the window, opacity 1, hidden after the pointer leaves | Pass |
+| A right-click opens the layer menu inside the window | Menu inside the window, first item focused, one row selected, Escape gives focus back to the row | Pass |
+| Shift F10 opens the menu and Delete removes the row | One fewer element | Pass |
+| Escape on a mouse-opened layer menu | Row has focus with no focus ring | Pass |
+| A tooltip hides when its control goes away | Eye tip shown, then gone after Delete | Pass |
+| The text editor near the right canvas edge | Lines match the committed text within 1 px, the box ends at the edge and its height is the text height | Pass |
+| A reopened text fits its editor box | Box height within 1 px of the text | Pass |
+| Double-click renames a layer | Live "spaces" tip, new name listed, one undo restores it | Pass |
+| List drag scrolls by itself and drops at 50k | Scrolls over 200 px, drop shows ≤ 1 s | 480 px, 137 ms |
+| Click then move leaves a shape in place | Move, resize handle and marquee, each 5 of 5 | Pass |
+| Shift drag moves the whole selection on one axis | Both stay selected, moved 120, 0 | Pass |
+| Shift click without a drag toggles a shape | Off, then on again | Pass |
+| A drag across the shell selects no text | Empty page selection, also after a stage press | Pass |
+| Open from all projects closes the dialog | Dialog closed both ways | Pass |
+| A project switch drops the pen draft | Old project count unchanged, undo empty in both | Pass |
+| Rename the open project in the list | Row shows the new name within 500 ms, dialog still open | Pass |
+| Same tick as a release | Delete, Arrow, lock and duplicate right after a click, and undo right after a drag, each 10 of 10 | Pass |
+| Pen drag makes a curve | Three knots on one line give a selected path with height over 1 | Pass, H 161.84 |
+| Point mode moves an anchor | One point selected, X and W grow, one undo restores W | Pass |
+| Continue path | Pen pressed, no new element, W grows | Pass |
+| Escape leaves point mode | Points section shown, then gone | Pass |
+| Pen hides the resize handles | No resize handle while the pen is the tool | Pass |
+| Keys right after a point drag | Arrow and Delete in the same tick as the release act on the points | Pass |
+| Fit preview reads as its own state | Chip text, Done hidden in chip and panel, panel buttons Apply and Cancel, point fields hidden | Pass |
+| Focused handle | Ring shown, arrows move the handle | Pass |
+| Keys from a Points panel button | Arrow, Delete and Ctrl A stay point commands | Pass |
+| Empty clicks in point mode | First clears the points, second leaves point mode | Pass |
+| Keys after Edit points and from a list row | Canvas takes focus, Arrow and Delete act on points | Pass |
+| Taps on empty space in point mode | First clears the points, second leaves point mode | Pass |
+| Drag from empty space with no points selected | Stays in point mode with 1 point, then 2 clicks leave | Pass |
+| Double click on another path while editing points | Point mode on that path | Pass |
+| Dark theme glyphs | White unselected fill, accent selected fill | Pass |
+| Right-click in point mode | Point menu with Done on empty space and on another path, still in point mode | Pass |
+| Tab focus is spoken | "Point 1 of 3, Corner", "Segment 1", then Shift+Enter gives "Segment 1, selected" | Pass |
+| Enter on a locked or hidden path | Notice "Unlock the path to edit points" or "Show the path to edit points", point mode stays off | Pass |
+| Point entry gates clean up | No new shapes | Pass |
+
+`src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.

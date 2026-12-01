@@ -1,0 +1,296 @@
+import { Component } from "@effect/ui"
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Story } from "@effect/ui/testing"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+import type { DocInfo, RowInfo, RowsPage } from "../../queries/views.ts"
+import { EngineAction } from "../engineAction.ts"
+import { LeftPanelEvents, LeftPanelMessage, LeftPanelNoDeps, RunListAction } from "./LeftPanel.ts"
+import { FocusInput, RowMenu } from "../mounts.ts"
+import { RowDrag } from "./rowDrag.ts"
+
+const doc: DocInfo = {
+  generation: 1,
+  name: "Test",
+  total: 2,
+  types: { rect: 2, circle: 0, path: 0, text: 0, image: 0 },
+  issueCount: 0,
+  canvas: { x: 0, y: 0, width: 1000, height: 800, color: "#ffffff" },
+  minWidth: 0,
+  minHeight: 0,
+  undo: null,
+  redo: null,
+  mode: "ready",
+  snap: false
+}
+
+const rows: ReadonlyArray<RowInfo> = [
+  { id: "e1", name: "door_1", type: "rect", issues: [], visible: true, locked: false, selected: false },
+  { id: "e2", name: "wall", type: "rect", issues: [], visible: false, locked: true, selected: true }
+]
+
+const page = (n: number): RowsPage => ({ generation: 1, total: rows.length, start: n * 64, rows: n === 0 ? rows : [] })
+const filter = { search: "", types: [], issuesOnly: false } as const
+
+const ready = <S extends { loaded: (...args: Array<any>) => S }>(s: S): S =>
+  s.loaded("doc", doc)
+    .loaded("selected", { revision: 1, index: 1 })
+    .loaded("pages", { ...filter, page: 0 }, page(0))
+    .loaded("pages", { ...filter, page: 1 }, page(1))
+
+const shown = <S extends { expectMount: (mount: any) => S; loaded: (...args: Array<any>) => S }>(s: S, readOnly = false): S =>
+  ready(s).expectMount(RowDrag({ frozen: readOnly }))
+
+const state = (row: RowInfo) => ({ id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked })
+
+const pointer = { button: 2, x: 40, y: 120, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse" }
+const door = HtmlLocator.role("button", { name: "door_1, Rectangle" })
+const wall = HtmlLocator.role("button", { name: "wall, Rectangle, hidden, locked" })
+const menuOf = (name: string) => HtmlLocator.role("menu", { name: `Actions for ${name}` })
+const item = (name: string) => HtmlLocator.role("menuitem", { name })
+const field = HtmlLocator.role("textbox", { name: "New name for door_1" })
+
+describe("LeftPanel story", () => {
+  it.effect("right-click on an unselected row selects it, then opens the menu", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.OpenedRowMenu({ ...state(rows[0]!), x: 40, y: 120 })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectSet({ ids: ["e1"] }) })
+      s.emitted(LeftPanelEvents.OpenedMenu()).resolve(RunListAction, Component.noop)
+      assert.deepStrictEqual(s.model.menu, { id: "e1", name: "door_1", visible: true, locked: false, x: 40, y: 120, fromKey: false })
+    }))
+
+  it.effect("right-click on a selected row keeps the selection", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.OpenedRowMenu({ ...state(rows[1]!), x: 10, y: 10 })).expectNone().emitted(LeftPanelEvents.OpenedMenu())
+      assert.strictEqual(s.model.menu?.id, "e2")
+    }))
+
+  it.effect("Show and Unlock act on the selection with the row's opposite state", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "hide" })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.Patch({ ids: null, patch: { visible: true }, label: "Show" })
+      })
+      s.resolve(RunListAction, Component.noop)
+      assert.isNull(s.model.menu)
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "lock" })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.Patch({ ids: null, patch: { locked: false }, label: "Unlock" })
+      })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
+  it.effect("Focus on canvas asks the app to frame the selection", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "focus" })).expectNone().emitted(LeftPanelEvents.RequestedFocusSelection())
+      assert.isNull(s.model.menu)
+    }))
+
+  it.effect("Focus in sidebar clears a filter that hides the selection", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "zzz" })).loaded("selected", { revision: 1, index: -1 }).keepPending("pages")
+      s.send(LeftPanelMessage.ChangedReveal({ id: 4 })).expectNone().emitted(LeftPanelEvents.Revealed())
+        .keepPending("selected").keepPending("pages")
+      assert.strictEqual(s.model.search, "")
+      assert.strictEqual(s.model.revealed, 4)
+      assert.isTrue(s.model.focusing)
+    }))
+
+  it.effect("Focus in sidebar keeps a filter that shows the selection", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "wa" })).loaded("selected", { revision: 1, index: 0 }).keepPending("pages")
+      s.send(LeftPanelMessage.ChangedReveal({ id: 2 })).expectNone().emitted(LeftPanelEvents.Revealed())
+      assert.strictEqual(s.model.search, "wa")
+      assert.isTrue(s.model.focusing)
+      s.send(LeftPanelMessage.FocusedRevealedRow())
+      assert.isFalse(s.model.focusing)
+    }))
+
+  it.effect("Select all in the menu and Ctrl+A on a row select the listed rows", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: true, reveal: null }))
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "selectAll" })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectListed(filter) })
+      s.resolve(RunListAction, Component.noop)
+      assert.isNull(s.model.menu)
+      s.send(LeftPanelMessage.PressedSelectAllKey()).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectListed(filter) })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
+  it.effect("a type chip picks one kind, and a second click goes back to all", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.ClickedKind({ kind: "rect" })).keepPending("selected").keepPending("pages")
+      assert.deepStrictEqual(s.model.types, ["rect"])
+      s.send(LeftPanelMessage.ClickedKind({ kind: "circle" })).keepPending("selected").keepPending("pages")
+      assert.deepStrictEqual(s.model.types, ["circle"])
+      s.send(LeftPanelMessage.ClickedKind({ kind: "circle" })).keepPending("pages")
+      assert.deepStrictEqual(s.model.types, [])
+    }))
+
+  it.effect("a rename trims the draft, and an empty or unchanged draft keeps the name", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).expectExact(RunListAction).resolve(RunListAction, Component.noop)
+      s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "   " })).send(LeftPanelMessage.BlurredRename()).expectNone()
+      assert.isNull(s.model.renaming)
+      s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).resolve(RunListAction, Component.noop)
+      s.send(LeftPanelMessage.PressedRenameKey({ key: "Enter" })).expectNone()
+      s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).resolve(RunListAction, Component.noop)
+      s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "  door_2 " })).send(LeftPanelMessage.BlurredRename()).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.Patch({ ids: ["e1"], patch: { name: "door_2" }, label: "Rename" })
+      })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
+  it.effect("a read-only panel neither renames nor edits from the menu", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: true, reveal: null }))
+      s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).expectExact(RunListAction).resolve(RunListAction, Component.noop)
+      assert.isNull(s.model.renaming)
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "delete" })).expectNone()
+      assert.isNull(s.model.menu)
+    }))
+})
+
+describe("LeftPanel scene", () => {
+  it.effect("right-click on a row opens its menu at the pointer, and an item runs and closes it", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.fire(door, "contextmenu", pointer)
+        .expectExact(RunListAction)
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .resolve(RunListAction, Component.noop)
+        .expect(menuOf("door_1")).toExist()
+        .expectMount(RowMenu({ x: 40, y: 120, row: "e1", fromKey: false }))
+        .expect(item("Hide")).toExist()
+        .expect(item("Lock")).toExist()
+        .click(item("Bring forward"))
+        .expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.Reorder({ where: "forward" }) })
+      s.resolve(RunListAction, Component.noop).expect(menuOf("door_1")).toBeAbsent()
+    }))
+
+  it.effect("Escape and an outside press close the menu", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.fire(wall, "contextmenu", pointer)
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .expectMount(RowMenu({ x: 40, y: 120, row: "e2", fromKey: false }))
+        .keydown(menuOf("wall"), "Escape")
+      assert.isTrue(s.defaultPrevented)
+      s.expect(menuOf("wall")).toBeAbsent()
+        .fire(wall, "contextmenu", pointer)
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .expectMount(RowMenu({ x: 40, y: 120, row: "e2", fromKey: false }))
+        .mounted(RowMenu, "outside")
+        .expect(menuOf("wall")).toBeAbsent()
+    }))
+
+  it.effect("the ContextMenu key and Shift+F10 open the menu under the focused row", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.keydown(wall, "ContextMenu")
+      assert.isTrue(s.defaultPrevented)
+      s.emitted(LeftPanelEvents.OpenedMenu())
+        .expect(menuOf("wall")).toExist()
+        .expectMount(RowMenu({ x: 0, y: 0, row: "e2", fromKey: true }))
+        .expect(item("Show")).toExist()
+        .expect(item("Unlock")).toExist()
+        .keydown(menuOf("wall"), "Escape")
+        .keydown(door, "F10", { shift: true })
+        .expectExact(RunListAction)
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .resolve(RunListAction, Component.noop)
+        .expect(menuOf("door_1")).toExist()
+        .expectMount(RowMenu({ x: 0, y: 0, row: "e1", fromKey: true }))
+    }))
+
+  it.effect("double-click renames in place: Enter commits and Escape cancels", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.fire(door, "dblclick", { ...pointer, button: 0 })
+        .expectExact(RunListAction)
+        .resolve(RunListAction, Component.noop)
+        .expect(field).toHaveValue("door_1")
+        .expectMount(FocusInput())
+        .type(field, "door 2")
+        .expect(field).toHaveAttributes({ "aria-invalid": "true", "data-tip": "Name has spaces" })
+        .type(field, "door_2")
+        .expect(field).toHaveAttributes({ "aria-invalid": "false" })
+        .keydown(field, "Enter")
+        .expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.Patch({ ids: ["e1"], patch: { name: "door_2" }, label: "Rename" })
+      })
+      s.resolve(RunListAction, Component.noop)
+        .expect(field).toBeAbsent()
+        .fire(door, "dblclick", { ...pointer, button: 0 })
+        .resolve(RunListAction, Component.noop)
+        .expectMount(FocusInput())
+        .type(field, "gate")
+        .keydown(field, "Escape")
+        .expectNone()
+        .expect(field).toBeAbsent()
+        .expect(door).toExist()
+    }))
+
+  it.effect("Rename in the menu opens the field, and blur commits it", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.fire(door, "contextmenu", pointer)
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .resolve(RunListAction, Component.noop)
+        .expectMount(RowMenu({ x: 40, y: 120, row: "e1", fromKey: false }))
+        .click(item("Rename"))
+        .expect(menuOf("door_1")).toBeAbsent()
+        .expectMount(FocusInput())
+        .type(field, "door_3")
+        .blur(field)
+        .expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.Patch({ ids: ["e1"], patch: { name: "door_3" }, label: "Rename" })
+      })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
+  it.effect("a read-only menu offers only Focus on canvas", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: true, reveal: null }), true)
+      s.fire(wall, "contextmenu", pointer)
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .expectMount(RowMenu({ x: 40, y: 120, row: "e2", fromKey: false }))
+        .expect(item("Focus on canvas")).toBeDisabled(false)
+        .expect(item("Rename")).toBeDisabled()
+        .expect(item("Delete")).toBeDisabled()
+        .expect(item("Send to back")).toBeDisabled()
+    }))
+
+  it.effect("type chips show only the kinds on the canvas", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.expect(HtmlLocator.role("button", { name: "Rectangle, 2" })).toExist()
+        .expect(HtmlLocator.role("button", { name: "Circle, 0" })).toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "Image, 0" })).toBeAbsent()
+    }))
+
+  it.effect("row tools carry tooltips instead of native titles", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.expect(HtmlLocator.role("button", { name: "Hide door_1" })).toHaveAttributes({ "data-tip": "Hide", title: false })
+        .expect(HtmlLocator.role("button", { name: "Unlock wall" })).toHaveAttributes({ "data-tip": "Unlock", title: false })
+    }))
+})
