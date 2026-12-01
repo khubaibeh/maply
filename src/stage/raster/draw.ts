@@ -73,7 +73,11 @@ const tracePath = (ctx: Context2D, path: PathData, ox: number, oy: number): void
 
 const lineCache = new Map<string, ReadonlyArray<string>>()
 
-export const textLines = (ctx: Context2D, text: string, width: number, fontSize: number): ReadonlyArray<string> => {
+export interface TextMeter {
+  measureText(text: string): { readonly width: number }
+}
+
+export const textLines = (ctx: TextMeter, text: string, width: number, fontSize: number): ReadonlyArray<string> => {
   const key = `${fontSize}\u0000${Math.round(width)}\u0000${text}`
   const cached = lineCache.get(key)
   if (cached !== undefined) return cached
@@ -175,7 +179,7 @@ export const drawElement = (ctx: Context2D, element: Element, assets: Assets, sc
       return
     }
     case "text": {
-      if (element.text === "") return
+      if (element.text === "" || element.fill === "none") return
       setFill(ctx, element.fill)
       if (element.fontSize * scale < 3) {
         ctx.globalAlpha = 0.18
