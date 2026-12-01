@@ -126,6 +126,40 @@ button {
   outline-offset: 1px;
 }
 
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-corner {
+  display: none;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 40px;
+  min-width: 40px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--bar2) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--fr);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bar2) transparent;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -745,37 +779,6 @@ button {
   overflow-x: hidden;
   outline: none;
   scrollbar-gutter: stable;
-}
-
-.list-viewport::-webkit-scrollbar {
-  width: 10px;
-}
-
-.list-viewport::-webkit-scrollbar-button {
-  display: none;
-}
-
-.list-viewport::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.list-viewport::-webkit-scrollbar-thumb {
-  min-height: 40px;
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: var(--bar2) content-box;
-}
-
-.list-viewport::-webkit-scrollbar-thumb:hover,
-.list-viewport::-webkit-scrollbar-thumb:active {
-  background-color: var(--fr);
-}
-
-@supports not selector(::-webkit-scrollbar) {
-  .list-viewport {
-    scrollbar-width: thin;
-    scrollbar-color: var(--bar2) transparent;
-  }
 }
 
 .list-viewport:focus-visible {
