@@ -1954,7 +1954,7 @@ button {
   border-radius: 3px;
 }
 
-.seg .btn:hover:not(:disabled, [aria-disabled="true"]) {
+.seg .btn:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) {
   background: var(--stage);
 }
 
