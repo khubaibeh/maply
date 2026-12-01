@@ -1,5 +1,5 @@
 import { mapBox, shapeRect } from "../domain/geometry.ts"
-import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
+import type { CanvasFrame, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
 import type { Document, DocumentRead } from "./document.ts"
 import type { Indexes, IndexesRead } from "./indexes/indexes.ts"
@@ -158,24 +158,40 @@ const sliceTopics: ReadonlyArray<SliceTopic> = [
 
 const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i])) as Record<SliceTopic, number>
 
-const filterKey = (filter: RowFilter): string =>
-  `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}|${filter.search.toLowerCase()}`
+const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}`
 
-const rankByName = (ids: ReadonlyArray<Id>, search: string, byId: ReadonlyMap<Id, Element>): ReadonlyArray<Id> => {
-  const names = ids.map((id) => byId.get(id)!.name.toLowerCase())
-  const scores = names.map((name) => name === search ? 0 : name.startsWith(search) ? 1 : 2)
-  const at = ids.map((_, i) => i)
-  at.sort((a, b) =>
-    scores[a]! - scores[b]! ||
-    names[a]!.length - names[b]!.length ||
-    (names[a]! < names[b]! ? -1 : names[a]! > names[b]! ? 1 : a - b)
-  )
-  return at.map((i) => ids[i]!)
+const rankByName = (
+  ids: ReadonlyArray<Id>,
+  names: ReadonlyArray<string>,
+  search: string
+): { readonly ids: Array<Id>; readonly names: Array<string> } => {
+  const groups = new Map<number, Array<number>>()
+  for (let i = 0; i < ids.length; i++) {
+    const name = names[i]!
+    const key = (name === search ? 0 : name.startsWith(search) ? 1 : 2) * 4294967296 + name.length
+    const group = groups.get(key)
+    if (group === undefined) groups.set(key, [i])
+    else group.push(i)
+  }
+  const byName = (a: number, b: number) => names[a]! < names[b]! ? -1 : names[a]! > names[b]! ? 1 : a - b
+  const ranked = { ids: [] as Array<Id>, names: [] as Array<string> }
+  for (const key of [...groups.keys()].sort((a, b) => a - b)) {
+    const group = groups.get(key)!
+    if (group.length > 1) group.sort(byName)
+    for (const i of group) {
+      ranked.ids.push(ids[i]!)
+      ranked.names.push(names[i]!)
+    }
+  }
+  return ranked
 }
 
 interface CachedOrder {
-  readonly key: string
+  readonly revision: string
+  readonly base: string
+  readonly search: string
   readonly ids: ReadonlyArray<Id>
+  readonly names: ReadonlyArray<string>
 }
 
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
@@ -343,26 +359,50 @@ export class Projections implements RowOrder {
   }
 
   order(filter: RowFilter): ReadonlyArray<Id> {
-    const key = `${this.document.generation}|${this.indexes.rowsRevision}|${filterKey(filter)}`
-    for (const cached of this.orders) if (cached.key === key) return cached.ids
-    const order = this.document.order
-    const byId = this.document.byId
+    const revision = `${this.document.generation}|${this.indexes.rowsRevision}`
+    const base = baseKey(filter)
     const search = filter.search.toLowerCase()
-    const types = filter.types.length === 0 ? null : new Set(filter.types)
-    const issues = this.indexes.core.withIssues
-    const ids: Array<Id> = []
-    for (let i = order.length - 1; i >= 0; i--) {
-      const id = order[i]!
-      const element = byId.get(id)!
-      if (types !== null && !types.has(element.type)) continue
-      if (filter.issuesOnly && !issues.has(id)) continue
-      if (search !== "" && !element.name.toLowerCase().includes(search)) continue
-      ids.push(id)
+    let from: CachedOrder | null = null
+    for (const cached of this.orders) {
+      if (cached.revision !== revision || cached.base !== base) continue
+      if (cached.search === search) return cached.ids
+      if (cached.search !== "" && search.includes(cached.search) && (from === null || cached.ids.length < from.ids.length)) {
+        from = cached
+      }
     }
-    const ranked = search === "" ? ids : rankByName(ids, search, byId)
-    this.orders.unshift({ key, ids: ranked })
-    if (this.orders.length > 4) this.orders.length = 4
-    return ranked
+    const ids: Array<Id> = []
+    const names: Array<string> = []
+    if (from !== null) {
+      for (let i = 0; i < from.ids.length; i++) {
+        const name = from.names[i]!
+        if (!name.includes(search)) continue
+        ids.push(from.ids[i]!)
+        names.push(name)
+      }
+    } else {
+      const order = this.document.order
+      const byId = this.document.byId
+      const types = filter.types.length === 0 ? null : new Set(filter.types)
+      const issues = this.indexes.core.withIssues
+      for (let i = order.length - 1; i >= 0; i--) {
+        const id = order[i]!
+        const element = byId.get(id)!
+        if (types !== null && !types.has(element.type)) continue
+        if (filter.issuesOnly && !issues.has(id)) continue
+        if (search === "") {
+          ids.push(id)
+          continue
+        }
+        const name = element.name.toLowerCase()
+        if (!name.includes(search)) continue
+        ids.push(id)
+        names.push(name)
+      }
+    }
+    const ranked = search === "" ? { ids, names } : rankByName(ids, names, search)
+    this.orders.unshift({ revision, base, search, ...ranked })
+    if (this.orders.length > 8) this.orders.length = 8
+    return ranked.ids
   }
 
   rows(request: RowsRequest): RowWindow {

@@ -155,6 +155,21 @@ describe("engine", () => {
     expect(engine.indexes.issuesOf("e3")).toContain("duplicate")
   })
 
+  it("narrows a longer search from the last list in the fresh order", () => {
+    const elements = makeElements(400, 5).map((element, i) => i % 7 === 0 ? { ...element, name: "Rect_1" } : element)
+    const listed = (engine: ReturnType<typeof loadedEngine>, search: string) =>
+      engine.rows({ generation: engine.document.generation, filter: { search, types: [], issuesOnly: false }, start: 0, count: 500 })
+        ?.rows.map((row) => row.id)
+    const typed = loadedEngine(elements)
+    for (const search of ["e", "e_"]) listed(typed, search)
+    expect(listed(typed, "e_1")).toEqual(listed(loadedEngine(elements), "e_1"))
+    typed.run(rename("e3", "rect_12"))
+    const fresh = loadedEngine(elements)
+    fresh.run(rename("e3", "rect_12"))
+    listed(typed, "e_1")
+    expect(listed(typed, "e_12")).toEqual(listed(fresh, "e_12"))
+  })
+
   it("reorders and keeps paint order", () => {
     const engine = loadedEngine(makeElements(50, 6))
     engine.select({ kind: "set", ids: ["e0"] })
