@@ -137,6 +137,7 @@ export interface ChangeSet {
   readonly canvas?: { readonly before: CanvasFrame; readonly after: CanvasFrame }
   readonly name?: { readonly before: string; readonly after: string }
   readonly grid?: GridChange
+  readonly origin?: ChangeSet
 }
 
 export const touchCount = (changeSet: ChangeSet): number => {

@@ -2,6 +2,7 @@ import "fake-indexeddb/auto"
 import { Effect, Fiber, Layer } from "effect"
 import { IDBFactory } from "fake-indexeddb"
 import { describe, expect, it } from "vitest"
+import { anchorX, anchorY, placeElement } from "../domain/geometry.ts"
 import type { Element } from "../domain/model.ts"
 import { PathBuilder, PathData, setPoint } from "../domain/path/path.ts"
 import { addElements, moveBy, removeElements, rename, setFields } from "../engine/edits.ts"
@@ -92,6 +93,18 @@ describe("page codec", () => {
     if (decoded.kind !== "page") throw new Error(decoded.reason)
     expect(decoded.elements.map(plain)).toEqual(elements.map(plain))
     expect(decoded.elements[4]!.name).toBe("bad\ud800name\udfff")
+  })
+
+  it("writes each anchor from the given places", () => {
+    const elements = makeElements(40, 9).filter((element) => element.type !== "path")
+    const at = new Float64Array(elements.length * 2)
+    elements.forEach((element, i) => {
+      at[i * 2] = anchorX(element) + 3.5 + i
+      at[i * 2 + 1] = anchorY(element) - 2.25
+    })
+    const decoded = decodePage(1, encodePage(elements, { versionOf: () => 1 }, at), { payload: () => null })
+    if (decoded.kind !== "page") throw new Error(decoded.reason)
+    expect(decoded.elements).toEqual(elements.map((element, i) => placeElement(element, at[i * 2]!, at[i * 2 + 1]!)))
   })
 
   it("rejects truncated and tampered pages", () => {

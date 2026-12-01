@@ -1,3 +1,4 @@
+import { anchorX, anchorY } from "../domain/geometry.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, NameGrid } from "../domain/model.ts"
 
 export type Direction = "forward" | "backward"
@@ -26,6 +27,7 @@ export interface DocumentRead {
   readonly order: ReadonlyArray<Id>
   readonly rank: ReadonlyMap<Id, number>
   positionOf(id: Id): number
+  placed(id: Id, at: Float64Array, offset: number): Element | undefined
   readonly name: string
   readonly canvas: CanvasFrame
   readonly grid: NameGrid
@@ -55,6 +57,7 @@ export interface DriftLens {
   readonly driftCount: number
   fresh(id: Id): Element | undefined
   settleAll(): void
+  placed(id: Id, out: Float64Array, offset: number): Element | undefined
 }
 
 export class ElementTable implements ReadonlyMap<Id, Element> {
@@ -117,6 +120,16 @@ export class Document implements DocumentRead {
   private sorted: Array<Id> = []
   private orderDirty = false
   private rankMap: Map<Id, number> | null = null
+
+  placed(id: Id, at: Float64Array, offset: number): Element | undefined {
+    const lens = this.byId.lens
+    if (lens !== null && lens.driftCount !== 0) return lens.placed(id, at, offset)
+    const element = this.byId.raw.get(id)
+    if (element === undefined) return undefined
+    at[offset] = anchorX(element)
+    at[offset + 1] = anchorY(element)
+    return element
+  }
 
   get order(): ReadonlyArray<Id> {
     if (this.orderDirty) {

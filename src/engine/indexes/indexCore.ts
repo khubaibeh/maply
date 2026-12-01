@@ -1,5 +1,5 @@
 import { holdsEdges } from "../../domain/bounds.ts"
-import { paintBounds, paintBoundsAt, placeElement, sizeOf } from "../../domain/geometry.ts"
+import { anchorX, anchorY, paintBounds, paintBoundsAt, placeElement, sizeOf } from "../../domain/geometry.ts"
 import { elementTypes } from "../../domain/model.ts"
 import type { Element, ElementType, Id, NameGrid, NameIssue, Rect, SlotMove } from "../../domain/model.ts"
 import { nameIssues, withDuplicate } from "../../domain/names.ts"
@@ -199,6 +199,19 @@ export class IndexCore {
     }
   }
 
+  placed(slot: number, out: Float64Array, offset: number): Element | null {
+    const element = this.items[slot]
+    if (element === null || element === undefined) return null
+    if (this.drifted === 0 || this.drifting[slot] !== 1) {
+      out[offset] = anchorX(element)
+      out[offset + 1] = anchorY(element)
+    } else {
+      out[offset] = this.factAnchor[slot * 2]!
+      out[offset + 1] = this.factAnchor[slot * 2 + 1]!
+    }
+    return element
+  }
+
   paint(slot: number, out: Float64Array, offset: number): boolean {
     const element = this.items[slot]
     if (element === null || element === undefined) return false
@@ -283,6 +296,10 @@ export class IndexCore {
     }
     this.heldFor = null
     this.placeVersion++
+  }
+
+  heldBytes(move: SlotMove): number {
+    return this.priors.get(move)?.byteLength ?? 0
   }
 
   private priorUpTo(move: SlotMove, end: number, x: number, y: number): Float64Array {

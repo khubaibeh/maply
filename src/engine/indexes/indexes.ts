@@ -1,5 +1,5 @@
 import { hitElement } from "../../domain/geometry.ts"
-import { type ChangeSet, type Element, type ElementChange, type ElementType, type Id, type NameIssue, type Point, type Rect, touchCount } from "../../domain/model.ts"
+import { type ChangeSet, type Element, type ElementChange, type ElementType, type Id, type NameIssue, type Point, type Rect, type SlotMove, touchCount } from "../../domain/model.ts"
 import type { Direction, Document } from "../document.ts"
 import { buildTree, entryPositions, type FlatTree } from "./flatTree.ts"
 import { geometryChanged, IndexCore, type SlotMeasure } from "./indexCore.ts"
@@ -160,6 +160,11 @@ export class Indexes implements IndexRead {
     this.core.settleAll()
   }
 
+  placed(id: Id, out: Float64Array, offset: number): Element | undefined {
+    const slot = this.core.slotOf.get(id)
+    return slot === undefined ? undefined : this.core.placed(slot, out, offset) ?? undefined
+  }
+
   get driftCount(): number {
     return this.core.driftCount
   }
@@ -220,6 +225,10 @@ export class Indexes implements IndexRead {
 
   heldBox(canvas: Rect): Rect | null {
     return this.core.heldBox(canvas)
+  }
+
+  heldBytes(move: SlotMove): number {
+    return this.core.heldBytes(move)
   }
 
   measure(slots: Int32Array): SlotMeasure {
@@ -325,13 +334,14 @@ export class Indexes implements IndexRead {
     }
     const spatial = this.spatial
     spatial.ensure(core.idOf.length)
-    if (removed.length >= bulkFloor) spatial.retire(changeSet, removed)
-    else for (const slot of removed) spatial.kill(slot)
     if (added.length >= bulkFloor) spatial.revive(changeSet, added, batch)
     else for (const slot of added) batch.push(slot)
+    if (removed.length >= bulkFloor) spatial.retire(changeSet, removed)
+    else for (const slot of removed) spatial.kill(slot)
     if (grouped) {
-      if (forward) spatial.transform(changeSet, transform.members, transform.matrix, transform.margin, batch)
-      else if (!spatial.restore(changeSet, transform.members, batch)) {
+      const key = changeSet.origin ?? changeSet
+      if (forward) spatial.transform(key, transform.members, transform.matrix, transform.margin, batch)
+      else if (!spatial.restore(key, transform.members, batch)) {
         for (let i = 0; i < transform.members.length; i++) batch.push(transform.members[i]!)
       }
     } else if (moves !== undefined) this.queueMoves(moves, batch)

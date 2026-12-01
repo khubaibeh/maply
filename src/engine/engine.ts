@@ -109,7 +109,7 @@ export class EngineCore {
   readonly #access = new Access()
   readonly #document = new Document()
   readonly #indexes: Indexes
-  readonly #history = new History()
+  readonly #history = new History((move) => this.#indexes.heldBytes(move))
   readonly #session = new Session()
   readonly #camera = new Camera()
   readonly #resources: Resources = { fontsReady: true, pendingImages: 0 }

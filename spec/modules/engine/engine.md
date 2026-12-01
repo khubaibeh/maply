@@ -186,6 +186,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - Slots follow the document's id order until an id comes back to an old slot, such as on the undo of a delete. Until then, select all walks the slots and their flags and needs no id lookups.
     - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
     - A delete of 2048 or more slots retires them from the spatial index under one record. Its undo puts each slot back in its old group when that group keeps the same matrix and margin. Any other slot goes back through the usual batch.
+    - One apply revives its added slots before it retires its removed ones. A record serves only the same slots, in the same or the reverse order. So a change that removes and adds 2048 or more slots each puts the new slots through the batch, and its undo and redo revive.
     - A delete of the whole selection, in selection order, clears the selection in one step. It also clears the hover and the anchor when they were in it.
     - A delete and a resize read the selected elements by slot. The resize ratio check reads the type flags from the measure pass.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
@@ -198,7 +199,10 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - A name of only ASCII letters, digits, `_` and `-` that does not start with a digit or `-` has no issues. `nameIssues` returns at once for it, with no cache lookup.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
     - Two coalesced group moves over the same members merge change by change, with no id map. The merged entry keeps one group transform: the two matrices composed and the margins added. So it keeps the group move byte count.
-    - Two coalesced slot moves join their step lists. They keep the composed transform only over the same members. A slot move counts its members, ids and steps as structure. A slot move does not coalesce with an element change set; it starts a new entry.
+    - Two coalesced slot moves join their step lists. They keep the composed transform only over the same members. A slot move counts its members, ids and steps as structure.
+    - A merge of slot moves that keeps the group transform sets `origin` to the first change set of the merge. The spatial index keys its group records by `origin` when a change set has one. So the undo of a merged entry restores the group state from before its first step, and puts no member through the forest.
+    - A slot move also counts the old anchors that the core keeps for its exact undo. History asks the index core for that size when it records or merges the entry.
+    - A slot move coalesces with an element change set only when that set is a plain move: a certified translation whose updates change only the anchor, and whose undo by subtraction gives back each old anchor. History then turns the set into a slot move and joins the step lists. Any other element change set starts a new entry.
 33. History keeps asset pins. When history becomes an asset's last holder, the save that drops the durable ref to 0 also writes a lease row. The lease lasts as long as that tab's Web Lock.
 34. Each asset gets its ref or lease row before the commit that uses it. A new blob writes the row in the same transaction as its put. A reused hash checks that the blob still exists, then puts the bytes again or rejects the edit.
 35. The collector runs only when the save queue is empty. Its last check and the delete share one IndexedDB transaction.

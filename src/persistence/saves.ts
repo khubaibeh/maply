@@ -31,6 +31,7 @@ import {
 export interface FrozenPage {
   readonly page: number
   readonly members: ReadonlyArray<Element>
+  readonly at: Float64Array
   readonly refs: ReadonlyArray<ReadonlyArray<string>>
 }
 
@@ -146,9 +147,8 @@ export class Dirty {
     for (const id of this.repairs) if (!this.ids.has(id)) this.ids.set(id, generation)
     this.repairs.clear()
     for (const [id] of this.ids) {
-      const element = byId.get(id)
       const page = locator.pageOf.get(id)
-      if (element !== undefined) {
+      if (byId.has(id)) {
         this.pages.set(page ?? locator.place(id), generation)
         this.removed.delete(id)
       } else if (page !== undefined) {
@@ -169,7 +169,7 @@ export class Dirty {
     const payloads: Array<readonly [PayloadRef, Payload]> = []
     const queued = new Set<string>()
     const pending: Array<readonly [PayloadRef, Payload]> = []
-    const freezePage = (page: number, members: ReadonlyArray<Element>) => {
+    const freezePage = (page: number, members: ReadonlyArray<Element>, at: Float64Array) => {
       const refs: Array<ReadonlyArray<string>> = []
       for (const element of members) {
         pending.length = 0
@@ -182,7 +182,7 @@ export class Dirty {
           payloads.push(pending[k]!)
         }
       }
-      frozen.push({ page, members, refs })
+      frozen.push({ page, members, at, refs })
     }
     for (const page of Array.from(this.pages.keys())) {
       const ids = locator.members.get(page)
@@ -192,35 +192,36 @@ export class Dirty {
         continue
       }
       const members: Array<Element> = []
+      const at = new Float64Array(ids.size * 2)
       let bytes = 64
       for (const id of ids) {
-        const element = byId.get(id)
+        const element = document.placed(id, at, members.length * 2)
         if (element === undefined) throw new Error(`page ${page} lists ${id}, which the document lacks`)
         members.push(element)
         bytes += elementBound(element)
       }
       if (bytes <= pageLimits.pageBytes) {
-        freezePage(page, members)
+        freezePage(page, members, at)
         continue
       }
-      let group: Array<Element> = []
+      let from = 0
       let groupBytes = 64
       let target = page
-      const flush = () => {
+      const flush = (end: number) => {
+        const group = members.slice(from, end)
         if (target !== page) for (const element of group) locator.move(element.id, target)
         this.pages.set(target, generation)
-        freezePage(target, group)
-        group = []
+        freezePage(target, group, at.slice(from * 2, end * 2))
+        from = end
         groupBytes = 64
         target = locator.newPage()
       }
-      for (const element of members) {
-        const size = elementBound(element)
-        if (group.length > 0 && groupBytes + size > pageLimits.pageBytes) flush()
-        group.push(element)
+      for (let i = 0; i < members.length; i++) {
+        const size = elementBound(members[i]!)
+        if (i > from && groupBytes + size > pageLimits.pageBytes) flush(i)
         groupBytes += size
       }
-      flush()
+      flush(members.length)
       locator.dropPage(target)
     }
     return {
@@ -430,7 +431,7 @@ export const writeTarget = (
     }
     for (const frozen of target.pages) {
       tasks.push(() => {
-        const data = encodePage(frozen.members, texts)
+        const data = encodePage(frozen.members, texts, frozen.at)
         const version = freshStamp()
         const record: PageRecord = { project, incarnation, page: frozen.page, format: 1, version, data }
         run.keys.push({ kind: "page", page: frozen.page, version, bytes: data.byteLength, deleted: false })

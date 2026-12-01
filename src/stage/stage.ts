@@ -18,7 +18,7 @@ import type { AssetSource } from "./assets.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
 import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
-import { chooseComposition, type Cover, type Hold, type Layer, type Plan, planLayers } from "./compose/layers.ts"
+import { chooseComposition, type Cover, type Hold, type Layer, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
 import { bucketFor, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
@@ -86,7 +86,6 @@ type Shown = "tiles" | "split" | "moved" | "live" | "layer" | "lifted"
 const liveCap = { elements: 400, records: 40_000 } as const
 
 
-const layerReach = 1
 const aboveReach = 0.5
 const candidateCap = 40_000
 const splitBase = 1 << 30
@@ -687,24 +686,13 @@ export class Stage {
     const box = engine.view().selection.box
     if (box === null) return
     const view = engine.camera
-    const scale = bucketFor(view.zoom, this.dpr)
-    const reachX = (this.width / view.zoom) * layerReach
-    const reachY = (this.height / view.zoom) * layerReach
-    const pad = 64 / view.zoom
     const preview = engine.session.gesture?.preview
     const drag = preview?.kind === "transform" && !preview.copy && preview.matrix.a === 1 && preview.matrix.d === 1
       ? preview.matrix
       : null
-    const sx = drag === null ? view.x : view.x - Math.round(drag.e / (reachX / 2)) * (reachX / 2)
-    const sy = drag === null ? view.y : view.y - Math.round(drag.f / (reachY / 2)) * (reachY / 2)
-    const x0 = Math.max(box.x - pad, sx - reachX)
-    const y0 = Math.max(box.y - pad, sy - reachY)
-    const x1 = Math.min(box.x + box.width + pad, sx + this.width / view.zoom + reachX)
-    const y1 = Math.min(box.y + box.height + pad, sy + this.height / view.zoom + reachY)
-    if (x1 <= x0 || y1 <= y0) return
-    let s = scale
-    while ((x1 - x0) * s > 4096 || (y1 - y0) * s > 4096) s /= 2
-    const key = `${this.liftVariant}|${engine.document.revision}|${s}|${Math.round(x0)}|${Math.round(y0)}`
+    const area = layerWindow(box, view, this.width, this.height, bucketFor(view.zoom, this.dpr), drag)
+    if (area === null) return
+    const key = `${this.liftVariant}|${engine.document.revision}|${area.key}`
     if (key === this.layerAskedFor) return
     this.layerAskedFor = key
     this.layerJob = this.sync.nextJob()
@@ -712,11 +700,11 @@ export class Stage {
       kind: "layer",
       job: this.layerJob,
       variant: this.liftVariant,
-      x: x0,
-      y: y0,
-      scale: s,
-      width: (x1 - x0) * s,
-      height: (y1 - y0) * s
+      x: area.x0,
+      y: area.y0,
+      scale: area.scale,
+      width: (area.x1 - area.x0) * area.scale,
+      height: (area.y1 - area.y0) * area.scale
     })
   }
 

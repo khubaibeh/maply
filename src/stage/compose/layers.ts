@@ -1,5 +1,5 @@
 import { translation } from "../../domain/geometry.ts"
-import type { Affine, Element, Id } from "../../domain/model.ts"
+import type { Affine, Element, Id, Rect, View } from "../../domain/model.ts"
 
 export type Plan = "none" | "all" | "lift"
 
@@ -123,4 +123,41 @@ export const chooseComposition = (input: ComposeInput): Composition => {
     return { kind: "layer", layer, offset: transform.matrix }
   }
   return { kind: "tiles" }
+}
+
+const layerReach = 1
+const layerPad = 64
+const layerSide = 4096
+
+export interface LayerWindow {
+  readonly x0: number
+  readonly y0: number
+  readonly x1: number
+  readonly y1: number
+  readonly scale: number
+  readonly key: string
+}
+
+export const layerWindow = (
+  box: Rect,
+  view: View,
+  width: number,
+  height: number,
+  scale: number,
+  drag: Affine | null
+): LayerWindow | null => {
+  const reachX = (width / view.zoom) * layerReach
+  const reachY = (height / view.zoom) * layerReach
+  const pad = layerPad / view.zoom
+  const sx = drag === null ? view.x : view.x - Math.round(drag.e / (reachX / 2)) * (reachX / 2)
+  const sy = drag === null ? view.y : view.y - Math.round(drag.f / (reachY / 2)) * (reachY / 2)
+  const x0 = Math.max(box.x - pad, sx - reachX)
+  const y0 = Math.max(box.y - pad, sy - reachY)
+  const x1 = Math.min(box.x + box.width + pad, sx + width / view.zoom + reachX)
+  const y1 = Math.min(box.y + box.height + pad, sy + height / view.zoom + reachY)
+  if (x1 <= x0 || y1 <= y0) return null
+  let s = scale
+  while ((x1 - x0) * s > layerSide || (y1 - y0) * s > layerSide) s /= 2
+  const key = `${s}|${Math.round(x0)}|${Math.round(y0)}|${Math.round(x1)}|${Math.round(y1)}`
+  return { x0, y0, x1, y1, scale: s, key }
 }

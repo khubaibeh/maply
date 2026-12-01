@@ -159,7 +159,7 @@ export class Spatial {
 
   revive(changeSet: ChangeSet, slots: ReadonlyArray<number>, refill: Array<number>): void {
     const record = this.retired.get(changeSet)
-    if (record === undefined || record.base !== this.base || record.slots.length !== slots.length) {
+    if (record === undefined || record.base !== this.base || !sameSlots(record.slots, slots)) {
       for (const slot of slots) refill.push(slot)
       return
     }
@@ -436,4 +436,14 @@ export class Spatial {
     if (g === 0) return identity
     return this.groups[g]!.matrix
   }
+}
+
+const sameSlots = (kept: Int32Array, slots: ReadonlyArray<number>): boolean => {
+  const n = kept.length
+  if (n !== slots.length) return false
+  let i = 0
+  while (i < n && kept[i] === slots[i]) i++
+  if (i === n) return true
+  for (i = 0; i < n; i++) if (kept[i] !== slots[n - 1 - i]) return false
+  return true
 }
