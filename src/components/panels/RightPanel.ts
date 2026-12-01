@@ -253,7 +253,14 @@ const pointMessage = (name: PointButton["name"]): typeof RightPanelMessage.Type 
     ? RightPanelMessage.ClickedOpenFit()
     : RightPanelMessage.ClickedPointAction({ name })
 
-const pointToggles: ReadonlyArray<{ readonly flag: "boxOn" | "independent" | "independentBend"; readonly name: "transform" | "independent" | "independent-bend"; readonly label: string; readonly tip: string }> = [
+interface PointToggle {
+  readonly flag: "boxOn" | "independent" | "independentBend"
+  readonly name: "transform" | "independent" | "independent-bend"
+  readonly label: string
+  readonly tip: string
+}
+
+const pointToggles: ReadonlyArray<PointToggle> = [
   { flag: "boxOn", name: "transform", label: "Transform points", tip: "Show one box around the selected points" },
   { flag: "independent", name: "independent", label: "Independent", tip: "Move one handle on its own  Alt" },
   { flag: "independentBend", name: "independent-bend", label: "Bend one span", tip: "Independent bend: bend only the grabbed segment  Alt" }
@@ -460,18 +467,33 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const fontSize = fields["fontSize"]
     const primaryKey = selection.primary ?? "none"
     const canEditPoints = single && kind === "path" && points === null
-    const actionButton = (key: string, label: string, reason: string | null, message: typeof RightPanelMessage.Type, pressed?: boolean) =>
+    const actionButton = (key: string, label: string, reason: string | null, message: typeof RightPanelMessage.Type) =>
       h.button
         .key(key)
-        .class("btn small outline")
+        .class("btn small")
         .attrs({
           type: "button",
           "aria-disabled": reason === null && !readOnly ? "false" : "true",
-          "data-tip": reason ?? label,
-          ...(pressed === undefined ? {} : { "aria-pressed": pressed ? "true" : "false" })
+          "data-tip": reason ?? label
         })
         .on("click", () => reason === null && !readOnly ? message : undefined)
         .children(label)
+    const toggleRow = (entry: PointToggle, info: PointsInfo) => {
+      const on = pressedOf(info, entry.flag)
+      const reason = info.disabled[entry.name]
+      return h.button
+        .key(entry.name)
+        .class("pt-toggle")
+        .attrs({
+          type: "button",
+          "aria-pressed": on ? "true" : "false",
+          "aria-disabled": reason === null && !readOnly ? "false" : "true",
+          "data-tip": reason ?? entry.tip,
+          "data-tip-side": "left"
+        })
+        .on("click", () => reason === null && !readOnly ? RightPanelMessage.ClickedPointFlag({ flag: entry.flag, on: !on }) : undefined)
+        .children(h.span.children(entry.label), h.span.class("switch").attr("aria-hidden", "true"))
+    }
     const pointsSection = (info: PointsInfo) => {
       const anchorAt = info.point ?? (info.box === null ? null : { x: info.box.x, y: info.box.y })
       const handle = info.handle
@@ -566,7 +588,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
             group.actions.some((entry) => info.disabled[entry.name] === null) &&
             h.div.key(group.title).class("pt-group").attr("role", "group").attr("aria-label", group.title).children(
               h.span.class("pt-caption").children(group.title),
-              h.div.class("pt-actions").children(
+              h.div.class("pt-actions").attr("style", `--cols:${group.actions.length === 3 ? 3 : 2}`).children(
                 group.actions.map((entry) =>
                   actionButton(
                     entry.name,
@@ -581,17 +603,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
           info.deleteNote !== null && h.p.class("hint-text").children(info.deleteNote),
           h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point options").children(
             h.span.class("pt-caption").children("Options"),
-            h.div.class("pt-actions").children(
-              pointToggles.map((entry) =>
-                actionButton(
-                  entry.name,
-                  entry.label,
-                  info.disabled[entry.name],
-                  RightPanelMessage.ClickedPointFlag({ flag: entry.flag, on: !pressedOf(info, entry.flag) }),
-                  pressedOf(info, entry.flag)
-                )
-              )
-            )
+            h.div.class("pt-toggles").children(pointToggles.map((entry) => toggleRow(entry, info)))
           )
         )
       )

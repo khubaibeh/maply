@@ -196,7 +196,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - The panel and the menu run Corner, Smooth, Symmetric, Retract handles, Pull in-handle, Pull out-handle, Add point, Curve, Straighten, Open path, Join, Close path, Continue path and Delete segment. A disabled action shows its reason.
 - Delete removes points, or the selected segments. "Delete and fit…" opens a preview named "Approximate curve fit", with Apply and Cancel. A note says when a contour or the whole path goes.
 - While the fit preview is open, the chip reads "Approximate curve fit · Enter to apply · Esc to cancel". Apply is the main button. The panel shows only the fit block, and its head hides Done, so Apply and Cancel are the only buttons. A dashed line shows the old curve.
-- The panel groups its buttons under Point, Handles, Segment, Path, Delete and Options. A group with no enabled action hides. On a middle knot of an open contour, Open path reads "Break path".
+- The panel groups its buttons under Point, Handles, Segment, Path, Delete and Options. A group with no enabled action hides. On a middle knot of an open contour, Open path reads "Break path". Action buttons sit in equal columns: three for a group of three, two otherwise. The three Options are switch rows, and each tip says what its switch does.
 - The menu marks the mode of the selected points with a check.
 - The X and Y fields use world points. With several points they move the point box.
 - Arrows nudge the points or the focused handle by 1, or 10 with Shift. A focused handle wins over the selected anchors. Nudges coalesce until the selection changes.

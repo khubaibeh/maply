@@ -1988,16 +1988,76 @@ button {
 
 .pt-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
   gap: 4px;
 }
 
 .pt-actions .btn {
-  justify-content: flex-start;
   min-width: 0;
-  padding: 0 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 0 6px;
+  background: var(--bar);
+  white-space: nowrap;
+}
+
+.pt-actions .btn:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--bar2);
+}
+
+.pt-toggles {
+  display: grid;
+}
+
+.pt-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  text-align: left;
+}
+
+.pt-toggle[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.pt-toggle .switch {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--bar2);
+  transition: background-color 120ms var(--ease);
+}
+
+.pt-toggle .switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--stage);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 120ms var(--ease);
+}
+
+.pt-toggle:hover:not([aria-disabled="true"]) .switch {
+  background: var(--fr);
+}
+
+.pt-toggle[aria-pressed="true"] .switch {
+  background: var(--acc);
+}
+
+.pt-toggle[aria-pressed="true"] .switch::after {
+  background: var(--on);
+  transform: translateX(10px);
 }
 
 .pt-handle,
