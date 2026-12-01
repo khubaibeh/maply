@@ -11,7 +11,6 @@ export const FieldProps = Schema.Struct({
   disabled: Schema.Boolean,
   label: Schema.String,
   step: Schema.Number,
-  mono: Schema.Boolean,
   wideTag: Schema.Boolean
 })
 export type FieldProps = typeof FieldProps.Type
@@ -96,7 +95,6 @@ export const fieldDefaults: FieldProps = {
   disabled: false,
   label: "",
   step: 1,
-  mono: false,
   wideTag: false
 }
 
@@ -206,7 +204,6 @@ export const Field = Html.component({
           autocomplete: "off",
           inputmode: props.kind === "number" ? "decimal" : "text"
         })
-        .class(props.mono && "mono")
         .value(shown)
         .attr("readonly", props.disabled ? "" : undefined)
         .on("focus", FieldMessage.FocusedInput())

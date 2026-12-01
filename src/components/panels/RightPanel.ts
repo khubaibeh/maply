@@ -382,7 +382,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
           label,
           tag: label,
           wideTag: true,
-          mono: true,
           disabled
         })
       )
@@ -412,7 +411,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         h.section.class("section").attr("aria-labelledby", "canvas-title").children(
           h.div.class("section-head").children(
             h.h2.class("section-title").attrs({ id: "canvas-title", style: "margin:0;font-size:13px" }).children("Canvas"),
-            h.span.class("section-note mono").children(`${shown(canvas.width)} × ${shown(canvas.height)}`)
+            h.span.class("section-note num").children(`${shown(canvas.width)} × ${shown(canvas.height)}`)
           ),
           h.div.class("stack").children(
             h.div.class("grid2").children(
@@ -422,7 +421,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 kind: "number",
                 unit: "px",
                 label: "Canvas width",
-                mono: true,
                 disabled: readOnly
               }),
               field("ch", "canvasHeight", {
@@ -431,7 +429,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 kind: "number",
                 unit: "px",
                 label: "Canvas height",
-                mono: true,
                 disabled: readOnly
               })
             ),
@@ -542,7 +539,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 tag: "X",
                 kind: "number",
                 label: several ? "Points box X" : "Point X",
-                mono: true,
                 disabled: readOnly
               }),
               field("py", "pointY", {
@@ -550,7 +546,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 tag: "Y",
                 kind: "number",
                 label: several ? "Points box Y" : "Point Y",
-                mono: true,
                 disabled: readOnly
               })
             ),
@@ -558,8 +553,8 @@ export const RightPanelNoDeps = RightPanelDef.make({
             h.div.class("pt-handle").children(
               h.span.class("pt-caption").children(handle.side === "in" ? "In-handle" : "Out-handle"),
               h.div.class("grid2").children(
-                field("hx", "handleX", { value: shown(handle.x), tag: "X", kind: "number", label: "Handle X", mono: true, disabled: readOnly }),
-                field("hy", "handleY", { value: shown(handle.y), tag: "Y", kind: "number", label: "Handle Y", mono: true, disabled: readOnly })
+                field("hx", "handleX", { value: shown(handle.x), tag: "X", kind: "number", label: "Handle X", disabled: readOnly }),
+                field("hy", "handleY", { value: shown(handle.y), tag: "Y", kind: "number", label: "Handle Y", disabled: readOnly })
               )
             ),
           empty && h.p.class("hint-text").children("Click a point or segment. Drag across empty space to select several."),
@@ -641,7 +636,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
               value: name,
               tag: "Name",
               wideTag: true,
-              mono: true,
               label: "Element name",
               placeholder: "Unnamed",
               disabled: readOnly
@@ -690,10 +684,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
             locked && h.span.class("section-note").children("Locked")
           ),
           h.div.class("grid2").children(
-            field(`x`, "x", { value: shown(box.x), tag: "X", kind: "number", label: "X position", mono: true, disabled: frozen }),
-            field(`y`, "y", { value: shown(box.y), tag: "Y", kind: "number", label: "Y position", mono: true, disabled: frozen }),
-            field(`w`, "width", { value: shown(box.width), tag: "W", kind: "number", label: "Width", mono: true, disabled: frozen }),
-            field(`h`, "height", { value: shown(box.height), tag: "H", kind: "number", label: "Height", mono: true, disabled: frozen })
+            field(`x`, "x", { value: shown(box.x), tag: "X", kind: "number", label: "X position", disabled: frozen }),
+            field(`y`, "y", { value: shown(box.y), tag: "Y", kind: "number", label: "Y position", disabled: frozen }),
+            field(`w`, "width", { value: shown(box.width), tag: "W", kind: "number", label: "Width", disabled: frozen }),
+            field(`h`, "height", { value: shown(box.height), tag: "H", kind: "number", label: "Height", disabled: frozen })
           )
         ),
       h.section.class("section").attr("aria-label", "Align and order").children(
@@ -747,7 +741,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 kind: "number",
                 unit: "px",
                 label: "Font size",
-                mono: true,
                 disabled: frozen
               })
           )
@@ -768,7 +761,6 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 step: 0.5,
                 unit: "px",
                 label: "Stroke width",
-                mono: true,
                 disabled: frozen
               })
           )

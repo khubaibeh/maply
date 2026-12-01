@@ -20,7 +20,6 @@
   --warn: #a8611a;
   --bad: #b3261e;
   --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --top: 40px;
   --bottom: 32px;
@@ -179,10 +178,8 @@ button {
   display: block;
 }
 
-.mono {
-  font-family: var(--mono);
+.num {
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
 }
 
 .root {
@@ -254,7 +251,7 @@ button {
   color: var(--mute);
 }
 
-.too-small-card .mono {
+.too-small-card .num {
   color: var(--ink);
 }
 
@@ -391,7 +388,8 @@ button {
   background: var(--bar);
   box-shadow: inset 0 -1px 0 var(--bar2);
   color: var(--ink);
-  font: 500 11px/1 var(--mono);
+  font: 500 11px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .top {
@@ -590,7 +588,8 @@ button {
   margin-left: auto;
   padding-left: 16px;
   color: var(--mute);
-  font: 11px var(--mono);
+  font: 11px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-label {
@@ -758,7 +757,8 @@ button {
 }
 
 .chip .n {
-  font: 11px var(--mono);
+  font: 11px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .chip.issues[aria-pressed="false"] .n {
@@ -1253,7 +1253,7 @@ button {
   border-radius: 4px;
   background: var(--sel);
   color: #ffffff;
-  font: 500 11px/16px var(--mono);
+  font: 500 11px/16px var(--sans);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1841,7 +1841,8 @@ button {
   width: 26px;
   padding-left: 8px;
   color: var(--mute);
-  font: 500 11px var(--mono);
+  font: 500 11px var(--sans);
+  font-variant-numeric: tabular-nums;
   user-select: none;
 }
 
@@ -1865,10 +1866,6 @@ button {
   border: 0;
   background: transparent;
   outline: none;
-}
-
-.field input.mono {
-  font-size: 12px;
 }
 
 .field input::placeholder,
@@ -1898,7 +1895,8 @@ button {
 .field .unit {
   padding-right: 8px;
   color: var(--mute);
-  font: 11px var(--mono);
+  font: 11px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .color-chip {
@@ -2199,7 +2197,7 @@ button {
 
 .zoom-value {
   min-width: 52px;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .cursor {
@@ -2345,7 +2343,8 @@ button {
 .projects-count {
   margin: 8px 20px 4px;
   color: var(--mute);
-  font: 11px var(--mono);
+  font: 11px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .projects-list {
@@ -2397,7 +2396,8 @@ button {
 
 .project-meta {
   color: var(--mute);
-  font: 11px var(--mono);
+  font: 11px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .project-row.current .project-meta {
@@ -2434,8 +2434,6 @@ button {
   color: var(--mute);
   font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .keys h3:first-child {

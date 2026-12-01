@@ -390,7 +390,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     return h.aside.class("panel panel-left").attr("aria-label", "Elements").children(
       h.div.class("panel-head").children(
         h.h2.class("panel-title").attr("style", "margin:0;font-size:13px").children("Elements"),
-        h.span.class("panel-count mono").attr("aria-live", "polite").children(
+        h.span.class("panel-count num").attr("aria-live", "polite").children(
           filtering && total !== null
             ? `${count.toLocaleString("en")} of ${allTotal.toLocaleString("en")}`
             : allTotal.toLocaleString("en")

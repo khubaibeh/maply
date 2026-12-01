@@ -579,7 +579,7 @@ export const AppNoDeps = AppDef.make({
           Icon(h, "fit"),
           h.h1("Your window is too small"),
           h.p("mappd needs room for its panels and canvas. Make the window bigger or zoom the page out."),
-          h.p.children("It needs at least ", h.span.class("mono").children("1100 × 660"), " pixels.")
+          h.p.children("It needs at least ", h.span.class("num").children("1100 × 660"), " pixels.")
         )
       ),
       TipLayer(h, {})

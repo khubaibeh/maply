@@ -94,16 +94,16 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .children(Icon(h, "fit")),
       h.span.class("sep").attr("aria-hidden", "true"),
       h.span
-        .class("cursor mono")
+        .class("cursor num")
         .attrs({ "aria-hidden": "true", "data-idle": "true" })
         .onMount(ShowCursor())
         .children(h.span.children("x ", h.b.attr("data-axis", "x").children("–")), h.span.children("y ", h.b.attr("data-axis", "y").children("–"))),
       h.span.class("grow"),
       h.span.class("counts").attr("aria-live", "polite").children(
-        h.b.class("mono").children((info?.total ?? 0).toLocaleString("en")),
+        h.b.class("num").children((info?.total ?? 0).toLocaleString("en")),
         info?.total === 1 ? " element" : " elements",
         selected > 0 && " · ",
-        selected > 0 && h.b.class("mono").children(selected.toLocaleString("en")),
+        selected > 0 && h.b.class("num").children(selected.toLocaleString("en")),
         selected > 0 && " selected"
       ),
       h.span.class("sep").attr("aria-hidden", "true"),
