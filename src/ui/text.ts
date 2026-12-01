@@ -49,7 +49,8 @@ export const storageText: Readonly<Record<StorageProblem, string>> = {
   "install-rejected": "This project could not be loaded.",
   "not-owner": "Another tab is editing this project.",
   fenced: "Another tab took over this project.",
-  unsaved: "Could not save this project. It stays open."
+  unsaved: "Could not save this project. It stays open.",
+  "not-created": "Could not save the new project. The last one stays open."
 }
 
 export const saveText = (problem: SaveProblem | null): string =>

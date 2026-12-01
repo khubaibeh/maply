@@ -216,9 +216,8 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     const close = lock.withPermits(1)(closeNow)
 
-    const open = (projectId: ProjectId) =>
-      lock.withPermits(1)(Effect.gen(function*() {
-        yield* closeNow
+    const openNow = (projectId: ProjectId) =>
+      Effect.gen(function*() {
         const lease = yield* acquireOwner(locks, projectId, scope)
         return yield* Effect.gen(function*() {
           const snapshot = yield* readSnapshot(db, projectId, Effect.sleep(300))
@@ -235,11 +234,12 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           core.setMode(lease.state === "owner" ? "ready" : "read-only")
           return { kind: "opened", state: lease.state, repaired: snapshot.repaired } as const
         }).pipe(Effect.onError(() => endLease(lease)))
-      }))
+      })
 
-    const create = (project: LoadedProject) =>
-      lock.withPermits(1)(Effect.gen(function*() {
-        yield* closeNow
+    const open = (projectId: ProjectId) => lock.withPermits(1)(Effect.andThen(closeNow, openNow(projectId)))
+
+    const createNow = (project: LoadedProject) =>
+      Effect.gen(function*() {
         const id = `p_${randomId()}`
         const head: HeadRecord = { project: id, incarnation: randomId(), epoch: 1, seq: 0, nextPage: 1, nextPayloadPage: 1 }
         const lease = yield* acquireOwner(locks, id, scope)
@@ -266,6 +266,22 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
             core.setMode("read-only")
           })))
         ))
+      })
+
+    const reopen = (previous: ProjectId, error: StorageError) =>
+      openNow(previous).pipe(
+        Effect.map((outcome) => outcome.kind === "opened"),
+        Effect.orElseSucceed(() => false),
+        Effect.flatMap((kept) => Effect.fail(kept ? new StorageError({ reason: "not-created", detail: error.detail }) : error))
+      )
+
+    const create = (project: LoadedProject) =>
+      lock.withPermits(1)(Effect.gen(function*() {
+        const previous = state.current?.head.project ?? null
+        yield* closeNow
+        return yield* createNow(project).pipe(
+          Effect.catch((error) => previous === null ? Effect.fail(error) : reopen(previous, error))
+        )
       }))
 
     const list = listProjects(db)
