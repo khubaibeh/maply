@@ -728,6 +728,37 @@ button {
   scrollbar-gutter: stable;
 }
 
+.list-viewport::-webkit-scrollbar {
+  width: 10px;
+}
+
+.list-viewport::-webkit-scrollbar-button {
+  display: none;
+}
+
+.list-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.list-viewport::-webkit-scrollbar-thumb {
+  min-height: 40px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--bar2) content-box;
+}
+
+.list-viewport::-webkit-scrollbar-thumb:hover,
+.list-viewport::-webkit-scrollbar-thumb:active {
+  background-color: var(--fr);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .list-viewport {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bar2) transparent;
+  }
+}
+
 .list-viewport:focus-visible {
   box-shadow: inset 0 0 0 2px var(--acc);
 }
