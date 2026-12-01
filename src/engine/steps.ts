@@ -8,10 +8,11 @@ import {
   shapeRect,
   skews,
   transformElement,
+  translateElement,
   turnElement
 } from "../domain/geometry.ts"
-import { slanted, turnShift } from "../domain/bounds.ts"
-import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
+import { holds, limitsFor, slanted, turnShift } from "../domain/bounds.ts"
+import type { Affine, CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
 import { stampPath } from "../domain/path/path.ts"
 import { type Changed, closedOf, sameKeys } from "../domain/path/pathEdit.ts"
@@ -101,6 +102,38 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
 }
 
 
+
+export const shiftFloor = 2048
+
+const shiftFits = (selection: SelectionRef, context: CommandContext, dx: number, dy: number): boolean => {
+  const box = context.indexes.measure(selection.slots).box
+  if (box === null) return false
+  const frame = context.document.canvas
+  const x0 = box.x + dx
+  const y0 = box.y + dy
+  if (
+    x0 >= frame.x && y0 >= frame.y && x0 + box.width <= frame.x + frame.width && y0 + box.height <= frame.y + frame.height
+  ) return true
+  const byId = context.document.byId
+  for (const id of selection.ids) {
+    const before = byId.get(id)
+    if (before === undefined) return false
+    if (!holds(limitsFor(frame, shapeRect(before)), shapeRect(translateElement(before, dx, dy)))) return false
+  }
+  return true
+}
+
+const compactShift = (selection: SelectionRef, context: CommandContext, matrix: Affine): ChangeSet | null => {
+  const slots = selection.slots
+  if (slots.length < shiftFloor || slots.length !== selection.ids.length) return null
+  if (!shiftFits(selection, context, matrix.e, matrix.f)) return null
+  return {
+    label: "Move",
+    elements: [],
+    moves: [{ ids: selection.ids, members: slots, dx: matrix.e, dy: matrix.f }],
+    transform: { matrix, margin: 0, members: slots, certified: true }
+  }
+}
 
 const translateAll = (
   ids: ReadonlyArray<Id>,
@@ -284,6 +317,8 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
       if (!translation && ids.some((id) => { const element = byId.get(id); return element !== undefined && skews(element, matrix) })) {
         return invalid({ kind: "scale", problem: "shear" })
       }
+      const compact = translation ? compactShift(gesture.selection, context, matrix) : null
+      if (compact !== null) return planned({ changeSet: compact })
       const group = ids.length > 1
       const elements = translateAll(
         ids,
