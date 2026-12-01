@@ -136,7 +136,7 @@ describe("resize math", () => {
 })
 
 describe("handles", () => {
-  const slice = (rect: Rect) => ({ box: rect, locked: false, size: 1, primary: "r0", revision: 0, generation: 0, selectionRevision: 0 })
+  const slice = (rect: Rect) => ({ box: rect, locked: false, types: [], size: 1, primary: "r0", revision: 0, generation: 0, selectionRevision: 0 })
 
   it("covers the whole edge for side handles", () => {
     expect(handleAt(slice(box), 1, { x: 160, y: 101 })).toBe("n")

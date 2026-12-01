@@ -1,10 +1,12 @@
-import { mapBox, shapeRect } from "../domain/geometry.ts"
-import type { CanvasFrame, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
+import { mapBox } from "../domain/geometry.ts"
+import { elementTypes } from "../domain/model.ts"
+import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
 import type { Document, DocumentRead } from "./document.ts"
+import { flagBit, type IndexCore, type SlotMeasure, typeBit, typesIn } from "./indexes/indexCore.ts"
 import type { Indexes, IndexesRead } from "./indexes/indexes.ts"
 import { type PointsInfo, pointsInfo } from "./points.ts"
-import type { Camera, Guide, Session, SessionRead } from "./session.ts"
+import type { Camera, Guide, SelectionRef, Session, SessionRead } from "./session.ts"
 import { Topic, type TopicMask, type TopicName } from "./topics.ts"
 
 export interface Versioned {
@@ -30,6 +32,7 @@ export interface Slices {
     readonly primary: Id | null
     readonly box: Rect | null
     readonly locked: boolean
+    readonly types: ReadonlyArray<ElementType>
     readonly selectionRevision: number
   }
   readonly summary: Versioned & {
@@ -183,20 +186,36 @@ export interface Resources {
   pendingImages: number
 }
 
-const summaryFields = [
-  "name",
-  "fill",
-  "stroke",
-  "strokeWidth",
-  "x",
-  "y",
-  "width",
-  "height",
-  "locked",
-  "visible",
-  "fontSize",
-  "text"
-] as const
+type Holder<Field extends string> = {
+  [Type in ElementType]: Field extends keyof Extract<Element, { readonly type: Type }> ? Type : never
+}[ElementType]
+
+type SummaryField =
+  | { readonly kind: "field"; readonly key: string; readonly bits: number }
+  | { readonly kind: "flag"; readonly key: string; readonly on: number; readonly off: number }
+
+const held = <Field extends string>(key: Field, holders: Record<Holder<Field>, true>): SummaryField => ({
+  kind: "field",
+  key,
+  bits: elementTypes.reduce((bits, type) => type in holders ? bits | typeBit[type] : bits, 0)
+})
+
+const allTypeBits = elementTypes.reduce((bits, type) => bits | typeBit[type], 0)
+
+const summaryFields: ReadonlyArray<SummaryField> = [
+  held("name", { rect: true, circle: true, path: true, text: true, image: true }),
+  held("fill", { rect: true, circle: true, path: true, text: true }),
+  held("stroke", { rect: true, circle: true, path: true }),
+  held("strokeWidth", { rect: true, circle: true, path: true }),
+  held("x", { rect: true, path: true, text: true, image: true }),
+  held("y", { rect: true, path: true, text: true, image: true }),
+  held("width", { rect: true, text: true, image: true }),
+  held("height", { rect: true, text: true, image: true }),
+  { kind: "flag", key: "locked", on: flagBit.locked, off: flagBit.unlocked },
+  { kind: "flag", key: "visible", on: flagBit.visible, off: flagBit.hidden },
+  held("fontSize", { text: true }),
+  held("text", { text: true })
+]
 
 const topicBits: Record<SliceTopic, TopicMask> = {
   doc: Topic.doc,
@@ -270,6 +289,7 @@ export class Projections implements RowOrder {
   private cache: Array<unknown> = new Array(sliceTopics.length).fill(undefined)
   private orders: Array<CachedOrder> = []
   private box = new Float64Array(4)
+  private measured: { readonly selection: SelectionRef; readonly core: IndexCore; readonly measure: SlotMeasure } | null = null
 
   private readonly document: Document
   private readonly indexes: Indexes
@@ -290,6 +310,7 @@ export class Projections implements RowOrder {
   }
 
   invalidate(topics: TopicMask): void {
+    if ((topics & (Topic.selection | Topic.summary)) !== 0) this.measured = null
     const cache = this.cache
     for (let i = 0; i < sliceTopics.length; i++) {
       if ((topicBits[sliceTopics[i]!] & topics) !== 0) cache[i] = undefined
@@ -350,46 +371,63 @@ export class Projections implements RowOrder {
     throw new Error(`unknown topic ${topic}`)
   }
 
+  private measure(): SlotMeasure {
+    const selection = this.session.selection
+    const core = this.indexes.core
+    const last = this.measured
+    if (last !== null && last.selection === selection && last.core === core) return last.measure
+    const measure = core.measure(selection.slots)
+    this.measured = { selection, core, measure }
+    return measure
+  }
+
   private selectionSlice(base: Versioned): Slices["selection"] {
     const selection = this.session.selection
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
-    let locked = false
-    const byId = this.document.byId
-    for (const id of selection.ids) {
-      const element = byId.get(id)
-      if (element === undefined) continue
-      if (element.locked) locked = true
-      const r = shapeRect(element)
-      if (r.x < minX) minX = r.x
-      if (r.y < minY) minY = r.y
-      if (r.x + r.width > maxX) maxX = r.x + r.width
-      if (r.y + r.height > maxY) maxY = r.y + r.height
-    }
+    const measure = this.measure()
     return {
       ...base,
       size: selection.size,
       primary: selection.primary,
-      box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-      locked,
+      box: measure.box,
+      locked: (measure.bits & flagBit.locked) !== 0,
+      types: typesIn(measure.bits),
       selectionRevision: selection.revision
     }
   }
 
   private summarySlice(base: Versioned): Slices["summary"] {
     const fields: Record<string, Mixed<string | number | boolean>> = {}
-    const byId = this.document.byId
-    for (const id of this.session.selection.ids) {
-      const element = byId.get(id) as unknown as Record<string, unknown> | undefined
-      if (element === undefined) continue
-      for (const field of summaryFields) {
-        const value = element[field]
+    const bits = this.measure().bits
+    const slots = this.session.selection.slots
+    const core = this.indexes.core
+    const elementAt = core.elementAt
+    for (const field of summaryFields) {
+      if (field.kind === "flag") {
+        const on = (bits & field.on) !== 0
+        const off = (bits & field.off) !== 0
+        if (on && off) fields[field.key] = { kind: "mixed" }
+        else if (on || off) fields[field.key] = { kind: "same", value: on }
+        continue
+      }
+      if ((bits & field.bits) === 0) continue
+      const filtered = (bits & allTypeBits & ~field.bits) !== 0
+      let seen = false
+      let first: string | number | boolean = false
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i]!
+        const element = slot < 0 ? undefined : elementAt[slot] as unknown as Record<string, unknown> | null | undefined
+        if (element === null || element === undefined) continue
+        if (filtered && (core.measuredBits(slot) & field.bits) === 0) continue
+        const value = element[field.key]
         if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue
-        const prior = fields[field]
-        if (prior === undefined) fields[field] = { kind: "same", value }
-        else if (prior.kind === "same" && prior.value !== value) fields[field] = { kind: "mixed" }
+        if (!seen) {
+          seen = true
+          first = value
+          fields[field.key] = { kind: "same", value }
+        } else if (value !== first) {
+          fields[field.key] = { kind: "mixed" }
+          break
+        }
       }
     }
     return { ...base, ready: true, fields }

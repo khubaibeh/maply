@@ -1,10 +1,21 @@
-import { sizeOf } from "../../domain/geometry.ts"
-import type { Element, ElementType, Id, NameGrid, NameIssue } from "../../domain/model.ts"
+import { shapeRect, sizeOf } from "../../domain/geometry.ts"
+import { elementTypes } from "../../domain/model.ts"
+import type { Element, ElementType, Id, NameGrid, NameIssue, Rect } from "../../domain/model.ts"
 import { nameIssues, withDuplicate } from "../../domain/names.ts"
 import { MaxHeap } from "./heap.ts"
 
 export const rowFields = (a: Element, b: Element): boolean =>
   a.name !== b.name || a.visible !== b.visible || a.locked !== b.locked || a.orderKey !== b.orderKey
+
+export interface SlotMeasure {
+  readonly box: Rect | null
+  readonly bits: number
+}
+
+export const typeBit: Record<ElementType, number> = { rect: 1, circle: 2, path: 4, text: 8, image: 16 }
+export const flagBit = { locked: 32, unlocked: 64, visible: 128, hidden: 256 } as const
+
+export const typesIn = (bits: number): ReadonlyArray<ElementType> => elementTypes.filter((type) => (bits & typeBit[type]) !== 0)
 
 export class IndexCore {
   readonly slotOf = new Map<Id, number>()
@@ -19,6 +30,9 @@ export class IndexCore {
   readonly minSize = { width: new MaxHeap(), height: new MaxHeap() }
   rowsRevision = 0
   liveCount = 0
+  private factOf: Array<Element | null> = []
+  private factBox = new Float64Array(0)
+  private factBits = new Uint16Array(0)
 
   get issueCount(): number {
     return this.withIssues.size
@@ -31,8 +45,62 @@ export class IndexCore {
       this.slotOf.set(id, slot)
       this.idOf.push(id)
       this.elementAt.push(null)
+      this.factOf.push(null)
+      if (slot >= this.factBits.length) this.grow(slot + 1)
     }
     return slot
+  }
+
+  private grow(need: number): void {
+    const capacity = Math.max(need, this.factBits.length * 2, 1024)
+    const bits = new Uint16Array(capacity)
+    bits.set(this.factBits)
+    this.factBits = bits
+    const box = new Float64Array(capacity * 4)
+    box.set(this.factBox)
+    this.factBox = box
+  }
+
+  private fact(slot: number, element: Element): void {
+    const r = shapeRect(element)
+    const at = slot * 4
+    const box = this.factBox
+    box[at] = r.x
+    box[at + 1] = r.y
+    box[at + 2] = r.x + r.width
+    box[at + 3] = r.y + r.height
+    this.factBits[slot] = typeBit[element.type] | (element.locked ? flagBit.locked : flagBit.unlocked) |
+      (element.visible ? flagBit.visible : flagBit.hidden)
+    this.factOf[slot] = element
+  }
+
+  measure(slots: Int32Array): SlotMeasure {
+    const elementAt = this.elementAt
+    const factOf = this.factOf
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    let bits = 0
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i]!
+      if (slot < 0 || slot >= elementAt.length) continue
+      const element = elementAt[slot]
+      if (element === null || element === undefined) continue
+      if (factOf[slot] !== element) this.fact(slot, element)
+      bits |= this.factBits[slot]!
+      const box = this.factBox
+      const at = slot * 4
+      if (box[at]! < minX) minX = box[at]!
+      if (box[at + 1]! < minY) minY = box[at + 1]!
+      if (box[at + 2]! > maxX) maxX = box[at + 2]!
+      if (box[at + 3]! > maxY) maxY = box[at + 3]!
+    }
+    return { box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY }, bits }
+  }
+
+  measuredBits(slot: number): number {
+    return this.factBits[slot]!
   }
 
   issuesOf(id: Id): ReadonlyArray<NameIssue> {
@@ -103,6 +171,7 @@ export class IndexCore {
     this.addName(element.id, element.name)
     if (element.locked) this.locked.add(element.id)
     this.asset(element, 1)
+    this.fact(slot, element)
     const size = sizeOf(element)
     this.minSize.width.set(slot, size.width)
     this.minSize.height.set(slot, size.height)

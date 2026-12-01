@@ -1,7 +1,7 @@
 import { heldBox } from "../domain/bounds.ts"
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
-import { elementTypes, type ElementType } from "../domain/model.ts"
+import { elementTypes } from "../domain/model.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointActionNames } from "../engine/points.ts"
@@ -201,22 +201,14 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
   const selection = core.projections.get("selection")
   const summary = core.projections.get("summary")
   const ref = core.session.selection
-  const seen = new Set<ElementType>()
-  let asset: string | null = null
-  const byId = core.document.byId
-  for (const id of ref.ids) {
-    const element = byId.get(id)
-    if (element === undefined) continue
-    seen.add(element.type)
-    if (ref.size === 1 && element.type === "image") asset = element.assetId
-    if (seen.size === elementTypes.length) break
-  }
+  const only = ref.size === 1 ? core.document.byId.get(ref.ids[0]!) : undefined
+  const asset = only !== undefined && only.type === "image" ? only.assetId : null
   return {
     generation: selection.generation,
     revision: selection.selectionRevision,
     size: selection.size,
     primary: selection.primary,
-    types: elementTypes.filter((type) => seen.has(type)),
+    types: [...selection.types],
     box: selection.box === null ? null : { ...selection.box },
     locked: selection.locked,
     fields: { ...summary.fields },

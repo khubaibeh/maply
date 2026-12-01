@@ -172,7 +172,10 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 24. The delta forest holds at most 4 trees. A new batch merges with every tree no larger than itself. If none fits, it inserts per item or merges with the smallest.
 25. The worker rebuild starts at most 300 ms after the first unfolded commit, and requests coalesce. `installIndex` replays the commits since the build. The replay takes at most 1 ms, and its cost check is O(1).
 26. After 2 dropped installs, the replay runs in idle slices of 1 ms or less, then swaps.
-27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots.
+27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots. A large selection keeps its membership as a byte per slot, not as a `Set`.
+    - The index core keeps a box, a type and lock and show flags for each slot. It checks each entry against the current element before it reads it, so a move needs no extra write.
+    - The selection box, lock state and type list come from one pass over those arrays.
+    - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.
 30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them. The canvas panel hint uses the held box instead, read only while nothing is selected.
