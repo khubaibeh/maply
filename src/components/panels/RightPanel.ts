@@ -365,7 +365,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         }
       })
     const colorRow = (key: string, target: "fill" | "stroke" | "canvasColor", label: string, value: string | null, mixed: boolean, disabled: boolean) =>
-      h.div.class("row-line").children(
+      h.div.class("row-line color-row").children(
         h.label
           .class("color-chip", mixed && "mixed", value === "none" && "none")
           .attrs({ style: value !== null && value !== "none" ? `background:${value}` : "", "data-tip": `Pick ${label.toLowerCase()}` })
