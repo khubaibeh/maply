@@ -653,7 +653,7 @@ button {
   flex: none;
 }
 
-.search .icon {
+.search > .icon {
   position: absolute;
   left: 8px;
   top: 6px;
@@ -691,7 +691,7 @@ button {
   display: none;
 }
 
-.search .clear {
+.search .btn.clear {
   position: absolute;
   right: 4px;
   top: 4px;
@@ -699,15 +699,17 @@ button {
   min-width: 20px;
   height: 20px;
   border-radius: 3px;
+  color: var(--mute);
 }
 
-.search .clear .icon {
+.search .btn.clear .icon {
   width: 14px;
   height: 14px;
 }
 
-.search .clear:hover:not(:disabled) {
+.search .btn.clear:hover:not(:disabled) {
   background: var(--bar2);
+  color: var(--ink);
 }
 
 .filters {
