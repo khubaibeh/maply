@@ -2,7 +2,7 @@ import { hitElement, paintBounds } from "../../domain/geometry.ts"
 import type { ChangeSet, Element, ElementChange, ElementType, Id, NameIssue, Point, Rect } from "../../domain/model.ts"
 import type { Direction, DocumentRead } from "../document.ts"
 import { buildTree, entryPositions, type FlatTree } from "./flatTree.ts"
-import { geometryChanged, IndexCore } from "./indexCore.ts"
+import { geometryChanged, IndexCore, type SlotMeasure } from "./indexCore.ts"
 import type { SelectionRef } from "../session.ts"
 import { forestLimit, groupLimit, Spatial } from "./spatial.ts"
 import { Topic, type TopicMask } from "../topics.ts"
@@ -56,6 +56,7 @@ export interface IndexRead {
   minWidth(): number
   minHeight(): number
   heldBox(canvas: Rect): Rect | null
+  measure(slots: Int32Array): SlotMeasure
   issuesOf(id: Id): ReadonlyArray<NameIssue>
   search(rect: Rect, into: Array<Id>, limit?: number): number
   pick(point: Point, tolerance: number): Id | null
@@ -199,6 +200,10 @@ export class Indexes implements IndexRead {
 
   heldBox(canvas: Rect): Rect | null {
     return this.core.heldBox(canvas)
+  }
+
+  measure(slots: Int32Array): SlotMeasure {
+    return this.core.measure(slots)
   }
 
   issuesOf(id: Id): ReadonlyArray<NameIssue> {

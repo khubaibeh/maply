@@ -173,7 +173,8 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 25. The worker rebuild starts at most 300 ms after the first unfolded commit, and requests coalesce. `installIndex` replays the commits since the build. The replay takes at most 1 ms, and its cost check is O(1).
 26. After 2 dropped installs, the replay runs in idle slices of 1 ms or less, then swaps.
 27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots. A large selection keeps its membership as a byte per slot, not as a `Set`.
-    - The index core keeps a box, a type and lock and show flags for each slot. It checks each entry against the current element before it reads it, so a move needs no extra write.
+    - The index core keeps a box, a type and lock and show flags for each slot. It checks each entry against the current element before it reads it. A group move writes the new entries as it places each element, so the next read needs no `shapeRect`.
+    - `moveBy` reads the selection box from those arrays and builds its changes from the slots, with no id lookups.
     - The selection box, lock state and type list come from one pass over those arrays.
     - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.

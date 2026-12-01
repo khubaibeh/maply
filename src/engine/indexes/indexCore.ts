@@ -131,6 +131,7 @@ export class IndexCore {
 
   moved(slot: number, element: Element): void {
     this.elementAt[slot] = element
+    this.fact(slot, element)
     this.heldFor = null
   }
 
