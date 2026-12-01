@@ -185,6 +185,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - `setCanvas`, the canvas drag and the panel hint all read this one box.
 31. The name grid stores cell changes. A name-to-row index serves renames.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
+    - Two coalesced group moves over the same members merge change by change, with no id map. The merged entry keeps one group transform: the two matrices composed and the margins added. So it keeps the group move byte count.
 33. History keeps asset pins. When history becomes an asset's last holder, the save that drops the durable ref to 0 also writes a lease row. The lease lasts as long as that tab's Web Lock.
 34. Each asset gets its ref or lease row before the commit that uses it. A new blob writes the row in the same transaction as its put. A reused hash checks that the blob still exists, then puts the bytes again or rejects the edit.
 35. The collector runs only when the save queue is empty. Its last check and the delete share one IndexedDB transaction.

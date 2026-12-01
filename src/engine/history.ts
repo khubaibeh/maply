@@ -1,3 +1,4 @@
+import { compose } from "../domain/geometry.ts"
 import type { ChangeSet, Element, ElementChange, NameGrid } from "../domain/model.ts"
 import { PathData } from "../domain/path/path.ts"
 import type { PointKeep } from "./points.ts"
@@ -177,7 +178,41 @@ const assetsOf = (changeSet: ChangeSet, visit: (asset: string) => void): void =>
   }
 }
 
+const sameMembers = (a: Int32Array, b: Int32Array): boolean => {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+const mergeMoves = (first: ChangeSet, second: ChangeSet): ChangeSet | null => {
+  const a = first.transform
+  const b = second.transform
+  if (a === undefined || b === undefined || !a.certified || !b.certified) return null
+  if (first.canvas !== undefined || second.canvas !== undefined || first.name !== undefined || second.name !== undefined) {
+    return null
+  }
+  if (first.grid !== undefined || second.grid !== undefined || !sameMembers(a.members, b.members)) return null
+  const left = first.elements
+  const right = second.elements
+  if (left.length !== right.length) return null
+  const elements: Array<ElementChange> = []
+  for (let i = 0; i < left.length; i++) {
+    const x = left[i]!
+    const y = right[i]!
+    if (x.kind !== "update" || y.kind !== "update" || x.after !== y.before) return null
+    elements.push({ kind: "update", before: x.before, after: y.after })
+  }
+  return {
+    label: first.label,
+    elements,
+    transform: { matrix: compose(b.matrix, a.matrix), margin: a.margin + b.margin, members: a.members, certified: true }
+  }
+}
+
 const mergeChanges = (first: ChangeSet, second: ChangeSet): ChangeSet => {
+  const moves = mergeMoves(first, second)
+  if (moves !== null) return moves
   const byId = new Map<string, ElementChange | null>()
   const order: Array<string> = []
   const idOf = (change: ElementChange) => change.kind === "add" ? change.after.id : change.before.id

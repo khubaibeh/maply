@@ -76,9 +76,12 @@ describe("history bytes", () => {
     const someIds = (n: number) => Array.from({ length: n }, () => ids()[Math.floor(rand() * ids().length)]!)
     for (let step = 0; step < 1500; step++) {
       const roll = rand()
-      if (roll < 0.25) {
+      if (roll < 0.12) {
         engine.select({ kind: "set", ids: someIds(1 + Math.floor(rand() * 30)) })
         engine.run(moveBy(rand() * 10, rand() * 10))
+      } else if (roll < 0.25) {
+        if (rand() < 0.2) engine.select({ kind: "set", ids: someIds(1 + Math.floor(rand() * 30)) })
+        engine.run(moveBy(rand() * 4 - 2, rand() * 4 - 2, "nudge"))
       } else if (roll < 0.4) {
         engine.select({ kind: "set", ids: someIds(1 + Math.floor(rand() * 5)) })
         engine.run(setFields("selection", { fill: `#${Math.floor(rand() * 999)}` }, rand() < 0.5 ? { coalesce: "fill" } : {}))
@@ -121,6 +124,40 @@ describe("history bytes", () => {
       expect(engine.history.undo.length + engine.history.redo.length).toBeLessThanOrEqual(historyLimits.entries)
     }
     expect(engine.history.evicted).toBeGreaterThan(0)
+  })
+
+  it("merges nudges of one selection into one group move that undoes and redoes", () => {
+    const engine = loadedEngine(makeElements(300, 5))
+    const start = new Map(engine.document.byId)
+    engine.select({ kind: "set", ids: engine.document.order.slice(40, 140) })
+    for (const [dx, dy] of [[0.5, 0], [0.25, -1], [-2, 0.75], [1, 1]] as const) {
+      expect(engine.run(moveBy(dx, dy, "nudge")).kind).toBe("applied")
+    }
+    expect(engine.history.undo.length).toBe(1)
+    const entry = engine.history.undo[0]!
+    expect(entry.changeSet.transform?.certified).toBe(true)
+    expect(entry.changeSet.transform?.matrix.e).toBeCloseTo(-0.25, 9)
+    expect(entry.changeSet.transform?.matrix.f).toBeCloseTo(0.75, 9)
+    const moved = new Map(engine.document.byId)
+    for (const change of entry.changeSet.elements) {
+      if (change.kind !== "update") throw new Error("not an update")
+      expect(change.before).toBe(start.get(change.before.id))
+      expect(change.after).toBe(moved.get(change.after.id))
+    }
+    const probe = engine.document.order.slice(40, 140).map((id) => engine.document.byId.get(id)!).find((e) => e.type === "rect")!
+    engine.undo()
+    expect(new Map(engine.document.byId)).toEqual(start)
+    engine.redo()
+    expect(engine.document.byId.get(probe.id)).toBe(probe)
+    engine.select({ kind: "none" })
+    const box = engine.projections.get("selection")
+    expect(box.box).toBeNull()
+    engine.select({ kind: "set", ids: [probe.id] })
+    const at = engine.projections.get("selection").box!
+    const hit = engine.pickAt({ x: at.x + at.width / 2, y: at.y + at.height / 2 }, 1)
+    expect(hit === null ? null : engine.document.byId.get(hit)!.orderKey >= probe.orderKey).toBe(true)
+    engine.undo()
+    expect(engine.pickAt({ x: at.x + at.width / 2 + 0.5, y: at.y + at.height / 2 - 0.75 }, 1)).not.toBeNull()
   })
 
   it("rejects a payload over 32 MB before any write", () => {
