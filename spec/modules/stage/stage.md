@@ -8,7 +8,8 @@ Paths are under `src/stage`.
 
 | File | Holds |
 | --- | --- |
-| `stage.ts` | `Stage`: mount, input, layer plans and the frame loop |
+| `stage.ts` | `Stage`: mount, listeners, camera, layer plans and the frame loop |
+| `input/stageInput.ts` | `StageInput`: pointer, keyboard, wheel, text, crop, paste, canvas resize and context menu routing. `Stage` registers the listeners and hands each event to it. `DrawStage` calls its commands through `stage.input` |
 | `raster/workerSync.ts` | `WorkerSync`: the port, the mirror, the asset feed, the pump, tile, index, snap and overview requests, and worker messages. It reaches `Stage` through `SyncHost` |
 | `DrawStage.ts` | The Effect UI mount for `Stage`. Its scope owns the listeners and a `FiberSet` runtime for image picks, blob stores, pastes and frame waits |
 | `compose/layers.ts` | The layer plan and the compose choice, as pure functions |

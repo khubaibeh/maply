@@ -210,7 +210,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 
 ## Canvas interaction
 
-`src/stage/stage.ts` turns pointer and wheel input into gestures:
+`src/stage/input/stageInput.ts` turns pointer and wheel input into gestures:
 
 - A press on a selected shape in a multi-selection narrows the selection to it on release, unless it drags.
 - Shift with a press on a selected shape takes it out of the selection only on a release with no drag. A drag moves the whole selection, locked to one axis. Shift with a press on a shape outside the selection adds it at once, and a drag moves the new selection.

@@ -317,7 +317,7 @@ export const DrawStage = Mount.makeStream(
         if (out === null || event.clipboardData === null) return
         event.preventDefault()
         writeClipData(event.clipboardData, out)
-        if (event.type === "copy" && core.session.points.active) stage.showPointHint(copiedPath)
+        if (event.type === "copy" && core.session.points.active) stage.input.showPointHint(copiedPath)
       }
       const viewSize = (): ViewSize => {
         const box = node.getBoundingClientRect()
@@ -350,7 +350,7 @@ export const DrawStage = Mount.makeStream(
       }
       const pasteText = (text: string, at: Point | null): boolean => {
         const capped = capPastedText(text)
-        const pasted = stage.pasteText(capped.text, at)
+        const pasted = stage.input.pasteText(capped.text, at)
         if (pasted && capped.cut) notice(textCutNotice)
         return pasted
       }
@@ -432,13 +432,13 @@ export const DrawStage = Mount.makeStream(
           }
           if (drop !== null && drop.id !== dropId) {
             dropId = drop.id
-            stage.dropDraft()
+            stage.input.dropDraft()
           }
           const asked = pen !== null && pen.id !== penId
           if (pen !== null) penId = pen.id
-          const end = asked ? stage.continueEnd() : null
-          stage.setTool(tool)
-          if (asked && (end === null || !stage.continuePath(end))) notice(noOpenEnd)
+          const end = asked ? stage.input.continueEnd() : null
+          stage.input.setTool(tool)
+          if (asked && (end === null || !stage.input.continuePath(end))) notice(noOpenEnd)
           if (view !== null && view.id !== viewId) {
             viewId = view.id
             if (view.kind === "open") {
@@ -459,7 +459,7 @@ export const DrawStage = Mount.makeStream(
             replaceId = replace.id
             const element = replace.element
             if (replace.kind === "crop") {
-              stage.editShape(element)
+              stage.input.editShape(element)
               return
             }
             run(pickImage.pipe(Effect.flatMap((file) =>
