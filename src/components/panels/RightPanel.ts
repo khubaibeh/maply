@@ -385,7 +385,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
           disabled
         })
       )
-    const swatchGrid = (current: string | null, disabled: boolean) =>
+    const swatchGrid = (current: string | null, disabled: boolean, both = false) =>
       h.div.class("swatches").attr("role", "group").attr("aria-label", "Swatches").children(
         swatches.map((color) =>
           h.button
@@ -396,7 +396,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
               style: `background:${color}`,
               "aria-label": color,
               "aria-pressed": current === color ? "true" : "false",
-              "data-tip": color
+              "data-tip": both ? `${color} · Shift-click for stroke` : color
             })
             .disabled(disabled)
             .on("click", ({ shift, alt }) => RightPanelMessage.ClickedSwatch({ color, stroke: shift || alt }))
@@ -608,14 +608,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
         h.div.class("sel-head").children(
           h.span.class("sel-badge").attr("aria-hidden", "true").children(Icon(h, kind === null ? "copy" : kindIcons[kind])),
           h.div.class("sel-meta").children(
-            h.strong(single ? (name === "" ? "Unnamed" : name) : `${selection.size.toLocaleString("en")} selected`),
-            h.span(
-              kind === null
-                ? selection.types.map((type) => kindNames[type]).join(", ")
-                : single
-                ? kindNames[kind]
-                : `All ${kindNames[kind].toLowerCase()}s`
-            )
+            h.strong(single && kind !== null ? kindNames[kind] : `${selection.size.toLocaleString("en")} selected`),
+            !single &&
+              h.span(kind === null ? selection.types.map((type) => kindNames[type]).join(", ") : `All ${kindNames[kind].toLowerCase()}s`)
           ),
           h.button
             .class("btn icon-only small", locked && "on")
@@ -692,8 +687,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         ),
       h.section.class("section").attr("aria-label", "Align and order").children(
         h.div.class("section-head").children(
-          h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Align"),
-          selection.size === 1 && h.span.class("section-note").children("To the canvas")
+          h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Arrange")
         ),
         h.div.class("stack").children(
           h.div.class("seg").attr("role", "group").attr("aria-label", "Align").children(
@@ -701,7 +695,11 @@ export const RightPanelNoDeps = RightPanelDef.make({
               h.button
                 .key(entry.to)
                 .class("btn")
-                .attrs({ type: "button", "aria-label": entry.label, "data-tip": entry.label })
+                .attrs({
+                  type: "button",
+                  "aria-label": single ? `${entry.label} to the canvas` : entry.label,
+                  "data-tip": single ? `${entry.label} to the canvas` : entry.label
+                })
                 .disabled(frozen)
                 .on("click", RightPanelMessage.ClickedAlign({ to: entry.to }))
                 .children(Icon(h, entry.icon))
@@ -762,14 +760,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 unit: "px",
                 label: "Stroke width",
                 disabled: frozen
-              })
+              }),
+            swatchGrid(fill === undefined ? fieldColor(stroke) : fieldColor(fill), frozen, fill !== undefined)
           )
-        ),
-      (fill !== undefined || stroke !== undefined) &&
-        h.section.class("section").attr("aria-label", "Swatches").children(
-          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Swatches")),
-          swatchGrid(fill === undefined ? fieldColor(stroke) : fieldColor(fill), frozen),
-          h.p.class("hint-text").children(fill === undefined ? "Click to set the stroke." : "Click for fill. Shift-click for stroke.")
         )
     )
   }
