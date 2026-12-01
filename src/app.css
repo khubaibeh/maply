@@ -2385,6 +2385,11 @@ button {
   text-align: left;
 }
 
+.btn.project-open:hover:not(:disabled, [aria-disabled="true"]),
+.btn.project-open:active:not(:disabled) {
+  background: transparent;
+}
+
 .project-open:disabled {
   opacity: 1;
   color: var(--ink);
