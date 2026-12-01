@@ -16,8 +16,8 @@ const rect: Element = {
   y: 20,
   width: 30,
   height: 40,
-  fill: "#fff",
-  stroke: "#000",
+  fill: "#ffffff",
+  stroke: "#000000",
   strokeWidth: 1,
   bindable: true
 }
@@ -33,7 +33,7 @@ const path: Element = {
   path: pathFromArrays(Uint8Array.of(0, 1), Float64Array.of(0, 0, 0, 0, 0, 0, 10, 20, 0, 0, 0, 0)),
   closed: false,
   fill: "none",
-  stroke: "#000",
+  stroke: "#000000",
   strokeWidth: 2,
   bindable: false
 }
@@ -50,7 +50,7 @@ const note: Element = {
   height: 30,
   text: "line one\nline two",
   fontSize: 24,
-  fill: "#111",
+  fill: "#111111",
   bindable: false
 }
 
@@ -78,7 +78,7 @@ describe("clip codec", () => {
     const out = clipboard.encode("t1", [rect, path], box, plainText([rect, path]))
     const payload = decodeClip(out.json)!
     expect(payload.token).toBe("t1")
-    expect(payload.elements[0]).toEqual(rect)
+    expect(payload.elements[0]).toEqual({ ...rect, id: "clip_0", orderKey: "" })
     const back = payload.elements[1]!
     expect(back.type).toBe("path")
     if (back.type !== "path") return
@@ -137,10 +137,24 @@ describe("clip codec", () => {
     expect(decodeClip(JSON.stringify(reserved))).toBe(null)
   })
 
+  it("rejects colours, sizes, crops and font sizes the app never writes", () => {
+    const clip = (element: Record<string, unknown>) => JSON.stringify({ kind: "mappd-clip", version: 2, token: "x", box, elements: [element], assets: {} })
+    const good = JSON.parse(clipboard.encode("t8", [rect, note, image], box, "").json) as { elements: Array<Record<string, unknown>> }
+    const [r, t, i] = good.elements as [Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]
+    expect(decodeClip(clip(r))).not.toBe(null)
+    for (const fill of ["#fff", "red", "#FFFFFF", "url(#a)", ""]) expect(decodeClip(clip({ ...r, fill }))).toBe(null)
+    expect(decodeClip(clip({ ...r, width: -1 }))).toBe(null)
+    expect(decodeClip(clip({ ...r, strokeWidth: null }))).toBe(null)
+    expect(decodeClip(clip({ ...t, fontSize: 0 }))).toBe(null)
+    expect(decodeClip(clip({ ...t, fill: "none" }))).not.toBe(null)
+    expect(decodeClip(clip({ ...i, crop: { x: 0, y: 0, width: 1.5, height: 1 } }))).toBe(null)
+    expect(decodeClip(clip({ ...i, crop: { x: -0.1, y: 0, width: 1, height: 1 } }))).toBe(null)
+  })
+
   it("reads the clip back out of the HTML copy", () => {
     const out = clipboard.encode("t2", [note], box, plainText([note]))
     const read = readClipHtml(out.html)
-    expect(read.kind === "clip" ? read.payload.elements[0] : null).toEqual(note)
+    expect(read.kind === "clip" ? read.payload.elements[0] : null).toEqual({ ...note, id: "clip_0", orderKey: "" })
     expect(readClipHtml("<p>hello</p>")).toEqual({ kind: "none" })
   })
 
