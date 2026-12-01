@@ -437,7 +437,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .attrs({ type: "button", "aria-pressed": model.types.length === 0 ? "true" : "false" })
           .on("click", LeftPanelMessage.ClickedAllKinds())
           .children("All"),
-        ...kinds.map((kind) => {
+        ...kinds.filter((kind) => (info?.types[kind] ?? 0) > 0 || model.types.includes(kind)).map((kind) => {
           const n = info?.types[kind] ?? 0
           return h.button
             .key(kind)
@@ -448,7 +448,6 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               "aria-label": `${kindNames[kind]}, ${n.toLocaleString("en")}`,
               "data-tip": `${kindNames[kind]} · ${n.toLocaleString("en")}`
             })
-            .disabled(n === 0 && !model.types.includes(kind))
             .on("click", LeftPanelMessage.ToggledKind({ kind }))
             .children(Icon(h, kindIcons[kind]))
         }),

@@ -255,6 +255,14 @@ describe("LeftPanel scene", () => {
         .expect(item("Send to back")).toBeDisabled()
     }))
 
+  it.effect("type chips show only the kinds on the canvas", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.expect(HtmlLocator.role("button", { name: "Rectangle, 2" })).toExist()
+        .expect(HtmlLocator.role("button", { name: "Circle, 0" })).toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "Image, 0" })).toBeAbsent()
+    }))
+
   it.effect("row tools carry tooltips instead of native titles", () =>
     Effect.gen(function*() {
       const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
