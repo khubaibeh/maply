@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import { CameraView, DocView, SaveView, type SaveState, SelectionView } from "../queries/views.ts"
+import { DocView, SaveView, type SaveState, SelectionView, ZoomView } from "../queries/views.ts"
 import { zoomLabel } from "../stage/camera/camera.ts"
 import { ShowCursor } from "../stage/input/pointer.ts"
 import { EngineAction, EngineActions } from "./engineAction.ts"
@@ -43,10 +43,10 @@ const BottomStripDef = Html.component({
   message: BottomStripMessage,
   events: BottomStripEvents,
   queries: {
-    camera: { query: CameraView, args: () => ({}) },
     doc: { query: DocView, args: () => ({}) },
     selection: { query: SelectionView, args: () => ({}) },
-    save: { query: SaveView, args: () => ({}) }
+    save: { query: SaveView, args: () => ({}) },
+    zoom: { query: ZoomView, args: () => ({}) }
   }
 })
 
@@ -61,11 +61,11 @@ export const BottomStripNoDeps = BottomStripDef.make({
     }
   },
   view: (h) => {
-    const camera = h.queries.camera
+    const zoomInfo = h.queries.zoom
     const doc = h.queries.doc
     const selection = h.queries.selection
     const save = h.queries.save
-    const zoom = camera._tag === "Success" ? camera.value.zoom : 1
+    const zoom = zoomInfo._tag === "Success" ? zoomInfo.value.zoom : 1
     const info = doc._tag === "Success" ? doc.value : null
     const selected = selection._tag === "Success" ? selection.value.size : 0
     const state: SaveState = save._tag === "Success" ? save.value : "none"

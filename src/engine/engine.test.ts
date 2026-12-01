@@ -97,12 +97,12 @@ describe("engine", () => {
     const engine = loadedEngine(makeElements(100, 3))
     const filter = { search: "", types: [], issuesOnly: false }
     const order = engine.projections.order(filter)
-    engine.select({ kind: "set", ids: [order[10]!] })
-    engine.select({ kind: "range", to: order[20]!, filter })
+    engine.select({ kind: "set", ids: [order.idAt(10)] })
+    engine.select({ kind: "range", to: order.idAt(20), filter })
     expect(engine.session.selection.size).toBe(11)
-    engine.select({ kind: "range", to: order[5]!, filter })
+    engine.select({ kind: "range", to: order.idAt(5), filter })
     expect(engine.session.selection.size).toBe(6)
-    engine.select({ kind: "toggle", id: order[5]! })
+    engine.select({ kind: "toggle", id: order.idAt(5) })
     expect(engine.session.selection.size).toBe(5)
     engine.select({ kind: "rect", rect: { x: 0, y: 0, width: 5000, height: 5000 }, inside: true, add: false })
     expect(engine.session.selection.size).toBeGreaterThan(0)
@@ -112,16 +112,45 @@ describe("engine", () => {
     const engine = loadedEngine(makeElements(100, 3))
     const filter = { search: "", types: ["rect" as const], issuesOnly: false }
     const listed = engine.projections.order(filter)
-    engine.run(setFields([listed[0]!], { locked: true }))
-    engine.run(setFields([listed[1]!], { visible: false }))
+    engine.run(setFields([listed.idAt(0)], { locked: true }))
+    engine.run(setFields([listed.idAt(1)], { visible: false }))
     engine.select({ kind: "listed", filter })
     const picked = engine.session.selection.ids
     expect(picked.length).toBe(listed.length - 2)
     expect(picked.every((id) => engine.document.byId.get(id)!.type === "rect")).toBe(true)
-    expect(engine.session.selection.membership.has(listed[0]!)).toBe(false)
-    expect(engine.session.selection.membership.has(listed[1]!)).toBe(false)
+    expect(engine.session.selection.membership.has(listed.idAt(0))).toBe(false)
+    expect(engine.session.selection.membership.has(listed.idAt(1))).toBe(false)
     engine.select({ kind: "all" })
     expect(engine.session.selection.size).toBe(98)
+  })
+
+  it("selects all unlocked, shown elements in document order, before and after an undone delete", () => {
+    const elements = makeElements(9000, 4).map((element, i) =>
+      i % 13 === 2 ? { ...element, locked: true } : i % 17 === 5 ? { ...element, visible: false } : element
+    )
+    const engine = loadedEngine(elements)
+    const want = () => [...engine.document.byId.values()].filter((element) => !element.locked && element.visible).map((e) => e.id)
+    const check = () => {
+      engine.select({ kind: "all" })
+      const selection = engine.session.selection
+      expect(selection.ids).toEqual(want())
+      expect(selection.primary).toBe(want().at(-1))
+      expect([...selection.slots]).toEqual(selection.ids.map((id) => engine.indexes.slotOf.get(id)))
+      expect(selection.membership.has(selection.ids[0]!)).toBe(true)
+      expect(selection.membership.has(elements[2]!.id)).toBe(false)
+    }
+    check()
+    engine.run(setFields([elements[40]!.id], { locked: true }))
+    engine.run(addElements([{ type: "rect", name: "late", locked: false, visible: true, x: 1, y: 2, width: 3, height: 4, fill: "#000000", stroke: "none", strokeWidth: 1, bindable: true }]))
+    check()
+    engine.select({ kind: "set", ids: [elements[100]!.id, elements[3]!.id] })
+    engine.run(removeElements())
+    check()
+    engine.undo()
+    check()
+    engine.select({ kind: "set", ids: [elements[7]!.id] })
+    engine.run(removeElements())
+    check()
   })
 
   it("publishes frame marks once per flush", () => {
@@ -153,6 +182,55 @@ describe("engine", () => {
     expect(issues?.rows.find((row) => row.id === "e1")?.issues).toContain("spaces")
     engine.run(rename("e2", engine.document.byId.get("e3")!.name))
     expect(engine.indexes.issuesOf("e3")).toContain("duplicate")
+  })
+
+  it("narrows a longer search from the last list in the fresh order", () => {
+    const elements = makeElements(400, 5).map((element, i) => i % 7 === 0 ? { ...element, name: "Rect_1" } : element)
+    const listed = (engine: ReturnType<typeof loadedEngine>, search: string) =>
+      engine.rows({ generation: engine.document.generation, filter: { search, types: [], issuesOnly: false }, start: 0, count: 500 })
+        ?.rows.map((row) => row.id)
+    const typed = loadedEngine(elements)
+    for (const search of ["e", "e_"]) listed(typed, search)
+    expect(listed(typed, "e_1")).toEqual(listed(loadedEngine(elements), "e_1"))
+    typed.run(rename("e3", "rect_12"))
+    const fresh = loadedEngine(elements)
+    fresh.run(rename("e3", "rect_12"))
+    listed(typed, "e_1")
+    expect(listed(typed, "e_12")).toEqual(listed(fresh, "e_12"))
+  })
+
+  it("ranks a search by match, length, name and stack, however its rows are read", () => {
+    const names = ["Wall", "wall", "wall_2", "Wall_10", "door", "a_wall", "wall", "WALL_2", "x", "wall_b", "big_wall"]
+    const elements = makeElements(300, 9).map((element, i) => ({ ...element, name: names[i % names.length]! }))
+    const ranked = (engine: ReturnType<typeof loadedEngine>, search: string) => {
+      const lower = search.toLowerCase()
+      const stack = [...engine.document.order].reverse()
+      return stack
+        .map((id, at) => ({ id, at, name: engine.document.byId.get(id)!.name.toLowerCase() }))
+        .filter((row) => row.name.includes(lower))
+        .map((row) => ({ ...row, score: row.name === lower ? 0 : row.name.startsWith(lower) ? 1 : 2 }))
+        .sort((a, b) =>
+          a.score - b.score || a.name.length - b.name.length || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
+          a.at - b.at
+        )
+        .map((row) => row.id)
+    }
+    const engine = loadedEngine(elements)
+    for (const search of ["WALL", "wall_", "a", "wall_1"]) {
+      const want = ranked(engine, search)
+      const filter = { search, types: [], issuesOnly: false }
+      const list = engine.projections.order(filter)
+      expect(list.length).toBe(want.length)
+      for (let i = want.length - 1; i >= 0; i -= 7) expect(list.indexOf(want[i]!)).toBe(i)
+      expect(list.slice(3, 40)).toEqual(want.slice(3, 40))
+      expect([...list]).toEqual(want)
+      expect(list.indexOf("missing")).toBe(-1)
+    }
+    engine.run(rename(engine.document.order[5]!, "wall_0"))
+    expect([...engine.projections.order({ search: "wall_", types: [], issuesOnly: false })]).toEqual(ranked(engine, "wall_"))
+    engine.select({ kind: "set", ids: [engine.document.order[20]!, engine.document.order[42]!] })
+    expect(engine.run(reorder("front")).kind).toBe("applied")
+    expect([...engine.projections.order({ search: "Wall", types: [], issuesOnly: false })]).toEqual(ranked(engine, "wall"))
   })
 
   it("reorders and keeps paint order", () => {

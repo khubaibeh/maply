@@ -111,23 +111,112 @@ export const emptySelection: SelectionRef = {
   primary: null
 }
 
+class SlotMembership implements ReadonlySet<Id> {
+  readonly size: number
+  private readonly ids: ReadonlyArray<Id>
+  private readonly slotOf: ReadonlyMap<Id, number>
+  private readonly bits: Uint8Array
+
+  constructor(ids: ReadonlyArray<Id>, slotOf: ReadonlyMap<Id, number>, bits: Uint8Array) {
+    this.size = ids.length
+    this.ids = ids
+    this.slotOf = slotOf
+    this.bits = bits
+  }
+
+  has(id: Id): boolean {
+    const slot = this.slotOf.get(id)
+    return slot !== undefined && this.bits[slot] === 1
+  }
+
+  forEach(each: (value: Id, key: Id, set: ReadonlySet<Id>) => void, self?: unknown): void {
+    for (const id of this.ids) each.call(self, id, id, this)
+  }
+
+  entries(): SetIterator<[Id, Id]> {
+    return this.ids.map((id): [Id, Id] => [id, id]).values()
+  }
+
+  keys(): SetIterator<Id> {
+    return this.ids.values()
+  }
+
+  values(): SetIterator<Id> {
+    return this.ids.values()
+  }
+
+  [Symbol.iterator](): SetIterator<Id> {
+    return this.ids.values()
+  }
+}
+
+export const selectionOfSlots = (ids: ReadonlyArray<Id>, slots: Int32Array, slotOf: ReadonlyMap<Id, number>): SelectionRef => {
+  if (ids.length < denseFloor || ids.length * 16 < slotOf.size) return makeSelection(ids, slotOf)
+  const bits = new Uint8Array(slotOf.size)
+  for (let i = 0; i < slots.length; i++) bits[slots[i]!] = 1
+  return {
+    revision: nextSelection++,
+    size: ids.length,
+    ids,
+    membership: new SlotMembership(ids, slotOf, bits),
+    slots,
+    primary: ids[ids.length - 1]!
+  }
+}
+
+const denseSlots = (ids: ReadonlyArray<Id>, slotOf: ReadonlyMap<Id, number>): SelectionParts | null => {
+  const bits = new Uint8Array(slotOf.size)
+  const slots = new Int32Array(ids.length)
+  let unique: Array<Id> | null = null
+  let n = 0
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]!
+    const slot = slotOf.get(id)
+    if (slot === undefined) return null
+    if (bits[slot] === 1) {
+      unique ??= ids.slice(0, i)
+      continue
+    }
+    bits[slot] = 1
+    slots[n++] = slot
+    unique?.push(id)
+  }
+  const kept = unique ?? ids
+  return { ids: kept, membership: new SlotMembership(kept, slotOf, bits), slots: n === ids.length ? slots : slots.slice(0, n) }
+}
+
+interface SelectionParts {
+  readonly ids: ReadonlyArray<Id>
+  readonly membership: ReadonlySet<Id>
+  readonly slots: Int32Array
+}
+
+const sparseSlots = (ids: ReadonlyArray<Id>, slotOf: ReadonlyMap<Id, number>): SelectionParts => {
+  const membership = new Set(ids)
+  const unique = membership.size === ids.length ? ids : Array.from(membership)
+  const slots = new Int32Array(unique.length)
+  for (let i = 0; i < unique.length; i++) slots[i] = slotOf.get(unique[i]!) ?? -1
+  return { ids: unique, membership, slots }
+}
+
+const denseFloor = 4096
+
 export const makeSelection = (
   ids: ReadonlyArray<Id>,
   slotOf: ReadonlyMap<Id, number>,
   primary: Id | null = ids[ids.length - 1] ?? null
 ): SelectionRef => {
   if (ids.length === 0) return emptySelection
-  const membership = new Set(ids)
-  const unique = membership.size === ids.length ? ids : Array.from(membership)
-  const slots = new Int32Array(unique.length)
-  for (let i = 0; i < unique.length; i++) slots[i] = slotOf.get(unique[i]!) ?? -1
+  const dense = ids.length >= denseFloor && ids.length * 16 >= slotOf.size ? denseSlots(ids, slotOf) : null
+  const parts = dense ?? sparseSlots(ids, slotOf)
+  const unique = parts.ids
   return {
     revision: nextSelection++,
     size: unique.length,
     ids: unique,
-    membership,
-    slots,
-    primary: primary !== null && membership.has(primary) ? primary : unique[unique.length - 1]!
+    membership: parts.membership,
+    slots: parts.slots,
+    primary: primary !== null && parts.membership.has(primary) ? primary : unique[unique.length - 1]!
   }
 }
 

@@ -1,7 +1,6 @@
-import { heldBox } from "../domain/bounds.ts"
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
-import { elementTypes, type ElementType } from "../domain/model.ts"
+import { elementTypes } from "../domain/model.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointActionNames } from "../engine/points.ts"
@@ -104,8 +103,8 @@ export const readPoints = (core: EngineCore): PointsInfo => {
   }
 }
 
-export const CameraInfo = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
-export type CameraInfo = typeof CameraInfo.Type
+export const ZoomInfo = Schema.Struct({ zoom: Schema.Number })
+export type ZoomInfo = typeof ZoomInfo.Type
 
 export const RowInfo = Schema.Struct({
   id: Schema.String,
@@ -160,7 +159,7 @@ const measureHeld = (core: EngineCore, last: HeldSize | null): HeldSize => {
   const document = core.document
   if (last !== null && last.generation === document.generation && last.revision === document.revision) return last
   const canvas = document.canvas
-  const held = heldBox(document.byId.values(), canvas)
+  const held = core.indexes.heldBox(canvas)
   const width = held === null ? 0 : Math.ceil(held.x + held.width - canvas.x)
   const height = held === null ? 0 : Math.ceil(held.y + held.height - canvas.y)
   return { generation: document.generation, revision: document.revision, width, height }
@@ -201,22 +200,14 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
   const selection = core.projections.get("selection")
   const summary = core.projections.get("summary")
   const ref = core.session.selection
-  const seen = new Set<ElementType>()
-  let asset: string | null = null
-  const byId = core.document.byId
-  for (const id of ref.ids) {
-    const element = byId.get(id)
-    if (element === undefined) continue
-    seen.add(element.type)
-    if (ref.size === 1 && element.type === "image") asset = element.assetId
-    if (seen.size === elementTypes.length) break
-  }
+  const only = ref.size === 1 ? core.document.byId.get(ref.ids[0]!) : undefined
+  const asset = only !== undefined && only.type === "image" ? only.assetId : null
   return {
     generation: selection.generation,
     revision: selection.selectionRevision,
     size: selection.size,
     primary: selection.primary,
-    types: elementTypes.filter((type) => seen.has(type)),
+    types: [...selection.types],
     box: selection.box === null ? null : { ...selection.box },
     locked: selection.locked,
     fields: { ...summary.fields },
@@ -272,13 +263,16 @@ export class PointsView extends Query.StreamService<PointsView>()("views/PointsV
   }))
 }
 
-export class CameraView extends Query.StreamService<CameraView>()("views/CameraView", {
-  success: CameraInfo,
+export class ZoomView extends Query.StreamService<ZoomView>()("views/ZoomView", {
+  success: ZoomInfo,
   idleTimeToLive: "10 seconds"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    return () => follow(core, Topic.camera, () => ({ x: core.camera.x, y: core.camera.y, zoom: core.camera.zoom }))
+    return () =>
+      follow(core, Topic.camera, () => ({ zoom: core.camera.zoom })).pipe(
+        Stream.changesWith((a, b) => a.zoom === b.zoom)
+      )
   }))
 }
 
@@ -399,7 +393,7 @@ export class ProjectView extends Query.StreamService<ProjectView>()("views/Proje
 export const viewLayers = [
   DocView.layer,
   SelectionView.layer,
-  CameraView.layer,
+  ZoomView.layer,
   PointsView.layer,
   ElementRows.layer,
   SelectedRowView.layer,

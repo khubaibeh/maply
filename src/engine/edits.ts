@@ -2,7 +2,7 @@ import { scaleProblem, scaling, shapeRect, transformElement, translateElement } 
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path/path.ts"
 import { closedOf } from "../domain/path/pathEdit.ts"
-import { clampShift, fitGroup, frameAround, heldBox, limitsFor, tidy, unionOf } from "../domain/bounds.ts"
+import { clampShift, fitGroup, frameAround, limitsFor, tidy } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, keepsRatio, lockedIn, topKey } from "./steps.ts"
@@ -103,14 +103,16 @@ export const moveBy = (wantX: number, wantY: number, coalesce?: string): Command
   if (selection.size === 0 || (wantX === 0 && wantY === 0)) return UNCHANGED
   const locked = lockedIn(selection, context.indexes.locked)
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
-  const byId = context.document.byId
-  const box = unionOf(selection.ids.map((id) => shapeRect(byId.get(id)!)))
+  const box = context.indexes.measure(selection.slots).box
   const { dx, dy } = box === null ? { dx: wantX, dy: wantY } : clampShift(box, limitsFor(context.document.canvas, box), wantX, wantY)
   if (dx === 0 && dy === 0) return UNCHANGED
-  const elements: Array<ElementChange> = selection.ids.map((id) => {
-    const before = byId.get(id)!
-    return { kind: "update", before, after: translateElement(before, dx, dy) }
-  })
+  const elementAt = context.indexes.elementAt
+  const slots = selection.slots
+  const elements: Array<ElementChange> = []
+  for (let i = 0; i < slots.length; i++) {
+    const before = elementAt[slots[i]!]!
+    elements.push({ kind: "update", before, after: translateElement(before, dx, dy) })
+  }
   return planned({
     changeSet: {
       label: "Move",
@@ -287,7 +289,7 @@ export const setCanvas = (
 ): Command =>
 (context) => {
   const before = context.document.canvas
-  const held = options.held === undefined ? heldBox(context.document.byId.values(), before) : options.held
+  const held = options.held === undefined ? context.indexes.heldBox(before) : options.held
   const frame: CanvasFrame = { ...frameAround(wanted, held), color: wanted.color }
   if (
     before.x === frame.x && before.y === frame.y && before.width === frame.width && before.height === frame.height &&

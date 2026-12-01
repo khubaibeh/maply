@@ -159,7 +159,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 11. `TopicMask` numbers carry every mark, so no flush allocates.
 12. The stage rAF is the only frame driver. It calls `moveGesture`, then `flush`, then draws. With no stage attached, the Publisher runs its own rAF. With a stage attached, each `mark` calls the stage's wake callback, so an idle stage still sees selection, hover and camera changes.
 13. Each topic has one immutable slice. Slice, row and cell queries carry the generation. A stale generation returns null.
-14. Rows and cells come in bounded windows. The filtered id list gets cached per generation, filter and the revisions that affect it. Camera, preview and fill changes never rebuild it.
+14. Rows and cells come in bounded windows. The filtered id list gets cached per generation, filter and the revisions that affect it. Camera, preview and fill changes never rebuild it. With no search or filter, the list reads the document stack in place, top first, and finds a row by binary search, so an edit rebuilds nothing. The cache keeps the last eight lists of the current revision and drops older ones. A filtered list is an Int32Array of slots, so the GC never walks it. The index core caches each lowercase name per slot, and the scan walks the stack as slots, cached per order change. A longer search that holds an older one filters that list and skips the full scan. Scratch buffers get reused across searches.
 15. The stage reads one live view per mount: document, indexes, selection, gesture and camera. It never copies elements per frame. `onScene` hands it each commit, remote patch and load in O(1).
 16. Fixed results are shared constants: `MOVED`, `CANCELLED`, `SELECTED`, `UNCHANGED`, `busy`, `stale`.
 17. The pointer path uses a scratch area, reused traversal stacks and caller-owned output arrays. Production client calls are plain sync calls.
@@ -172,12 +172,21 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 24. The delta forest holds at most 4 trees. A new batch merges with every tree no larger than itself. If none fits, it inserts per item or merges with the smallest.
 25. The worker rebuild starts at most 300 ms after the first unfolded commit, and requests coalesce. `installIndex` replays the commits since the build. The replay takes at most 1 ms, and its cost check is O(1).
 26. After 2 dropped installs, the replay runs in idle slices of 1 ms or less, then swaps.
-27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots.
+27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots. A large selection keeps its membership as a byte per slot, not as a `Set`.
+    - The index core keeps a box, a type and lock and show flags for each slot. It checks each entry against the current element before it reads it. A group move writes the new entries as it places each element, so the next read needs no `shapeRect`.
+    - `moveBy` reads the selection box from those arrays and builds its changes from the slots, with no id lookups.
+    - The selection box, lock state and type list come from one pass over those arrays.
+    - Slots follow the document's id order until an id comes back to an old slot, such as on the undo of a delete. Until then, select all walks the slots and their flags and needs no id lookups.
+    - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.
 30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them. The canvas panel hint uses the held box instead, read only while nothing is selected.
+    - The index core keeps the held box for the last canvas it saw. An edit grows it in O(1).
+    - It scans again only when an element on its edge moves or goes, a group move runs, or the canvas changes. That scan reads the per-slot boxes.
+    - `setCanvas`, the canvas drag and the panel hint all read this one box.
 31. The name grid stores cell changes. A name-to-row index serves renames.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
+    - Two coalesced group moves over the same members merge change by change, with no id map. The merged entry keeps one group transform: the two matrices composed and the margins added. So it keeps the group move byte count.
 33. History keeps asset pins. When history becomes an asset's last holder, the save that drops the durable ref to 0 also writes a lease row. The lease lasts as long as that tab's Web Lock.
 34. Each asset gets its ref or lease row before the commit that uses it. A new blob writes the row in the same transaction as its put. A reused hash checks that the blob still exists, then puts the bytes again or rejects the edit.
 35. The collector runs only when the save queue is empty. Its last check and the delete share one IndexedDB transaction.

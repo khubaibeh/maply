@@ -1,10 +1,12 @@
-import { mapBox, shapeRect } from "../domain/geometry.ts"
+import { mapBox } from "../domain/geometry.ts"
+import { elementTypes } from "../domain/model.ts"
 import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
 import type { Document, DocumentRead } from "./document.ts"
+import { flagBit, type IndexCore, type SlotMeasure, typeBit, typesIn } from "./indexes/indexCore.ts"
 import type { Indexes, IndexesRead } from "./indexes/indexes.ts"
 import { type PointsInfo, pointsInfo } from "./points.ts"
-import type { Camera, Guide, Session, SessionRead } from "./session.ts"
+import type { Camera, Guide, SelectionRef, Session, SessionRead } from "./session.ts"
 import { Topic, type TopicMask, type TopicName } from "./topics.ts"
 
 export interface Versioned {
@@ -30,6 +32,7 @@ export interface Slices {
     readonly primary: Id | null
     readonly box: Rect | null
     readonly locked: boolean
+    readonly types: ReadonlyArray<ElementType>
     readonly selectionRevision: number
   }
   readonly summary: Versioned & {
@@ -106,8 +109,184 @@ export interface CellWindow extends Versioned {
   readonly cells: ReadonlyArray<ReadonlyArray<string>>
 }
 
+export interface RowList extends Iterable<Id> {
+  readonly length: number
+  idAt(index: number): Id
+  indexOf(id: Id): number
+  slice(start: number, end: number): Array<Id>
+}
+
 export interface RowOrder {
-  order(filter: RowFilter): ReadonlyArray<Id>
+  order(filter: RowFilter): RowList
+}
+
+class StackList implements RowList {
+  private readonly document: DocumentRead
+
+  constructor(document: DocumentRead) {
+    this.document = document
+  }
+
+  get length(): number {
+    return this.document.order.length
+  }
+
+  idAt(index: number): Id {
+    const order = this.document.order
+    return order[order.length - 1 - index]!
+  }
+
+  indexOf(id: Id): number {
+    const at = this.document.positionOf(id)
+    return at < 0 ? -1 : this.document.order.length - 1 - at
+  }
+
+  slice(start: number, end: number): Array<Id> {
+    const out: Array<Id> = []
+    for (let i = start; i < Math.min(end, this.length); i++) out.push(this.idAt(i))
+    return out
+  }
+
+  *[Symbol.iterator](): Iterator<Id> {
+    const order = this.document.order
+    for (let i = order.length - 1; i >= 0; i--) yield order[i]!
+  }
+}
+
+class Scratch {
+  private ints = new Int32Array(0)
+  private keys = new Int32Array(0)
+  private bytes = new Uint8Array(0)
+
+  slots(n: number): Int32Array {
+    if (this.ints.length < n) this.ints = new Int32Array(n)
+    return this.ints
+  }
+
+  lengths(n: number): Int32Array {
+    if (this.keys.length < n) this.keys = new Int32Array(n)
+    return this.keys
+  }
+
+  scores(n: number): Uint8Array {
+    if (this.bytes.length < n) this.bytes = new Uint8Array(n)
+    return this.bytes
+  }
+}
+
+const scoreOf = (name: string, search: string): number => name === search ? 0 : name.startsWith(search) ? 1 : 2
+
+class SlotList implements RowList {
+  readonly slots: Int32Array
+  private readonly core: IndexCore
+  private readonly search: string
+  private readonly rank: Int32Array | null
+  private readonly starts: Int32Array
+  private readonly sorted: Uint8Array
+  private readonly width: number
+
+  constructor(core: IndexCore, slots: Int32Array, search: string, scratch: Scratch) {
+    this.core = core
+    this.slots = slots
+    this.search = search
+    if (search === "") {
+      this.rank = null
+      this.starts = new Int32Array(0)
+      this.sorted = new Uint8Array(0)
+      this.width = 0
+      return
+    }
+    const n = slots.length
+    const lengths = scratch.lengths(n)
+    const scores = scratch.scores(n)
+    let longest = 0
+    for (let p = 0; p < n; p++) {
+      const name = core.lowerName(slots[p]!)
+      lengths[p] = name.length
+      scores[p] = scoreOf(name, search)
+      if (name.length > longest) longest = name.length
+    }
+    const width = longest + 1
+    const counts = new Int32Array(width * 3 + 1)
+    for (let p = 0; p < n; p++) {
+      const key = scores[p]! * width + lengths[p]!
+      lengths[p] = key
+      counts[key + 1]!++
+    }
+    for (let k = 1; k < counts.length; k++) counts[k]! += counts[k - 1]!
+    const starts = counts.slice()
+    const rank = new Int32Array(n)
+    for (let p = 0; p < n; p++) rank[counts[lengths[p]!]!++] = p
+    this.rank = rank
+    this.starts = starts
+    this.sorted = new Uint8Array(width * 3)
+    this.width = width
+  }
+
+  get length(): number {
+    return this.slots.length
+  }
+
+  private ready(key: number): void {
+    if (this.sorted[key] === 1) return
+    this.sorted[key] = 1
+    const from = this.starts[key]!
+    const to = this.starts[key + 1]!
+    if (to - from < 2) return
+    const core = this.core
+    const slots = this.slots
+    this.rank!.subarray(from, to).sort((a, b) => {
+      const x = core.lowerName(slots[a]!)
+      const y = core.lowerName(slots[b]!)
+      return x < y ? -1 : x > y ? 1 : a - b
+    })
+  }
+
+  private keyAt(index: number): number {
+    const starts = this.starts
+    let lo = 0
+    let hi = starts.length - 2
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid]! <= index) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+
+  private positionAt(index: number): number {
+    const rank = this.rank
+    if (rank === null) return index
+    this.ready(this.keyAt(index))
+    return rank[index]!
+  }
+
+  idAt(index: number): Id {
+    return this.core.idOf[this.slots[this.positionAt(index)]!]!
+  }
+
+  indexOf(id: Id): number {
+    const slot = this.core.slotOf.get(id)
+    if (slot === undefined) return -1
+    const position = this.slots.indexOf(slot)
+    const rank = this.rank
+    if (position < 0 || rank === null) return position
+    const name = this.core.lowerName(slot)
+    const key = scoreOf(name, this.search) * this.width + name.length
+    this.ready(key)
+    const from = this.starts[key]!
+    return from + rank.subarray(from, this.starts[key + 1]!).indexOf(position)
+  }
+
+  slice(start: number, end: number): Array<Id> {
+    const out: Array<Id> = []
+    for (let i = Math.max(0, start); i < Math.min(end, this.length); i++) out.push(this.idAt(i))
+    return out
+  }
+
+  *[Symbol.iterator](): Iterator<Id> {
+    for (let i = 0; i < this.length; i++) yield this.idAt(i)
+  }
 }
 
 export interface Resources {
@@ -115,20 +294,36 @@ export interface Resources {
   pendingImages: number
 }
 
-const summaryFields = [
-  "name",
-  "fill",
-  "stroke",
-  "strokeWidth",
-  "x",
-  "y",
-  "width",
-  "height",
-  "locked",
-  "visible",
-  "fontSize",
-  "text"
-] as const
+type Holder<Field extends string> = {
+  [Type in ElementType]: Field extends keyof Extract<Element, { readonly type: Type }> ? Type : never
+}[ElementType]
+
+type SummaryField =
+  | { readonly kind: "field"; readonly key: string; readonly bits: number }
+  | { readonly kind: "flag"; readonly key: string; readonly on: number; readonly off: number }
+
+const held = <Field extends string>(key: Field, holders: Record<Holder<Field>, true>): SummaryField => ({
+  kind: "field",
+  key,
+  bits: elementTypes.reduce((bits, type) => type in holders ? bits | typeBit[type] : bits, 0)
+})
+
+const allTypeBits = elementTypes.reduce((bits, type) => bits | typeBit[type], 0)
+
+const summaryFields: ReadonlyArray<SummaryField> = [
+  held("name", { rect: true, circle: true, path: true, text: true, image: true }),
+  held("fill", { rect: true, circle: true, path: true, text: true }),
+  held("stroke", { rect: true, circle: true, path: true }),
+  held("strokeWidth", { rect: true, circle: true, path: true }),
+  held("x", { rect: true, path: true, text: true, image: true }),
+  held("y", { rect: true, path: true, text: true, image: true }),
+  held("width", { rect: true, text: true, image: true }),
+  held("height", { rect: true, text: true, image: true }),
+  { kind: "flag", key: "locked", on: flagBit.locked, off: flagBit.unlocked },
+  { kind: "flag", key: "visible", on: flagBit.visible, off: flagBit.hidden },
+  held("fontSize", { text: true }),
+  held("text", { text: true })
+]
 
 const topicBits: Record<SliceTopic, TopicMask> = {
   doc: Topic.doc,
@@ -158,24 +353,13 @@ const sliceTopics: ReadonlyArray<SliceTopic> = [
 
 const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i])) as Record<SliceTopic, number>
 
-const filterKey = (filter: RowFilter): string =>
-  `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}|${filter.search.toLowerCase()}`
-
-const rankByName = (ids: ReadonlyArray<Id>, search: string, byId: ReadonlyMap<Id, Element>): ReadonlyArray<Id> => {
-  const names = ids.map((id) => byId.get(id)!.name.toLowerCase())
-  const scores = names.map((name) => name === search ? 0 : name.startsWith(search) ? 1 : 2)
-  const at = ids.map((_, i) => i)
-  at.sort((a, b) =>
-    scores[a]! - scores[b]! ||
-    names[a]!.length - names[b]!.length ||
-    (names[a]! < names[b]! ? -1 : names[a]! > names[b]! ? 1 : a - b)
-  )
-  return at.map((i) => ids[i]!)
-}
+const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}`
 
 interface CachedOrder {
-  readonly key: string
-  readonly ids: ReadonlyArray<Id>
+  readonly revision: string
+  readonly base: string
+  readonly search: string
+  readonly list: SlotList
 }
 
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
@@ -185,6 +369,9 @@ export class Projections implements RowOrder {
   private cache: Array<unknown> = new Array(sliceTopics.length).fill(undefined)
   private orders: Array<CachedOrder> = []
   private box = new Float64Array(4)
+  private readonly scratch = new Scratch()
+  private stackOrder: { readonly revision: number; readonly core: IndexCore; readonly slots: Int32Array } | null = null
+  private measured: { readonly selection: SelectionRef; readonly core: IndexCore; readonly measure: SlotMeasure } | null = null
 
   private readonly document: Document
   private readonly indexes: Indexes
@@ -192,9 +379,11 @@ export class Projections implements RowOrder {
   private readonly camera: Camera
   private readonly access: Access
   private readonly resources: Resources
+  private readonly stack: StackList
 
   constructor(document: Document, indexes: Indexes, session: Session, camera: Camera, access: Access, resources: Resources) {
     this.document = document
+    this.stack = new StackList(document)
     this.indexes = indexes
     this.session = session
     this.camera = camera
@@ -203,6 +392,7 @@ export class Projections implements RowOrder {
   }
 
   invalidate(topics: TopicMask): void {
+    if ((topics & (Topic.selection | Topic.summary)) !== 0) this.measured = null
     const cache = this.cache
     for (let i = 0; i < sliceTopics.length; i++) {
       if ((topicBits[sliceTopics[i]!] & topics) !== 0) cache[i] = undefined
@@ -263,46 +453,63 @@ export class Projections implements RowOrder {
     throw new Error(`unknown topic ${topic}`)
   }
 
+  private measure(): SlotMeasure {
+    const selection = this.session.selection
+    const core = this.indexes.core
+    const last = this.measured
+    if (last !== null && last.selection === selection && last.core === core) return last.measure
+    const measure = core.measure(selection.slots)
+    this.measured = { selection, core, measure }
+    return measure
+  }
+
   private selectionSlice(base: Versioned): Slices["selection"] {
     const selection = this.session.selection
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
-    let locked = false
-    const byId = this.document.byId
-    for (const id of selection.ids) {
-      const element = byId.get(id)
-      if (element === undefined) continue
-      if (element.locked) locked = true
-      const r = shapeRect(element)
-      if (r.x < minX) minX = r.x
-      if (r.y < minY) minY = r.y
-      if (r.x + r.width > maxX) maxX = r.x + r.width
-      if (r.y + r.height > maxY) maxY = r.y + r.height
-    }
+    const measure = this.measure()
     return {
       ...base,
       size: selection.size,
       primary: selection.primary,
-      box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-      locked,
+      box: measure.box,
+      locked: (measure.bits & flagBit.locked) !== 0,
+      types: typesIn(measure.bits),
       selectionRevision: selection.revision
     }
   }
 
   private summarySlice(base: Versioned): Slices["summary"] {
     const fields: Record<string, Mixed<string | number | boolean>> = {}
-    const byId = this.document.byId
-    for (const id of this.session.selection.ids) {
-      const element = byId.get(id) as unknown as Record<string, unknown> | undefined
-      if (element === undefined) continue
-      for (const field of summaryFields) {
-        const value = element[field]
+    const bits = this.measure().bits
+    const slots = this.session.selection.slots
+    const core = this.indexes.core
+    const elementAt = core.elementAt
+    for (const field of summaryFields) {
+      if (field.kind === "flag") {
+        const on = (bits & field.on) !== 0
+        const off = (bits & field.off) !== 0
+        if (on && off) fields[field.key] = { kind: "mixed" }
+        else if (on || off) fields[field.key] = { kind: "same", value: on }
+        continue
+      }
+      if ((bits & field.bits) === 0) continue
+      const filtered = (bits & allTypeBits & ~field.bits) !== 0
+      let seen = false
+      let first: string | number | boolean = false
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i]!
+        const element = slot < 0 ? undefined : elementAt[slot] as unknown as Record<string, unknown> | null | undefined
+        if (element === null || element === undefined) continue
+        if (filtered && (core.measuredBits(slot) & field.bits) === 0) continue
+        const value = element[field.key]
         if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue
-        const prior = fields[field]
-        if (prior === undefined) fields[field] = { kind: "same", value }
-        else if (prior.kind === "same" && prior.value !== value) fields[field] = { kind: "mixed" }
+        if (!seen) {
+          seen = true
+          first = value
+          fields[field.key] = { kind: "same", value }
+        } else if (value !== first) {
+          fields[field.key] = { kind: "mixed" }
+          break
+        }
       }
     }
     return { ...base, ready: true, fields }
@@ -342,27 +549,65 @@ export class Projections implements RowOrder {
     }
   }
 
-  order(filter: RowFilter): ReadonlyArray<Id> {
-    const key = `${this.document.generation}|${this.indexes.rowsRevision}|${filterKey(filter)}`
-    for (const cached of this.orders) if (cached.key === key) return cached.ids
-    const order = this.document.order
-    const byId = this.document.byId
+  order(filter: RowFilter): RowList {
+    if (filter.search === "" && filter.types.length === 0 && !filter.issuesOnly) return this.stack
+    const revision = `${this.document.generation}|${this.indexes.rowsRevision}`
+    const base = baseKey(filter)
     const search = filter.search.toLowerCase()
-    const types = filter.types.length === 0 ? null : new Set(filter.types)
-    const issues = this.indexes.core.withIssues
-    const ids: Array<Id> = []
-    for (let i = order.length - 1; i >= 0; i--) {
-      const id = order[i]!
-      const element = byId.get(id)!
-      if (types !== null && !types.has(element.type)) continue
-      if (filter.issuesOnly && !issues.has(id)) continue
-      if (search !== "" && !element.name.toLowerCase().includes(search)) continue
-      ids.push(id)
+    let from: CachedOrder | null = null
+    for (const cached of this.orders) {
+      if (cached.revision !== revision || cached.base !== base) continue
+      if (cached.search === search) return cached.list
+      if (
+        cached.search !== "" && search.includes(cached.search) &&
+        (from === null || cached.list.length < from.list.length)
+      ) from = cached
     }
-    const ranked = search === "" ? ids : rankByName(ids, search, byId)
-    this.orders.unshift({ key, ids: ranked })
-    if (this.orders.length > 4) this.orders.length = 4
-    return ranked
+    const core = this.indexes.core
+    let kept: Int32Array
+    if (from !== null) {
+      const source = from.list.slots
+      const out = this.scratch.slots(source.length)
+      let n = 0
+      for (let i = 0; i < source.length; i++) {
+        const slot = source[i]!
+        if (core.lowerName(slot).includes(search)) out[n++] = slot
+      }
+      kept = out.slice(0, n)
+    } else {
+      const stack = this.stackSlots(core)
+      const elementAt = core.elementAt
+      const idOf = core.idOf
+      const types = filter.types.length === 0 ? null : new Set(filter.types)
+      const issues = core.withIssues
+      const out = this.scratch.slots(stack.length)
+      let n = 0
+      for (let i = stack.length - 1; i >= 0; i--) {
+        const slot = stack[i]!
+        if (types !== null && !types.has(elementAt[slot]!.type)) continue
+        if (filter.issuesOnly && !issues.has(idOf[slot]!)) continue
+        if (search !== "" && !core.lowerName(slot).includes(search)) continue
+        out[n++] = slot
+      }
+      kept = out.slice(0, n)
+    }
+    const list = new SlotList(core, kept, search, this.scratch)
+    this.orders = this.orders.filter((cached) => cached.revision === revision)
+    this.orders.unshift({ revision, base, search, list })
+    if (this.orders.length > 8) this.orders.length = 8
+    return list
+  }
+
+  private stackSlots(core: IndexCore): Int32Array {
+    const revision = this.document.orderRevision
+    const last = this.stackOrder
+    if (last !== null && last.revision === revision && last.core === core) return last.slots
+    const order = this.document.order
+    const slotOf = core.slotOf
+    const slots = new Int32Array(order.length)
+    for (let i = 0; i < order.length; i++) slots[i] = slotOf.get(order[i]!)!
+    this.stackOrder = { revision, core, slots }
+    return slots
   }
 
   rows(request: RowsRequest): RowWindow {
@@ -373,7 +618,7 @@ export class Projections implements RowOrder {
     const membership = this.session.selection.membership
     const rows: Array<Row> = []
     for (let i = start; i < end; i++) {
-      const id = ids[i]!
+      const id = ids.idAt(i)
       const element = byId.get(id)!
       rows.push({
         id,

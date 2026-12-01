@@ -24,7 +24,7 @@ import {
 import type { RowOrder, Slices } from "./projections.ts"
 import type { PointIntent, PointMarks } from "./points.ts"
 import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
-import { makeSelection } from "./session.ts"
+import { makeSelection, selectionOfSlots } from "./session.ts"
 
 export const makeIds = (base: string): () => Id => {
   let counter = 0
@@ -366,6 +366,8 @@ export const selectionFor = (intent: SelectIntent, context: SelectContext): Sele
         ? makeSelection(selection.ids.filter((id) => id !== intent.id), slotOf, selection.primary)
         : makeSelection([...selection.ids, intent.id], slotOf, intent.id)
     case "all": {
+      const listed = indexes.selectable()
+      if (listed !== null) return selectionOfSlots(listed.ids, listed.slots, slotOf)
       const ids: Array<Id> = []
       for (const element of document.byId.values()) if (!element.locked && element.visible) ids.push(element.id)
       return makeSelection(ids, slotOf)
