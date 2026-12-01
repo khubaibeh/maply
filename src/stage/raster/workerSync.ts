@@ -1,4 +1,5 @@
 import type { EngineCore } from "../../engine/engine.ts"
+import type { SnapIndex } from "../../engine/indexes/indexes.ts"
 import { emptySelection } from "../../engine/session.ts"
 import type { AssetSource } from "../assets.ts"
 import { type TileCache, tileKey, tileLimits, visibleRange } from "../compose/tiles.ts"
@@ -53,6 +54,7 @@ export class WorkerSync {
   private indexJob = 0
   private snapJob = 0
   private snapFor = ""
+  private snapHeld: { readonly build: number; readonly snap: SnapIndex } | null = null
   private overviewJob = 0
   private overviewAskedAt = 0
   private overviewEmpty = -1
@@ -115,7 +117,7 @@ export class WorkerSync {
     ) {
       this.snapFor = snapKey
       this.snapJob = this.job++
-      this.port.send({ kind: "snap", job: this.snapJob, selectionRevision: snapRevision })
+      this.port.send({ kind: "snap", job: this.snapJob, selectionRevision: snapRevision, have: this.snapHeld?.build ?? 0 })
     }
     this.requestTiles()
   }
@@ -210,16 +212,29 @@ export class WorkerSync {
         if (message.job === this.indexJob) this.indexJob = 0
         engine.installIndex(message.built)
         return
-      case "snap":
+      case "snap": {
         if (message.job === this.snapJob) this.snapJob = 0
-        if (!engine.installSnap(message.snap)) this.snapFor = ""
+        const held = this.snapHeld
+        const snap = message.snap ??
+          (held !== null && held.build === message.build
+            ? { ...held.snap, revision: message.revision, selectionRevision: message.selectionRevision }
+            : null)
+        if (snap === null) {
+          this.snapHeld = null
+          this.snapFor = ""
+          return
+        }
+        this.snapHeld = { build: message.build, snap }
+        if (!engine.installSnap(snap)) this.snapFor = ""
         return
+      }
       case "resync":
         this.mirror.snapshot()
         this.assetFeed?.forget()
         this.requested.clear()
         this.indexJob = 0
         this.snapJob = 0
+        this.snapHeld = null
         this.overviewJob = 0
         this.host.resynced()
         return
