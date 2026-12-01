@@ -57,6 +57,7 @@ export interface IndexRead {
   minHeight(): number
   heldBox(canvas: Rect): Rect | null
   measure(slots: Int32Array): SlotMeasure
+  selectable(): { readonly ids: Array<Id>; readonly slots: Int32Array } | null
   issuesOf(id: Id): ReadonlyArray<NameIssue>
   search(rect: Rect, into: Array<Id>, limit?: number): number
   pick(point: Point, tolerance: number): Id | null
@@ -204,6 +205,10 @@ export class Indexes implements IndexRead {
 
   measure(slots: Int32Array): SlotMeasure {
     return this.core.measure(slots)
+  }
+
+  selectable(): { readonly ids: Array<Id>; readonly slots: Int32Array } | null {
+    return this.core.selectable()
   }
 
   issuesOf(id: Id): ReadonlyArray<NameIssue> {

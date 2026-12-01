@@ -150,6 +150,20 @@ class SlotMembership implements ReadonlySet<Id> {
   }
 }
 
+export const selectionOfSlots = (ids: ReadonlyArray<Id>, slots: Int32Array, slotOf: ReadonlyMap<Id, number>): SelectionRef => {
+  if (ids.length < denseFloor || ids.length * 16 < slotOf.size) return makeSelection(ids, slotOf)
+  const bits = new Uint8Array(slotOf.size)
+  for (let i = 0; i < slots.length; i++) bits[slots[i]!] = 1
+  return {
+    revision: nextSelection++,
+    size: ids.length,
+    ids,
+    membership: new SlotMembership(ids, slotOf, bits),
+    slots,
+    primary: ids[ids.length - 1]!
+  }
+}
+
 const denseSlots = (ids: ReadonlyArray<Id>, slotOf: ReadonlyMap<Id, number>): SelectionParts | null => {
   const bits = new Uint8Array(slotOf.size)
   const slots = new Int32Array(ids.length)

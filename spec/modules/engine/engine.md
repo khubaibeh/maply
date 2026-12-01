@@ -176,6 +176,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - The index core keeps a box, a type and lock and show flags for each slot. It checks each entry against the current element before it reads it. A group move writes the new entries as it places each element, so the next read needs no `shapeRect`.
     - `moveBy` reads the selection box from those arrays and builds its changes from the slots, with no id lookups.
     - The selection box, lock state and type list come from one pass over those arrays.
+    - Slots follow the document's id order until an id comes back to an old slot, such as on the undo of a delete. Until then, select all walks the slots and their flags and needs no id lookups.
     - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.

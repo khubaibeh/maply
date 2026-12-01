@@ -124,6 +124,35 @@ describe("engine", () => {
     expect(engine.session.selection.size).toBe(98)
   })
 
+  it("selects all unlocked, shown elements in document order, before and after an undone delete", () => {
+    const elements = makeElements(9000, 4).map((element, i) =>
+      i % 13 === 2 ? { ...element, locked: true } : i % 17 === 5 ? { ...element, visible: false } : element
+    )
+    const engine = loadedEngine(elements)
+    const want = () => [...engine.document.byId.values()].filter((element) => !element.locked && element.visible).map((e) => e.id)
+    const check = () => {
+      engine.select({ kind: "all" })
+      const selection = engine.session.selection
+      expect(selection.ids).toEqual(want())
+      expect(selection.primary).toBe(want().at(-1))
+      expect([...selection.slots]).toEqual(selection.ids.map((id) => engine.indexes.slotOf.get(id)))
+      expect(selection.membership.has(selection.ids[0]!)).toBe(true)
+      expect(selection.membership.has(elements[2]!.id)).toBe(false)
+    }
+    check()
+    engine.run(setFields([elements[40]!.id], { locked: true }))
+    engine.run(addElements([{ type: "rect", name: "late", locked: false, visible: true, x: 1, y: 2, width: 3, height: 4, fill: "#000000", stroke: "none", strokeWidth: 1, bindable: true }]))
+    check()
+    engine.select({ kind: "set", ids: [elements[100]!.id, elements[3]!.id] })
+    engine.run(removeElements())
+    check()
+    engine.undo()
+    check()
+    engine.select({ kind: "set", ids: [elements[7]!.id] })
+    engine.run(removeElements())
+    check()
+  })
+
   it("publishes frame marks once per flush", () => {
     const engine = loadedEngine(makeElements(10, 4))
     const seen: Array<number> = []

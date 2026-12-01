@@ -31,6 +31,7 @@ export class IndexCore {
   readonly minSize = { width: new MaxHeap(), height: new MaxHeap() }
   rowsRevision = 0
   liveCount = 0
+  private inIdOrder = true
   private factOf: Array<Element | null> = []
   private factBox = new Float64Array(0)
   private factBits = new Uint16Array(0)
@@ -42,15 +43,36 @@ export class IndexCore {
     return this.withIssues.size
   }
 
-  slot(id: Id): number {
+  private slot(id: Id): number {
     let slot = this.slotOf.get(id)
     if (slot === undefined) {
       slot = this.idOf.length
       this.slotOf.set(id, slot)
       this.idOf.push(id)
       this.elementAt.push(null)
-    }
+    } else this.inIdOrder = false
     return slot
+  }
+
+  selectable(): { readonly ids: Array<Id>; readonly slots: Int32Array } | null {
+    if (!this.inIdOrder) return null
+    this.ensureFacts()
+    const elementAt = this.elementAt
+    const factOf = this.factOf
+    const idOf = this.idOf
+    const ids: Array<Id> = []
+    const slots = new Int32Array(this.liveCount)
+    const blocked = flagBit.locked | flagBit.hidden
+    let n = 0
+    for (let slot = 0; slot < elementAt.length; slot++) {
+      const element = elementAt[slot]
+      if (element === null || element === undefined) continue
+      if (factOf[slot] !== element) this.fact(slot, element)
+      if ((this.factBits[slot]! & blocked) !== 0) continue
+      ids.push(idOf[slot]!)
+      slots[n++] = slot
+    }
+    return { ids, slots: n === slots.length ? slots : slots.slice(0, n) }
   }
 
   private grow(need: number): void {
