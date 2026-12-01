@@ -8,7 +8,12 @@ Paths are under `src/persistence`.
 
 | File | Holds |
 | --- | --- |
-| `service.ts` | `Persistence`, its client type and the save, follow and takeover flows |
+| `service.ts` | `Persistence`, its client type, and the wiring: open, create, close, delete, page events, hints and the tick |
+| `state.ts` | `TabState`, the one state value the flows share: the open project, the closed flag, the save flag, the follow run, the poll time, the takeover ticket and the last status sent. Also `OpenProject`, the status types and the role moves |
+| `install.ts` | Sliced engine installs and the task yield |
+| `scheduler.ts` | Writes, saves, flushes, compaction and the tick that picks one |
+| `follower.ts` | The follow run: catch up, patch or reload |
+| `takeover.ts` | Takeover, handoff and the head claim |
 | `catalog.ts` | Project list, rename and delete |
 | `page.ts` | Page lifecycle events, as listeners held by the layer scope |
 | `workspace.ts` | The project to open at start, and new project names |

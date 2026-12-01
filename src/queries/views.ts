@@ -8,7 +8,8 @@ import { pointActionNames } from "../engine/points.ts"
 import type { RowFilter, Slices } from "../engine/projections.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Topic, type TopicMask } from "../engine/topics.ts"
-import { Persistence, type PersistenceClient, type PersistenceStatus } from "../persistence/service.ts"
+import { Persistence, type PersistenceClient } from "../persistence/service.ts"
+import type { PersistenceStatus } from "../persistence/state.ts"
 import { editProblemText } from "../ui/text.ts"
 
 export const ElementKind = Schema.Literals(elementTypes)

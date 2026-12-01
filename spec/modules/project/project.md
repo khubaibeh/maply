@@ -8,7 +8,9 @@ Paths are under `src/persistence`.
 
 | File | Holds |
 | --- | --- |
-| `service.ts` | Open, takeover, handoff and follow. `OpenProject.role` holds the ownership state |
+| `service.ts` | Open and close. `OpenProject.role` in `state.ts` holds the ownership state |
+| `takeover.ts` | Takeover and handoff |
+| `follower.ts` | The follow run |
 | `ownership.ts` | Owner locks and the wait for them |
 | `follow.ts` | The follower base, change reads and patch plans |
 | `format/records.ts` | Heads, log slots and limits |
@@ -193,7 +195,7 @@ The Persistence spec owns these rules. This module depends on them.
 
 ## Build notes
 
-The code lives in `src/persistence/service.ts` and `src/persistence/follow.ts`. It follows this spec with the changes below.
+The code lives in `src/persistence/service.ts`, `state.ts`, `takeover.ts`, `follower.ts` and `follow.ts`. It follows this spec with the changes below.
 
 | Spec | Build |
 | --- | --- |

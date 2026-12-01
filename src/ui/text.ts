@@ -1,6 +1,7 @@
 import type { EditProblem } from "../domain/path/pathEdit.ts"
 import type { StorageProblem } from "../persistence/reads.ts"
-import type { SaveProblem, TakeoverProblem } from "../persistence/service.ts"
+import type { SaveProblem } from "../persistence/scheduler.ts"
+import type { TakeoverProblem } from "../persistence/takeover.ts"
 
 export const editProblemText: Readonly<Record<EditProblem, string>> = {
   "point-gone": "That point is gone",
