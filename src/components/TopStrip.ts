@@ -70,6 +70,10 @@ export const TopStripEvents = UiSchema.TaggedEnum({
   RequestedOpenProject: { project: Schema.String },
   RequestedAllProjects: {},
   RequestedDeleteProject: {},
+  RequestedOpenFile: {},
+  RequestedImportSvg: {},
+  RequestedDownloadProject: {},
+  RequestedExportSvg: {},
   RequestedTheme: { theme: Schema.Literals(["light", "dark"]) },
   RequestedHelp: {},
   RequestedTakeOver: {},
@@ -118,6 +122,10 @@ export const TopStripNoDeps = TopStripDef.make({
       if (value === "rename") return $.combine(startEditing)
       if (value === "all") return closed.emit(TopStripEvents.RequestedAllProjects())
       if (value === "delete") return closed.emit(TopStripEvents.RequestedDeleteProject())
+      if (value === "open-file") return closed.emit(TopStripEvents.RequestedOpenFile())
+      if (value === "import-svg") return closed.emit(TopStripEvents.RequestedImportSvg())
+      if (value === "download") return closed.emit(TopStripEvents.RequestedDownloadProject())
+      if (value === "export-svg") return closed.emit(TopStripEvents.RequestedExportSvg())
       if (value.startsWith("open:")) {
         return closed.emit(TopStripEvents.RequestedOpenProject({ project: value.slice(5) }))
       }
@@ -143,6 +151,7 @@ export const TopStripNoDeps = TopStripDef.make({
     const info = doc._tag === "Success" ? doc.value : null
     const name = props.opening || info === null ? "Opening…" : info.name
     const editable = info !== null && info.mode === "ready"
+    const readOnly = props.lock !== "owner" && props.lock !== "none"
     const projects = h.queries.projects
     const recent = projects._tag === "Success" ? projects.value.filter((entry) => entry.project !== props.project).slice(0, recentLimit) : []
     const items = [
@@ -150,12 +159,15 @@ export const TopStripNoDeps = TopStripDef.make({
       { value: "demo", label: "New 50k demo" },
       { value: "rename", label: "Rename", disabled: !editable },
       { value: "all", label: "All projects…" },
+      { value: "open-file", label: "Open file…", disabled: props.opening },
+      { value: "import-svg", label: "Import SVG…", disabled: !editable || readOnly },
+      { value: "download", label: "Download project…", disabled: info === null },
+      { value: "export-svg", label: "Export SVG…", disabled: info === null },
       { value: "delete", label: "Delete project…", disabled: info === null || props.project === null },
       ...recent.map((entry) => ({ value: `open:${entry.project}`, label: entry.name }))
     ]
     const undoLabel = info?.undo ?? null
     const redoLabel = info?.redo ?? null
-    const readOnly = props.lock !== "owner" && props.lock !== "none"
     return h.header.class("top").attr("aria-label", "Project").children(
       h.div.class("brand").children(h.span.class("brand-mark").attr("aria-hidden", "true"), "mappd"),
       h.span.class("crumb").attr("aria-hidden", "true").children("/"),
@@ -213,6 +225,25 @@ export const TopStripNoDeps = TopStripDef.make({
                     Icon(h, "grid"),
                     "All projects…"
                   ),
+                  projectMenu.separator(h.div).class("menu-sep"),
+                  projectMenu.item({ element: h.div, value: "open-file" }).class("menu-item").children(
+                    Icon(h, "upload"),
+                    "Open file…",
+                    h.span.class("hint").children(".mappd, .svg")
+                  ),
+                  projectMenu.item({ element: h.div, value: "import-svg" }).class("menu-item").children(
+                    Icon(h, "image"),
+                    "Import SVG…"
+                  ),
+                  projectMenu.item({ element: h.div, value: "download" }).class("menu-item").children(
+                    Icon(h, "download"),
+                    "Download project…"
+                  ),
+                  projectMenu.item({ element: h.div, value: "export-svg" }).class("menu-item").children(
+                    Icon(h, "download"),
+                    "Export SVG…"
+                  ),
+                  projectMenu.separator(h.div).class("menu-sep"),
                   projectMenu.item({ element: h.div, value: "delete" }).class("menu-item danger").children(
                     Icon(h, "trash"),
                     "Delete project…"

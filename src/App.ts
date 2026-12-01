@@ -1,5 +1,5 @@
 import { Command, Mount, UiSchema } from "@effect/ui"
-import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Html, HtmlFiles, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { EngineAction, EngineActions } from "./components/engineAction.ts"
 import { BottomStrip } from "./components/BottomStrip.ts"
@@ -13,11 +13,13 @@ import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/panels/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { EngineInstance } from "./engine/service.ts"
-import { repairNotice, saveText, storageText, takeoverText } from "./ui/text.ts"
+import { repairNotice, saveText, storageText, takeoverText, transferText } from "./ui/text.ts"
 import { saveProblems } from "./persistence/scheduler.ts"
 import { Persistence } from "./persistence/service.ts"
 import { takeoverProblems } from "./persistence/takeover.ts"
-import { makeWorkspace } from "./persistence/workspace.ts"
+import { adoptProject, makeWorkspace } from "./persistence/workspace.ts"
+import { readProjectFile } from "./transfer/openFile.ts"
+import { ExportArea, FileRequest } from "./stage/fileActions.ts"
 import { DocView, PointsView, ProjectView, SelectionView } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
@@ -29,7 +31,7 @@ type Theme = typeof Theme.Type
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number },
   FailedOpenWorkspace: { reason: Schema.String },
-  KeptOpenProject: {},
+  KeptOpenProject: { reason: Schema.String },
   FinishedTool: {},
   Noticed: { text: Schema.String },
   PickedTool: { tool: StageTool },
@@ -68,7 +70,21 @@ export const AppMessage = UiSchema.TaggedEnum({
   PressedToggle: { field: Schema.Literals(["locked", "visible"]) },
   OpenedStageMenu: { x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number },
   ClickedStageMenuItem: { item: Schema.String },
-  PressedOutsideStageMenu: {}
+  PressedOutsideStageMenu: {},
+  RequestedOpenFile: {},
+  PickedOpenFile: { files: Schema.Array(Schema.instanceOf(File)) },
+  DroppedProjectFile: { file: Schema.instanceOf(File) },
+  SucceededOpenFile: { token: Schema.Number, name: Schema.String, total: Schema.Number, repaired: Schema.Number },
+  FailedOpenFile: { token: Schema.Number, reason: Schema.String },
+  LostOpenProject: { token: Schema.Number, reason: Schema.String },
+  ClickedCancelOpenFile: {},
+  RequestedImportSvg: {},
+  RequestedDownloadProject: {},
+  RequestedExportSvg: {},
+  ClickedExportArea: { area: ExportArea },
+  ClickedExportBackground: {},
+  ClickedExportSvg: {},
+  ClosedExportDialog: {}
 })
 
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
@@ -87,11 +103,41 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
           Effect.map((opened) => AppMessage.SucceededOpenWorkspace(opened)),
           Effect.catch((error) =>
             Effect.succeed(
-              error.reason === "unsaved"
-                ? AppMessage.KeptOpenProject()
+              error.reason === "unsaved" || error.reason === "not-created"
+                ? AppMessage.KeptOpenProject({ reason: storageText[error.reason] })
                 : AppMessage.FailedOpenWorkspace({ reason: storageText[error.reason] })
             )
           )
+        )
+    })
+  )
+}
+
+export class OpenFile extends Command.Service<OpenFile>()("app/OpenFile", {
+  args: { file: Schema.instanceOf(File), token: Schema.Number },
+  success: AppMessage,
+  mode: "switch"
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function*() {
+      const persistence = yield* Persistence
+      const adopt = adoptProject(persistence, yield* EngineInstance)
+      const hasImage = (hash: string) => persistence.getBlob(hash).pipe(Effect.map((record) => record !== null))
+      return ({ file, token }) =>
+        readProjectFile(file, hasImage).pipe(
+          Effect.flatMap((parsed) =>
+            Effect.uninterruptible(adopt(parsed)).pipe(
+              Effect.map((opened) => AppMessage.SucceededOpenFile({ token, ...opened, repaired: parsed.repaired })),
+              Effect.catch((error) =>
+                Effect.succeed(
+                  error.reason === "not-created"
+                    ? AppMessage.FailedOpenFile({ token, reason: storageText[error.reason] })
+                    : AppMessage.LostOpenProject({ token, reason: storageText[error.reason] })
+                )
+              )
+            )
+          ),
+          Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenFile({ token, reason: transferText(error) })))
         )
     })
   )
@@ -199,6 +245,12 @@ const shortcutMessage = (found: Shortcut): typeof AppMessage.Type => {
   }
 }
 
+const exportAreas: ReadonlyArray<{ readonly area: ExportArea; readonly label: string }> = [
+  { area: "canvas", label: "Canvas frame" },
+  { area: "selection", label: "Selection" },
+  { area: "content", label: "All content" }
+]
+
 const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && tool !== "hand"
 
 const AppDef = Html.component({
@@ -218,6 +270,9 @@ const AppDef = Html.component({
     pen: Schema.NullOr(ContinueRequest),
     drop: Schema.NullOr(DropRequest),
     pick: Schema.NullOr(DropRequest),
+    file: Schema.NullOr(FileRequest),
+    importing: Schema.NullOr(Schema.Struct({ token: Schema.Number, name: Schema.String })),
+    exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean })),
     reveal: Schema.NullOr(Schema.Number),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
@@ -272,6 +327,15 @@ const open = (fresh: Fresh, project: string | null) =>
     }).run(OpenWorkspace.make({ fresh, project }))
   )
 
+const startOpenFile = (file: File) =>
+  AppDef.update(($) =>
+    $.evolve({ importing: { token: $.model.seq + 1, name: file.name }, projects: null, seq: (n) => n + 1 })
+      .run(OpenFile.make({ file, token: $.model.seq + 1 }))
+  )
+
+const fileRequest = (kind: FileRequest["kind"], area: ExportArea, transparent: boolean) =>
+  AppDef.update(($) => $.evolve({ file: { kind, area, transparent, id: $.model.seq + 1 }, exporting: null, seq: (n) => n + 1 }))
+
 export const AppNoDeps = AppDef.make({
   init: ($) =>
     $.set({
@@ -288,6 +352,9 @@ export const AppNoDeps = AppDef.make({
       pen: null,
       drop: null,
       pick: null,
+      file: null,
+      importing: null,
+      exporting: null,
       reveal: null,
       seq: 0,
       toast: null,
@@ -306,8 +373,8 @@ export const AppNoDeps = AppDef.make({
           seq: (n) => n + 2
         }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 })),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
-    KeptOpenProject: ($) =>
-      $.evolve({ phase: "ready", error: null, toast: { id: $.model.seq + 1, text: storageText.unsaved }, seq: (n) => n + 1 })
+    KeptOpenProject: ($, { reason }) =>
+      $.evolve({ phase: "ready", error: null, toast: { id: $.model.seq + 1, text: reason }, seq: (n) => n + 1 })
         .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text }) => $.combine(showToast(text)),
@@ -367,6 +434,43 @@ export const AppNoDeps = AppDef.make({
       }
       return closed
     },
+    RequestedOpenFile: ($) =>
+      $.evolve({}).run(HtmlFiles.pick((picked) => AppMessage.PickedOpenFile({ files: picked.files }), { accept: [".mappd", ".svg", "image/svg+xml"] })),
+    PickedOpenFile: ($, { files }) => files[0] === undefined ? $.model : $.combine(startOpenFile(files[0])),
+    DroppedProjectFile: ($, { file }) => $.combine(startOpenFile(file)),
+    SucceededOpenFile: ($, { token, repaired }) => {
+      if ($.model.importing?.token !== token) return $.model
+      const fields = {
+        importing: null,
+        phase: "ready",
+        tool: "select",
+        toolLock: false,
+        error: null,
+        view: { kind: "open", id: $.model.seq + 1 },
+        drop: { id: $.model.seq + 1 }
+      } as const
+      return repaired === 0
+        ? $.evolve({ ...fields, seq: (n) => n + 1 })
+        : $.evolve({ ...fields, toast: { id: $.model.seq + 2, text: repairNotice(repaired) }, seq: (n) => n + 2 })
+          .run(WaitBeforeDismissal.make({ id: $.model.seq + 2 }))
+    },
+    FailedOpenFile: ($, { token, reason }) =>
+      $.model.importing?.token !== token
+        ? $.model
+        : $.evolve({ importing: null, toast: { id: $.model.seq + 1, text: reason }, seq: (n) => n + 1 })
+          .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
+    LostOpenProject: ($, { token, reason }) =>
+      $.model.importing?.token !== token ? $.model : $.evolve({ importing: null, phase: "failed", error: reason }),
+    ClickedCancelOpenFile: ($) => $.evolve({ importing: null }).run(Command.interrupt(OpenFile)),
+    RequestedImportSvg: ($) => $.combine(fileRequest("import-svg", "canvas", false)),
+    RequestedDownloadProject: ($) => $.combine(fileRequest("download", "canvas", false)),
+    RequestedExportSvg: ($) => $.evolve({ exporting: { area: "canvas", transparent: false }, help: false, menu: null }),
+    ClickedExportArea: ($, { area }) => $.model.exporting === null ? $.model : $.evolve({ exporting: { ...$.model.exporting, area } }),
+    ClickedExportBackground: ($) =>
+      $.model.exporting === null ? $.model : $.evolve({ exporting: { ...$.model.exporting, transparent: !$.model.exporting.transparent } }),
+    ClickedExportSvg: ($) =>
+      $.model.exporting === null ? $.model : $.combine(fileRequest("export-svg", $.model.exporting.area, $.model.exporting.transparent)),
+    ClosedExportDialog: ($) => $.model.exporting === null ? $.model : $.evolve({ exporting: null }),
     PressedEscape: ($) =>
       $.model.menu !== null
         ? $.evolve({ menu: null })
@@ -416,7 +520,11 @@ export const AppNoDeps = AppDef.make({
             RequestedTakeOver: () => AppMessage.RequestedTakeOver(),
             RequestedCancelTakeover: () => AppMessage.RequestedCancelTakeover(),
             RequestedSaveCopy: () => AppMessage.RequestedSaveCopy(),
-            RequestedReload: () => AppMessage.RequestedReload()
+            RequestedReload: () => AppMessage.RequestedReload(),
+            RequestedOpenFile: () => AppMessage.RequestedOpenFile(),
+            RequestedImportSvg: () => AppMessage.RequestedImportSvg(),
+            RequestedDownloadProject: () => AppMessage.RequestedDownloadProject(),
+            RequestedExportSvg: () => AppMessage.RequestedExportSvg()
           }
         }),
         LeftPanel(h, {
@@ -437,12 +545,14 @@ export const AppNoDeps = AppDef.make({
               "aria-describedby": "stage-help"
             })
             .onMount(
-              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick }).pipe(
+              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick, file: model.file }).pipe(
                 Mount.map((report) =>
                   report.kind === "tool-done"
                     ? AppMessage.FinishedTool()
                     : report.kind === "menu"
                     ? AppMessage.OpenedStageMenu({ x: report.x, y: report.y, width: report.width, height: report.height })
+                    : report.kind === "open-file"
+                    ? AppMessage.DroppedProjectFile({ file: report.file })
                     : AppMessage.Noticed({ text: report.text })
                 )
               )
@@ -487,6 +597,14 @@ export const AppNoDeps = AppDef.make({
               h.div.class("loading-card").children(
                 h.div.class("bar-track").children(h.span),
                 h.span("Opening project…")
+              )
+            ),
+          model.importing !== null &&
+            h.div.class("loading").attr("role", "status").children(
+              h.div.class("loading-card").children(
+                h.div.class("bar-track").children(h.span),
+                h.span(`Opening “${model.importing.name}”…`),
+                h.button.class("btn small").attr("type", "button").on("click", AppMessage.ClickedCancelOpenFile()).children("Cancel")
               )
             ),
           model.phase === "failed" &&
@@ -546,6 +664,47 @@ export const AppNoDeps = AppDef.make({
           Noticed: ({ text }) => AppMessage.Noticed({ text })
         }
       }),
+      h.dialog
+        .class("dialog export-dialog")
+        .attr("aria-labelledby", "export-title")
+        .attr("closedby", "any")
+        .modal(model.exporting !== null)
+        .on("cancel", AppMessage.ClosedExportDialog())
+        .on("close", AppMessage.ClosedExportDialog())
+        .children(
+          h.div.class("dialog-head").children(
+            h.h2.attr("id", "export-title").children("Export SVG"),
+            h.button
+              .class("btn icon-only")
+              .attrs({ type: "button", "aria-label": "Close" })
+              .on("click", AppMessage.ClosedExportDialog())
+              .children(Icon(h, "close"))
+          ),
+          h.div.class("export-body").children(
+            h.span.class("label").attr("id", "export-area").children("Area"),
+            h.div.class("seg").attrs({ role: "group", "aria-labelledby": "export-area" }).children(
+              exportAreas.map((entry) =>
+                h.button
+                  .key(entry.area)
+                  .class("btn small")
+                  .attrs({ type: "button", "aria-pressed": model.exporting?.area === entry.area ? "true" : "false" })
+                  .disabled(entry.area === "selection" && (selected === null || selected.size === 0))
+                  .on("click", AppMessage.ClickedExportArea({ area: entry.area }))
+                  .children(entry.label)
+              )
+            ),
+            h.button
+              .class("pt-toggle")
+              .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
+              .on("click", AppMessage.ClickedExportBackground())
+              .children(h.span.children("Transparent background"), h.span.class("switch").attr("aria-hidden", "true")),
+            h.p.class("confirm-text").children("Hidden shapes stay out. mappd can read this SVG back.")
+          ),
+          h.div.class("confirm-actions").children(
+            h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
+            h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children("Export")
+          )
+        ),
       h.dialog
         .class("dialog help-dialog")
         .attr("aria-labelledby", "help-title")

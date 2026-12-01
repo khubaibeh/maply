@@ -5,6 +5,7 @@ import {
   AppNoDeps,
   ApplyTheme,
   CancelTakeover,
+  OpenFile,
   OpenWorkspace,
   ReloadPage,
   RunAppAction,
@@ -45,6 +46,7 @@ const services = Layer.mergeAll(Persistence.layer, EngineActions.layer).pipe(
 
 const appLayer = Layer.mergeAll(
   OpenWorkspace.layer,
+  OpenFile.layer,
   RunAppAction.layer,
   ApplyTheme.layer,
   WaitBeforeDismissal.layer,

@@ -2435,6 +2435,25 @@ button {
   padding: 20px;
 }
 
+.export-dialog {
+  width: min(420px, calc(100% - 48px));
+}
+
+.export-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 0;
+}
+
+.export-body .confirm-text {
+  margin: 0;
+  color: var(--mute);
+}
+
+.loading-card .btn {
+  margin-top: 4px;
+}
+
 .keys {
   min-height: 0;
   overflow: auto;
