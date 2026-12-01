@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core"
@@ -1810,6 +1810,7 @@ const main = async () => {
     if (process.env.GATE_PERF !== "0") await pointPerfGates(browser, port)
     if (process.env.GATE_RENDER !== "0") await renderGates(browser, port)
     if (process.env.GATE_APP !== "0") await appGates(browser, port)
+    if (process.env.GATE_TRANSFER !== "0") await transferGates(browser, port)
   } finally {
     await browser.close()
     await server.close()
@@ -1846,6 +1847,86 @@ const inkOf = (page: Page, box: { x0: number; y0: number; x1: number; y1: number
     for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - want[0]) < 8 && Math.abs(data[i + 1] - want[1]) < 8 && Math.abs(data[i + 2] - want[2]) < 8) hit++
     return hit / ((x1 - x0) * (y1 - y0))
   })()`)
+
+const transferGates = async (browser: Browser, port: number) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const page = await context.newPage()
+  page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
+  await page.goto(`http://127.0.0.1:${port}/gates.html`)
+  await page.waitForFunction("window.gatesReady === true")
+  const match = await call<{ off: number; ink: number }>(page, "gates.svgMatch()")
+  gate("svg match sample has shapes (pixels inked)", `${(match.ink * 100).toFixed(1)}%`, match.ink > 0.05)
+  gate("svg export matches the canvas (pixels off)", `${(match.off * 100).toFixed(2)}%`, match.off < 0.01)
+  const run = await call<{
+    projectBytes: number
+    projectWrite: number
+    projectRead: number
+    svgBytes: number
+    svgWrite: number
+    svgRead: number
+    same: boolean
+  }>(page, `gates.transfer(${count}, 3)`)
+  const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`
+  gate(`${count} shapes: .mappd size`, mb(run.projectBytes), true)
+  gate(`${count} shapes: .mappd write`, run.projectWrite, run.projectWrite < 3000)
+  gate(`${count} shapes: .mappd read`, run.projectRead, run.projectRead < 3000)
+  gate(`${count} shapes: svg size`, mb(run.svgBytes), true)
+  gate(`${count} shapes: svg write`, run.svgWrite, run.svgWrite < 3000)
+  gate(`${count} shapes: svg read`, run.svgRead, run.svgRead < 3000)
+  gate(`${count} shapes: both read back every shape`, run.same ? "yes" : "no", run.same)
+  await context.close()
+  await fileMenuGates(browser, port)
+}
+
+const fileMenuGates = async (browser: Browser, port: number) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
+  await context.addInitScript("delete window.showSaveFilePicker")
+  const page = await context.newPage()
+  page.on("pageerror", (error) => console.log(`file page error: ${error.message}`))
+  await page.goto(`http://127.0.0.1:${port}/`)
+  const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
+  await waitFor(page, ready, 30_000)
+  const total = () => page.evaluate("Number(document.querySelector('.bottom .counts .num').textContent.replace(/,/g, ''))") as Promise<number>
+  const menu = async (label: string) => {
+    await page.click("[aria-label='Project menu']")
+    await page.getByRole("menuitem", { name: label }).click()
+  }
+  const stage = page.locator(".stage")
+  for (const [x, y] of [[200, 200], [400, 300]] as const) {
+    await page.keyboard.press("r")
+    const box = (await stage.boundingBox())!
+    await page.mouse.move(box.x + x, box.y + y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + x + 80, box.y + y + 60, { steps: 4 })
+    await page.mouse.up()
+  }
+  const drawn = await total()
+  const projectDownload = page.waitForEvent("download")
+  await menu("Download project")
+  const project = await (await projectDownload).path()
+  const svgDownload = page.waitForEvent("download")
+  await menu("Export SVG")
+  await page.click("dialog.export-dialog button:has-text('Export')")
+  const svg = await (await svgDownload).path()
+  const openChooser = page.waitForEvent("filechooser")
+  await menu("Open file")
+  await (await openChooser).setFiles({ name: "round.mappd", mimeType: "application/zip", buffer: readFileSync(project) })
+  await waitFor(page, `${ready} && Number(document.querySelector('.bottom .counts .num').textContent) === ${drawn}`, 15_000).catch(() => 0)
+  const opened = await total()
+  const importChooser = page.waitForEvent("filechooser")
+  await menu("Import SVG")
+  await (await importChooser).setFiles({ name: "round.svg", mimeType: "image/svg+xml", buffer: readFileSync(svg) })
+  await waitFor(page, `Number(document.querySelector('.bottom .counts .num').textContent) === ${drawn * 2}`, 15_000).catch(() => 0)
+  const imported = await total()
+  const foreignChooser = page.waitForEvent("filechooser")
+  await menu("Import SVG")
+  await (await foreignChooser).setFiles({ name: "other.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") })
+  await waitFor(page, "document.querySelector('.toast')?.textContent.includes('not exported from mappd') === true", 5000).catch(() => 0)
+  const foreign = await page.evaluate("document.querySelector('.toast')?.textContent ?? ''") as string
+  gate("file menu: download, open, import svg", `drew ${drawn}, opened ${opened}, after import ${imported}`, drawn > 0 && opened === drawn && imported === drawn * 2)
+  gate("file menu: foreign svg message", foreign.includes("not exported from mappd") ? "shown" : `"${foreign}"`, foreign.includes("not exported from mappd"))
+  await context.close()
+}
 
 const renderGates = async (browser: Browser, port: number) => {
   for (const dpr of [1, 2]) {

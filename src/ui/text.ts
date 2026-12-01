@@ -2,6 +2,11 @@ import type { EditProblem } from "../domain/path/pathEdit.ts"
 import type { StorageProblem } from "../persistence/reads.ts"
 import type { SaveProblem } from "../persistence/scheduler.ts"
 import type { TakeoverProblem } from "../persistence/takeover.ts"
+import type { StorageError } from "../persistence/reads.ts"
+import type { ProjectFileError } from "../transfer/projectFile.ts"
+import type { ShapeTooBig } from "../transfer/shape.ts"
+import type { SvgImportError } from "../transfer/svgImport.ts"
+import type { ZipError } from "../transfer/zip.ts"
 
 export const editProblemText: Readonly<Record<EditProblem, string>> = {
   "point-gone": "That point is gone",
@@ -49,7 +54,8 @@ export const storageText: Readonly<Record<StorageProblem, string>> = {
   "install-rejected": "This project could not be loaded.",
   "not-owner": "Another tab is editing this project.",
   fenced: "Another tab took over this project.",
-  unsaved: "Could not save this project. It stays open."
+  unsaved: "Could not save this project. It stays open.",
+  "not-created": "Could not save the new project. The last one stays open."
 }
 
 export const saveText = (problem: SaveProblem | null): string =>
@@ -73,3 +79,46 @@ export const setupText = {
   storage: "Storage is not available in this browser.",
   locks: "This page needs a secure (https) connection to save."
 } as const
+
+const projectFileText: Readonly<Record<ProjectFileError["reason"], string>> = {
+  "not-project": "This file is not a mappd project.",
+  newer: "This file comes from a newer version of mappd. Update mappd to open it.",
+  broken: "This file is damaged, so mappd can't open it.",
+  "too-big": "This file is too big to open."
+}
+
+const svgImportText: Readonly<Record<SvgImportError["reason"], string>> = {
+  foreign: "This SVG was not exported from mappd.",
+  changed: "This SVG changed after export, so mappd can't read it.",
+  newer: "This SVG comes from a newer version of mappd. Update mappd to open it.",
+  "too-big": "This SVG is too big to open."
+}
+
+const megabytes = (bytes: number): string => (bytes / 1_048_576).toLocaleString("en", { maximumFractionDigits: 1 })
+
+export type TransferError = ProjectFileError | SvgImportError | ShapeTooBig | StorageError | ZipError
+
+export const transferText = (error: TransferError): string => {
+  switch (error._tag) {
+    case "ProjectFileError":
+      return projectFileText[error.reason]
+    case "SvgImportError":
+      return svgImportText[error.reason]
+    case "ShapeTooBig":
+      return `“${error.name}” holds ${megabytes(error.bytes)} MB. The limit for one shape is ${megabytes(error.limit)} MB.`
+    case "StorageError":
+      return storageText[error.reason]
+    case "ZipError":
+      return "Export failed. The project is too big for one file."
+  }
+}
+
+export const missingImagesText = (names: ReadonlyArray<string>): string | null => {
+  if (names.length === 0) return null
+  const shown = names.slice(0, 3).map((name) => `“${name}”`).join(", ")
+  const more = names.length > 3 ? ` and ${(names.length - 3).toLocaleString("en")} more` : ""
+  return `No image data for ${shown}${more}. They show as grey boxes.`
+}
+
+export const savedText = (target: "picker" | "download", name: string): string =>
+  target === "download" ? "Download started." : `Saved “${name}”.`

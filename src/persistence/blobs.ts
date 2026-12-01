@@ -20,9 +20,10 @@ export const putBlob = (db: IDBDatabase, bytes: ArrayBuffer, type: string, now: 
     const hash = yield* hashBytes(bytes)
     yield* write(db, [stores.blobs], (tx) => {
       const store = tx.objectStore(stores.blobs)
-      const found = store.getKey(hash)
+      const found = store.get(hash)
       found.onsuccess = () => {
-        if (found.result === undefined) store.put({ hash, type, bytes, at: now } satisfies BlobRecord)
+        const record = found.result as BlobRecord | undefined
+        store.put(record === undefined ? { hash, type, bytes, at: now } satisfies BlobRecord : { ...record, at: now })
       }
     })
     return hash

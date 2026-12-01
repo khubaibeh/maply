@@ -1,8 +1,10 @@
 import { Clock, Effect } from "effect"
 import { makeElements } from "../domain/demo.ts"
-import { compareOrder, defaultCanvas, emptyGrid } from "../engine/document.ts"
+import type { View } from "../domain/model.ts"
+import { compareOrder, defaultCanvas, emptyGrid, type LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { StorageError } from "./reads.ts"
+import { writeCamera } from "../stage/camera/cameraStore.ts"
 import type { PersistenceClient } from "./service.ts"
 
 const projectKey = "mappd:project"
@@ -81,3 +83,19 @@ export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) 
       repaired
     }))
 }
+
+export interface Adopted {
+  readonly project: LoadedProject
+  readonly camera: View | null
+  readonly images: ReadonlyArray<{ readonly type: string; readonly bytes: Uint8Array<ArrayBuffer> }>
+}
+
+export const adoptProject = (persistence: PersistenceClient, core: EngineCore) => (adopted: Adopted): Effect.Effect<Opened, StorageError> =>
+  Effect.gen(function*() {
+    for (const image of adopted.images) yield* persistence.putBlob(image.bytes.buffer, image.type)
+    const id = yield* persistence.create(adopted.project)
+    yield* rememberProject(id)
+    const camera = adopted.camera
+    if (camera !== null) yield* Effect.sync(() => writeCamera(id, camera))
+    return { name: core.document.name, total: core.document.byId.size, repaired: 0 }
+  })

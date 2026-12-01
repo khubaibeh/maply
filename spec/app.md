@@ -105,14 +105,17 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 
 ## Projects
 
-The project menu holds New project, New 50k demo, Rename, All projects…, Delete project… and the 8 newest other projects under Recent. Recent leaves out the open project.
+The project menu holds New project, New 50k demo, Rename, All projects, Open file, Import SVG, Download project, Export SVG, Delete project and the 8 newest other projects under Recent. Recent leaves out the open project.
+
+- Open file, Import SVG, Download project and Export SVG follow `spec/modules/transfer/transfer.md`. Import SVG needs edit mode.
+- A dropped `.mappd` opens as a new project. A dropped SVG from mappd adds its shapes. Any other SVG shows "This SVG was not exported from mappd."
 
 - "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/persistence/workspace.ts` picks it.
-- "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
+- "All projects" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
   - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
   - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine, and its row shows the engine's live name before the save lands. A closed one renames its stored meta.
   - Delete asks first, in the same dialog.
-- "Delete project…" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
+- "Delete project" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
 - "Open" on a row closes the dialog and opens the project.
 - A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
 - After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.
@@ -125,7 +128,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - Rect and circle take a drag or a click. A click makes a 100 × 100 shape with its top left at the click. Shift keeps the ratio. Alt draws from the centre. Sizes and points round to whole units. A drag that starts or ends outside the canvas uses the nearest point on the canvas edge, so the draft box stays inside.
 - Text takes a click or a drag. It opens a text box in place (`src/stage/tools/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing. Text that grows past the right canvas edge wraps there. Text that grows past the bottom edge moves up, but never above the top edge.
 - Path is the pen. The next section holds its rules.
-- Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. `src/stage/tools/imagePlace.ts` holds these rules.
+- Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. The picker takes PNG, JPEG, WebP and GIF. SVG left the picker, because Chromium cannot decode an SVG blob with `createImageBitmap`. `src/stage/tools/imagePlace.ts` holds these rules.
 - Escape cancels a rect, circle or text draft. For the pen, see below. After a draft, the tool goes back to Select.
 - Shift-click or double-click on a rail draw tool locks it. The image tool is the one case where a double click opens the picker instead. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
 
@@ -295,7 +298,9 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 
 ## Measured
 
-`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
+`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. The transfer gates run last, and `GATE_TRANSFER=0` skips them. Their numbers live in `spec/modules/transfer/transfer.md`.
+
+These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
 
 | Gate | Limit | Measured |
 | --- | --- | --- |

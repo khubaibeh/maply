@@ -276,6 +276,21 @@ describe("storage failures", () => {
     expect(await owner.run(owner.persistence.list)).toEqual([])
   })
 
+  it("reopens the previous project when the first save of a new one fails", async () => {
+    const fault: { on: Fault | null } = { on: null }
+    const w = world(fault)
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    fault.on = (store) => store === stores.pages
+    const created = await owner.run(Effect.result(owner.persistence.create(project(makeElements(20, 9)))))
+    fault.on = null
+    expect(created._tag === "Failure" && created.failure.reason).toBe("not-created")
+    expect(owner.persistence.status()).toMatchObject({ project: id, tab: { kind: "owner" } })
+    expect(owner.core.mode()).toBe("ready")
+    expect(owner.core.document.byId.size).toBe(50)
+    expect((await owner.run(owner.persistence.list)).map((entry) => entry.project)).toEqual([id])
+  })
+
   it("lets go of the lock when open fails after taking it", async () => {
     const w = world()
     const owner = await tab(w)

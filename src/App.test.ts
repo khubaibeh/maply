@@ -2,9 +2,10 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { AppMessage, AppNoDeps, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
+import { AppMessage, AppNoDeps, OpenFile, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { DrawStage } from "./stage/DrawStage.ts"
+import { storageText } from "./ui/text.ts"
 
 const doc: DocInfo = {
   generation: 1,
@@ -41,7 +42,7 @@ const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...arg
     .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0 }))
 
 const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =>
-  DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick })
+  DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick, file: null })
 
 const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
 
@@ -64,11 +65,35 @@ describe("App story", () => {
       const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
       s.send(AppMessage.RequestedNewProject({ kind: "blank" }))
       assert.strictEqual(s.model.phase, "opening")
-      s.resolve(OpenWorkspace, AppMessage.KeptOpenProject())
+      s.resolve(OpenWorkspace, AppMessage.KeptOpenProject({ reason: storageText.unsaved }))
       assert.strictEqual(s.model.phase, "ready")
       assert.isNull(s.model.error)
       assert.strictEqual(s.model.toast?.text, "Could not save this project. It stays open.")
       s.resolve(WaitBeforeDismissal, AppMessage.CompletedWaitBeforeDismissal({ id: 3 }))
+      assert.isNull(s.model.toast)
+    }))
+
+  it.effect("an opened file shows the new project, and a cancelled one drops its late result", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const file = new File(["x"], "plan.mappd")
+      s.send(AppMessage.PickedOpenFile({ files: [file] }))
+      const first = s.model.importing
+      assert.strictEqual(first?.name, "plan.mappd")
+      s.resolve(OpenFile, AppMessage.SucceededOpenFile({ token: first!.token, name: "Plan", total: 3, repaired: 2 }))
+      assert.isNull(s.model.importing)
+      assert.strictEqual(s.model.view?.kind, "open")
+      assert.strictEqual(s.model.toast?.text, "Fixed 2 point types that did not match their handles")
+      s.send(AppMessage.DroppedProjectFile({ file }))
+      const second = s.model.importing!.token
+      s.send(AppMessage.ClickedCancelOpenFile())
+      assert.isNull(s.model.importing)
+      const view = s.model.view
+      s.send(AppMessage.SucceededOpenFile({ token: second, name: "Plan", total: 3, repaired: 0 }))
+      s.send(AppMessage.FailedOpenFile({ token: second, reason: "late" }))
+      assert.deepStrictEqual(s.model.view, view)
+      assert.notStrictEqual(s.model.toast?.text, "late")
+      s.resolve(WaitBeforeDismissal, AppMessage.CompletedWaitBeforeDismissal({ id: 4 }))
       assert.isNull(s.model.toast)
     }))
 

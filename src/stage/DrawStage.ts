@@ -18,6 +18,8 @@ import {
   writeClipData
 } from "./input/clipboard.ts"
 import { CameraSaver, readCamera } from "./camera/cameraStore.ts"
+import { downloadProject, downloadSvg, type FileDeps, FileRequest, importSvg } from "./fileActions.ts"
+import { isProjectName, isSvgFile } from "../transfer/openFile.ts"
 import { PointerFeed } from "./input/pointer.ts"
 import { cutPathHint } from "./points/pointInput.ts"
 import type { AssetSource } from "./assets.ts"
@@ -61,6 +63,7 @@ export type StageReport =
   | { readonly kind: "tool-done" }
   | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: "open-file"; readonly file: File }
 
 const readTheme = (): StageTheme => {
   const style = getComputedStyle(document.documentElement)
@@ -76,14 +79,16 @@ class ImageUnreadable extends Data.TaggedError("ImageUnreadable")<{ readonly mes
 
 const unreadable = (cause: unknown) => new ImageUnreadable({ message: cause instanceof Error ? cause.message : "" })
 
-const pickImage: Effect.Effect<File | null> = Effect.callback<File | null>((resume) => {
+const pickFile = (accept: string): Effect.Effect<File | null> => Effect.callback<File | null>((resume) => {
   const input = document.createElement("input")
   input.type = "file"
-  input.accept = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+  input.accept = accept
   input.addEventListener("change", () => resume(Effect.succeed(input.files?.[0] ?? null)), { once: true })
   input.addEventListener("cancel", () => resume(Effect.succeed(null)), { once: true })
   input.click()
 })
+
+const pickImage = pickFile("image/png,image/jpeg,image/webp,image/gif")
 
 const measureImage = (file: Blob) =>
   Effect.tryPromise({ try: () => createImageBitmap(file), catch: unreadable }).pipe(
@@ -128,7 +133,8 @@ export const DrawStage = Mount.makeStream(
       paste: Schema.NullOr(PasteRequest),
       pen: Schema.NullOr(ContinueRequest),
       drop: Schema.NullOr(DropRequest),
-      pick: Schema.NullOr(DropRequest)
+      pick: Schema.NullOr(DropRequest),
+      file: Schema.NullOr(FileRequest)
     }
   },
   (node: HTMLElement, _args, changes) =>
@@ -255,7 +261,7 @@ export const DrawStage = Mount.makeStream(
       const onDragOver = (event: DragEvent) => {
         if (!hasFiles(event)) return
         event.preventDefault()
-        if (event.dataTransfer !== null) event.dataTransfer.dropEffect = core.mode() === "ready" ? "copy" : "none"
+        if (event.dataTransfer !== null) event.dataTransfer.dropEffect = "copy"
       }
       const onDragLeave = (event: DragEvent) => {
         if (!hasFiles(event)) return
@@ -268,15 +274,21 @@ export const DrawStage = Mount.makeStream(
         if (!hasFiles(event)) return
         event.preventDefault()
         const all = Array.from(event.dataTransfer?.files ?? [])
-        const images = all.filter((file) => file.type.startsWith("image/"))
-        if (images.length < all.length) notice("Only images can be dropped")
-        if (images.length === 0 || core.mode() !== "ready") return
+        const project = all.find((file) => isProjectName(file.name))
+        if (project !== undefined) {
+          Queue.offerUnsafe(queue, { kind: "open-file", file: project })
+          return
+        }
+        const svgs = all.filter(isSvgFile)
+        const images = all.filter((file) => file.type.startsWith("image/") && !isSvgFile(file))
+        if (svgs.length + images.length < all.length) notice("Drop images, mappd SVGs or .mappd files")
+        if (core.mode() !== "ready") return
         const rect = node.getBoundingClientRect()
         const view = core.camera
-        run(insert(images, null, {
-          x: view.x + (event.clientX - rect.left) / view.zoom,
-          y: view.y + (event.clientY - rect.top) / view.zoom
-        }))
+        const local = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+        for (const svg of svgs) run(importSvg(fileDeps, svg, local))
+        if (images.length === 0) return
+        run(insert(images, null, { x: view.x + local.x / view.zoom, y: view.y + local.y / view.zoom }))
       }
       const guard = (event: DragEvent) => {
         if (hasFiles(event)) event.preventDefault()
@@ -322,6 +334,17 @@ export const DrawStage = Mount.makeStream(
       const viewSize = (): ViewSize => {
         const box = node.getBoundingClientRect()
         return { width: Math.max(1, box.width), height: Math.max(1, box.height) }
+      }
+      const fileDeps: FileDeps = {
+        core,
+        persistence,
+        notice,
+        viewSize,
+        settle: () => {
+          stage.input.finishCrop()
+          core.settle()
+        },
+        remember: (id, bytes, type) => clipboard.remember(id, bytes, type)
       }
       const centre = (): Point => {
         const view = core.camera
@@ -421,8 +444,19 @@ export const DrawStage = Mount.makeStream(
       let penId = -1
       let dropId = -1
       let pickId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop, pick }) =>
+      let fileId = -1
+      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop, pick, file }) =>
         Effect.sync(() => {
+          if (file !== null && file.id !== fileId) {
+            fileId = file.id
+            if (file.kind === "download") run(downloadProject(fileDeps))
+            else if (file.kind === "export-svg") run(downloadSvg(fileDeps, file))
+            else {
+              run(pickFile(".svg,image/svg+xml").pipe(Effect.flatMap((picked) =>
+                picked !== null && core.mode() === "ready" ? importSvg(fileDeps, picked, null) : Effect.void
+              )))
+            }
+          }
           if (pick !== null && pick.id !== pickId) {
             pickId = pick.id
             run(pickImage.pipe(Effect.flatMap((file) => {

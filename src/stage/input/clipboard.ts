@@ -3,12 +3,11 @@ import { fitGroup } from "../../domain/bounds.ts"
 import { shapeRect, translateElement } from "../../domain/geometry.ts"
 import type { Element, Rect } from "../../domain/model.ts"
 import { keysBetween } from "../../domain/order.ts"
-import { contourEnds, normalizePath, PathData, pathFault, pathFromArrays, stampPath } from "../../domain/path/path.ts"
-import { repairModes } from "../../domain/path/pathRepair.ts"
 import { type Command, planned, UNCHANGED } from "../../engine/commands.ts"
 import type { ClipPort } from "../../engine/actions.ts"
 import type { EngineCore } from "../../engine/engine.ts"
 import { freshName, topKey } from "../../engine/steps.ts"
+import { encodeShape, isRecord, isRect, parseLegacyShape, parseShape, repairShape } from "../../transfer/shape.ts"
 
 export const clipType = "application/x-mappd+json"
 
@@ -83,33 +82,6 @@ const fromBase64 = (data: string): ArrayBuffer => {
 
 export const clipVersion = 2
 
-const encodeElement = (element: Element): unknown => {
-  if (element.type !== "path") return element
-  const path = normalizePath(element.path, element.closed)
-  const records = path.records()
-  return {
-    ...element,
-    closed: contourEnds(path),
-    path: { tags: Array.from(records.tags), coords: Array.from(records.coords), meta: Array.from(records.meta) }
-  }
-}
-
-const decodePath = (value: Record<string, unknown>, version: number): PathData | null => {
-  const tags = value.tags
-  const coords = value.coords
-  if (!Array.isArray(tags) || !Array.isArray(coords) || coords.length !== tags.length * 6) return null
-  if (!tags.every((tag) => tag === 0 || tag === 1 || tag === 2 || tag === 3 || tag === 4)) return null
-  if (!coords.every(finite)) return null
-  const tagBytes = Uint8Array.from(tags as Array<number>)
-  const coordValues = Float64Array.from(coords as Array<number>)
-  if (version === 1) return pathFromArrays(tagBytes, coordValues)
-  const meta = value.meta
-  if (!Array.isArray(meta) || meta.length !== tags.length) return null
-  if (!meta.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) return null
-  const path = pathFromArrays(tagBytes, coordValues, Uint8Array.from(meta as Array<number>))
-  return pathFault(path) === null ? path : null
-}
-
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
@@ -137,73 +109,14 @@ export const encodeClip = (
     budget -= asset.bytes.byteLength
     carried[element.assetId] = { type: asset.type, data: toBase64(asset.bytes) }
   }
-  const json = JSON.stringify({ kind: "mappd-clip", version: clipVersion, token, box, elements: elements.map(encodeElement), assets: carried })
+  const json = JSON.stringify({ kind: "mappd-clip", version: clipVersion, token, box, elements: elements.map((element) => ({ id: element.id, orderKey: element.orderKey, ...encodeShape(element) })), assets: carried })
   const html = `<pre data-mappd-clip="${escapeHtml(json)}">${escapeHtml(text)}</pre>`
   return { json, html, text }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
-
-const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
-
-const fieldsOk = (value: Record<string, unknown>, numbers: ReadonlyArray<string>, strings: ReadonlyArray<string>): boolean =>
-  numbers.every((key) => finite(value[key])) && strings.every((key) => typeof value[key] === "string")
-
-const num = (value: Record<string, unknown>, key: string): number => value[key] as number
-
-const str = (value: Record<string, unknown>, key: string): string => value[key] as string
-
-const decodeElement = (value: unknown, version: number): Element | null => {
-  if (!isRecord(value) || typeof value.locked !== "boolean" || typeof value.visible !== "boolean") return null
-  if (!fieldsOk(value, [], ["id", "name", "orderKey"])) return null
-  const base = { id: str(value, "id"), name: str(value, "name"), orderKey: str(value, "orderKey"), locked: value.locked, visible: value.visible }
-  const stroked = () => fieldsOk(value, ["strokeWidth"], ["fill", "stroke"]) && typeof value.bindable === "boolean"
-  const paint = () => ({ fill: str(value, "fill"), stroke: str(value, "stroke"), strokeWidth: num(value, "strokeWidth"), bindable: value.bindable as boolean })
-  const box = () => ({ x: num(value, "x"), y: num(value, "y"), width: num(value, "width"), height: num(value, "height") })
-  switch (value.type) {
-    case "rect":
-      return stroked() && fieldsOk(value, ["x", "y", "width", "height"], []) ? { ...base, type: "rect", ...box(), ...paint() } : null
-    case "circle":
-      return stroked() && fieldsOk(value, ["cx", "cy", "r"], [])
-        ? { ...base, type: "circle", cx: num(value, "cx"), cy: num(value, "cy"), r: num(value, "r"), ...paint() }
-        : null
-    case "text":
-      return fieldsOk(value, ["x", "y", "width", "height", "fontSize"], ["text", "fill"])
-        ? { ...base, type: "text", ...box(), text: str(value, "text"), fontSize: num(value, "fontSize"), fill: str(value, "fill"), bindable: false }
-        : null
-    case "image": {
-      const crop = value.crop
-      if (!fieldsOk(value, ["x", "y", "width", "height"], [])) return null
-      if (value.assetId !== null && typeof value.assetId !== "string") return null
-      if (!isRecord(crop) || !fieldsOk(crop, ["x", "y", "width", "height"], [])) return null
-      return {
-        ...base,
-        type: "image",
-        ...box(),
-        assetId: value.assetId as string | null,
-        crop: { x: num(crop, "x"), y: num(crop, "y"), width: num(crop, "width"), height: num(crop, "height") },
-        bindable: false
-      }
-    }
-    case "path": {
-      const path = value.path
-      if (!stroked() || !fieldsOk(value, ["x", "y"], []) || typeof value.closed !== "boolean" || !isRecord(path)) return null
-      const decoded = decodePath(path, version)
-      if (decoded === null) return null
-      const normal = normalizePath(decoded, value.closed)
-      return {
-        ...base,
-        type: "path",
-        x: num(value, "x"),
-        y: num(value, "y"),
-        path: normal,
-        closed: contourEnds(normal),
-        ...paint()
-      }
-    }
-    default:
-      return null
-  }
+const decodeElement = (value: unknown, version: number, index: number): Element | null => {
+  const shape = version === 1 ? parseLegacyShape(value) : parseShape(value)
+  return shape === null ? null : { ...shape, id: `clip_${index}`, orderKey: "" }
 }
 
 const parseJson = (json: string): Result.Result<unknown, unknown> => Result.try(() => JSON.parse(json) as unknown)
@@ -213,20 +126,16 @@ export const decodeClip = (json: string): ClipPayload | null => {
   if (Result.isFailure(parsed)) return null
   const value = parsed.success
   if (!isRecord(value) || value.kind !== "mappd-clip" || (value.version !== 1 && value.version !== clipVersion) || typeof value.token !== "string") return null
-  if (!isRecord(value.box) || !fieldsOk(value.box, ["x", "y", "width", "height"], [])) return null
+  if (!isRect(value.box)) return null
   if (!Array.isArray(value.elements) || value.elements.length === 0) return null
   const elements: Array<Element> = []
   let repaired = 0
   for (const item of value.elements) {
-    const element = decodeElement(item, value.version as number)
+    const element = decodeElement(item, value.version, elements.length)
     if (element === null) return null
-    if (element.type !== "path") {
-      elements.push(element)
-      continue
-    }
-    const fixed = repairModes(element.path)
+    const fixed = repairShape(element)
     repaired += fixed.repaired
-    elements.push(fixed.repaired === 0 ? element : { ...element, path: stampPath(fixed.path) })
+    elements.push(fixed.shape)
   }
   const carried: Record<string, ClipAsset> = {}
   if (isRecord(value.assets)) {
@@ -240,7 +149,7 @@ export const decodeClip = (json: string): ClipPayload | null => {
     kind: "mappd-clip",
     version: clipVersion,
     token: value.token,
-    box: value.box as unknown as Rect,
+    box: value.box,
     elements,
     assets: carried,
     repaired
@@ -351,7 +260,7 @@ export const pasteOffset = (box: Rect, view: { x: number; y: number; zoom: numbe
   }
 }
 
-const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number): Command => (context) => {
+const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number, label: string): Command => (context) => {
   if (elements.length === 0) return UNCHANGED
   const keys = keysBetween(topKey(context), null, elements.length)
   const counters = new Map<string, number>()
@@ -364,7 +273,7 @@ const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number):
     locked: false
   }) as Element)
   return planned({
-    changeSet: { label: "Paste", elements: added.map((after) => ({ kind: "add", after })) },
+    changeSet: { label, elements: added.map((after) => ({ kind: "add", after })) },
     selectionAfter: { kind: "set", ids: added.map((element) => element.id) }
   })
 }
@@ -379,14 +288,15 @@ export const pasteElements = (
   elements: ReadonlyArray<Element>,
   box: Rect,
   at: { readonly x: number; readonly y: number } | null,
-  size: ViewSize
+  size: ViewSize,
+  label = "Paste"
 ): boolean => {
   if (elements.length === 0 || core.mode() !== "ready") return false
   const view = core.camera
   const offset = at === null
     ? pasteOffset(box, view, size.width, size.height)
     : { dx: Math.round(view.x + at.x / view.zoom - box.x), dy: Math.round(view.y + at.y / view.zoom - box.y) }
-  core.run(pasteCommand(elements, offset.dx, offset.dy))
+  core.run(pasteCommand(elements, offset.dx, offset.dy, label))
   return true
 }
 
