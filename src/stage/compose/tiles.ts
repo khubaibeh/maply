@@ -1,5 +1,5 @@
-import { paintBounds } from "../../domain/geometry.ts"
-import { changeAfter, changeBefore, changeId, type Id, touchCount, type View } from "../../domain/model.ts"
+import { isTranslation, paintBounds } from "../../domain/geometry.ts"
+import { changeAfter, changeBefore, changeId, type Id, type Rect, touchCount, type View } from "../../domain/model.ts"
 import type { SceneChange } from "../../engine/publisher.ts"
 import type { TileSpec } from "../raster/scene.ts"
 import { tilePx, tileWorld } from "../raster/scene.ts"
@@ -66,6 +66,31 @@ export const visibleRange = (view: View, width: number, height: number, dpr: num
 
 interface Pending {
   readonly change: SceneChange
+  readonly shift: Float64Array | null
+}
+
+export type MeasureSlots = (slots: Int32Array) => { readonly box: Rect | null; readonly pad: number }
+
+export const shiftBoxes = (change: SceneChange, measure: MeasureSlots): Float64Array | null => {
+  if (change.kind === "load") return null
+  const changeSet = change.kind === "commit" ? change.commit.changeSet : change.changeSet
+  const transform = changeSet.transform
+  if (transform === undefined || !transform.certified || !isTranslation(transform.matrix)) return null
+  if (changeSet.canvas !== undefined) return null
+  if (changeSet.moves === undefined && touchCount(changeSet) <= tileLimits.boxLimit) return null
+  if (changeSet.elements.length !== 0 && changeSet.elements.length !== transform.members.length) return null
+  const { box, pad } = measure(transform.members)
+  if (box === null) return null
+  const sign = change.kind === "commit" && change.commit.direction === "backward" ? -1 : 1
+  const dx = transform.matrix.e * sign
+  const dy = transform.matrix.f * sign
+  const reach = Math.abs(box.x) + Math.abs(box.y) + box.width + box.height + Math.abs(dx) + Math.abs(dy)
+  const p = pad + transform.margin + reach * 1e-12 + 1e-9
+  const x0 = box.x - p
+  const y0 = box.y - p
+  const x1 = box.x + box.width + p
+  const y1 = box.y + box.height + p
+  return Float64Array.of(x0 - dx, y0 - dy, x1 - dx, y1 - dy, x0, y0, x1, y1)
 }
 
 export class TileCache {
@@ -96,8 +121,8 @@ export class TileCache {
     this.revision = revision
   }
 
-  invalidate(change: SceneChange): void {
-    this.changes.push({ change })
+  invalidate(change: SceneChange, shift: Float64Array | null = null): void {
+    this.changes.push({ change, shift })
   }
 
   staleAll(): void {
@@ -180,7 +205,7 @@ export class TileCache {
 
   process(lifted: ReadonlySet<Id> | null, liftVariant: number): void {
     while (this.changes.length > 0) {
-      const { change } = this.changes.shift()!
+      const { change, shift } = this.changes.shift()!
       this.edits++
       if (change.kind === "load") {
         this.reset(change.generation, 0)
@@ -192,10 +217,11 @@ export class TileCache {
       this.revision = target
       const elements = changeSet.elements
       const moves = changeSet.moves
-      const all = touchCount(changeSet) > tileLimits.boxLimit || changeSet.canvas !== undefined || moves !== undefined
-      const boxes = all ? null : new Float64Array(elements.length * 8)
+      const all = shift === null &&
+        (touchCount(changeSet) > tileLimits.boxLimit || changeSet.canvas !== undefined || moves !== undefined)
+      const boxes = shift ?? (all ? null : new Float64Array(elements.length * 8))
       let liftOnly = lifted !== null
-      if (boxes !== null) {
+      if (boxes !== null && shift === null) {
         let n = 0
         for (const element of elements) {
           const before = changeBefore(element)

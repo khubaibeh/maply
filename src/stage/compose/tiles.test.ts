@@ -1,6 +1,100 @@
 import { describe, expect, it } from "vitest"
-import type { RectElement } from "../../domain/model.ts"
-import { TileCache } from "./tiles.ts"
+import { translation } from "../../domain/geometry.ts"
+import type { ChangeSet, Rect, RectElement } from "../../domain/model.ts"
+import type { SceneChange } from "../../engine/publisher.ts"
+import { emptySelection } from "../../engine/session.ts"
+import { shiftBoxes, TileCache, tileLimits } from "./tiles.ts"
+
+const scale = 0.5
+const world = 1024
+const span = 10
+
+const fakeBitmap = (): ImageBitmap => ({ close: () => {}, width: 512, height: 512 }) as ImageBitmap
+
+const filled = (revision: number): TileCache => {
+  const tiles = new TileCache()
+  tiles.reset(1, revision)
+  for (let row = 0; row < span; row++) {
+    for (let col = 0; col < span; col++) tiles.put(0, 1, revision, { scale, col, row }, fakeBitmap())
+  }
+  return tiles
+}
+
+const commit = (revision: number, changeSet: ChangeSet, direction: "forward" | "backward"): SceneChange => ({
+  kind: "commit",
+  commit: { generation: 1, revision, changeSet, direction, selection: emptySelection, invalidated: 0 }
+})
+
+const blockMove = (count: number, dx: number, dy: number, certified = true): ChangeSet => {
+  const members = Int32Array.from({ length: count }, (_, i) => i)
+  const ids = Array.from({ length: count }, (_, i) => `e${i}`)
+  return {
+    label: "Move",
+    elements: [],
+    moves: [{ ids, members, dx, dy }],
+    ...(certified ? { transform: { matrix: translation(dx, dy), margin: 0, members, certified: true } } : {})
+  }
+}
+
+const stale = (tiles: TileCache): Set<string> => {
+  const out = new Set<string>()
+  for (const entry of tiles.entries.values()) if (entry.revision !== tiles.revision) out.add(`${entry.spec.col},${entry.spec.row}`)
+  return out
+}
+
+const touching = (boxes: ReadonlyArray<Rect>): Set<string> => {
+  const out = new Set<string>()
+  for (const box of boxes) {
+    for (let row = Math.floor(box.y / world); row <= Math.floor((box.y + box.height) / world); row++) {
+      for (let col = Math.floor(box.x / world); col <= Math.floor((box.x + box.width) / world); col++) {
+        if (row >= 0 && row < span && col >= 0 && col < span) out.add(`${col},${row}`)
+      }
+    }
+  }
+  return out
+}
+
+describe("tile staleness for large certified moves", () => {
+  it("marks only the tiles under the old and new box, for the move and its undo", () => {
+    const tiles = filled(1)
+    const moved = blockMove(tileLimits.boxLimit + 10, 3000, 2200)
+    const pad = 4
+    const home: Rect = { x: 1500, y: 1700, width: 900, height: 300 }
+    const away: Rect = { x: home.x + 3000, y: home.y + 2200, width: home.width, height: home.height }
+    const padded = (r: Rect): Rect => ({ x: r.x - pad, y: r.y - pad, width: r.width + 2 * pad, height: r.height + 2 * pad })
+    const forward = commit(2, moved, "forward")
+    tiles.invalidate(forward, shiftBoxes(forward, () => ({ box: away, pad })))
+    tiles.process(null, 0)
+    const want = touching([padded(home), padded(away)])
+    expect(stale(tiles)).toEqual(want)
+    expect(want.size).toBeLessThan(span * span / 4)
+    for (const entry of tiles.entries.values()) entry.revision = 2
+    const backward = commit(3, moved, "backward")
+    tiles.invalidate(backward, shiftBoxes(backward, () => ({ box: home, pad })))
+    tiles.process(null, 0)
+    expect(stale(tiles)).toEqual(want)
+  })
+
+  it("keeps every tile stale for moves without a certified transform", () => {
+    const tiles = filled(1)
+    const moved = blockMove(10, 3000, 2200, false)
+    const change = commit(2, moved, "forward")
+    expect(shiftBoxes(change, () => ({ box: { x: 0, y: 0, width: 1, height: 1 }, pad: 0 }))).toBeNull()
+    tiles.invalidate(change, null)
+    tiles.process(null, 0)
+    expect(stale(tiles).size).toBe(span * span)
+  })
+
+  it("leaves small certified moves to the per-element test", () => {
+    const members = Int32Array.of(0)
+    const change = commit(2, {
+      label: "Move",
+      elements: [],
+      transform: { matrix: translation(5, 5), margin: 0, members, certified: true }
+    }, "forward")
+    expect(shiftBoxes(change, () => ({ box: { x: 0, y: 0, width: 1, height: 1 }, pad: 0 }))).toBeNull()
+  })
+})
 
 const bitmap = { close: () => {}, width: 1, height: 1 } as unknown as ImageBitmap
 

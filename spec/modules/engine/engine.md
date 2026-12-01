@@ -188,7 +188,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - A delete of 2048 or more slots retires them from the spatial index under one record. Its undo puts each slot back in its old group when that group keeps the same matrix and margin. Any other slot goes back through the usual batch.
     - One apply revives its added slots before it retires its removed ones. A record serves only the same slots, in the same or the reverse order. So a change that removes and adds 2048 or more slots each puts the new slots through the batch, and its undo and redo revive.
     - A delete of the whole selection, in selection order, clears the selection in one step. It also clears the hover and the anchor when they were in it.
-    - A delete and a resize read the selected elements by slot. The resize ratio check reads the type flags from the measure pass.
+    - A delete and a resize read the selected elements by slot. The resize ratio check reads the type flags from the measure pass. The measure pass also returns `pad`, the largest gap between a member's shape box and its paint box, so a caller can pad the box to cover the paint.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.
 30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them. The canvas panel hint uses the held box instead, read only while nothing is selected.

@@ -90,6 +90,20 @@ export const anchorX = (element: Element): number => element.type === "circle" ?
 
 export const anchorY = (element: Element): number => element.type === "circle" ? element.cy : element.y
 
+export const paintPad = (element: Element): number => {
+  switch (element.type) {
+    case "rect":
+    case "circle":
+      return element.stroke === "none" ? 0 : element.strokeWidth / 2
+    case "path":
+      return (element.stroke === "none" ? 0 : element.strokeWidth / 2) + rasterPad
+    case "text":
+      return textOverhang(element.fontSize)
+    case "image":
+      return 0
+  }
+}
+
 export const paintBounds = (element: Element, out: Float64Array, offset: number): void =>
   paintBoundsAt(element, anchorX(element), anchorY(element), out, offset)
 
