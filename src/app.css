@@ -2299,6 +2299,9 @@ button {
 }
 
 .dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   animation: pop-in 160ms var(--ease);
 }
 
@@ -2309,8 +2312,7 @@ button {
 }
 
 .dialog-head {
-  position: sticky;
-  top: 0;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2341,10 +2343,6 @@ button {
   width: min(560px, calc(100% - 48px));
 }
 
-.projects-dialog .dialog-head {
-  z-index: 1;
-}
-
 .projects-search {
   margin: 12px 20px 0;
 }
@@ -2357,6 +2355,8 @@ button {
 }
 
 .projects-list {
+  min-height: 0;
+  overflow: auto;
   margin: 0;
   padding: 4px 12px 16px;
   list-style: none;
@@ -2436,6 +2436,8 @@ button {
 }
 
 .keys {
+  min-height: 0;
+  overflow: auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px 32px;
