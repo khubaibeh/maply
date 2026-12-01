@@ -6,6 +6,7 @@ import { zoomLabel } from "../stage/camera/camera.ts"
 import { ShowCursor } from "../stage/input/pointer.ts"
 import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon } from "./Icon.ts"
+import { combo, shiftKey } from "../ui/keys.ts"
 
 export class RunStripAction extends Command.Service<RunStripAction>()("app/RunStripAction", {
   args: { action: EngineAction }
@@ -78,7 +79,7 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .children(Icon(h, "minus")),
       h.button
         .class("btn zoom-value")
-        .attrs({ type: "button", "aria-label": `Zoom ${percent}, reset to 100%`, "data-tip": "Actual size  ⇧0", "data-tip-side": "up" })
+        .attrs({ type: "button", "aria-label": `Zoom ${percent}, reset to 100%`, "data-tip": `Actual size  ${combo(shiftKey, "0")}`, "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "actual" }))
         .children(percent),
       h.button
@@ -88,7 +89,7 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .children(Icon(h, "plus")),
       h.button
         .class("btn icon-only")
-        .attrs({ type: "button", "aria-label": "Zoom to fit", "data-tip": "Fit canvas  ⇧1", "data-tip-side": "up" })
+        .attrs({ type: "button", "aria-label": "Zoom to fit", "data-tip": `Fit canvas  ${combo(shiftKey, "1")}`, "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "fit" }))
         .children(Icon(h, "fit")),
       h.span.class("sep").attr("aria-hidden", "true"),

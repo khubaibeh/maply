@@ -7,7 +7,7 @@ import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPag
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
-import { combo, modKey, shiftKey } from "../../ui/keys.ts"
+import { combo, deleteKey, modKey, shiftKey } from "../../ui/keys.ts"
 import { FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
@@ -174,7 +174,7 @@ export const rowMenuGroups = (
   ],
   [
     { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D") },
-    { item: "delete", label: "Delete", keys: "⌫" }
+    { item: "delete", label: "Delete", keys: deleteKey }
   ],
   [
     { item: "front", label: "Bring to front", keys: combo(modKey, "]") },

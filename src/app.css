@@ -1566,7 +1566,8 @@ button {
   margin-left: auto;
   padding-left: 16px;
   color: var(--mute);
-  font: 11px var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .float {

@@ -7,7 +7,7 @@ import { EngineAction, EngineActions } from "../engineAction.ts"
 import { focusQuietly } from "../../ui/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "../Icon.ts"
-import { combo, modKey } from "../../ui/keys.ts"
+import { combo, deleteKey, modKey } from "../../ui/keys.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
 
 export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPanelAction", {
@@ -651,7 +651,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
           h.span.class("grow").attr("style", "flex:1"),
           h.button
             .class("btn small icon-only quiet")
-            .attrs({ type: "button", "aria-label": "Delete", "data-tip": "Delete  ⌫", "data-tip-side": "down-end" })
+            .attrs({ type: "button", "aria-label": "Delete", "data-tip": `Delete  ${deleteKey}`, "data-tip-side": "down-end" })
             .disabled(readOnly || locked)
             .on("click", RightPanelMessage.ClickedDelete())
             .children(Icon(h, "trash"))

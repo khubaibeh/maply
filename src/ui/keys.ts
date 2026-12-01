@@ -5,7 +5,9 @@ export const isMac = /Mac|iPhone|iPad/.test(platform)
 
 export const modKey = isMac ? "⌘" : "Ctrl"
 
-export const shiftKey = "⇧"
+export const shiftKey = isMac ? "⇧" : "Shift"
+
+export const deleteKey = isMac ? "⌫" : "Del"
 
 export const altKey = isMac ? "⌥" : "Alt"
 
@@ -100,7 +102,7 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Copy while dragging", keys: [altKey, "drag"] },
       { label: "Lock to one axis while moving", keys: [shiftKey, "drag"] },
       { label: "Edit text, points or crop", keys: ["↵"], alt: ["Double-click"] },
-      { label: "Delete", keys: ["⌫"] },
+      { label: "Delete", keys: [deleteKey] },
       { label: "Nudge", keys: ["←", "→", "↑", "↓"] },
       { label: "Nudge by 10", keys: [shiftKey, "←"] },
       { label: "Lock or unlock", keys: [shiftKey, modKey, "L"] },
@@ -143,7 +145,7 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Pen: 45° steps", keys: [shiftKey, "Click"] },
       { label: "Pen: finish a path", keys: ["↵"], alt: ["Double-click"] },
       { label: "Pen: discard the draft", keys: ["Esc"] },
-      { label: "Pen: remove the last point", keys: ["⌫"] },
+      { label: "Pen: remove the last point", keys: [deleteKey] },
       { label: "Pen: undo or redo a step", keys: [modKey, "Z"], alt: [shiftKey, modKey, "Z"] },
       { label: "Pen: skip the continue rings", keys: [modKey, "Click"] }
     ]
@@ -158,8 +160,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Next or previous part", keys: ["Tab"], alt: [shiftKey, "Tab"] },
       { label: "Select or clear the focused point", keys: [shiftKey, "↵"] },
       { label: "Nudge points or the focused handle", keys: ["←", "→", "↑", "↓"] },
-      { label: "Delete points", keys: ["⌫"] },
-      { label: "Delete and fit", keys: [shiftKey, "⌫"] },
+      { label: "Delete points", keys: [deleteKey] },
+      { label: "Delete and fit", keys: [shiftKey, deleteKey] },
       { label: "Add a point", keys: ["Double-click a segment"] },
       { label: "Curve a segment", keys: ["Drag a segment"] },
       heldRow(pointHints.segment, "drag a segment"),

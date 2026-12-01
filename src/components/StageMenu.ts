@@ -1,7 +1,7 @@
 import type { Html } from "@effect/ui/html"
 import { EngineAction } from "./engineAction.ts"
 import type { PointsInfo } from "../queries/views.ts"
-import { combo, modKey, shiftKey } from "../ui/keys.ts"
+import { combo, deleteKey, modKey, shiftKey } from "../ui/keys.ts"
 import { MenuKeys } from "./mounts.ts"
 
 export const menuActions: Record<string, EngineAction> = {
@@ -63,8 +63,8 @@ const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsI
     { name: "delete-segments", label: "Delete segment", keys: "", always: false }
   ],
   [
-    { name: "delete", label: "Delete", keys: "⌫", always: true },
-    { name: "delete-fit", label: "Delete and fit…", keys: combo(shiftKey, "⌫"), always: true }
+    { name: "delete", label: "Delete", keys: deleteKey, always: true },
+    { name: "delete-fit", label: "Delete and fit…", keys: combo(shiftKey, deleteKey), always: true }
   ]
 ]
 
@@ -132,7 +132,7 @@ export const StageMenu = <M>(
         { item: "copy", label: "Copy", keys: combo(modKey, "C"), edits: false },
         { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
         { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D"), edits: true },
-        { item: "delete", label: "Delete", keys: "⌫", edits: true }
+        { item: "delete", label: "Delete", keys: deleteKey, edits: true }
       ],
       [
         { item: "front", label: "Bring to front", keys: combo(modKey, "]"), edits: true },
