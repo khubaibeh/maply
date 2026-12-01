@@ -691,10 +691,16 @@ export class Stage {
     const reachX = (this.width / view.zoom) * layerReach
     const reachY = (this.height / view.zoom) * layerReach
     const pad = 64 / view.zoom
-    const x0 = Math.max(box.x - pad, view.x - reachX)
-    const y0 = Math.max(box.y - pad, view.y - reachY)
-    const x1 = Math.min(box.x + box.width + pad, view.x + this.width / view.zoom + reachX)
-    const y1 = Math.min(box.y + box.height + pad, view.y + this.height / view.zoom + reachY)
+    const preview = engine.session.gesture?.preview
+    const drag = preview?.kind === "transform" && !preview.copy && preview.matrix.a === 1 && preview.matrix.d === 1
+      ? preview.matrix
+      : null
+    const sx = drag === null ? view.x : view.x - Math.round(drag.e / (reachX / 2)) * (reachX / 2)
+    const sy = drag === null ? view.y : view.y - Math.round(drag.f / (reachY / 2)) * (reachY / 2)
+    const x0 = Math.max(box.x - pad, sx - reachX)
+    const y0 = Math.max(box.y - pad, sy - reachY)
+    const x1 = Math.min(box.x + box.width + pad, sx + this.width / view.zoom + reachX)
+    const y1 = Math.min(box.y + box.height + pad, sy + this.height / view.zoom + reachY)
     if (x1 <= x0 || y1 <= y0) return
     let s = scale
     while ((x1 - x0) * s > 4096 || (y1 - y0) * s > 4096) s /= 2
