@@ -2043,8 +2043,8 @@ const renderGates = async (browser: Browser, port: number) => {
     await waitFor(page, "gates.stage().stats.exact === true", 10_000)
     await call(page, `(() => {
       const s = gates.stage()
-      window.liftSend = s.port.send.bind(s.port)
-      s.port.send = (message, transfer) => message.kind === "tiles" && message.variant > 0 ? undefined : liftSend(message, transfer)
+      window.liftSend = s.sync.port.send.bind(s.sync.port)
+      s.sync.port.send = (message, transfer) => message.kind === "tiles" && message.variant > 0 ? undefined : liftSend(message, transfer)
       window.dragFrames = []
       const compose = s.compose.bind(s)
       s.compose = () => {
@@ -2075,9 +2075,9 @@ const renderGates = async (browser: Browser, port: number) => {
     const drawn = await call<Array<{ moving: boolean; shown: string }>>(page, "dragFrames")
     await call(page, `(() => {
       const s = gates.stage()
-      s.port.send = liftSend
+      s.sync.port.send = liftSend
       s.compose = Object.getPrototypeOf(s).compose.bind(s)
-      s.requested.clear()
+      s.sync.requested.clear()
       s.wake()
     })()`)
     const frozen = drawn.filter((f) => f.moving && f.shown !== "live").length

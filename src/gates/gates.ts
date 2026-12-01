@@ -162,10 +162,10 @@ const gates = {
     const openMs = performance.now() - opened
     fitScene()
     const marks: Record<string, number> = {}
-    const inner = s as unknown as { mirror: { idle: boolean } }
+    const inner = s as unknown as { sync: { mirror: { idle: boolean } } }
     const wait = await until(() => {
       const t = performance.now() - opened
-      if (marks.mirror === undefined && inner.mirror.idle) marks.mirror = t
+      if (marks.mirror === undefined && inner.sync.mirror.idle) marks.mirror = t
       if (marks.tile === undefined && s.stats.tiles > 0) marks.tile = t
       return firstPaint > 0
     }, 15_000)
