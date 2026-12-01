@@ -206,7 +206,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - Tab moves focus over anchors, handles and segments. The focused part shows a ring. A collapsed handle shows its ring 14 CSS px out from the anchor, and arrows on it pull the handle out.
 - Shift+Enter toggles the focused anchor or segment in the selection.
 - The chip live region speaks each new focus, such as "Point 2 of 4, Corner", "Out-handle, point 1" or "Segment 2", with ", selected" when it is selected. Other changes speak the selection summary.
-- The cursor is "grabbing" while an anchor, handle or segment drag is down.
+- The cursor is "grabbing" while an anchor, handle or segment drag is down. Over empty space it is the plain arrow, because a press there selects with a band and adds no point.
 - A point marquee shows its hits while it moves.
 - Copy path, Cut path and Duplicate path act on the whole path. Ctrl or ⌘ X shows a hint and cuts nothing. Ctrl or ⌘ C shows "Copied path". A hint clears after a few seconds, or on the next point key or press.
 

@@ -91,7 +91,7 @@ export const hoverPoints = (engine: EngineCore, probe: PartProbe): string => {
   const anchors = editor.boxShown ? editor.anchorBox(editor.marks.anchors) : null
   const box = anchors === null ? null : padBox(anchors, pointBoxPad / engine.camera.zoom)
   if (box !== null && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height) return canvasCursor.allScroll
-  return "crosshair"
+  return canvasCursor.default
 }
 
 const inside = (box: { x: number; y: number; width: number; height: number } | null, at: Point): boolean =>
