@@ -49,9 +49,6 @@ export class IndexCore {
       this.slotOf.set(id, slot)
       this.idOf.push(id)
       this.elementAt.push(null)
-      this.factOf.push(null)
-      this.lowerAt.push(undefined)
-      if (slot >= this.factBits.length) this.grow(slot + 1)
     }
     return slot
   }
@@ -66,7 +63,15 @@ export class IndexCore {
     this.factBox = box
   }
 
+  private ensureFacts(): void {
+    const n = this.idOf.length
+    if (this.factBits.length < n) this.grow(n)
+    const factOf = this.factOf
+    while (factOf.length < n) factOf.push(null)
+  }
+
   private fact(slot: number, element: Element): void {
+    if (slot >= this.factOf.length) this.ensureFacts()
     const r = shapeRect(element)
     const at = slot * 4
     const box = this.factBox
@@ -80,6 +85,7 @@ export class IndexCore {
   }
 
   measure(slots: Int32Array): SlotMeasure {
+    this.ensureFacts()
     const elementAt = this.elementAt
     const factOf = this.factOf
     let minX = Infinity
@@ -105,7 +111,9 @@ export class IndexCore {
   }
 
   lowerName(slot: number): string {
-    let lower = this.lowerAt[slot]
+    const all = this.lowerAt
+    while (all.length < this.idOf.length) all.push(undefined)
+    let lower = all[slot]
     if (lower === undefined) {
       lower = this.elementAt[slot]!.name.toLowerCase()
       this.lowerAt[slot] = lower
@@ -142,6 +150,7 @@ export class IndexCore {
     edges[2] = -Infinity
     edges[3] = -Infinity
     this.heldFor = { x: canvas.x, y: canvas.y, width: canvas.width, height: canvas.height }
+    this.ensureFacts()
     const elementAt = this.elementAt
     for (let slot = 0; slot < elementAt.length; slot++) {
       const element = elementAt[slot]
@@ -248,9 +257,11 @@ export class IndexCore {
     this.addName(element.id, element.name)
     if (element.locked) this.locked.add(element.id)
     this.asset(element, 1)
-    this.lowerAt[slot] = undefined
-    this.fact(slot, element)
-    if (this.heldFor !== null) this.hold(slot)
+    if (slot < this.lowerAt.length) this.lowerAt[slot] = undefined
+    if (this.heldFor !== null) {
+      this.fact(slot, element)
+      this.hold(slot)
+    }
     const size = sizeOf(element)
     this.minSize.width.set(slot, size.width)
     this.minSize.height.set(slot, size.height)
@@ -287,7 +298,7 @@ export class IndexCore {
       this.types[before.type]--
       this.types[after.type]++
     }
-    if (current.name !== after.name) this.lowerAt[slot] = undefined
+    if (current.name !== after.name && slot < this.lowerAt.length) this.lowerAt[slot] = undefined
     if (before.name !== after.name) {
       this.removeName(before.id, before.name)
       this.addName(after.id, after.name)
