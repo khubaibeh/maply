@@ -6,7 +6,7 @@ export default {
     entrypoint: "./worker/index.ts",
     compatibilityDate: "2026-11-23",
     observability: { enabled: true },
-    domains: [{ hostname: "mappd.khubaibeh.com", production: true, previews: true }],
+    workersDev: false,
     assets: {
       notFoundHandling: "single-page-application",
       runWorkerFirst: ["/api/*"]
