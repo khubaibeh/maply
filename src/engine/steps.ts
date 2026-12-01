@@ -370,6 +370,14 @@ export const selectionFor = (intent: SelectIntent, context: SelectContext): Sele
       for (const element of document.byId.values()) if (!element.locked && element.visible) ids.push(element.id)
       return makeSelection(ids, slotOf)
     }
+    case "listed": {
+      const ids: Array<Id> = []
+      for (const id of context.rows.order(intent.filter)) {
+        const element = document.byId.get(id)
+        if (element !== undefined && !element.locked && element.visible) ids.push(id)
+      }
+      return makeSelection(ids, slotOf)
+    }
     case "same": {
       const primary = selection.primary === null ? undefined : document.byId.get(selection.primary)
       if (primary === undefined) return selection

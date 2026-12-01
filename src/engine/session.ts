@@ -21,6 +21,7 @@ export type SelectIntent =
   | { readonly kind: "set" | "add"; readonly ids: ReadonlyArray<Id> }
   | { readonly kind: "toggle"; readonly id: Id }
   | { readonly kind: "range"; readonly to: Id; readonly filter: RowFilter }
+  | { readonly kind: "listed"; readonly filter: RowFilter }
   | { readonly kind: "rect"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
   | { readonly kind: "same"; readonly by: "type" | "fill" }
   | { readonly kind: "all" | "none" }

@@ -108,6 +108,22 @@ describe("engine", () => {
     expect(engine.session.selection.size).toBeGreaterThan(0)
   })
 
+  it("selects the listed rows that pass the filter, without locked or hidden ones", () => {
+    const engine = loadedEngine(makeElements(100, 3))
+    const filter = { search: "", types: ["rect" as const], issuesOnly: false }
+    const listed = engine.projections.order(filter)
+    engine.run(setFields([listed[0]!], { locked: true }))
+    engine.run(setFields([listed[1]!], { visible: false }))
+    engine.select({ kind: "listed", filter })
+    const picked = engine.session.selection.ids
+    expect(picked.length).toBe(listed.length - 2)
+    expect(picked.every((id) => engine.document.byId.get(id)!.type === "rect")).toBe(true)
+    expect(engine.session.selection.membership.has(listed[0]!)).toBe(false)
+    expect(engine.session.selection.membership.has(listed[1]!)).toBe(false)
+    engine.select({ kind: "all" })
+    expect(engine.session.selection.size).toBe(98)
+  })
+
   it("publishes frame marks once per flush", () => {
     const engine = loadedEngine(makeElements(10, 4))
     const seen: Array<number> = []

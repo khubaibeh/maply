@@ -115,6 +115,19 @@ describe("LeftPanel story", () => {
       assert.isFalse(s.model.focusing)
     }))
 
+  it.effect("Select all in the menu and Ctrl+A on a row select the listed rows", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: true, reveal: null }))
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "selectAll" })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectListed(filter) })
+      s.resolve(RunListAction, Component.noop)
+      assert.isNull(s.model.menu)
+      s.send(LeftPanelMessage.PressedSelectAllKey()).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectListed(filter) })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
   it.effect("a rename trims the draft, and an empty or unchanged draft keeps the name", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))

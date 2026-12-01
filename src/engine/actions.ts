@@ -27,6 +27,11 @@ export const engineActionCases = {
     issuesOnly: Schema.Boolean
   },
   SelectAll: {},
+  SelectListed: {
+    search: Schema.String,
+    types: Schema.Array(Schema.Literals(elementTypes)),
+    issuesOnly: Schema.Boolean
+  },
   SelectNone: {},
   SelectSame: { by: Schema.Literals(["type", "fill"]) },
   Patch: {
@@ -98,6 +103,9 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       return
     case "SelectAll":
       core.select({ kind: "all" })
+      return
+    case "SelectListed":
+      core.select({ kind: "listed", filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly } })
       return
     case "SelectNone":
       core.select({ kind: "none" })

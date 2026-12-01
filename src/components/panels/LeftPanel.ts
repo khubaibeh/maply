@@ -8,7 +8,7 @@ import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { KeyChips } from "../KeyChips.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
-import { deleteKey, modKey, shiftKey } from "../../ui/keys.ts"
+import { deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
@@ -38,6 +38,7 @@ const kinds = ElementKind.literals
 export const RowMenuItem = Schema.Literals([
   "focus",
   "rename",
+  "selectAll",
   "duplicate",
   "delete",
   "front",
@@ -62,6 +63,7 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   OpenedRowMenu: { ...RowState, x: Schema.Number, y: Schema.Number },
   PressedRowMenuKey: RowState,
   ClickedMenuItem: { item: RowMenuItem },
+  PressedSelectAllKey: {},
   PressedMenuEscape: {},
   DismissedMenu: {},
   UpdatedRenameDraft: { value: Schema.String },
@@ -151,6 +153,9 @@ const commitRename = LeftPanelDef.update(($) => {
   return step.run(run(EngineAction.Patch({ ids: [renaming.id], patch: { name }, label: "Rename" })))
 })
 
+const selectListed = (model: { readonly search: string; readonly types: ReadonlyArray<typeof ElementKind.Type>; readonly issuesOnly: boolean }) =>
+  EngineAction.SelectListed({ search: model.search, types: model.types, issuesOnly: model.issuesOnly })
+
 const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAction | null => {
   switch (item) {
     case "duplicate":
@@ -176,7 +181,8 @@ export const rowMenuGroups = (
 ): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: ReadonlyArray<string> }>> => [
   [
     { item: "focus", label: "Focus on canvas", keys: [shiftKey, "2"] },
-    { item: "rename", label: "Rename", keys: [] }
+    { item: "rename", label: "Rename", keys: [] },
+    { item: "selectAll", label: "Select all", keys: [modKey, "A"] }
   ],
   [
     { item: "duplicate", label: "Duplicate", keys: [modKey, "D"] },
@@ -238,9 +244,11 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       if ($.props.readOnly && editsOnly.has(item)) return closed
       if (item === "focus") return closed.emit(LeftPanelEvents.RequestedFocusSelection())
       if (item === "rename") return closed.evolve({ renaming: { id: menu.id, name: menu.name, draft: menu.name } })
+      if (item === "selectAll") return closed.run(run(selectListed($.model)))
       const action = menuAction(item, menu)
       return action === null ? closed : closed.run(run(action))
     },
+    PressedSelectAllKey: ($) => $.evolve({}).run(run(selectListed($.model))),
     PressedMenuEscape: ($) => $.evolve({ menu: null }),
     DismissedMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
     UpdatedRenameDraft: ($, { value }) =>
@@ -315,8 +323,12 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         })
         .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
         .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
-        .on("keydown", ({ key, shift }) =>
-          key === "ContextMenu" || (shift && key === "F10") ? LeftPanelMessage.PressedRowMenuKey(state) : undefined, {
+        .on("keydown", ({ key, shift, ctrl, meta, alt }) =>
+          key === "ContextMenu" || (shift && key === "F10")
+            ? LeftPanelMessage.PressedRowMenuKey(state)
+            : (ctrl || meta) && !shift && !alt && layoutKey(key, pressedCode()) === "a"
+            ? LeftPanelMessage.PressedSelectAllKey()
+            : undefined, {
           preventDefault: true
         })
         .children(
