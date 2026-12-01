@@ -175,14 +175,14 @@ const attach = (node: HTMLElement, read: () => boolean, send: (drop: RowDrop) =>
 
 export const RowDrag = Mount.makeStream(
   "RowDrag",
-  { args: { readOnly: Schema.Boolean } },
+  { args: { frozen: Schema.Boolean } },
   (node: HTMLElement, args, changes) =>
     Stream.callback<RowDrop>((queue) =>
       Effect.gen(function*() {
-        let readOnly = args.readOnly
-        yield* Effect.forkScoped(Stream.runForEach(changes, (next) => Effect.sync(() => readOnly = next.readOnly)))
+        let frozen = args.frozen
+        yield* Effect.forkScoped(Stream.runForEach(changes, (next) => Effect.sync(() => frozen = next.frozen)))
         yield* Effect.acquireRelease(
-          Effect.sync(() => attach(node, () => readOnly, (drop) => Queue.offerUnsafe(queue, drop))),
+          Effect.sync(() => attach(node, () => frozen, (drop) => Queue.offerUnsafe(queue, drop))),
           (detach) => Effect.sync(detach)
         )
       })

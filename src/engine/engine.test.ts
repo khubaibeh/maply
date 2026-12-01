@@ -128,6 +128,7 @@ describe("engine", () => {
     const window = engine.rows({ generation, filter: { search: "rect_1", types: [], issuesOnly: false }, start: 0, count: 50 })
     expect(window?.rows.length).toBe(50)
     expect(window?.rows.every((row) => row.name.includes("rect_1"))).toBe(true)
+    expect(window?.rows.slice(0, 4).map((row) => row.name)).toEqual(["rect_1", "rect_10", "rect_11", "rect_12"])
     expect(engine.rows({ generation: generation + 99, filter: { search: "", types: [], issuesOnly: false }, start: 0, count: 5 }))
       .toBeNull()
     engine.run(rename("e1", "bad name"))

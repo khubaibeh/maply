@@ -37,7 +37,9 @@ Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actio
 
 ## Element list
 
-The list shows the top of the stack first. A drag on a row moves it in the stack:
+The list shows the top of the stack first. A search changes the order. `rankByName` in `src/engine/projections.ts` puts an exact name first, then names that start with the text, then names that hold it. Shorter names come first in each group, then names in text order. So `rect_1` lists before `rect_10` and `rect_19999`. Row drags do nothing while a search is on, because the order is not the stack.
+
+A drag on a row moves it in the stack:
 
 - The drag starts after the pointer moves 4 px. A line shows where the rows will land.
 - Near the top or bottom 28 px of the list, the list scrolls by itself. It goes faster closer to the edge.
@@ -45,7 +47,7 @@ The list shows the top of the stack first. A drag on a row moves it in the stack
 - While the drag runs, the moving rows show at 45% opacity. A style rule from `movingRule` dims them, so rows that scroll into view dim too. The rule goes away on drop or Escape.
 - The drop selects the moved rows and makes one undo step. Locked rows move too.
 - Escape cancels the drag. The click after a drag does not change the selection.
-- The list is virtual, so the line only lands next to rows on screen. With a filter on, the rows land next to the row under the line, and rows the filter hides keep their place.
+- The list is virtual, so the line only lands next to rows on screen. With a type or issue filter on, the rows land next to the row under the line, and rows the filter hides keep their place.
 
 `RowDrag` in `src/components/panels/rowDrag.ts` is a mount on the list. It reads row boxes from the DOM through `data-index` and `data-id`, and sends one drop with the pressed row, the target row and the side. `EngineAction.Restack` takes the selection when the pressed row is in it. `restack` in `src/engine/edits.ts` gives the rows new order keys between the target and its neighbour, skipping the moved rows. A drop that keeps the order changes nothing.
 

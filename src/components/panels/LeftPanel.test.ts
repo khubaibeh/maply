@@ -39,7 +39,7 @@ const ready = <S extends { loaded: (...args: Array<any>) => S }>(s: S): S =>
     .loaded("pages", { ...filter, page: 1 }, page(1))
 
 const shown = <S extends { expectMount: (mount: any) => S; loaded: (...args: Array<any>) => S }>(s: S, readOnly = false): S =>
-  ready(s).expectMount(RowDrag({ readOnly }))
+  ready(s).expectMount(RowDrag({ frozen: readOnly }))
 
 const state = (row: RowInfo) => ({ id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked })
 

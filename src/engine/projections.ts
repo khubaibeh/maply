@@ -1,5 +1,5 @@
 import { mapBox, shapeRect } from "../domain/geometry.ts"
-import type { CanvasFrame, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
+import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
 import type { Document, DocumentRead } from "./document.ts"
 import type { Indexes, IndexesRead } from "./indexes/indexes.ts"
@@ -160,6 +160,18 @@ const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i]))
 
 const filterKey = (filter: RowFilter): string =>
   `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}|${filter.search.toLowerCase()}`
+
+const rankByName = (ids: ReadonlyArray<Id>, search: string, byId: ReadonlyMap<Id, Element>): ReadonlyArray<Id> => {
+  const names = ids.map((id) => byId.get(id)!.name.toLowerCase())
+  const scores = names.map((name) => name === search ? 0 : name.startsWith(search) ? 1 : 2)
+  const at = ids.map((_, i) => i)
+  at.sort((a, b) =>
+    scores[a]! - scores[b]! ||
+    names[a]!.length - names[b]!.length ||
+    (names[a]! < names[b]! ? -1 : names[a]! > names[b]! ? 1 : a - b)
+  )
+  return at.map((i) => ids[i]!)
+}
 
 interface CachedOrder {
   readonly key: string
@@ -347,9 +359,10 @@ export class Projections implements RowOrder {
       if (search !== "" && !element.name.toLowerCase().includes(search)) continue
       ids.push(id)
     }
-    this.orders.unshift({ key, ids })
+    const ranked = search === "" ? ids : rankByName(ids, search, byId)
+    this.orders.unshift({ key, ids: ranked })
     if (this.orders.length > 4) this.orders.length = 4
-    return ids
+    return ranked
   }
 
   rows(request: RowsRequest): RowWindow {

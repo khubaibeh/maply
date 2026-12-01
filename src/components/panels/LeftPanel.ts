@@ -252,7 +252,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     ScrolledList: ($, { first, last }) =>
       first === $.model.first && last === $.model.last ? $.model : $.evolve({ first, last }),
     DroppedRows: ($, { id, target, side }) =>
-      $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.Restack({ id, target, side })))
+      $.props.readOnly || $.model.search !== "" ? $.model : $.evolve({}).run(run(EngineAction.Restack({ id, target, side })))
   },
   view: (h, model) => {
     const doc = h.queries.doc
@@ -448,7 +448,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en")))
       ),
       h.div.class("list-wrap").onMount(
-        RowDrag({ readOnly }).pipe(Mount.map((drop) => LeftPanelMessage.DroppedRows(drop)))
+        RowDrag({ frozen: readOnly || model.search !== "" }).pipe(Mount.map((drop) => LeftPanelMessage.DroppedRows(drop)))
       ).children(
         empty
           ? h.div.class("list-empty").children(
