@@ -83,6 +83,8 @@ interface PendingInstall {
   cursor: number
 }
 
+const bulkFloor = 2048
+
 const weightOf = (changeSet: ChangeSet): number => {
   const t = changeSet.transform
   if (t !== undefined && t.certified) return Math.ceil(t.members.length / 64) + 1
@@ -323,8 +325,10 @@ export class Indexes implements IndexRead {
     }
     const spatial = this.spatial
     spatial.ensure(core.idOf.length)
-    for (const slot of removed) spatial.kill(slot)
-    for (const slot of added) batch.push(slot)
+    if (removed.length >= bulkFloor) spatial.retire(changeSet, removed)
+    else for (const slot of removed) spatial.kill(slot)
+    if (added.length >= bulkFloor) spatial.revive(changeSet, added, batch)
+    else for (const slot of added) batch.push(slot)
     if (grouped) {
       if (forward) spatial.transform(changeSet, transform.members, transform.matrix, transform.margin, batch)
       else if (!spatial.restore(changeSet, transform.members, batch)) {

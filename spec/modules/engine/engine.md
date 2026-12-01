@@ -185,6 +185,9 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - The selection box, lock state and type list come from one pass over those arrays.
     - Slots follow the document's id order until an id comes back to an old slot, such as on the undo of a delete. Until then, select all walks the slots and their flags and needs no id lookups.
     - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
+    - A delete of 2048 or more slots retires them from the spatial index under one record. Its undo puts each slot back in its old group when that group keeps the same matrix and margin. Any other slot goes back through the usual batch.
+    - A delete of the whole selection, in selection order, clears the selection in one step. It also clears the hover and the anchor when they were in it.
+    - A delete and a resize read the selected elements by slot. The resize ratio check reads the type flags from the measure pass.
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.
 30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them. The canvas panel hint uses the held box instead, read only while nothing is selected.
@@ -192,6 +195,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - It scans again only when an element on its edge moves or goes, a group move runs, or the canvas changes. That scan reads the per-slot boxes.
     - `setCanvas`, the canvas drag and the panel hint all read this one box.
 31. The name grid stores cell changes. A name-to-row index serves renames.
+    - A name of only ASCII letters, digits, `_` and `-` that does not start with a digit or `-` has no issues. `nameIssues` returns at once for it, with no cache lookup.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
     - Two coalesced group moves over the same members merge change by change, with no id map. The merged entry keeps one group transform: the two matrices composed and the margins added. So it keeps the group move byte count.
     - Two coalesced slot moves join their step lists. They keep the composed transform only over the same members. A slot move counts its members, ids and steps as structure. A slot move does not coalesce with an element change set; it starts a new entry.

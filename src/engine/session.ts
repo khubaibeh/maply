@@ -343,6 +343,15 @@ export class Session implements SessionRead {
 
   reconcile(changeSet: ChangeSet, direction: Direction, slotOf: ReadonlyMap<Id, number>): TopicMask {
     const forward = direction === "forward"
+    if (forward && this.selection.size > 0 && this.clearsSelection(changeSet)) {
+      let cleared = 0
+      if (this.hovered !== null && this.selection.membership.has(this.hovered)) {
+        this.hovered = null
+        cleared |= Topic.hover
+      }
+      if (this.anchor !== null && this.selection.membership.has(this.anchor)) this.anchor = null
+      return cleared | this.replace(makeSelection([], slotOf, this.selection.primary))
+    }
     let gone: Set<Id> | null = null
     for (const change of changeSet.elements) {
       const id = forward
@@ -371,6 +380,17 @@ export class Session implements SessionRead {
       mask |= this.replace(makeSelection(kept, slotOf, this.selection.primary))
     }
     return mask
+  }
+
+  private clearsSelection(changeSet: ChangeSet): boolean {
+    const changes = changeSet.elements
+    const ids = this.selection.ids
+    if (changes.length !== ids.length) return false
+    for (let i = 0; i < changes.length; i++) {
+      const change = changes[i]!
+      if (change.kind !== "remove" || change.before.id !== ids[i]) return false
+    }
+    return true
   }
 
   hover(id: Id | null): TopicMask {

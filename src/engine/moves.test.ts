@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { makeElements } from "../domain/demo.ts"
 import { anchorX, anchorY, paintBounds, shapeRect, translateElement } from "../domain/geometry.ts"
 import type { Element, Id } from "../domain/model.ts"
-import { moveBy, rename, shiftFloor } from "./edits.ts"
+import { moveBy, removeElements, rename, shiftFloor } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -127,5 +127,44 @@ describe("large group moves", () => {
     expect(hit).not.toBeNull()
     engine.select({ kind: "set", ids: [target.id] })
     expect(engine.projections.get("selection").box).toEqual(shapeRect(target))
+  })
+})
+
+const findable = (engine: EngineCore, element: Element): boolean => {
+  const box = new Float64Array(4)
+  paintBounds(element, box, 0)
+  const found: Array<Id> = []
+  engine.queryRect({ x: box[0]!, y: box[1]!, width: box[2]! - box[0]!, height: box[3]! - box[1]! }, found)
+  return found.includes(element.id)
+}
+
+describe("large deletes", () => {
+  it("undoes and redoes a delete of a large selection and finds every element again", () => {
+    const engine = loadedEngine(makeElements(size, 21))
+    const start = snapshot(engine)
+    allSelected(engine)
+    expect(engine.run(removeElements()).kind).toBe("applied")
+    expect(engine.document.byId.size).toBe(0)
+    expect(engine.session.selection.size).toBe(0)
+    engine.undo()
+    expect(snapshot(engine)).toEqual(start)
+    for (const element of Array.from(start.values()).slice(0, 300)) expect(findable(engine, element)).toBe(true)
+    engine.redo()
+    expect(engine.document.byId.size).toBe(0)
+    const sample = Array.from(start.values())[5]!
+    expect(engine.pickAt({ x: anchorX(sample), y: anchorY(sample) }, 2)).toBeNull()
+    engine.undo()
+    for (const element of Array.from(start.values()).slice(300, 600)) expect(findable(engine, element)).toBe(true)
+  })
+
+  it("finds moved elements after a delete and its undo", () => {
+    const engine = loadedEngine(makeElements(size, 22))
+    allSelected(engine)
+    engine.run(moveBy(12, -7))
+    const moved = snapshot(engine)
+    engine.run(removeElements())
+    engine.undo()
+    expect(snapshot(engine)).toEqual(moved)
+    for (const element of Array.from(moved.values()).slice(0, 400)) expect(findable(engine, element)).toBe(true)
   })
 })

@@ -28,6 +28,13 @@ interface GroupRecord {
   readonly before: Int32Array | number
 }
 
+interface RetireRecord {
+  readonly base: FlatTree
+  readonly groups: ReadonlyArray<Group | null>
+  readonly slots: Int32Array
+  readonly before: Int32Array
+}
+
 export type BoxOf = (slot: number, out: Float64Array, offset: number) => boolean
 
 const grow = (array: Int32Array, capacity: number, fill: number): Int32Array => {
@@ -49,6 +56,7 @@ export class Spatial {
   private nextStamp = 1
   private nextTree = 1
   private records = new WeakMap<ChangeSet, GroupRecord>()
+  private retired = new WeakMap<ChangeSet, RetireRecord>()
   private walker = new TreeWalker()
   private halted = false
   private counts = new Int32Array(groupLimit + 1)
@@ -121,6 +129,77 @@ export class Spatial {
       if (group !== -1) this.setGroup(entry, group, -1)
     }
     this.dropForest(slot)
+  }
+
+  retire(changeSet: ChangeSet, slots: ReadonlyArray<number>): void {
+    let top = 0
+    for (const slot of slots) if (slot > top) top = slot
+    this.ensure(top + 1)
+    const groups = this.groups.slice()
+    const shifts = this.shifts
+    shifts.fill(0)
+    const before = new Int32Array(slots.length)
+    const kept = Int32Array.from(slots)
+    const entryOf = this.entryOf
+    const groupOf = this.groupOf
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i]!
+      const entry = entryOf[slot]!
+      const g = entry < 0 ? -1 : groupOf[entry]!
+      before[i] = this.slotStamp[slot] === 0 ? g : -1
+      if (g !== -1) {
+        groupOf[entry] = -1
+        if (g > 0) shifts[g]!--
+      }
+      this.dropForest(slot)
+    }
+    for (let g = 1; g <= groupLimit; g++) if (shifts[g] !== 0) this.resize(g, shifts[g]!)
+    this.retired.set(changeSet, { base: this.base, groups, slots: kept, before })
+  }
+
+  revive(changeSet: ChangeSet, slots: ReadonlyArray<number>, refill: Array<number>): void {
+    const record = this.retired.get(changeSet)
+    if (record === undefined || record.base !== this.base || record.slots.length !== slots.length) {
+      for (const slot of slots) refill.push(slot)
+      return
+    }
+    this.retired.delete(changeSet)
+    let top = 0
+    for (const slot of slots) if (slot > top) top = slot
+    this.ensure(top + 1)
+    const shifts = this.shifts
+    shifts.fill(0)
+    const usable = new Int8Array(groupLimit + 1)
+    for (let g = 1; g <= groupLimit; g++) {
+      const then = record.groups[g]
+      const now = this.groups[g]
+      if (then === null || then === undefined) continue
+      if (now === null || now === undefined) {
+        this.groups[g] = { ...then, size: 0 }
+        this.activeGroups++
+        usable[g] = 1
+      } else if (now.matrix === then.matrix && now.margin === then.margin) usable[g] = 1
+    }
+    const entryOf = this.entryOf
+    const groupOf = this.groupOf
+    for (let i = 0; i < record.slots.length; i++) {
+      const slot: number = record.slots[i]!
+      const g = record.before[i]!
+      const entry = entryOf[slot]!
+      if (g < 0 || entry < 0 || this.slotStamp[slot] !== 0 || groupOf[entry] !== -1 || (g > 0 && usable[g] !== 1)) {
+        refill.push(slot)
+        continue
+      }
+      groupOf[entry] = g
+      if (g > 0) shifts[g]!++
+    }
+    for (let g = 1; g <= groupLimit; g++) {
+      if (shifts[g] !== 0) this.resize(g, shifts[g]!)
+      else if (usable[g] === 1 && this.groups[g]!.size === 0) {
+        this.groups[g] = null
+        this.activeGroups--
+      }
+    }
   }
 
   putForest(slots: ArrayLike<number>, count: number, boxOf: BoxOf): void {

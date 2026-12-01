@@ -56,6 +56,16 @@ export const replacePath = (before: PathElement, path: PathData, label: string):
 export const removeElements = (ids: ReadonlyArray<Id> | "selection" = "selection"): Command => (context) => {
   const targets = targetIds(ids, context)
   if (targets.length === 0) return UNCHANGED
+  if (ids === "selection" && context.selection.slots.length === targets.length) {
+    const slots = context.selection.slots
+    const elements: Array<ElementChange> = []
+    for (let i = 0; i < slots.length; i++) {
+      const before = context.indexes.element(slots[i]!)
+      if (before === null || before.id !== targets[i]) return invalid({ kind: "missing", id: targets[i]! })
+      elements.push({ kind: "remove", before })
+    }
+    return planned({ changeSet: { label: "Delete", elements }, selectionAfter: { kind: "none" } })
+  }
   const gone = missing(targets, context)
   if (gone !== undefined) return invalid({ kind: "missing", id: gone })
   const elements: Array<ElementChange> = targets.map((id) => ({ kind: "remove", before: context.document.byId.get(id)! }))
@@ -259,7 +269,8 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
   if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid({ kind: "zero-size" })
   if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid({ kind: "zero-size" })
-  const ratio = keepsRatio(selection, context.document.byId) && box.width > 0 && box.height > 0
+  const ratio = keepsRatio(selection, context.document.byId, context.indexes.measure(selection.slots).bits) &&
+    box.width > 0 && box.height > 0
   const asked = size.width ?? (ratio && size.height !== undefined ? box.width * size.height / box.height : box.width)
   const tall = ratio && size.width !== undefined ? box.height * asked / box.width : size.height ?? box.height
   const limits = limitsFor(context.document.canvas, box)
@@ -275,8 +286,10 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   const problem = scaleProblem(matrix, false)
   if (problem !== null) return invalid({ kind: "scale", problem })
   const byId = context.document.byId
-  const elements: Array<ElementChange> = selection.ids.map((id) => {
-    const before = byId.get(id)!
+  const slots = selection.slots
+  const aligned = slots.length === selection.ids.length
+  const elements: Array<ElementChange> = selection.ids.map((id, i) => {
+    const before = (aligned ? context.indexes.element(slots[i]!) : null) ?? byId.get(id)!
     return { kind: "update", before, after: tidy(transformElement(before, matrix)) }
   })
   return planned({
