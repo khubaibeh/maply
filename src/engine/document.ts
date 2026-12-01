@@ -25,6 +25,7 @@ export interface DocumentRead {
   readonly byId: ReadonlyMap<Id, Element>
   readonly order: ReadonlyArray<Id>
   readonly rank: ReadonlyMap<Id, number>
+  positionOf(id: Id): number
   readonly name: string
   readonly canvas: CanvasFrame
   readonly grid: NameGrid
@@ -93,6 +94,14 @@ export class Document implements DocumentRead {
     this.generation = nextGeneration++
     this.revision = 0
     this.orderRevision++
+  }
+
+  positionOf(id: Id): number {
+    const element = this.byId.get(id)
+    if (element === undefined) return -1
+    const order = this.order
+    const at = this.position(element)
+    return order[at] === id ? at : -1
   }
 
   private position(element: Element): number {

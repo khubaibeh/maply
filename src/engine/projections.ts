@@ -106,8 +106,76 @@ export interface CellWindow extends Versioned {
   readonly cells: ReadonlyArray<ReadonlyArray<string>>
 }
 
+export interface RowList extends Iterable<Id> {
+  readonly length: number
+  idAt(index: number): Id
+  indexOf(id: Id): number
+  slice(start: number, end: number): Array<Id>
+}
+
 export interface RowOrder {
-  order(filter: RowFilter): ReadonlyArray<Id>
+  order(filter: RowFilter): RowList
+}
+
+class StackList implements RowList {
+  private readonly document: DocumentRead
+
+  constructor(document: DocumentRead) {
+    this.document = document
+  }
+
+  get length(): number {
+    return this.document.order.length
+  }
+
+  idAt(index: number): Id {
+    const order = this.document.order
+    return order[order.length - 1 - index]!
+  }
+
+  indexOf(id: Id): number {
+    const at = this.document.positionOf(id)
+    return at < 0 ? -1 : this.document.order.length - 1 - at
+  }
+
+  slice(start: number, end: number): Array<Id> {
+    const out: Array<Id> = []
+    for (let i = start; i < Math.min(end, this.length); i++) out.push(this.idAt(i))
+    return out
+  }
+
+  *[Symbol.iterator](): Iterator<Id> {
+    const order = this.document.order
+    for (let i = order.length - 1; i >= 0; i--) yield order[i]!
+  }
+}
+
+class ListedIds implements RowList {
+  readonly ids: ReadonlyArray<Id>
+
+  constructor(ids: ReadonlyArray<Id>) {
+    this.ids = ids
+  }
+
+  get length(): number {
+    return this.ids.length
+  }
+
+  idAt(index: number): Id {
+    return this.ids[index]!
+  }
+
+  indexOf(id: Id): number {
+    return this.ids.indexOf(id)
+  }
+
+  slice(start: number, end: number): Array<Id> {
+    return this.ids.slice(start, end)
+  }
+
+  [Symbol.iterator](): Iterator<Id> {
+    return this.ids[Symbol.iterator]()
+  }
 }
 
 export interface Resources {
@@ -192,6 +260,7 @@ interface CachedOrder {
   readonly search: string
   readonly ids: ReadonlyArray<Id>
   readonly names: ReadonlyArray<string>
+  readonly list: ListedIds
 }
 
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
@@ -208,9 +277,11 @@ export class Projections implements RowOrder {
   private readonly camera: Camera
   private readonly access: Access
   private readonly resources: Resources
+  private readonly stack: StackList
 
   constructor(document: Document, indexes: Indexes, session: Session, camera: Camera, access: Access, resources: Resources) {
     this.document = document
+    this.stack = new StackList(document)
     this.indexes = indexes
     this.session = session
     this.camera = camera
@@ -358,14 +429,15 @@ export class Projections implements RowOrder {
     }
   }
 
-  order(filter: RowFilter): ReadonlyArray<Id> {
+  order(filter: RowFilter): RowList {
+    if (filter.search === "" && filter.types.length === 0 && !filter.issuesOnly) return this.stack
     const revision = `${this.document.generation}|${this.indexes.rowsRevision}`
     const base = baseKey(filter)
     const search = filter.search.toLowerCase()
     let from: CachedOrder | null = null
     for (const cached of this.orders) {
       if (cached.revision !== revision || cached.base !== base) continue
-      if (cached.search === search) return cached.ids
+      if (cached.search === search) return cached.list
       if (cached.search !== "" && search.includes(cached.search) && (from === null || cached.ids.length < from.ids.length)) {
         from = cached
       }
@@ -400,9 +472,10 @@ export class Projections implements RowOrder {
       }
     }
     const ranked = search === "" ? { ids, names } : rankByName(ids, names, search)
-    this.orders.unshift({ revision, base, search, ...ranked })
+    const list = new ListedIds(ranked.ids)
+    this.orders.unshift({ revision, base, search, ...ranked, list })
     if (this.orders.length > 8) this.orders.length = 8
-    return ranked.ids
+    return list
   }
 
   rows(request: RowsRequest): RowWindow {
@@ -413,7 +486,7 @@ export class Projections implements RowOrder {
     const membership = this.session.selection.membership
     const rows: Array<Row> = []
     for (let i = start; i < end; i++) {
-      const id = ids[i]!
+      const id = ids.idAt(i)
       const element = byId.get(id)!
       rows.push({
         id,
