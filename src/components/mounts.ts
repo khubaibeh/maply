@@ -30,33 +30,43 @@ export const menuStep = (key: string, index: number, count: number): number | nu
   return null
 }
 
-export const MenuKeys = Mount.make(
-  "MenuKeys",
+export const TrackStageMenu = Mount.makeStream(
+  "TrackStageMenu",
   {},
   (node: HTMLElement) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        menuItems(node)[0]?.focus({ preventScroll: true })
-        const onKey = (event: KeyboardEvent) => {
-          const items = menuItems(node)
-          if (items.length === 0) return
-          const next = menuStep(event.key, items.indexOf(document.activeElement as HTMLButtonElement), items.length)
-          if (next === null) return
-          event.preventDefault()
-          items[next]!.focus({ preventScroll: true })
-        }
-        node.addEventListener("keydown", onKey)
-        return onKey
-      }),
-      (onKey) =>
+    Stream.callback<"outside">((queue) =>
+      Effect.acquireRelease(
         Effect.sync(() => {
-          node.removeEventListener("keydown", onKey)
-          const active = document.activeElement
-          if (active !== null && active !== document.body && !node.contains(active)) return
-          const stage = document.querySelector<HTMLElement>(".stage")
-          if (stage !== null) focusQuietly(stage)
-        })
-    ).pipe(Effect.andThen(Effect.never))
+          menuItems(node)[0]?.focus({ preventScroll: true })
+          const onKey = (event: KeyboardEvent) => {
+            const items = menuItems(node)
+            if (items.length === 0) return
+            const next = menuStep(event.key, items.indexOf(document.activeElement as HTMLButtonElement), items.length)
+            if (next === null) return
+            event.preventDefault()
+            items[next]!.focus({ preventScroll: true })
+          }
+          const onDown = (event: PointerEvent) => {
+            if (event.target instanceof Node && node.contains(event.target)) return
+            Queue.offerUnsafe(queue, "outside")
+          }
+          node.addEventListener("keydown", onKey)
+          document.addEventListener("pointerdown", onDown, true)
+          return () => {
+            node.removeEventListener("keydown", onKey)
+            document.removeEventListener("pointerdown", onDown, true)
+          }
+        }),
+        (stop) =>
+          Effect.sync(() => {
+            stop()
+            const active = document.activeElement
+            if (active !== null && active !== document.body && !node.contains(active)) return
+            const stage = document.querySelector<HTMLElement>(".stage")
+            if (stage !== null) focusQuietly(stage)
+          })
+      )
+    )
 )
 
 export const menuGap = 8

@@ -68,7 +68,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   PressedToggle: { field: Schema.Literals(["locked", "visible"]) },
   OpenedStageMenu: { x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number },
   ClickedStageMenuItem: { item: Schema.String },
-  ClickedDocument: {}
+  PressedOutsideStageMenu: {}
 })
 
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
@@ -348,7 +348,7 @@ export const AppNoDeps = AppDef.make({
     },
     OpenedStageMenu: ($, { x, y, width, height }) => $.evolve({ menu: { x, y, width, height } }),
     OpenedListMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
-    ClickedDocument: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
+    PressedOutsideStageMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
     ClickedStageMenuItem: ($, { item }) => {
       const closed = $.evolve({ menu: null })
       const action = menuActions[item]
@@ -377,7 +377,6 @@ export const AppNoDeps = AppDef.make({
         : $.evolve({}).run(run(EngineAction.SelectNone()))
   },
   subscriptions: ($) => [
-    $.model.menu !== null && HtmlSubscription.onDocument("click", () => AppMessage.ClickedDocument()),
     $.model.phase === "ready" &&
     HtmlSubscription.onDocument("keydown", (key) => {
       if (key.defaultPrevented || key.composing) return undefined
@@ -501,7 +500,7 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
-          model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item })),
+          model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item }), AppMessage.PressedOutsideStageMenu()),
           model.toast !== null &&
             h.div.class("toast").attr("role", "alert").children(
               model.toast.text,

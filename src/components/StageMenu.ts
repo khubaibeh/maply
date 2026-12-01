@@ -1,8 +1,9 @@
+import { Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { EngineAction } from "./engineAction.ts"
 import type { PointsInfo } from "../queries/views.ts"
 import { deleteKey, modKey, shiftKey } from "../ui/keys.ts"
-import { MenuKeys } from "./mounts.ts"
+import { TrackStageMenu } from "./mounts.ts"
 import { KeyChips } from "./KeyChips.ts"
 
 export const menuActions: Record<string, EngineAction> = {
@@ -108,7 +109,8 @@ export const StageMenu = <M>(
   } | null,
   points: PointsInfo | null,
   readOnly: boolean,
-  pick: (item: string) => M
+  pick: (item: string) => M,
+  outside: M
 ) => {
   const size = selected?.size ?? 0
   const locked = selected?.fields["locked"]
@@ -164,7 +166,7 @@ export const StageMenu = <M>(
   return h.div
     .class("menu-popup stage-menu")
     .attrs({ role: "menu", "aria-label": "Canvas actions" })
-    .onMount(MenuKeys())
+    .onMount(TrackStageMenu().pipe(Mount.map(() => outside)))
     .style({ left: `${left}px`, top: `${top}px` })
     .children(
       groups.flatMap((group, index) => [
