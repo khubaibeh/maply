@@ -6,8 +6,9 @@ import { nameIssues } from "../../domain/names.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
+import { KeyChips } from "../KeyChips.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
-import { combo, deleteKey, modKey, shiftKey } from "../../ui/keys.ts"
+import { deleteKey, modKey, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
@@ -172,24 +173,24 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
 
 export const rowMenuGroups = (
   menu: { readonly visible: boolean; readonly locked: boolean }
-): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: string }>> => [
+): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: ReadonlyArray<string> }>> => [
   [
-    { item: "focus", label: "Focus on canvas", keys: combo(shiftKey, "2") },
-    { item: "rename", label: "Rename", keys: "" }
+    { item: "focus", label: "Focus on canvas", keys: [shiftKey, "2"] },
+    { item: "rename", label: "Rename", keys: [] }
   ],
   [
-    { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D") },
-    { item: "delete", label: "Delete", keys: deleteKey }
+    { item: "duplicate", label: "Duplicate", keys: [modKey, "D"] },
+    { item: "delete", label: "Delete", keys: [deleteKey] }
   ],
   [
-    { item: "front", label: "Bring to front", keys: combo(modKey, "]") },
-    { item: "forward", label: "Bring forward", keys: "]" },
-    { item: "backward", label: "Send backward", keys: "[" },
-    { item: "back", label: "Send to back", keys: combo(modKey, "[") }
+    { item: "front", label: "Bring to front", keys: [modKey, "]"] },
+    { item: "forward", label: "Bring forward", keys: ["]"] },
+    { item: "backward", label: "Send backward", keys: ["["] },
+    { item: "back", label: "Send to back", keys: [modKey, "["] }
   ],
   [
-    { item: "hide", label: menu.visible ? "Hide" : "Show", keys: combo(shiftKey, modKey, "H") },
-    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: combo(shiftKey, modKey, "L") }
+    { item: "hide", label: menu.visible ? "Hide" : "Show", keys: [shiftKey, modKey, "H"] },
+    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"] }
   ]
 ]
 
@@ -402,7 +403,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 .attrs({ type: "button", role: "menuitem" })
                 .disabled(readOnly && editsOnly.has(entry.item))
                 .on("click", LeftPanelMessage.ClickedMenuItem({ item: entry.item }))
-                .children(h.span(entry.label), h.span.class("menu-keys").attr("aria-hidden", "true").children(entry.keys))
+                .children(h.span(entry.label), KeyChips(h, entry.keys))
             )
           ])
         )

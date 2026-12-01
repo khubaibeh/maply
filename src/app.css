@@ -1568,11 +1568,16 @@ button {
 }
 
 .menu-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   margin-left: auto;
   padding-left: 16px;
-  color: var(--mute);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+}
+
+.menu-item:hover:not(:disabled) .kbd,
+.menu-item:focus-visible .kbd {
+  background: var(--stage);
 }
 
 .float {

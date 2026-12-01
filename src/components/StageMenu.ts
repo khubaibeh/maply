@@ -1,8 +1,9 @@
 import type { Html } from "@effect/ui/html"
 import { EngineAction } from "./engineAction.ts"
 import type { PointsInfo } from "../queries/views.ts"
-import { combo, deleteKey, modKey, shiftKey } from "../ui/keys.ts"
+import { deleteKey, modKey, shiftKey } from "../ui/keys.ts"
 import { MenuKeys } from "./mounts.ts"
+import { KeyChips } from "./KeyChips.ts"
 
 export const menuActions: Record<string, EngineAction> = {
   cut: EngineAction.Cut(),
@@ -39,34 +40,34 @@ export const menuActions: Record<string, EngineAction> = {
 interface MenuEntry {
   readonly item: string
   readonly label: string
-  readonly keys: string
+  readonly keys: ReadonlyArray<string>
   readonly edits: boolean
   readonly reason?: string | null
   readonly checked?: boolean
 }
 
-const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsInfo["disabled"]; readonly label: string; readonly keys: string; readonly always: boolean }>> = [
+const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsInfo["disabled"]; readonly label: string; readonly keys: ReadonlyArray<string>; readonly always: boolean }>> = [
   [
-    { name: "corner", label: "Make corner", keys: "", always: true },
-    { name: "smooth", label: "Make smooth", keys: "", always: true },
-    { name: "symmetric", label: "Make symmetric", keys: "", always: true }
+    { name: "corner", label: "Make corner", keys: [], always: true },
+    { name: "smooth", label: "Make smooth", keys: [], always: true },
+    { name: "symmetric", label: "Make symmetric", keys: [], always: true }
   ],
   [
-    { name: "add", label: "Add point", keys: "", always: false },
-    { name: "curve", label: "Curve", keys: "", always: false },
-    { name: "straighten", label: "Straighten", keys: "", always: false },
-    { name: "retract", label: "Retract handles", keys: "", always: false },
-    { name: "pull-in", label: "Pull in-handle", keys: "", always: false },
-    { name: "pull-out", label: "Pull out-handle", keys: "", always: false },
-    { name: "open", label: "Open path", keys: "", always: false },
-    { name: "join", label: "Join", keys: "", always: false },
-    { name: "close", label: "Close path", keys: "", always: false },
-    { name: "continue", label: "Continue path", keys: "", always: false },
-    { name: "delete-segments", label: "Delete segment", keys: "", always: false }
+    { name: "add", label: "Add point", keys: [], always: false },
+    { name: "curve", label: "Curve", keys: [], always: false },
+    { name: "straighten", label: "Straighten", keys: [], always: false },
+    { name: "retract", label: "Retract handles", keys: [], always: false },
+    { name: "pull-in", label: "Pull in-handle", keys: [], always: false },
+    { name: "pull-out", label: "Pull out-handle", keys: [], always: false },
+    { name: "open", label: "Open path", keys: [], always: false },
+    { name: "join", label: "Join", keys: [], always: false },
+    { name: "close", label: "Close path", keys: [], always: false },
+    { name: "continue", label: "Continue path", keys: [], always: false },
+    { name: "delete-segments", label: "Delete segment", keys: [], always: false }
   ],
   [
-    { name: "delete", label: "Delete", keys: deleteKey, always: true },
-    { name: "delete-fit", label: "Delete and fit…", keys: combo(shiftKey, deleteKey), always: true }
+    { name: "delete", label: "Delete", keys: [deleteKey], always: true },
+    { name: "delete-fit", label: "Delete and fit…", keys: [shiftKey, deleteKey], always: true }
   ]
 ]
 
@@ -88,11 +89,11 @@ const pointMenuGroups = (points: PointsInfo): ReadonlyArray<ReadonlyArray<MenuEn
     )
     .filter((group) => group.length > 0),
   [
-    { item: "copyPath", label: "Copy path", keys: combo(modKey, "C"), edits: false },
-    { item: "cutPath", label: "Cut path", keys: "", edits: true },
-    { item: "duplicatePath", label: "Duplicate path", keys: "", edits: true }
+    { item: "copyPath", label: "Copy path", keys: [modKey, "C"], edits: false },
+    { item: "cutPath", label: "Cut path", keys: [], edits: true },
+    { item: "duplicatePath", label: "Duplicate path", keys: [], edits: true }
   ],
-  [{ item: "done", label: "Done", keys: "Esc", edits: false }]
+  [{ item: "done", label: "Done", keys: ["Esc"], edits: false }]
 ]
 
 const menuWidth = 232
@@ -119,7 +120,7 @@ export const StageMenu = <M>(
     ? [{
       item: "editPoints",
       label: "Edit points",
-      keys: "Enter",
+      keys: ["↵"],
       edits: true,
       reason: isLocked ? "Unlock the path first" : isHidden ? "Show the path first" : null
     }]
@@ -130,30 +131,30 @@ export const StageMenu = <M>(
     ? [
       ...(editPoints.length > 0 ? [editPoints] : []),
       [
-        { item: "cut", label: "Cut", keys: combo(modKey, "X"), edits: true },
-        { item: "copy", label: "Copy", keys: combo(modKey, "C"), edits: false },
-        { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
-        { item: "duplicate", label: "Duplicate", keys: combo(modKey, "D"), edits: true },
-        { item: "delete", label: "Delete", keys: deleteKey, edits: true }
+        { item: "cut", label: "Cut", keys: [modKey, "X"], edits: true },
+        { item: "copy", label: "Copy", keys: [modKey, "C"], edits: false },
+        { item: "paste", label: "Paste", keys: [modKey, "V"], edits: true },
+        { item: "duplicate", label: "Duplicate", keys: [modKey, "D"], edits: true },
+        { item: "delete", label: "Delete", keys: [deleteKey], edits: true }
       ],
       [
-        { item: "front", label: "Bring to front", keys: combo(modKey, "]"), edits: true },
-        { item: "forward", label: "Bring forward", keys: "]", edits: true },
-        { item: "backward", label: "Send backward", keys: "[", edits: true },
-        { item: "back", label: "Send to back", keys: combo(modKey, "["), edits: true }
+        { item: "front", label: "Bring to front", keys: [modKey, "]"], edits: true },
+        { item: "forward", label: "Bring forward", keys: ["]"], edits: true },
+        { item: "backward", label: "Send backward", keys: ["["], edits: true },
+        { item: "back", label: "Send to back", keys: [modKey, "["], edits: true }
       ],
       [
-        { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: combo(shiftKey, modKey, "L"), edits: true },
-        { item: "hide", label: "Hide", keys: combo(shiftKey, modKey, "H"), edits: true },
-        { item: "zoom", label: "Zoom to selection", keys: combo(shiftKey, "2"), edits: false },
-        { item: "reveal", label: "Focus in sidebar", keys: "", edits: false }
+        { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"], edits: true },
+        { item: "hide", label: "Hide", keys: [shiftKey, modKey, "H"], edits: true },
+        { item: "zoom", label: "Zoom to selection", keys: [shiftKey, "2"], edits: false },
+        { item: "reveal", label: "Focus in sidebar", keys: [], edits: false }
       ]
     ]
     : [
       [
-        { item: "paste", label: "Paste", keys: combo(modKey, "V"), edits: true },
-        { item: "selectAll", label: "Select all", keys: combo(modKey, "A"), edits: false },
-        { item: "fit", label: "Fit canvas", keys: combo(shiftKey, "1"), edits: false }
+        { item: "paste", label: "Paste", keys: [modKey, "V"], edits: true },
+        { item: "selectAll", label: "Select all", keys: [modKey, "A"], edits: false },
+        { item: "fit", label: "Fit canvas", keys: [shiftKey, "1"], edits: false }
       ]
     ]
   const items = groups.reduce((sum, group) => sum + group.length, 0)
@@ -183,7 +184,7 @@ export const StageMenu = <M>(
             .children(
               entry.checked !== undefined && h.span.class("menu-check").attr("aria-hidden", "true").children(entry.checked ? "✓" : ""),
               h.span(entry.label),
-              h.span.class("menu-keys").children(entry.keys)
+              KeyChips(h, entry.keys)
             )
         )
       ])
