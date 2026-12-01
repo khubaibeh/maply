@@ -119,5 +119,5 @@ export const invalid = (reason: InvalidReason): Rejected => reject({ kind: "inva
 export const planned = (plan: EditPlan): Planned => ({ kind: "planned", plan })
 
 export const isEmpty = (changeSet: ChangeSet): boolean =>
-  changeSet.elements.length === 0 && changeSet.canvas === undefined && changeSet.name === undefined &&
+  changeSet.elements.length === 0 && changeSet.moves === undefined && changeSet.canvas === undefined && changeSet.name === undefined &&
   changeSet.grid === undefined

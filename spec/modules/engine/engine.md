@@ -173,8 +173,15 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 25. The worker rebuild starts at most 300 ms after the first unfolded commit, and requests coalesce. `installIndex` replays the commits since the build. The replay takes at most 1 ms, and its cost check is O(1).
 26. After 2 dropped installs, the replay runs in idle slices of 1 ms or less, then swaps.
 27. A dense Int32Array maps slot to base entry. `SelectionRef` carries its slots. A large selection keeps its membership as a byte per slot, not as a `Set`.
-    - The index core keeps a box, a type and lock and show flags for each slot. It checks each entry against the current element before it reads it. A group move writes the new entries as it places each element, so the next read needs no `shapeRect`.
-    - `moveBy` reads the selection box from those arrays and builds its changes from the slots, with no id lookups.
+    - The index core keeps an anchor, a box offset and size, and type, lock and show flags for each slot. The anchor is `x` and `y`, or `cx` and `cy` for a circle. The box is the anchor plus the offset, and the far edge adds the size. A zero flag word marks a slot whose facts need a fresh read of its element.
+    - `moveBy` reads the selection box from those arrays. The core keeps the last box with its slots and a version, so the move reuses the box the panels read.
+    - A `moveBy` below 2048 members builds one change per element, as before. From 2048 members up it builds a slot move: `{ ids, members, dx, dy }` in `ChangeSet.moves`, with no element changes and the usual certified group transform.
+    - A slot move adds `dx` and `dy` to each member's anchor and marks the slot as drifted. It builds no element. The drifted slot keeps its old element object for every other field.
+    - A read builds the element on demand: `byId.get`, `element(slot)`, a pick hit and any iteration of `byId`. The new element goes back into the document map and the slot. So it is built once per batch of moves, not once per move.
+    - Search, the worker index input and the forest read paint boxes from the anchors with `paintBoundsAt`, with no element built. The summary reads `x` and `y` from the anchors.
+    - An undo subtracts the step. When `x + dx - dx` would not give back `x` for some member, the forward pass keeps the old anchors for that move, and the undo writes them back. A slot whose anchor lands on its old element's anchor stops drifting, so undo before any read gives back the same element objects.
+    - Any other edit of a drifted element reads it first, so the change holds a built element.
+    - The spatial index records the group of each moved member. When all members share one group it stores that one number, not an array.
     - The selection box, lock state and type list come from one pass over those arrays.
     - Slots follow the document's id order until an id comes back to an old slot, such as on the undo of a delete. Until then, select all walks the slots and their flags and needs no id lookups.
     - The summary reads the lock and show flags from that pass. It reads each other field only from the types that hold it, and it stops a field at its first mismatch.
@@ -187,6 +194,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 31. The name grid stores cell changes. A name-to-row index serves renames.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
     - Two coalesced group moves over the same members merge change by change, with no id map. The merged entry keeps one group transform: the two matrices composed and the margins added. So it keeps the group move byte count.
+    - Two coalesced slot moves join their step lists. They keep the composed transform only over the same members. A slot move counts its members, ids and steps as structure. A slot move does not coalesce with an element change set; it starts a new entry.
 33. History keeps asset pins. When history becomes an asset's last holder, the save that drops the durable ref to 0 also writes a lease row. The lease lasts as long as that tab's Web Lock.
 34. Each asset gets its ref or lease row before the commit that uses it. A new blob writes the row in the same transaction as its put. A reused hash checks that the blob still exists, then puts the bytes again or rejects the edit.
 35. The collector runs only when the save queue is empty. Its last check and the delete share one IndexedDB transaction.
@@ -283,7 +291,7 @@ The code in `src/engine` follows this spec with the changes below.
 | `FlatTree.orderKeys` | Not built. A pick reads the document order key |
 | `BuiltIndex` | Carries `generation` |
 | `Prepared` | Carries `baseGeneration` and `input()` for a worker build |
-| `IndexRead` | Adds `elementAt` and `rowsRevision` |
+| `IndexRead` | Adds `element(slot)` and `rowsRevision`. `element` builds a drifted element on read |
 | `Slices.selection`, `Slices.gesture` | Add `selectionRevision` and `kind` |
 | `EditError` | Has no `owner` kind. `Errors.owner` stays read-only |
 | Point intents | `anchors`, `handle`, `bend` and `point-box` build a baseline at start through `pointBaseline`. `point-marquee` has none. A `point-marquee` click without a move and without `add` clears the point selection. With `leave`, set when the press found no hit and no marks, that click leaves point mode. A drag never leaves |

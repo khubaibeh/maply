@@ -1,7 +1,7 @@
 import { holdsEdges } from "../../domain/bounds.ts"
-import { shapeRect, sizeOf } from "../../domain/geometry.ts"
+import { paintBounds, paintBoundsAt, placeElement, sizeOf } from "../../domain/geometry.ts"
 import { elementTypes } from "../../domain/model.ts"
-import type { Element, ElementType, Id, NameGrid, NameIssue, Rect } from "../../domain/model.ts"
+import type { Element, ElementType, Id, NameGrid, NameIssue, Rect, SlotMove } from "../../domain/model.ts"
 import { nameIssues, withDuplicate } from "../../domain/names.ts"
 import { MaxHeap } from "./heap.ts"
 
@@ -21,7 +21,7 @@ export const typesIn = (bits: number): ReadonlyArray<ElementType> => elementType
 export class IndexCore {
   readonly slotOf = new Map<Id, number>()
   readonly idOf: Array<Id> = []
-  readonly elementAt: Array<Element | null> = []
+  private readonly items: Array<Element | null> = []
   readonly names = new Map<string, Id | Set<Id>>()
   readonly nameRows = new Map<string, Array<number>>()
   readonly withIssues = new Set<Id>()
@@ -32,12 +32,21 @@ export class IndexCore {
   rowsRevision = 0
   liveCount = 0
   private inIdOrder = true
-  private factOf: Array<Element | null> = []
-  private factBox = new Float64Array(0)
+  private factAnchor = new Float64Array(0)
+  private factRel = new Float64Array(0)
   private factBits = new Uint16Array(0)
+  private drifting = new Uint8Array(0)
+  private drifted = 0
+  contentVersion = 0
+  private placeVersion = 0
+  private lastMeasure: { readonly slots: Int32Array; readonly version: number; readonly measure: SlotMeasure } | null = null
+  private readonly priors = new WeakMap<SlotMove, Float64Array>()
+  sink: (element: Element) => void = () => {}
   private heldFor: Rect | null = null
   private lowerAt: Array<string | undefined> = []
   private readonly heldEdges = new Float64Array(4)
+  private readonly edges = new Float64Array(4)
+  private readonly pathBox = new Float64Array(4)
 
   get issueCount(): number {
     return this.withIssues.size
@@ -49,7 +58,7 @@ export class IndexCore {
       slot = this.idOf.length
       this.slotOf.set(id, slot)
       this.idOf.push(id)
-      this.elementAt.push(null)
+      this.items.push(null)
     } else this.inIdOrder = false
     return slot
   }
@@ -57,8 +66,7 @@ export class IndexCore {
   selectable(): { readonly ids: Array<Id>; readonly slots: Int32Array } | null {
     if (!this.inIdOrder) return null
     this.ensureFacts()
-    const elementAt = this.elementAt
-    const factOf = this.factOf
+    const elementAt = this.items
     const idOf = this.idOf
     const ids: Array<Id> = []
     const slots = new Int32Array(this.liveCount)
@@ -67,7 +75,7 @@ export class IndexCore {
     for (let slot = 0; slot < elementAt.length; slot++) {
       const element = elementAt[slot]
       if (element === null || element === undefined) continue
-      if (factOf[slot] !== element) this.fact(slot, element)
+      if (this.factBits[slot] === 0) this.fact(slot, element)
       if ((this.factBits[slot]! & blocked) !== 0) continue
       ids.push(idOf[slot]!)
       slots[n++] = slot
@@ -80,54 +88,253 @@ export class IndexCore {
     const bits = new Uint16Array(capacity)
     bits.set(this.factBits)
     this.factBits = bits
-    const box = new Float64Array(capacity * 4)
-    box.set(this.factBox)
-    this.factBox = box
+    const anchor = new Float64Array(capacity * 2)
+    anchor.set(this.factAnchor)
+    this.factAnchor = anchor
+    const rel = new Float64Array(capacity * 4)
+    rel.set(this.factRel)
+    this.factRel = rel
+    const drifting = new Uint8Array(capacity)
+    drifting.set(this.drifting)
+    this.drifting = drifting
   }
 
   private ensureFacts(): void {
     const n = this.idOf.length
     if (this.factBits.length < n) this.grow(n)
-    const factOf = this.factOf
-    while (factOf.length < n) factOf.push(null)
   }
 
   private fact(slot: number, element: Element): void {
-    if (slot >= this.factOf.length) this.ensureFacts()
-    const r = shapeRect(element)
-    const at = slot * 4
-    const box = this.factBox
-    box[at] = r.x
-    box[at + 1] = r.y
-    box[at + 2] = r.x + r.width
-    box[at + 3] = r.y + r.height
+    if (slot >= this.factBits.length) this.ensureFacts()
+    const a = slot * 2
+    const r = slot * 4
+    const anchor = this.factAnchor
+    const rel = this.factRel
+    switch (element.type) {
+      case "circle":
+        anchor[a] = element.cx
+        anchor[a + 1] = element.cy
+        rel[r] = -element.r
+        rel[r + 1] = -element.r
+        rel[r + 2] = element.r * 2
+        rel[r + 3] = element.r * 2
+        break
+      case "path": {
+        const box = element.path.bounds(this.pathBox)
+        anchor[a] = element.x
+        anchor[a + 1] = element.y
+        rel[r] = box[0]!
+        rel[r + 1] = box[1]!
+        rel[r + 2] = box[2]! - box[0]!
+        rel[r + 3] = box[3]! - box[1]!
+        break
+      }
+      default:
+        anchor[a] = element.x
+        anchor[a + 1] = element.y
+        rel[r] = 0
+        rel[r + 1] = 0
+        rel[r + 2] = element.width
+        rel[r + 3] = element.height
+    }
     this.factBits[slot] = typeBit[element.type] | (element.locked ? flagBit.locked : flagBit.unlocked) |
       (element.visible ? flagBit.visible : flagBit.hidden)
-    this.factOf[slot] = element
+  }
+
+  private stale(slot: number): void {
+    if (slot < this.factBits.length) this.factBits[slot] = 0
+  }
+
+  private edgesOf(slot: number): Float64Array {
+    const out = this.edges
+    const anchor = this.factAnchor
+    const rel = this.factRel
+    const a = slot * 2
+    const r = slot * 4
+    out[0] = anchor[a]! + rel[r]!
+    out[1] = anchor[a + 1]! + rel[r + 1]!
+    out[2] = out[0]! + rel[r + 2]!
+    out[3] = out[1]! + rel[r + 3]!
+    return out
+  }
+
+  element(slot: number): Element | null {
+    const element = this.items[slot]
+    if (element === null || element === undefined) return null
+    if (this.drifted === 0 || this.drifting[slot] !== 1) return element
+    return this.settle(slot, element)
+  }
+
+  raw(slot: number): Element | null {
+    return this.items[slot] ?? null
+  }
+
+  get driftCount(): number {
+    return this.drifted
+  }
+
+  private settle(slot: number, element: Element): Element {
+    const a = slot * 2
+    const next = placeElement(element, this.factAnchor[a]!, this.factAnchor[a + 1]!)
+    this.items[slot] = next
+    this.drifting[slot] = 0
+    this.drifted--
+    this.sink(next)
+    return next
+  }
+
+  private calm(slot: number): boolean {
+    if (this.drifted === 0 || slot >= this.drifting.length || this.drifting[slot] !== 1) return false
+    this.drifting[slot] = 0
+    this.drifted--
+    return true
+  }
+
+  settleAll(): void {
+    if (this.drifted === 0) return
+    const items = this.items
+    const drifting = this.drifting
+    for (let slot = 0; slot < items.length && this.drifted > 0; slot++) {
+      if (drifting[slot] === 1) this.settle(slot, items[slot]!)
+    }
+  }
+
+  paint(slot: number, out: Float64Array, offset: number): boolean {
+    const element = this.items[slot]
+    if (element === null || element === undefined) return false
+    if (this.drifted === 0 || this.drifting[slot] !== 1) paintBounds(element, out, offset)
+    else paintBoundsAt(element, this.factAnchor[slot * 2]!, this.factAnchor[slot * 2 + 1]!, out, offset)
+    return true
+  }
+
+  field(slot: number, key: string): unknown {
+    const element = this.items[slot]
+    if (element === null || element === undefined) return undefined
+    if (this.drifted !== 0 && this.drifting[slot] === 1) {
+      const circle = element.type === "circle"
+      if (key === (circle ? "cx" : "x")) return this.factAnchor[slot * 2]
+      if (key === (circle ? "cy" : "y")) return this.factAnchor[slot * 2 + 1]
+    }
+    return (element as unknown as Record<string, unknown>)[key]
+  }
+
+  shift(move: SlotMove, forward: boolean): void {
+    this.ensureFacts()
+    const members = move.members
+    const dx = move.dx
+    const dy = move.dy
+    const items = this.items
+    const anchor = this.factAnchor
+    const drifting = this.drifting
+    if (forward) {
+      let prior: Float64Array | null = null
+      for (let i = 0; i < members.length; i++) {
+        const slot = members[i]!
+        const element = items[slot]
+        if (element === null || element === undefined) continue
+        if (this.factBits[slot] === 0) this.fact(slot, element)
+        const a = slot * 2
+        const x = anchor[a]!
+        const y = anchor[a + 1]!
+        const nx = x + dx
+        const ny = y + dy
+        anchor[a] = nx
+        anchor[a + 1] = ny
+        if (prior === null && (nx - dx !== x || ny - dy !== y)) prior = this.priorUpTo(move, i, x, y)
+        if (prior !== null) {
+          prior[i * 2] = x
+          prior[i * 2 + 1] = y
+        }
+        if (drifting[slot] !== 1) {
+          drifting[slot] = 1
+          this.drifted++
+        }
+      }
+      if (prior === null) this.priors.delete(move)
+      else this.priors.set(move, prior)
+    } else {
+      const prior = this.priors.get(move) ?? null
+      for (let i = 0; i < members.length; i++) {
+        const slot = members[i]!
+        const element = items[slot]
+        if (element === null || element === undefined) continue
+        if (this.factBits[slot] === 0) this.fact(slot, element)
+        const a = slot * 2
+        if (prior !== null) {
+          anchor[a] = prior[i * 2]!
+          anchor[a + 1] = prior[i * 2 + 1]!
+        } else {
+          anchor[a] = anchor[a]! - dx
+          anchor[a + 1] = anchor[a + 1]! - dy
+        }
+        const home = element.type === "circle"
+          ? anchor[a] === element.cx && anchor[a + 1] === element.cy
+          : anchor[a] === element.x && anchor[a + 1] === element.y
+        if (home) {
+          if (drifting[slot] === 1) {
+            drifting[slot] = 0
+            this.drifted--
+          }
+        } else if (drifting[slot] !== 1) {
+          drifting[slot] = 1
+          this.drifted++
+        }
+      }
+    }
+    this.heldFor = null
+    this.placeVersion++
+  }
+
+  private priorUpTo(move: SlotMove, end: number, x: number, y: number): Float64Array {
+    const prior = new Float64Array(move.members.length * 2)
+    const anchor = this.factAnchor
+    for (let i = 0; i < end; i++) {
+      const slot = move.members[i]!
+      if (this.items[slot] === null || this.items[slot] === undefined) continue
+      prior[i * 2] = anchor[slot * 2]! - move.dx
+      prior[i * 2 + 1] = anchor[slot * 2 + 1]! - move.dy
+    }
+    prior[end * 2] = x
+    prior[end * 2 + 1] = y
+    return prior
   }
 
   measure(slots: Int32Array): SlotMeasure {
+    const last = this.lastMeasure
+    const version = this.placeVersion + this.contentVersion
+    if (last !== null && last.slots === slots && last.version === version) return last.measure
+    const measure = this.measureSlots(slots)
+    this.lastMeasure = { slots, version, measure }
+    return measure
+  }
+
+  private measureSlots(slots: Int32Array): SlotMeasure {
     this.ensureFacts()
-    const elementAt = this.elementAt
-    const factOf = this.factOf
+    const elementAt = this.items
     let minX = Infinity
     let minY = Infinity
     let maxX = -Infinity
     let maxY = -Infinity
     let bits = 0
+    const anchor = this.factAnchor
+    const rel = this.factRel
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i]!
       if (slot < 0 || slot >= elementAt.length) continue
       const element = elementAt[slot]
       if (element === null || element === undefined) continue
-      if (factOf[slot] !== element) this.fact(slot, element)
+      if (this.factBits[slot] === 0) this.fact(slot, element)
       bits |= this.factBits[slot]!
-      const box = this.factBox
-      const at = slot * 4
-      if (box[at]! < minX) minX = box[at]!
-      if (box[at + 1]! < minY) minY = box[at + 1]!
-      if (box[at + 2]! > maxX) maxX = box[at + 2]!
-      if (box[at + 3]! > maxY) maxY = box[at + 3]!
+      const a = slot * 2
+      const r = slot * 4
+      const x0 = anchor[a]! + rel[r]!
+      const y0 = anchor[a + 1]! + rel[r + 1]!
+      const x1 = x0 + rel[r + 2]!
+      const y1 = y0 + rel[r + 3]!
+      if (x0 < minX) minX = x0
+      if (y0 < minY) minY = y0
+      if (x1 > maxX) maxX = x1
+      if (y1 > maxY) maxY = y1
     }
     return { box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY }, bits }
   }
@@ -137,7 +344,7 @@ export class IndexCore {
     while (all.length < this.idOf.length) all.push(undefined)
     let lower = all[slot]
     if (lower === undefined) {
-      lower = this.elementAt[slot]!.name.toLowerCase()
+      lower = this.items[slot]!.name.toLowerCase()
       this.lowerAt[slot] = lower
     }
     return lower
@@ -160,7 +367,9 @@ export class IndexCore {
   }
 
   moved(slot: number, element: Element): void {
-    this.elementAt[slot] = element
+    this.contentVersion++
+    this.calm(slot)
+    this.items[slot] = element
     this.fact(slot, element)
     this.heldFor = null
   }
@@ -173,47 +382,44 @@ export class IndexCore {
     edges[3] = -Infinity
     this.heldFor = { x: canvas.x, y: canvas.y, width: canvas.width, height: canvas.height }
     this.ensureFacts()
-    const elementAt = this.elementAt
+    const elementAt = this.items
     for (let slot = 0; slot < elementAt.length; slot++) {
       const element = elementAt[slot]
       if (element === null || element === undefined) continue
-      if (this.factOf[slot] !== element) this.fact(slot, element)
+      if (this.factBits[slot] === 0) this.fact(slot, element)
       this.hold(slot)
     }
   }
 
   private isHeld(slot: number): boolean {
-    const box = this.factBox
-    const at = slot * 4
-    return holdsEdges(this.heldFor!, box[at]!, box[at + 1]!, box[at + 2]!, box[at + 3]!)
+    const box = this.edgesOf(slot)
+    return holdsEdges(this.heldFor!, box[0]!, box[1]!, box[2]!, box[3]!)
   }
 
   private hold(slot: number): void {
     if (!this.isHeld(slot)) return
     const edges = this.heldEdges
-    const box = this.factBox
-    const at = slot * 4
-    if (box[at]! < edges[0]!) edges[0] = box[at]!
-    if (box[at + 1]! < edges[1]!) edges[1] = box[at + 1]!
-    if (box[at + 2]! > edges[2]!) edges[2] = box[at + 2]!
-    if (box[at + 3]! > edges[3]!) edges[3] = box[at + 3]!
+    const box = this.edges
+    if (box[0]! < edges[0]!) edges[0] = box[0]!
+    if (box[1]! < edges[1]!) edges[1] = box[1]!
+    if (box[2]! > edges[2]!) edges[2] = box[2]!
+    if (box[3]! > edges[3]!) edges[3] = box[3]!
   }
 
   private release(slot: number, element: Element): void {
     if (this.heldFor === null) return
-    if (this.factOf[slot] !== element) this.fact(slot, element)
+    if (slot >= this.factBits.length || this.factBits[slot] === 0) this.fact(slot, element)
     if (!this.isHeld(slot)) return
     const edges = this.heldEdges
-    const box = this.factBox
-    const at = slot * 4
-    if (box[at]! <= edges[0]! || box[at + 1]! <= edges[1]! || box[at + 2]! >= edges[2]! || box[at + 3]! >= edges[3]!) {
+    const box = this.edges
+    if (box[0]! <= edges[0]! || box[1]! <= edges[1]! || box[2]! >= edges[2]! || box[3]! >= edges[3]!) {
       this.heldFor = null
     }
   }
 
   issuesOf(id: Id): ReadonlyArray<NameIssue> {
     const slot = this.slotOf.get(id)
-    const element = slot === undefined ? null : this.elementAt[slot]
+    const element = slot === undefined ? null : this.items[slot]
     if (element === null || element === undefined) return []
     const own = nameIssues(element.name)
     return this.isDuplicate(element.name) ? withDuplicate(own) : own
@@ -272,8 +478,11 @@ export class IndexCore {
   }
 
   add(element: Element): number {
+    this.contentVersion++
     const slot = this.slot(element.id)
-    this.elementAt[slot] = element
+    this.calm(slot)
+    this.stale(slot)
+    this.items[slot] = element
     this.liveCount++
     this.types[element.type]++
     this.addName(element.id, element.name)
@@ -292,10 +501,13 @@ export class IndexCore {
   }
 
   remove(element: Element): number {
+    this.contentVersion++
     const slot = this.slotOf.get(element.id)!
-    const current = this.elementAt[slot]!
+    const current = this.items[slot]!
     this.release(slot, current)
-    this.elementAt[slot] = null
+    this.calm(slot)
+    this.stale(slot)
+    this.items[slot] = null
     this.liveCount--
     this.types[current.type]--
     this.removeName(current.id, current.name)
@@ -308,14 +520,20 @@ export class IndexCore {
   }
 
   update(before: Element, after: Element): number {
+    this.contentVersion++
     const slot = this.slotOf.get(after.id)!
-    const current = this.elementAt[slot]!
-    if (this.heldFor !== null && geometryChanged(current, after)) {
+    const current = this.items[slot]!
+    const drifted = this.drifted !== 0 && this.drifting[slot] === 1
+    if (this.heldFor !== null && (drifted || geometryChanged(current, after))) {
       this.release(slot, current)
+      this.calm(slot)
       this.fact(slot, after)
       if (this.heldFor !== null) this.hold(slot)
+    } else {
+      this.calm(slot)
+      this.stale(slot)
     }
-    this.elementAt[slot] = after
+    this.items[slot] = after
     if (before.type !== after.type) {
       this.types[before.type]--
       this.types[after.type]++

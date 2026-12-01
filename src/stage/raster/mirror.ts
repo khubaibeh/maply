@@ -1,5 +1,5 @@
-import { invert } from "../../domain/geometry.ts"
-import { changeAfter, changeBefore, changeId, type ChangeSet, type Element, type Id } from "../../domain/model.ts"
+import { invert, translation } from "../../domain/geometry.ts"
+import { type Affine, changeAfter, changeBefore, changeId, type ChangeSet, type Element, type Id } from "../../domain/model.ts"
 import type { DocumentRead } from "../../engine/document.ts"
 import type { SceneChange } from "../../engine/publisher.ts"
 import { type PlainElement, toPlain } from "./draw.ts"
@@ -16,6 +16,22 @@ interface Work {
   readonly forward: boolean
   at: number
   started: boolean
+  unit: number
+}
+
+interface MoveUnit {
+  readonly ids: ReadonlyArray<Id>
+  readonly matrix: Affine
+}
+
+const unitsOf = (changeSet: ChangeSet, forward: boolean): ReadonlyArray<MoveUnit> => {
+  const moves = changeSet.moves!
+  const transform = changeSet.transform
+  if (transform?.certified === true && moves.length > 0) {
+    return [{ ids: moves[0]!.ids, matrix: forward ? transform.matrix : invert(transform.matrix) }]
+  }
+  const units = moves.map((move) => ({ ids: move.ids, matrix: translation(forward ? move.dx : -move.dx, forward ? move.dy : -move.dy) }))
+  return forward ? units : units.reverse()
 }
 
 
@@ -55,7 +71,8 @@ export class Mirror {
       changeSet: null,
       forward: true,
       at: 0,
-      started: false
+      started: false,
+      unit: 0
     }
   }
 
@@ -73,7 +90,7 @@ export class Mirror {
         const changeSet = change.kind === "commit" ? change.commit.changeSet : change.changeSet
         const target = change.kind === "commit" ? change.commit.revision : change.revision
         const forward = change.kind === "remote" || change.commit.direction === "forward"
-        this.work = { kind: "change", target, elements: null, changeSet, forward, at: 0, started: false }
+        this.work = { kind: "change", target, elements: null, changeSet, forward, at: 0, started: false, unit: 0 }
       }
       this.step(this.work, send)
       sent = true
@@ -107,6 +124,10 @@ export class Mirror {
       return
     }
     const changeSet = work.changeSet!
+    if (changeSet.moves !== undefined) {
+      this.stepMoves(work, changeSet, send)
+      return
+    }
     const changes = changeSet.elements
     const transform = changeSet.transform
     if (transform?.certified === true) {
@@ -148,6 +169,45 @@ export class Mirror {
       put,
       removed,
       transform: null,
+      final
+    })
+    if (final) this.finish(work)
+  }
+
+  private stepMoves(work: Work, changeSet: ChangeSet, send: (message: ToWorker) => void): void {
+    const units = unitsOf(changeSet, work.forward)
+    const unit = units[work.unit]
+    if (unit === undefined) {
+      send({
+        kind: "apply",
+        generation: this.generation,
+        base: this.revision,
+        target: work.target,
+        put: [],
+        removed: [],
+        transform: null,
+        final: true
+      })
+      this.finish(work)
+      return
+    }
+    const end = Math.min(unit.ids.length, work.at + idChunk)
+    const ids = unit.ids.slice(work.at, end)
+    work.at = end
+    const last = end >= unit.ids.length
+    if (last) {
+      work.unit++
+      work.at = 0
+    }
+    const final = last && work.unit >= units.length
+    send({
+      kind: "apply",
+      generation: this.generation,
+      base: this.revision,
+      target: work.target,
+      put: [],
+      removed: [],
+      transform: { ids, matrix: unit.matrix },
       final
     })
     if (final) this.finish(work)

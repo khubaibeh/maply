@@ -160,7 +160,7 @@ The code in `src/stage` follows this spec with the changes below.
 | Spec | Build |
 | --- | --- |
 | `StageController` | `Stage` class. `DrawStage` mounts it from Effect UI and closes it on unmount |
-| Mirror from a ref snapshot | `Mirror` keeps refs and sends plain elements in chunks of 2000. A certified move sends ids and the matrix |
+| Mirror from a ref snapshot | `Mirror` keeps refs and sends plain elements in chunks of 2000. A certified move sends ids and the matrix. A slot move sends its member ids with the composed matrix, or one translation per step when its steps cover different members. Tiles redraw every cell a slot move touches, and a lift keeps its layer when every moved id is lifted |
 | Mirror from page buffers at load | Not built. A load resets the mirror from document refs |
 | Delta encode in idle slices | `WorkerSync.pump` runs 4 ms slices. While the mirror has work, the next slice queues through a MessageChannel |
 | Run plan | Built for point mode only, as the split plan below. A drag selection with one unbroken run still uses the lift plan |

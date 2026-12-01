@@ -107,6 +107,8 @@ export class Dirty {
       if (!images && (before?.type === "image" || after?.type === "image")) images = true
       if (!counted && (before === null || after === null)) counted = true
     }
+    const moves = changeSet.moves
+    if (moves !== undefined) for (const move of moves) for (const id of move.ids) this.ids.set(id, generation)
     if (changeSet.canvas !== undefined || changeSet.name !== undefined || images || counted) this.metaMark = generation
     if (changeSet.grid !== undefined) {
       this.gridMark = generation

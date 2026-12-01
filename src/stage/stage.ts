@@ -448,11 +448,23 @@ export class Stage {
     }
     const selection = this.engine.session.selection
     const elements = change.commit.changeSet.elements
-    let inside = elements.length > 0 && change.commit.changeSet.canvas === undefined
+    const moves = change.commit.changeSet.moves
+    let inside = (elements.length > 0 || moves !== undefined) && change.commit.changeSet.canvas === undefined
     for (const element of elements) {
       const before = changeBefore(element)
       const after = changeAfter(element)
       if (before === null || after === null || !selection.membership.has(changeId(element))) inside = false
+    }
+    if (moves !== undefined) {
+      for (const move of moves) {
+        if (move.ids === selection.ids) continue
+        for (const id of move.ids) {
+          if (!selection.membership.has(id)) {
+            inside = false
+            break
+          }
+        }
+      }
     }
     const live = inside && selection.revision === this.liftVariant ? this.liveSet() : null
     if (live === null || !this.liveReady(live)) {
@@ -483,7 +495,10 @@ export class Stage {
     }
     const changeSet = change.kind === "commit" ? change.commit.changeSet : change.changeSet
     const revision = change.kind === "commit" ? change.commit.revision : change.revision
-    if (changeSet.canvas !== undefined || changeSet.elements.some((element) => changeId(element) !== split.target)) {
+    if (
+      changeSet.canvas !== undefined || changeSet.elements.some((element) => changeId(element) !== split.target) ||
+      changeSet.moves?.some((move) => move.ids.some((id) => id !== split.target)) === true
+    ) {
       split.others = revision
     }
   }

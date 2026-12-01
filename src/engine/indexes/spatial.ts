@@ -25,7 +25,7 @@ export interface DeltaTree {
 interface GroupRecord {
   readonly base: FlatTree
   readonly groups: ReadonlyArray<Group | null>
-  readonly before: Int32Array
+  readonly before: Int32Array | number
 }
 
 export type BoxOf = (slot: number, out: Float64Array, offset: number) => boolean
@@ -53,6 +53,7 @@ export class Spatial {
   private halted = false
   private counts = new Int32Array(groupLimit + 1)
   private targets = new Int32Array(groupLimit + 1)
+  private shifts = new Int32Array(groupLimit + 1)
   private box = new Float64Array(4)
   private mapped = new Float64Array(4)
   activeGroups = 0
@@ -202,12 +203,18 @@ export class Spatial {
     const counts = this.counts
     const targets = this.targets
     counts.fill(0)
-    const before = new Int32Array(members.length)
+    let mixed: Int32Array | null = null
+    const first = members.length === 0 ? -1 : this.groupAt(members[0]!)
     for (let i = 0; i < members.length; i++) {
       const g = this.groupAt(members[i]!)
-      before[i] = g
+      if (mixed === null && g !== first) {
+        mixed = new Int32Array(members.length)
+        mixed.fill(first, 0, i)
+      }
+      if (mixed !== null) mixed[i] = g
       if (g >= 0) counts[g]!++
     }
+    const before = mixed ?? first
     this.records.set(changeSet, { base: this.base, groups: this.groups.slice(), before })
     if (this.activeGroups >= groupLimit) this.recount()
     const reserved: Array<number> = []
@@ -243,9 +250,13 @@ export class Spatial {
       reserved.push(id)
       targets[g] = id
     }
+    const shifts = this.shifts
+    shifts.fill(0)
+    const groupOf = this.groupOf
+    const entryOf = this.entryOf
     for (let i = 0; i < members.length; i++) {
       const slot = members[i]!
-      const g = before[i]!
+      const g = mixed === null ? first : mixed[i]!
       if (g < 0) {
         overflow.push(slot)
         continue
@@ -255,8 +266,12 @@ export class Spatial {
         overflow.push(slot)
         continue
       }
-      if (target !== g) this.setGroup(this.entryOf[slot]!, g, target)
+      if (target === g) continue
+      groupOf[entryOf[slot]!] = target
+      shifts[g]!--
+      shifts[target]!++
     }
+    for (let g = 1; g <= groupLimit; g++) if (shifts[g] !== 0) this.resize(g, shifts[g]!)
     for (const id of reserved) {
       const group = this.groups[id]
       if (group !== null && group !== undefined && group.size === 0) {
@@ -269,7 +284,7 @@ export class Spatial {
       const group = this.groups[g]!
       if (!isIdentity(group.matrix) || group.margin !== 0) continue
       for (let i = 0; i < members.length; i++) {
-        if (before[i] === g) this.groupOf[this.entryOf[members[i]!]!] = 0
+        if ((mixed === null ? first : mixed[i]) === g) this.groupOf[this.entryOf[members[i]!]!] = 0
       }
       this.groups[g] = null
       this.activeGroups--
@@ -284,9 +299,10 @@ export class Spatial {
     let active = 0
     for (const group of this.groups) if (group !== null) active++
     this.activeGroups = active
+    const before = record.before
     for (let i = 0; i < members.length; i++) {
       const slot = members[i]!
-      const g = record.before[i]!
+      const g = typeof before === "number" ? before : before[i]!
       if (g < 0) {
         refill.push(slot)
         continue

@@ -78,7 +78,7 @@ flowchart TD
 5. A header refers to a payload by `(element, chunk, version)`, never by page and offset. So compaction never rewrites headers.
 6. A header-only edit writes 3 records: page, slot, head. A path edit usually writes 4: page, payload page, slot, head.
 7. At save start, one sync step freezes the target. It copies the element refs of each dirty page, plus emptied pages, removed ids, payload versions, meta, grid and the dirty generation. Est. ~0.3 ms per 50k.
-8. Commit and undo add only O(changed) dirty marks. They never encode, copy or clone.
+8. Commit and undo add only O(changed) dirty marks. They never encode, copy or clone. A slot move marks each member id. The freeze reads the document map, which builds each drifted element once.
 9. A save writes every referenced chunk that has no stored copy. This covers an undo after compaction.
 10. A save is one readwrite transaction, fed in slices from request callbacks. Each slice checks the time after each page and stops after 1 ms. It checks epoch and incarnation inside the transaction. A crash keeps the old head. A fenced save makes the tab a follower that reloads from disk, so its unsaved edits never mix with the new owner's pages.
 11. A save acks only the frozen dirty generation. A later edit stays dirty. When a split moves an element, its newer dirty mark moves to the new page.

@@ -85,46 +85,53 @@ export const rasterPad = 1
 
 export const textOverhang = (fontSize: number): number => Math.max(2, fontSize * 0.3)
 
-export const paintBounds = (element: Element, out: Float64Array, offset: number): void => {
+export const anchorX = (element: Element): number => element.type === "circle" ? element.cx : element.x
+
+export const anchorY = (element: Element): number => element.type === "circle" ? element.cy : element.y
+
+export const paintBounds = (element: Element, out: Float64Array, offset: number): void =>
+  paintBoundsAt(element, anchorX(element), anchorY(element), out, offset)
+
+export const paintBoundsAt = (element: Element, x: number, y: number, out: Float64Array, offset: number): void => {
   switch (element.type) {
     case "rect": {
       const s = element.stroke === "none" ? 0 : element.strokeWidth / 2
-      out[offset] = element.x - s
-      out[offset + 1] = element.y - s
-      out[offset + 2] = element.x + element.width + s
-      out[offset + 3] = element.y + element.height + s
+      out[offset] = x - s
+      out[offset + 1] = y - s
+      out[offset + 2] = x + element.width + s
+      out[offset + 3] = y + element.height + s
       return
     }
     case "circle": {
       const r = element.r + (element.stroke === "none" ? 0 : element.strokeWidth / 2)
-      out[offset] = element.cx - r
-      out[offset + 1] = element.cy - r
-      out[offset + 2] = element.cx + r
-      out[offset + 3] = element.cy + r
+      out[offset] = x - r
+      out[offset + 1] = y - r
+      out[offset + 2] = x + r
+      out[offset + 3] = y + r
       return
     }
     case "path": {
       const s = (element.stroke === "none" ? 0 : element.strokeWidth / 2) + rasterPad
       element.path.bounds(pathBox)
-      out[offset] = element.x + pathBox[0]! - s
-      out[offset + 1] = element.y + pathBox[1]! - s
-      out[offset + 2] = element.x + pathBox[2]! + s
-      out[offset + 3] = element.y + pathBox[3]! + s
+      out[offset] = x + pathBox[0]! - s
+      out[offset + 1] = y + pathBox[1]! - s
+      out[offset + 2] = x + pathBox[2]! + s
+      out[offset + 3] = y + pathBox[3]! + s
       return
     }
     case "text": {
       const o = textOverhang(element.fontSize)
-      out[offset] = element.x - o
-      out[offset + 1] = element.y - o
-      out[offset + 2] = element.x + element.width + o
-      out[offset + 3] = element.y + element.height + o
+      out[offset] = x - o
+      out[offset + 1] = y - o
+      out[offset + 2] = x + element.width + o
+      out[offset + 3] = y + element.height + o
       return
     }
     case "image": {
-      out[offset] = element.x
-      out[offset + 1] = element.y
-      out[offset + 2] = element.x + element.width
-      out[offset + 3] = element.y + element.height
+      out[offset] = x
+      out[offset + 1] = y
+      out[offset + 2] = x + element.width
+      out[offset + 3] = y + element.height
       return
     }
   }
@@ -161,7 +168,7 @@ export const sizeOf = (element: Element): { readonly width: number; readonly hei
   }
 }
 
-const moved = (e: Element, dx: number, dy: number): Element => {
+export const placeElement = (e: Element, x: number, y: number): Element => {
   switch (e.type) {
     case "rect":
       return {
@@ -171,8 +178,8 @@ const moved = (e: Element, dx: number, dy: number): Element => {
         locked: e.locked,
         visible: e.visible,
         type: "rect",
-        x: e.x + dx,
-        y: e.y + dy,
+        x,
+        y,
         width: e.width,
         height: e.height,
         fill: e.fill,
@@ -188,8 +195,8 @@ const moved = (e: Element, dx: number, dy: number): Element => {
         locked: e.locked,
         visible: e.visible,
         type: "circle",
-        cx: e.cx + dx,
-        cy: e.cy + dy,
+        cx: x,
+        cy: y,
         r: e.r,
         fill: e.fill,
         stroke: e.stroke,
@@ -204,8 +211,8 @@ const moved = (e: Element, dx: number, dy: number): Element => {
         locked: e.locked,
         visible: e.visible,
         type: "path",
-        x: e.x + dx,
-        y: e.y + dy,
+        x,
+        y,
         path: e.path,
         closed: e.closed,
         fill: e.fill,
@@ -214,11 +221,13 @@ const moved = (e: Element, dx: number, dy: number): Element => {
         bindable: e.bindable
       }
     case "text":
-      return { ...e, x: e.x + dx, y: e.y + dy }
+      return { ...e, x, y }
     case "image":
-      return { ...e, x: e.x + dx, y: e.y + dy }
+      return { ...e, x, y }
   }
 }
+
+const moved = (e: Element, dx: number, dy: number): Element => placeElement(e, anchorX(e) + dx, anchorY(e) + dy)
 
 export const translateElement = <E extends Element>(element: E, dx: number, dy: number): E =>
   moved(element, dx, dy) as E

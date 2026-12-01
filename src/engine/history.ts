@@ -96,7 +96,30 @@ export const pointBytes = (keep: PointKeep | null | undefined): number =>
 
 const movedFieldBytes = 32
 
+const movesBytes = (changeSet: ChangeSet): number => {
+  let n = objectCost * 3 + valueBytes(changeSet.label)
+  if (changeSet.transform !== undefined) n += objectCost * 2 + changeSet.transform.members.byteLength
+  let last: Int32Array | null = null
+  for (const move of changeSet.moves!) {
+    n += objectCost + 16
+    if (move.members !== last) n += move.members.byteLength + move.ids.length * 8
+    last = move.members
+  }
+  return n
+}
+
 export const measure = (changeSet: ChangeSet): Measured => {
+  if (
+    changeSet.moves !== undefined && changeSet.elements.length === 0 && changeSet.canvas === undefined &&
+    changeSet.grid === undefined
+  ) {
+    return {
+      beforeBytes: changeSet.name === undefined ? 0 : valueBytes(changeSet.name.before),
+      afterBytes: changeSet.name === undefined ? 0 : valueBytes(changeSet.name.after),
+      structuralBytes: movesBytes(changeSet),
+      largestPayload: 0
+    }
+  }
   const transform = changeSet.transform
   if (transform !== undefined && transform.certified && changeSet.canvas === undefined && changeSet.grid === undefined) {
     const n = changeSet.elements.length
@@ -185,6 +208,27 @@ const sameMembers = (a: Int32Array, b: Int32Array): boolean => {
   return true
 }
 
+const mergeShifts = (first: ChangeSet, second: ChangeSet): ChangeSet | null => {
+  if (first.elements.length !== 0 || second.elements.length !== 0) return null
+  if (first.canvas !== undefined || second.canvas !== undefined || first.name !== undefined || second.name !== undefined) {
+    return null
+  }
+  if (first.grid !== undefined || second.grid !== undefined) return null
+  const a = first.transform
+  const b = second.transform
+  const joined = a !== undefined && b !== undefined && a.certified && b.certified && sameMembers(a.members, b.members)
+  return {
+    label: first.label,
+    elements: [],
+    moves: [...first.moves!, ...second.moves!],
+    ...(joined
+      ? {
+        transform: { matrix: compose(b.matrix, a.matrix), margin: a.margin + b.margin, members: a.members, certified: true }
+      }
+      : {})
+  }
+}
+
 const mergeMoves = (first: ChangeSet, second: ChangeSet): ChangeSet | null => {
   const a = first.transform
   const b = second.transform
@@ -210,7 +254,10 @@ const mergeMoves = (first: ChangeSet, second: ChangeSet): ChangeSet | null => {
   }
 }
 
-const mergeChanges = (first: ChangeSet, second: ChangeSet): ChangeSet => {
+const mergeChanges = (first: ChangeSet, second: ChangeSet): ChangeSet | null => {
+  if (first.moves !== undefined || second.moves !== undefined) {
+    return first.moves !== undefined && second.moves !== undefined ? mergeShifts(first, second) : null
+  }
   const moves = mergeMoves(first, second)
   if (moves !== null) return moves
   const byId = new Map<string, ElementChange | null>()
@@ -320,13 +367,16 @@ export class History {
     }
     this.redo = []
     const top = this.undo[this.undo.length - 1]
-    if (record.coalesce !== null && top !== undefined && top.coalesce === record.coalesce) {
+    const joined = record.coalesce !== null && top !== undefined && top.coalesce === record.coalesce
+      ? mergeChanges(top.changeSet, record.changeSet)
+      : null
+    if (joined !== null && top !== undefined) {
       this.undo.pop()
       this.retainedBytes -= undoCharge(top)
       this.pin(top, -1)
       const merged: HistoryRecord = {
         label: top.label,
-        changeSet: mergeChanges(top.changeSet, record.changeSet),
+        changeSet: joined,
         selectionBefore: top.selectionBefore,
         selectionAfter: record.selectionAfter,
         coalesce: record.coalesce,

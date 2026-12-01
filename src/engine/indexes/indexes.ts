@@ -1,6 +1,6 @@
-import { hitElement, paintBounds } from "../../domain/geometry.ts"
-import type { ChangeSet, Element, ElementChange, ElementType, Id, NameIssue, Point, Rect } from "../../domain/model.ts"
-import type { Direction, DocumentRead } from "../document.ts"
+import { hitElement } from "../../domain/geometry.ts"
+import { type ChangeSet, type Element, type ElementChange, type ElementType, type Id, type NameIssue, type Point, type Rect, touchCount } from "../../domain/model.ts"
+import type { Direction, Document } from "../document.ts"
 import { buildTree, entryPositions, type FlatTree } from "./flatTree.ts"
 import { geometryChanged, IndexCore, type SlotMeasure } from "./indexCore.ts"
 import type { SelectionRef } from "../session.ts"
@@ -45,7 +45,7 @@ export const indexLimits = {
 export interface IndexRead {
   readonly slotOf: ReadonlyMap<Id, number>
   readonly idOf: ReadonlyArray<Id>
-  readonly elementAt: ReadonlyArray<Element | null>
+  element(slot: number): Element | null
   readonly names: ReadonlyMap<string, Id | ReadonlySet<Id>>
   readonly nameRows: ReadonlyMap<string, ReadonlyArray<number>>
   readonly issueCount: number
@@ -86,7 +86,7 @@ interface PendingInstall {
 const weightOf = (changeSet: ChangeSet): number => {
   const t = changeSet.transform
   if (t !== undefined && t.certified) return Math.ceil(t.members.length / 64) + 1
-  return changeSet.elements.length + 1
+  return touchCount(changeSet) + 1
 }
 
 export type IndexesRead = Readonly<
@@ -137,12 +137,29 @@ export class Indexes implements IndexRead {
   private pickTolerance = 0
   private pickBest: Element | null = null
 
-  private readonly document: DocumentRead
+  private readonly document: Document
   private readonly now: () => number
+  private readonly sink = (element: Element): void => this.document.refresh(element)
+  private marks = new Uint8Array(0)
 
-  constructor(document: DocumentRead, now: () => number) {
+  constructor(document: Document, now: () => number) {
     this.document = document
     this.now = now
+    this.core.sink = this.sink
+    document.attach(this)
+  }
+
+  fresh(id: Id): Element | undefined {
+    const slot = this.core.slotOf.get(id)
+    return slot === undefined ? undefined : this.core.element(slot) ?? undefined
+  }
+
+  settleAll(): void {
+    this.core.settleAll()
+  }
+
+  get driftCount(): number {
+    return this.core.driftCount
   }
 
   get slotOf() {
@@ -151,8 +168,8 @@ export class Indexes implements IndexRead {
   get idOf() {
     return this.core.idOf
   }
-  get elementAt() {
-    return this.core.elementAt
+  element(slot: number): Element | null {
+    return this.core.element(slot)
   }
   get names() {
     return this.core.names
@@ -211,27 +228,22 @@ export class Indexes implements IndexRead {
     return this.core.selectable()
   }
 
+
+
   issuesOf(id: Id): ReadonlyArray<NameIssue> {
     return this.core.issuesOf(id)
   }
 
-  readonly boxOf = (slot: number, out: Float64Array, offset: number): boolean => {
-    const element = this.core.elementAt[slot]
-    if (element === null || element === undefined) return false
-    paintBounds(element, out, offset)
-    return true
-  }
+  readonly boxOf = (slot: number, out: Float64Array, offset: number): boolean => this.core.paint(slot, out, offset)
 
   private readonly searchVisit = (slot: number): void => {
-    const element = this.core.elementAt[slot]
-    if (element === null || element === undefined) return
     const box = this.box
-    paintBounds(element, box, 0)
+    if (!this.core.paint(slot, box, 0)) return
     if (
       box[0]! > this.searchMaxX || box[2]! < this.searchMinX || box[1]! > this.searchMaxY ||
       box[3]! < this.searchMinY
     ) return
-    this.searchInto.push(element.id)
+    this.searchInto.push(this.core.idOf[slot]!)
     if (this.searchInto.length >= this.searchLimit) this.spatial.halt()
   }
 
@@ -248,12 +260,13 @@ export class Indexes implements IndexRead {
   }
 
   private readonly pickVisit = (slot: number): void => {
-    const element = this.core.elementAt[slot]
-    if (element === null || element === undefined || element.locked) return
+    const raw = this.core.raw(slot)
+    if (raw === null || raw.locked || !raw.visible) return
     const best = this.pickBest
-    if (best !== null && (element.orderKey < best.orderKey || (element.orderKey === best.orderKey && element.id < best.id))) {
+    if (best !== null && (raw.orderKey < best.orderKey || (raw.orderKey === best.orderKey && raw.id < best.id))) {
       return
     }
+    const element = this.core.element(slot)!
     if (hitElement(element, this.pickX, this.pickY, this.pickTolerance)) this.pickBest = element
   }
 
@@ -282,7 +295,12 @@ export class Indexes implements IndexRead {
     const transform = changeSet.transform
     const grouped = transform !== undefined && transform.certified
     const changes = changeSet.elements
-    const fast = grouped && this.moveFast(changes, transform.members, forward)
+    const moves = changeSet.moves
+    if (moves !== undefined) {
+      if (forward) for (const move of moves) core.shift(move, true)
+      else for (let i = moves.length - 1; i >= 0; i--) core.shift(moves[i]!, false)
+    }
+    const fast = grouped && moves === undefined && this.moveFast(changes, transform.members, forward)
     for (let i = 0; !fast && i < changes.length; i++) {
       const change = changes[forward ? i : changes.length - 1 - i]!
       switch (change.kind) {
@@ -312,16 +330,33 @@ export class Indexes implements IndexRead {
       else if (!spatial.restore(changeSet, transform.members, batch)) {
         for (let i = 0; i < transform.members.length; i++) batch.push(transform.members[i]!)
       }
-    }
+    } else if (moves !== undefined) this.queueMoves(moves, batch)
     spatial.putForest(batch, batch.length, this.boxOf)
     if (changeSet.grid !== undefined) this.applyGrid(changeSet, forward)
     this.record(changeSet, direction)
     let mask = 0
-    if (changes.length > 0) mask |= Topic.doc | Topic.selection | Topic.summary
+    if (changes.length > 0 || moves !== undefined) mask |= Topic.doc | Topic.selection | Topic.summary
     if (core.rowsRevision !== rowsBefore) mask |= Topic.rows
     if (changeSet.grid !== undefined) mask |= Topic.grid | Topic.doc
     if (changeSet.name !== undefined || changeSet.canvas !== undefined) mask |= Topic.doc
     return mask
+  }
+
+  private queueMoves(moves: NonNullable<ChangeSet["moves"]>, into: Array<number>): void {
+    const capacity = this.core.idOf.length
+    if (this.marks.length < capacity) this.marks = new Uint8Array(Math.max(capacity, this.marks.length * 2))
+    const marks = this.marks
+    const start = into.length
+    for (const move of moves) {
+      const members = move.members
+      for (let i = 0; i < members.length; i++) {
+        const slot = members[i]!
+        if (marks[slot] === 1) continue
+        marks[slot] = 1
+        into.push(slot)
+      }
+    }
+    for (let i = start; i < into.length; i++) marks[into[i]!] = 0
   }
 
   private moveFast(changes: ReadonlyArray<ElementChange>, members: Int32Array, forward: boolean): boolean {
@@ -353,7 +388,7 @@ export class Indexes implements IndexRead {
   }
 
   private record(changeSet: ChangeSet, direction: Direction): void {
-    if (changeSet.elements.length === 0) return
+    if (touchCount(changeSet) === 0) return
     const weight = weightOf(changeSet)
     const last = this.log[this.log.length - 1]
     this.log.push({
@@ -409,10 +444,8 @@ export class Indexes implements IndexRead {
     const boxes = new Float64Array(core.liveCount * 4)
     let n = 0
     for (let slot = 0; slot < capacity; slot++) {
-      const element = core.elementAt[slot]
-      if (element === null || element === undefined) continue
+      if (!core.paint(slot, boxes, n * 4)) continue
       slots[n] = slot
-      paintBounds(element, boxes, n * 4)
       n++
     }
     return { generation: this.document.generation, revision: this.document.revision, slots, boxes, count: n, capacity }
@@ -426,7 +459,7 @@ export class Indexes implements IndexRead {
     spatial.ensure(core.idOf.length)
     const queue = (slot: number) => {
       spatial.kill(slot)
-      if (core.elementAt[slot] === null) return
+      if (core.raw(slot) === null) return
       if (replay.marks.length <= slot) {
         const grown = new Uint8Array(Math.max(slot + 1, replay.marks.length * 2))
         grown.set(replay.marks)
@@ -440,7 +473,11 @@ export class Indexes implements IndexRead {
       if (change.kind === "update" && (grouped || !geometryChanged(change.before, change.after))) continue
       queue(core.slotOf.get(change.kind === "add" ? change.after.id : change.before.id)!)
     }
-    if (!grouped) return
+    if (!grouped) {
+      const moves = entry.changeSet.moves
+      if (moves !== undefined) for (const move of moves) for (let i = 0; i < move.members.length; i++) queue(move.members[i]!)
+      return
+    }
     if (entry.direction === "forward") {
       const overflow: Array<number> = []
       spatial.transform(entry.changeSet, transform.members, transform.matrix, transform.margin, overflow)
@@ -506,6 +543,7 @@ export class Indexes implements IndexRead {
 
   swap(core: IndexCore, built: BuiltIndex): void {
     this.core = core
+    core.sink = this.sink
     this.spatial = new Spatial(built.tree, built.entryOf)
     this.log = []
     this.logFloor = 0

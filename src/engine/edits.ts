@@ -98,6 +98,8 @@ export const setFields = (
 
 export const rename = (id: Id, name: string): Command => setFields([id], { name }, { label: "Rename" })
 
+export const shiftFloor = 2048
+
 export const moveBy = (wantX: number, wantY: number, coalesce?: string): Command => (context) => {
   const selection = context.selection
   if (selection.size === 0 || (wantX === 0 && wantY === 0)) return UNCHANGED
@@ -106,25 +108,25 @@ export const moveBy = (wantX: number, wantY: number, coalesce?: string): Command
   const box = context.indexes.measure(selection.slots).box
   const { dx, dy } = box === null ? { dx: wantX, dy: wantY } : clampShift(box, limitsFor(context.document.canvas, box), wantX, wantY)
   if (dx === 0 && dy === 0) return UNCHANGED
-  const elementAt = context.indexes.elementAt
   const slots = selection.slots
-  const elements: Array<ElementChange> = []
-  for (let i = 0; i < slots.length; i++) {
-    const before = elementAt[slots[i]!]!
-    elements.push({ kind: "update", before, after: translateElement(before, dx, dy) })
+  const transform = {
+    matrix: { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy },
+    margin: 0,
+    members: slots,
+    certified: true
+  }
+  const coalescing = coalesce !== undefined ? { coalesce } : {}
+  if (slots.length < shiftFloor) {
+    const elements: Array<ElementChange> = []
+    for (let i = 0; i < slots.length; i++) {
+      const before = context.indexes.element(slots[i]!)!
+      elements.push({ kind: "update", before, after: translateElement(before, dx, dy) })
+    }
+    return planned({ changeSet: { label: "Move", elements, transform }, ...coalescing })
   }
   return planned({
-    changeSet: {
-      label: "Move",
-      elements,
-      transform: {
-        matrix: { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy },
-        margin: 0,
-        members: selection.slots,
-        certified: true
-      }
-    },
-    ...(coalesce !== undefined ? { coalesce } : {})
+    changeSet: { label: "Move", elements: [], moves: [{ ids: selection.ids, members: slots, dx, dy }], transform },
+    ...coalescing
   })
 }
 
