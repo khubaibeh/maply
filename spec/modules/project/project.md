@@ -200,6 +200,7 @@ The code lives in `src/persistence/service.ts` and `src/persistence/follow.ts`. 
 | `ProjectController` | Part of the persistence service. `OpenProject.role` holds the ownership state |
 | Lock name | `mappd:project:<id>` |
 | Locks and channel | Injected through `PersistenceOptions.locks` and `channel`. The defaults are `navigator.locks` and a `BroadcastChannel` named `mappd`. The layer scope owns the channel and the page listeners. Each hint, page event and `versionchange` runs as a fiber in a `FiberSet` that the scope closes |
+| Lock lease | `acquireOwner` and `waitForOwner` return a `Lease`: the lock state and a child scope of the layer scope. The scope's finalizer frees the lock. A move to follower, a close, a delete, `versionchange` and a failed open or takeover close it, and layer shutdown closes any lease still open. An interrupt before the grant aborts the request's signal, and a grant that arrives after it frees the lock at once. The `ifAvailable` request takes no signal, since Web Locks rejects that pair |
 | `changesSince` from slot plans | `readChanges` reads the head, the slots and every listed key in one readonly transaction. That makes the read coherent with no bridge |
 | Read caps | Over 1000 records or 256 KiB, the read is a gap. A gap reloads with the chunked snapshot read, which keeps the selection |
 | Follow base | The reader keeps page members and decoded payload chunks. Removed ids are the old members of changed pages that no new page holds |

@@ -1,5 +1,5 @@
 import type { View } from "../domain/model.ts"
-import { Cause, Clock, Context, Effect, FiberSet, Layer, Result, Schedule, Semaphore } from "effect"
+import { Cause, Clock, Context, Effect, FiberSet, Layer, Result, Schedule, Scope, Semaphore } from "effect"
 import type { LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -9,7 +9,7 @@ import type { Corrupt } from "./format/codec.ts"
 import { Locator } from "./format/locator.ts"
 import { type PageEvent, watchPage } from "./page.ts"
 import { baseFrom, type FollowBase, planChanges, type Planned, readChanges, settlePlan } from "./follow.ts"
-import { acquireOwner, browserLocks, type Held, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
+import { acquireOwner, browserLocks, endLease, type Lease, type Locks, type OwnerState, waitForOwner } from "./ownership.ts"
 import { readSnapshot, StorageError, type StorageProblem, transact, transactWrite } from "./reads.ts"
 import {
   type BlobRecord,
@@ -201,7 +201,7 @@ const randomId = (): string => {
 
 class OpenProject {
   head: HeadRecord
-  held: Held | null
+  lease: Lease | null
   locator: Locator
   readonly dirty = new Dirty()
   savedView: View | null
@@ -212,17 +212,17 @@ class OpenProject {
   behind: StorageProblem | null = null
   last: SaveResult | null = null
 
-  constructor(head: HeadRecord, held: Held, locator: Locator, view: View | null, row: HeadRow) {
+  constructor(head: HeadRecord, lease: Lease, locator: Locator, view: View | null, row: HeadRow) {
     this.head = head
-    this.held = held
+    this.lease = lease
     this.locator = locator
     this.savedView = view
     this.row = row
-    this.role = held.state === "owner" ? "owner" : "follower"
+    this.role = lease.state === "owner" ? "owner" : "follower"
   }
 
   get owner(): boolean {
-    return this.role === "owner" && this.held !== null
+    return this.role === "owner" && this.lease !== null
   }
 }
 
@@ -267,6 +267,7 @@ const headHint = (at: HeadRecord) => ({ project: at.project, incarnation: at.inc
 export const makePersistence = (options: PersistenceOptions = {}) =>
   Effect.gen(function*() {
     const db = yield* Database
+    const scope = yield* Scope.Scope
     const core: ProjectSink = yield* EngineInstance
     const clock = yield* Clock.Clock
     const now = options.now ?? (() => Number(clock.monotonicTimeNanosUnsafe()) / 1e6)
@@ -344,7 +345,6 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       Effect.sync(() => {
         unsubscribe()
         stopWaiting("cancelled")
-        current?.held?.release()
       })
     )
 
@@ -370,20 +370,29 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           if (target.meta !== null) project.savedView = target.meta.view
           post({ kind: "saved", ...headHint(result.at) })
         } else if (result.kind === "fenced") {
-          becomeFollower(project, null)
+          yield* becomeFollower(project, null)
         }
         return result
       })
 
-    const becomeFollower = (project: OpenProject, base: FollowBase | null) => {
-      project.held?.release()
-      project.held = null
-      project.role = "follower"
-      project.moved = true
-      project.base = base
-      core.endSession()
-      core.setMode("read-only")
-    }
+    const dropLease = (project: OpenProject) =>
+      Effect.suspend(() => {
+        const lease = project.lease
+        project.lease = null
+        return endLease(lease)
+      })
+
+    const becomeFollower = (project: OpenProject, base: FollowBase | null) =>
+      Effect.andThen(
+        dropLease(project),
+        Effect.sync(() => {
+          project.role = "follower"
+          project.moved = true
+          project.base = base
+          core.endSession()
+          core.setMode("read-only")
+        })
+      )
 
     const savedBase = (project: OpenProject) => baseFrom(project.head, project.locator, core.document.byId.values())
 
@@ -398,7 +407,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const flushNow = (project: OpenProject | null, holding: boolean): Effect.Effect<Flushed> =>
       Effect.gen(function*() {
         if (project === null) return { kind: "failed", reason: "closed" } as const
-        if (project.held === null || !(project.role === "owner" || (holding && project.role === "handing-off"))) {
+        if (project.lease === null || !(project.role === "owner" || (holding && project.role === "handing-off"))) {
           return { kind: "failed", reason: "not-owner" } as const
         }
         if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
@@ -620,7 +629,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           post({ kind: "handoff", project: request.project, requestId: request.requestId, result: "failed" })
           return
         }
-        becomeFollower(project, savedBase(project))
+        yield* becomeFollower(project, savedBase(project))
         post({ kind: "handoff", project: request.project, requestId: request.requestId, result: "released" })
       }))
 
@@ -641,10 +650,10 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       project.role = "taking-over"
       touch()
       post({ kind: "takeover", project: id, requestId: ticket.requestId, targetEpoch: head.epoch })
-      const held = yield* waitForOwner(locks, id, ticket.abort.signal)
+      const lease = yield* waitForOwner(locks, id, ticket.abort.signal, scope)
       if (waiting === ticket) waiting = null
-      if (held === null || current !== project) {
-        held?.release()
+      if (lease === null || current !== project) {
+        yield* endLease(lease)
         if (current === project && project.role === "taking-over") project.role = "follower"
         return ticket.stop === "cancelled" ? { kind: "cancelled" } as const : { kind: "failed", reason: ticket.stop } as const
       }
@@ -665,14 +674,15 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         }))
         const outcome = Result.isSuccess(result) ? result.success : "storage" as const
         if (outcome === "installed") {
-          project.held = held
+          yield* dropLease(project)
+          project.lease = lease
           project.role = "owner"
           project.base = null
           project.moved = false
           core.setMode("ready")
           return { kind: "granted" } as const
         }
-        held.release()
+        yield* endLease(lease)
         if (outcome === "removed") {
           markRemoved(project)
           return { kind: "failed", reason: "removed" } as const
@@ -718,12 +728,13 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       }
     }
 
-    const release = (project: OpenProject) => {
-      stopWaiting("cancelled")
-      project.held?.release()
-      project.held = null
-      if (current === project) current = null
-    }
+    const release = (project: OpenProject) =>
+      Effect.suspend(() => {
+        stopWaiting("cancelled")
+        return dropLease(project)
+      }).pipe(Effect.andThen(Effect.sync(() => {
+        if (current === project) current = null
+      })))
 
     const closeNow = Effect.gen(function*() {
       const project = current
@@ -734,7 +745,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         const result = yield* saveNow
         if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "unsaved", detail: result.reason }))
       }
-      release(project)
+      yield* release(project)
     })
 
     const close = lock.withPermits(1)(closeNow)
@@ -742,22 +753,22 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
     const open = (projectId: ProjectId) =>
       lock.withPermits(1)(Effect.gen(function*() {
         yield* closeNow
-        const held = yield* acquireOwner(locks, projectId)
+        const lease = yield* acquireOwner(locks, projectId, scope)
         return yield* Effect.gen(function*() {
           const snapshot = yield* readSnapshot(db, projectId, Effect.sleep(300))
           if (snapshot.kind !== "snapshot") {
-            held.release()
+            yield* endLease(lease)
             return snapshot
           }
-          const head = held.state === "owner" ? yield* claim(snapshot.at) : snapshot.at
+          const head = lease.state === "owner" ? yield* claim(snapshot.at) : snapshot.at
           yield* install(snapshot.project, snapshot.view)
-          const opened = new OpenProject(head, held, snapshot.locator, snapshot.view, "present")
-          if (held.state !== "owner") opened.base = baseFrom(head, snapshot.locator, snapshot.stored)
+          const opened = new OpenProject(head, lease, snapshot.locator, snapshot.view, "present")
+          if (lease.state !== "owner") opened.base = baseFrom(head, snapshot.locator, snapshot.stored)
           else opened.dirty.markRepairs(snapshot.repairs)
           current = opened
-          core.setMode(held.state === "owner" ? "ready" : "read-only")
-          return { kind: "opened", state: held.state, repaired: snapshot.repaired } as const
-        }).pipe(Effect.onError(() => Effect.sync(() => held.release())))
+          core.setMode(lease.state === "owner" ? "ready" : "read-only")
+          return { kind: "opened", state: lease.state, repaired: snapshot.repaired } as const
+        }).pipe(Effect.onError(() => endLease(lease)))
       }))
 
     const create = (project: LoadedProject) =>
@@ -765,11 +776,11 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
         yield* closeNow
         const id = `p_${randomId()}`
         const head: HeadRecord = { project: id, incarnation: randomId(), epoch: 1, seq: 0, nextPage: 1, nextPayloadPage: 1 }
-        const held = yield* acquireOwner(locks, id)
-        if (held.state !== "owner") return yield* Effect.fail(new StorageError({ reason: "not-owner", detail: "another tab holds the lock" }))
+        const lease = yield* acquireOwner(locks, id, scope)
+        if (lease.state !== "owner") return yield* endLease(lease).pipe(Effect.andThen(Effect.fail(new StorageError({ reason: "not-owner", detail: "another tab holds the lock" }))))
         return yield* Effect.gen(function*() {
           yield* install(project, null)
-          const opened = new OpenProject(head, held, new Locator(), null, "absent")
+          const opened = new OpenProject(head, lease, new Locator(), null, "absent")
           current = opened
           core.setMode("ready")
           opened.dirty.markAll(core.document, now())
@@ -783,12 +794,11 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           }
           return id
         }).pipe(Effect.onError(() =>
-          Effect.sync(() => {
-            held.release()
+          endLease(lease).pipe(Effect.andThen(Effect.sync(() => {
             if (current?.head.project !== id) return
             current = null
             core.setMode("read-only")
-          })
+          })))
         ))
       }))
 
@@ -798,7 +808,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     const remove = (projectId: ProjectId) =>
       lock.withPermits(1)(Effect.gen(function*() {
-        if (current !== null && current.head.project === projectId) release(current)
+        if (current !== null && current.head.project === projectId) yield* release(current)
         yield* deleteProject(db, projectId)
         post({ kind: "deleted", project: projectId })
       }))
@@ -807,7 +817,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       const project = current
       if (project === null || !project.owner) return
       const flushed = yield* flushNow(project, false)
-      if (flushed.kind === "saved" && current === project && project.owner) becomeFollower(project, savedBase(project))
+      if (flushed.kind === "saved" && current === project && project.owner) yield* becomeFollower(project, savedBase(project))
     }))
 
     const page = (event: PageEvent): Effect.Effect<void> => {
@@ -823,8 +833,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
             const project = current
             if (project !== null && project.owner) yield* flushNow(project, false)
             closed = true
-            project?.held?.release()
-            if (project !== null) project.held = null
+            if (project !== null) yield* dropLease(project)
             current = null
             core.setMode("read-only")
             db.close()
