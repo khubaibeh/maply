@@ -14,10 +14,12 @@ export const unionRect = (a: Rect, b: Rect): Rect => {
 export const unionOf = (rects: ReadonlyArray<Rect>): Rect | null =>
   rects.length === 0 ? null : rects.reduce(unionRect)
 
+export const holdsEdges = (outer: Rect, x0: number, y0: number, x1: number, y1: number): boolean =>
+  x0 >= outer.x - slack && y0 >= outer.y - slack && x1 <= outer.x + outer.width + slack &&
+  y1 <= outer.y + outer.height + slack
+
 export const holds = (outer: Rect, inner: Rect): boolean =>
-  inner.x >= outer.x - slack && inner.y >= outer.y - slack &&
-  inner.x + inner.width <= outer.x + outer.width + slack &&
-  inner.y + inner.height <= outer.y + outer.height + slack
+  holdsEdges(outer, inner.x, inner.y, inner.x + inner.width, inner.y + inner.height)
 
 export const limitsFor = (canvas: Rect, box: Rect): Rect => unionRect(canvas, box)
 
@@ -144,22 +146,6 @@ export const fitChange = (before: Element, after: Element, limits: Rect): Elemen
     box = shapeRect(out)
   }
   return holds(limits, box) ? tidy(out) : fitInside(out, limits)
-}
-
-export const heldBox = (elements: Iterable<Element>, canvas: Rect): Rect | null => {
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (const element of elements) {
-    const r = shapeRect(element)
-    if (!holds(canvas, r)) continue
-    if (r.x < x0) x0 = r.x
-    if (r.y < y0) y0 = r.y
-    if (r.x + r.width > x1) x1 = r.x + r.width
-    if (r.y + r.height > y1) y1 = r.y + r.height
-  }
-  return x0 === Infinity ? null : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
 export const frameAround = (frame: Rect, held: Rect | null, minimum = 1): Rect => {

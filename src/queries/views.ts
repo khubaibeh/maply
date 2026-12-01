@@ -1,4 +1,3 @@
-import { heldBox } from "../domain/bounds.ts"
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { elementTypes } from "../domain/model.ts"
@@ -160,7 +159,7 @@ const measureHeld = (core: EngineCore, last: HeldSize | null): HeldSize => {
   const document = core.document
   if (last !== null && last.generation === document.generation && last.revision === document.revision) return last
   const canvas = document.canvas
-  const held = heldBox(document.byId.values(), canvas)
+  const held = core.indexes.heldBox(canvas)
   const width = held === null ? 0 : Math.ceil(held.x + held.width - canvas.x)
   const height = held === null ? 0 : Math.ceil(held.y + held.height - canvas.y)
   return { generation: document.generation, revision: document.revision, width, height }

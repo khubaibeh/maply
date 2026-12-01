@@ -3,10 +3,11 @@ import { applyAction, type ClipPort } from "../engine/actions.ts"
 import { EngineAction } from "../components/engineAction.ts"
 import { loadedEngine } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
+import { holds } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
 import type { Element } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import { moveBy, setFields } from "../engine/edits.ts"
+import { moveBy, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import { makeDocReader, readRows, readSelection, rowsPageSize } from "./views.ts"
 
 const count = 50_000
@@ -180,5 +181,61 @@ describe("selection summary", () => {
     expect(selection.membership.has("missing")).toBe(false)
     expect([...selection.membership]).toEqual(ids.slice(0, 5000))
     expect(selection.primary).toBe(ids[1])
+  })
+})
+
+const heldScan = (engine: EngineCore) => {
+  const canvas = engine.document.canvas
+  let box: { x0: number; y0: number; x1: number; y1: number; right: string; bottom: string } | null = null
+  for (const element of engine.document.byId.values()) {
+    const r = shapeRect(element)
+    if (!holds(canvas, r)) continue
+    const x1 = r.x + r.width
+    const y1 = r.y + r.height
+    if (box === null) box = { x0: r.x, y0: r.y, x1, y1, right: element.id, bottom: element.id }
+    else {
+      box.x0 = Math.min(box.x0, r.x)
+      box.y0 = Math.min(box.y0, r.y)
+      if (x1 > box.x1) box = { ...box, x1, right: element.id }
+      if (y1 > box.y1) box = { ...box, y1, bottom: element.id }
+    }
+  }
+  return box
+}
+
+const heldMatches = (engine: EngineCore) => {
+  const scan = heldScan(engine)
+  const held = engine.indexes.heldBox(engine.document.canvas)
+  expect(held).toEqual(scan === null ? null : { x: scan.x0, y: scan.y0, width: scan.x1 - scan.x0, height: scan.y1 - scan.y0 })
+  return scan!
+}
+
+describe("held box", () => {
+  it("matches a full scan after each kind of edit", () => {
+    const engine = loadedEngine(makeElements(3000, 7))
+    const canvas = engine.document.canvas
+    engine.run(setCanvas({ ...canvas, width: canvas.width / 2, height: canvas.height / 2 }, { held: null }))
+    let scan = heldMatches(engine)
+    expect(engine.document.byId.size - [...engine.document.byId.values()].filter((e) => holds(engine.document.canvas, shapeRect(e))).length).toBeGreaterThan(0)
+    engine.select({ kind: "set", ids: [scan.right] })
+    engine.run(moveBy(-30, 0))
+    scan = heldMatches(engine)
+    engine.select({ kind: "set", ids: [engine.document.order[100]!] })
+    engine.run(moveBy(5, 5))
+    scan = heldMatches(engine)
+    engine.select({ kind: "set", ids: [scan.bottom] })
+    engine.run(removeElements())
+    scan = heldMatches(engine)
+    engine.undo()
+    scan = heldMatches(engine)
+    engine.run(setFields([scan.right], { width: 1 }, { label: "Width" }))
+    scan = heldMatches(engine)
+    engine.select({ kind: "all" })
+    engine.run(moveBy(-12, 7))
+    scan = heldMatches(engine)
+    engine.undo()
+    scan = heldMatches(engine)
+    engine.run(setCanvas({ ...engine.document.canvas, x: engine.document.canvas.x + 40 }, { held: null }))
+    heldMatches(engine)
   })
 })

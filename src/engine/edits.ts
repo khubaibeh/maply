@@ -2,7 +2,7 @@ import { scaleProblem, scaling, shapeRect, transformElement, translateElement } 
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path/path.ts"
 import { closedOf } from "../domain/path/pathEdit.ts"
-import { clampShift, fitGroup, frameAround, heldBox, limitsFor, tidy, unionOf } from "../domain/bounds.ts"
+import { clampShift, fitGroup, frameAround, limitsFor, tidy, unionOf } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, keepsRatio, lockedIn, topKey } from "./steps.ts"
@@ -287,7 +287,7 @@ export const setCanvas = (
 ): Command =>
 (context) => {
   const before = context.document.canvas
-  const held = options.held === undefined ? heldBox(context.document.byId.values(), before) : options.held
+  const held = options.held === undefined ? context.indexes.heldBox(before) : options.held
   const frame: CanvasFrame = { ...frameAround(wanted, held), color: wanted.color }
   if (
     before.x === frame.x && before.y === frame.y && before.width === frame.width && before.height === frame.height &&

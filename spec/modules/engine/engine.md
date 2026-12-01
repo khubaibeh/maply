@@ -179,6 +179,9 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 28. Snap targets build in the worker at 64 steps per axis and arrive through `installSnap`. Moved groups drop out.
 29. These cases may miss the hover gate and need the user's approval: paste, duplicate, import, non-uniform commands, singular transforms, failed containment, group overflow, forest merge, undo of a delete.
 30. The minimum canvas size uses two max heaps over element width and height, as in v1. They compact when stale entries outnumber live ones. A move never touches them. The canvas panel hint uses the held box instead, read only while nothing is selected.
+    - The index core keeps the held box for the last canvas it saw. An edit grows it in O(1).
+    - It scans again only when an element on its edge moves or goes, a group move runs, or the canvas changes. That scan reads the per-slot boxes.
+    - `setCanvas`, the canvas drag and the panel hint all read this one box.
 31. The name grid stores cell changes. A name-to-row index serves renames.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
 33. History keeps asset pins. When history becomes an asset's last holder, the save that drops the durable ref to 0 also writes a lease row. The lease lasts as long as that tab's Web Lock.

@@ -1,3 +1,4 @@
+import { holdsEdges } from "../../domain/bounds.ts"
 import { shapeRect, sizeOf } from "../../domain/geometry.ts"
 import { elementTypes } from "../../domain/model.ts"
 import type { Element, ElementType, Id, NameGrid, NameIssue, Rect } from "../../domain/model.ts"
@@ -33,6 +34,8 @@ export class IndexCore {
   private factOf: Array<Element | null> = []
   private factBox = new Float64Array(0)
   private factBits = new Uint16Array(0)
+  private heldFor: Rect | null = null
+  private readonly heldEdges = new Float64Array(4)
 
   get issueCount(): number {
     return this.withIssues.size
@@ -101,6 +104,68 @@ export class IndexCore {
 
   measuredBits(slot: number): number {
     return this.factBits[slot]!
+  }
+
+  heldBox(canvas: Rect): Rect | null {
+    const last = this.heldFor
+    if (
+      last === null || last.x !== canvas.x || last.y !== canvas.y || last.width !== canvas.width ||
+      last.height !== canvas.height
+    ) this.scanHeld(canvas)
+    const edges = this.heldEdges
+    const x0 = edges[0]!
+    const y0 = edges[1]!
+    return x0 === Infinity ? null : { x: x0, y: y0, width: edges[2]! - x0, height: edges[3]! - y0 }
+  }
+
+  moved(slot: number, element: Element): void {
+    this.elementAt[slot] = element
+    this.heldFor = null
+  }
+
+  private scanHeld(canvas: Rect): void {
+    const edges = this.heldEdges
+    edges[0] = Infinity
+    edges[1] = Infinity
+    edges[2] = -Infinity
+    edges[3] = -Infinity
+    this.heldFor = { x: canvas.x, y: canvas.y, width: canvas.width, height: canvas.height }
+    const elementAt = this.elementAt
+    for (let slot = 0; slot < elementAt.length; slot++) {
+      const element = elementAt[slot]
+      if (element === null || element === undefined) continue
+      if (this.factOf[slot] !== element) this.fact(slot, element)
+      this.hold(slot)
+    }
+  }
+
+  private isHeld(slot: number): boolean {
+    const box = this.factBox
+    const at = slot * 4
+    return holdsEdges(this.heldFor!, box[at]!, box[at + 1]!, box[at + 2]!, box[at + 3]!)
+  }
+
+  private hold(slot: number): void {
+    if (!this.isHeld(slot)) return
+    const edges = this.heldEdges
+    const box = this.factBox
+    const at = slot * 4
+    if (box[at]! < edges[0]!) edges[0] = box[at]!
+    if (box[at + 1]! < edges[1]!) edges[1] = box[at + 1]!
+    if (box[at + 2]! > edges[2]!) edges[2] = box[at + 2]!
+    if (box[at + 3]! > edges[3]!) edges[3] = box[at + 3]!
+  }
+
+  private release(slot: number, element: Element): void {
+    if (this.heldFor === null) return
+    if (this.factOf[slot] !== element) this.fact(slot, element)
+    if (!this.isHeld(slot)) return
+    const edges = this.heldEdges
+    const box = this.factBox
+    const at = slot * 4
+    if (box[at]! <= edges[0]! || box[at + 1]! <= edges[1]! || box[at + 2]! >= edges[2]! || box[at + 3]! >= edges[3]!) {
+      this.heldFor = null
+    }
   }
 
   issuesOf(id: Id): ReadonlyArray<NameIssue> {
@@ -172,6 +237,7 @@ export class IndexCore {
     if (element.locked) this.locked.add(element.id)
     this.asset(element, 1)
     this.fact(slot, element)
+    if (this.heldFor !== null) this.hold(slot)
     const size = sizeOf(element)
     this.minSize.width.set(slot, size.width)
     this.minSize.height.set(slot, size.height)
@@ -182,6 +248,7 @@ export class IndexCore {
   remove(element: Element): number {
     const slot = this.slotOf.get(element.id)!
     const current = this.elementAt[slot]!
+    this.release(slot, current)
     this.elementAt[slot] = null
     this.liveCount--
     this.types[current.type]--
@@ -196,6 +263,12 @@ export class IndexCore {
 
   update(before: Element, after: Element): number {
     const slot = this.slotOf.get(after.id)!
+    const current = this.elementAt[slot]!
+    if (this.heldFor !== null && geometryChanged(current, after)) {
+      this.release(slot, current)
+      this.fact(slot, after)
+      if (this.heldFor !== null) this.hold(slot)
+    }
     this.elementAt[slot] = after
     if (before.type !== after.type) {
       this.types[before.type]--

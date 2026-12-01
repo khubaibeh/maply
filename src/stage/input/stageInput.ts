@@ -2,7 +2,7 @@ import { addElements, removeElements, setCanvas, setFields } from "../../engine/
 import type { EngineCore } from "../../engine/engine.ts"
 import { pointBlock } from "../../engine/points.ts"
 import type { GestureId, GestureSample } from "../../engine/session.ts"
-import { frameAround, heldBox } from "../../domain/bounds.ts"
+import { frameAround } from "../../domain/bounds.ts"
 import type { CanvasFrame, Id, Point, Rect, Tool, View } from "../../domain/model.ts"
 import { focusQuietly } from "../../ui/focus.ts"
 import { editProblemText } from "../../ui/text.ts"
@@ -784,7 +784,7 @@ export class StageInput {
     const engine = this.engine
     const start = engine.document.canvas
     engine.hover(null)
-    this.canvasDrag = { side, start, at, held: heldBox(engine.document.byId.values(), start), key: `canvas-drag-${++this.canvasDrags}` }
+    this.canvasDrag = { side, start, at, held: engine.indexes.heldBox(start), key: `canvas-drag-${++this.canvasDrags}` }
     this.capture(event.pointerId)
     this.pointer = pointerOf(event, "canvas", null)
     this.host.style.cursor = resizeCursor(side)

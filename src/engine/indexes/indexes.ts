@@ -55,6 +55,7 @@ export interface IndexRead {
   readonly rowsRevision: number
   minWidth(): number
   minHeight(): number
+  heldBox(canvas: Rect): Rect | null
   issuesOf(id: Id): ReadonlyArray<NameIssue>
   search(rect: Rect, into: Array<Id>, limit?: number): number
   pick(point: Point, tolerance: number): Id | null
@@ -94,6 +95,7 @@ export type IndexesRead = Readonly<
     | "slotOf"
     | "snapTargets"
     | "search"
+    | "heldBox"
     | "pick"
     | "issuesOf"
     | "forest"
@@ -193,6 +195,10 @@ export class Indexes implements IndexRead {
 
   minHeight(): number {
     return this.core.minSize.height.peek()
+  }
+
+  heldBox(canvas: Rect): Rect | null {
+    return this.core.heldBox(canvas)
   }
 
   issuesOf(id: Id): ReadonlyArray<NameIssue> {
@@ -312,14 +318,13 @@ export class Indexes implements IndexRead {
     if (changes.length !== members.length) return false
     const core = this.core
     const idOf = core.idOf
-    const elementAt = core.elementAt
     for (let i = 0; i < changes.length; i++) {
       const change = changes[i]!
       if (change.kind !== "update" || idOf[members[i]!] !== change.after.id) return false
     }
     for (let i = 0; i < changes.length; i++) {
       const change = changes[i] as Extract<ElementChange, { kind: "update" }>
-      elementAt[members[i]!] = forward ? change.after : change.before
+      core.moved(members[i]!, forward ? change.after : change.before)
     }
     return true
   }
