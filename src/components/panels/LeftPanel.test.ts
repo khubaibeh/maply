@@ -53,7 +53,7 @@ const field = HtmlLocator.role("textbox", { name: "New name for door_1" })
 describe("LeftPanel story", () => {
   it.effect("right-click on an unselected row selects it, then opens the menu", () =>
     Effect.gen(function*() {
-      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.send(LeftPanelMessage.OpenedRowMenu({ ...state(rows[0]!), x: 40, y: 120 })).expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectSet({ ids: ["e1"] }) })
       s.emitted(LeftPanelEvents.OpenedMenu()).resolve(RunListAction, Component.noop)
@@ -62,14 +62,14 @@ describe("LeftPanel story", () => {
 
   it.effect("right-click on a selected row keeps the selection", () =>
     Effect.gen(function*() {
-      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.send(LeftPanelMessage.OpenedRowMenu({ ...state(rows[1]!), x: 10, y: 10 })).expectNone().emitted(LeftPanelEvents.OpenedMenu())
       assert.strictEqual(s.model.menu?.id, "e2")
     }))
 
   it.effect("Show and Unlock act on the selection with the row's opposite state", () =>
     Effect.gen(function*() {
-      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
       s.send(LeftPanelMessage.ClickedMenuItem({ item: "hide" })).expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, {
@@ -87,15 +87,37 @@ describe("LeftPanel story", () => {
 
   it.effect("Focus on canvas asks the app to frame the selection", () =>
     Effect.gen(function*() {
-      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
       s.send(LeftPanelMessage.ClickedMenuItem({ item: "focus" })).expectNone().emitted(LeftPanelEvents.RequestedFocusSelection())
       assert.isNull(s.model.menu)
     }))
 
+  it.effect("Focus in sidebar clears a filter that hides the selection", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "zzz" })).loaded("selected", { revision: 1, index: -1 }).keepPending("pages")
+      s.send(LeftPanelMessage.ChangedReveal({ id: 4 })).expectNone().emitted(LeftPanelEvents.Revealed())
+        .keepPending("selected").keepPending("pages")
+      assert.strictEqual(s.model.search, "")
+      assert.strictEqual(s.model.revealed, 4)
+      assert.isTrue(s.model.focusing)
+    }))
+
+  it.effect("Focus in sidebar keeps a filter that shows the selection", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "wa" })).loaded("selected", { revision: 1, index: 0 }).keepPending("pages")
+      s.send(LeftPanelMessage.ChangedReveal({ id: 2 })).expectNone().emitted(LeftPanelEvents.Revealed())
+      assert.strictEqual(s.model.search, "wa")
+      assert.isTrue(s.model.focusing)
+      s.send(LeftPanelMessage.FocusedRevealedRow())
+      assert.isFalse(s.model.focusing)
+    }))
+
   it.effect("a rename trims the draft, and an empty or unchanged draft keeps the name", () =>
     Effect.gen(function*() {
-      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).expectExact(RunListAction).resolve(RunListAction, Component.noop)
       s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "   " })).send(LeftPanelMessage.BlurredRename()).expectNone()
       assert.isNull(s.model.renaming)
@@ -111,7 +133,7 @@ describe("LeftPanel story", () => {
 
   it.effect("a read-only panel neither renames nor edits from the menu", () =>
     Effect.gen(function*() {
-      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: true }))
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: true, reveal: null }))
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).expectExact(RunListAction).resolve(RunListAction, Component.noop)
       assert.isNull(s.model.renaming)
       s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
@@ -123,7 +145,7 @@ describe("LeftPanel story", () => {
 describe("LeftPanel scene", () => {
   it.effect("right-click on a row opens its menu at the pointer, and an item runs and closes it", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.fire(door, "contextmenu", pointer)
         .expectExact(RunListAction)
         .emitted(LeftPanelEvents.OpenedMenu())
@@ -140,7 +162,7 @@ describe("LeftPanel scene", () => {
 
   it.effect("Escape and an outside press close the menu", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.fire(wall, "contextmenu", pointer)
         .emitted(LeftPanelEvents.OpenedMenu())
         .expectMount(RowMenu({ x: 40, y: 120, row: "e2", fromKey: false }))
@@ -156,7 +178,7 @@ describe("LeftPanel scene", () => {
 
   it.effect("the ContextMenu key and Shift+F10 open the menu under the focused row", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.keydown(wall, "ContextMenu")
       assert.isTrue(s.defaultPrevented)
       s.emitted(LeftPanelEvents.OpenedMenu())
@@ -175,7 +197,7 @@ describe("LeftPanel scene", () => {
 
   it.effect("double-click renames in place: Enter commits and Escape cancels", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.fire(door, "dblclick", { ...pointer, button: 0 })
         .expectExact(RunListAction)
         .resolve(RunListAction, Component.noop)
@@ -204,7 +226,7 @@ describe("LeftPanel scene", () => {
 
   it.effect("Rename in the menu opens the field, and blur commits it", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.fire(door, "contextmenu", pointer)
         .emitted(LeftPanelEvents.OpenedMenu())
         .resolve(RunListAction, Component.noop)
@@ -223,7 +245,7 @@ describe("LeftPanel scene", () => {
 
   it.effect("a read-only menu offers only Focus on canvas", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: true }), true)
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: true, reveal: null }), true)
       s.fire(wall, "contextmenu", pointer)
         .emitted(LeftPanelEvents.OpenedMenu())
         .expectMount(RowMenu({ x: 40, y: 120, row: "e2", fromKey: false }))
@@ -235,7 +257,7 @@ describe("LeftPanel scene", () => {
 
   it.effect("row tools carry tooltips instead of native titles", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false }))
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.expect(HtmlLocator.role("button", { name: "Hide door_1" })).toHaveAttributes({ "data-tip": "Hide", title: false })
         .expect(HtmlLocator.role("button", { name: "Unlock wall" })).toHaveAttributes({ "data-tip": "Unlock", title: false })
     }))

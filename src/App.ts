@@ -42,6 +42,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedHelp: {},
   RequestedView: { kind: ViewKind },
   RequestedFocusSelection: {},
+  RevealedListRow: {},
   OpenedListMenu: {},
   ClickedReplaceImage: { element: Schema.String },
   ClickedCropImage: { element: Schema.String },
@@ -217,6 +218,7 @@ const AppDef = Html.component({
     pen: Schema.NullOr(ContinueRequest),
     drop: Schema.NullOr(DropRequest),
     pick: Schema.NullOr(DropRequest),
+    reveal: Schema.NullOr(Schema.Number),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
@@ -286,6 +288,7 @@ export const AppNoDeps = AppDef.make({
       pen: null,
       drop: null,
       pick: null,
+      reveal: null,
       seq: 0,
       toast: null,
       error: null,
@@ -327,6 +330,7 @@ export const AppNoDeps = AppDef.make({
     RequestedView: requestView,
     RequestedFocusSelection: ($) =>
       $.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    RevealedListRow: ($) => $.model.reveal === null ? $.model : $.evolve({ reveal: null }),
     ClickedReplaceImage: ($, { element }) =>
       $.evolve({ replace: { kind: "replace", element, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     ClickedCropImage: ($, { element }) =>
@@ -356,6 +360,7 @@ export const AppNoDeps = AppDef.make({
       }
       if (item === "pt-continue") return closed.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
+      if (item === "reveal") return closed.evolve({ reveal: $.model.seq + 1, seq: (n) => n + 1 })
       if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "lock" || item === "hide") {
         return closed.run(run(EngineAction.Toggle({ field: item === "lock" ? "locked" : "visible" })))
@@ -416,10 +421,11 @@ export const AppNoDeps = AppDef.make({
           }
         }),
         LeftPanel(h, {
-          props: { readOnly },
+          props: { readOnly, reveal: model.reveal },
           onEmit: {
             RequestedFocusSelection: () => AppMessage.RequestedFocusSelection(),
-            OpenedMenu: () => AppMessage.OpenedListMenu()
+            OpenedMenu: () => AppMessage.OpenedListMenu(),
+            Revealed: () => AppMessage.RevealedListRow()
           }
         }),
         h.main.class("stage-wrap").attr("aria-label", "Canvas").children(

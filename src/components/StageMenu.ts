@@ -145,7 +145,8 @@ export const StageMenu = <M>(
       [
         { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: combo(shiftKey, modKey, "L"), edits: true },
         { item: "hide", label: "Hide", keys: combo(shiftKey, modKey, "H"), edits: true },
-        { item: "zoom", label: "Zoom to selection", keys: combo(shiftKey, "2"), edits: false }
+        { item: "zoom", label: "Zoom to selection", keys: combo(shiftKey, "2"), edits: false },
+        { item: "reveal", label: "Focus in sidebar", keys: "", edits: false }
       ]
     ]
     : [

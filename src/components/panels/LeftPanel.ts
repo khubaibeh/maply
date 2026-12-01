@@ -1,14 +1,14 @@
-import { Command, Component, Mount, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { nameIssues } from "../../domain/names.ts"
 import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
 import { combo, deleteKey, modKey, shiftKey } from "../../ui/keys.ts"
-import { FocusInput, RowMenu } from "../mounts.ts"
+import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
 export class RunListAction extends Command.Service<RunListAction>()("app/RunListAction", {
@@ -69,12 +69,15 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   ClickedVisibility: { id: Schema.String, visible: Schema.Boolean },
   ClickedLock: { id: Schema.String, locked: Schema.Boolean },
   ScrolledList: { first: Schema.Number, last: Schema.Number },
-  DroppedRows: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) }
+  DroppedRows: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) },
+  ChangedReveal: { id: Schema.Number },
+  FocusedRevealedRow: {}
 })
 
 export const LeftPanelEvents = UiSchema.TaggedEnum({
   RequestedFocusSelection: {},
-  OpenedMenu: {}
+  OpenedMenu: {},
+  Revealed: {}
 })
 
 const RowMenuState = Schema.Struct({
@@ -101,7 +104,7 @@ const pagesFor = (first: number, last: number): ReadonlyArray<number> => {
 
 const LeftPanelDef = Html.component({
   name: "LeftPanel",
-  props: Schema.Struct({ readOnly: Schema.Boolean }),
+  props: Schema.Struct({ readOnly: Schema.Boolean, reveal: Schema.NullOr(Schema.Number) }),
   model: Schema.Struct({
     search: Schema.String,
     types: Schema.Array(ElementKind),
@@ -109,7 +112,9 @@ const LeftPanelDef = Html.component({
     first: Schema.Number,
     last: Schema.Number,
     menu: Schema.NullOr(RowMenuState),
-    renaming: Schema.NullOr(RenameState)
+    renaming: Schema.NullOr(RenameState),
+    revealed: Schema.Number,
+    focusing: Schema.Boolean
   }),
   message: LeftPanelMessage,
   events: LeftPanelEvents,
@@ -189,7 +194,7 @@ export const rowMenuGroups = (
 ]
 
 export const LeftPanelNoDeps = LeftPanelDef.make({
-  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll, menu: null, renaming: null }),
+  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll, menu: null, renaming: null, revealed: 0, focusing: false }),
   update: {
     UpdatedSearch: ($, { value }) => $.evolve({ search: value, ...resetScroll }),
     ClickedClearSearch: ($) => $.evolve({ search: "", ...resetScroll }),
@@ -252,8 +257,19 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     ScrolledList: ($, { first, last }) =>
       first === $.model.first && last === $.model.last ? $.model : $.evolve({ first, last }),
     DroppedRows: ($, { id, target, side }) =>
-      $.props.readOnly || $.model.search !== "" ? $.model : $.evolve({}).run(run(EngineAction.Restack({ id, target, side })))
+      $.props.readOnly || $.model.search !== "" ? $.model : $.evolve({}).run(run(EngineAction.Restack({ id, target, side }))),
+    ChangedReveal: ($, { id }) => {
+      const selected = $.queries.selected
+      const hidden = selected._tag === "Success" && selected.value.index < 0
+      const step = $.evolve({ revealed: id, focusing: true, menu: null, renaming: null })
+      return (hidden ? step.evolve({ search: "", types: [], issuesOnly: false, ...resetScroll }) : step).emit(LeftPanelEvents.Revealed())
+    },
+    FocusedRevealedRow: ($) => $.model.focusing ? $.evolve({ focusing: false }) : $.model
   },
+  subscriptions: ($) => [
+    $.props.reveal !== null &&
+    Subscription.make("reveal", $.props.reveal, (id) => Stream.make(LeftPanelMessage.ChangedReveal({ id })))
+  ],
   view: (h, model) => {
     const doc = h.queries.doc
     const info = doc._tag === "Success" ? doc.value : null
@@ -289,6 +305,27 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       const state = { id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked }
       const renaming = model.renaming !== null && model.renaming.id === row.id ? model.renaming : null
       const draftIssues = renaming === null ? [] : nameIssues(renaming.draft.trim())
+      const main = h.button
+        .class("row-main")
+        .attrs({
+          type: "button",
+          "aria-pressed": row.selected ? "true" : "false",
+          "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
+        })
+        .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
+        .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
+        .on("keydown", ({ key, shift }) =>
+          key === "ContextMenu" || (shift && key === "F10") ? LeftPanelMessage.PressedRowMenuKey(state) : undefined, {
+          preventDefault: true
+        })
+        .children(
+          h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
+          h.span.class("row-name").children(row.name === "" ? "—" : row.name),
+          issues &&
+            h.span.class("row-issue").attrs({ "aria-hidden": "true", "data-tip": describeIssues(row.issues), "data-tip-side": "left" }).children(
+              Icon(h, "warn")
+            )
+        )
       return h.li
         .key(row.id)
         .class("row", row.selected && "selected", !row.visible && "hidden-el", renaming !== null && "renaming")
@@ -318,27 +355,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 .on("blur", LeftPanelMessage.BlurredRename())
                 .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
             )
-            : h.button
-            .class("row-main")
-            .attrs({
-              type: "button",
-              "aria-pressed": row.selected ? "true" : "false",
-              "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
-            })
-            .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
-            .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
-            .on("keydown", ({ key, shift }) =>
-              key === "ContextMenu" || (shift && key === "F10") ? LeftPanelMessage.PressedRowMenuKey(state) : undefined, {
-              preventDefault: true
-            })
-            .children(
-              h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
-              h.span.class("row-name").children(row.name === "" ? "—" : row.name),
-              issues &&
-                h.span.class("row-issue").attrs({ "aria-hidden": "true", "data-tip": describeIssues(row.issues), "data-tip-side": "left" }).children(
-                  Icon(h, "warn")
-                )
-            ),
+            : model.focusing && index === selected?.index
+            ? main.onMount(FocusElement().pipe(Mount.map(() => LeftPanelMessage.FocusedRevealedRow())))
+            : main,
           h.button
             .class("row-tool", !row.visible && "kept")
             .attrs({
@@ -466,7 +485,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               dataset: `${info?.generation ?? 0}|${model.search}|${model.types.join(",")}|${model.issuesOnly}`,
               ...(selected === null || selected.index < 0
                 ? {}
-                : { scrollTo: { target: { _tag: "Index", index: selected.index }, align: "nearest", id: selected.revision } })
+                : { scrollTo: { target: { _tag: "Index", index: selected.index }, align: "nearest", id: `${selected.revision}:${model.revealed}` } })
             },
             onEmit: {
               Scrolled: ({ first, last }) => LeftPanelMessage.ScrolledList({ first, last })
