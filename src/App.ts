@@ -550,6 +550,7 @@ export const AppNoDeps = AppDef.make({
       h.dialog
         .class("dialog help-dialog")
         .attr("aria-labelledby", "help-title")
+        .attr("closedby", "any")
         .modal(model.help)
         .on("cancel", AppMessage.ClosedHelp())
         .on("close", AppMessage.ClosedHelp())

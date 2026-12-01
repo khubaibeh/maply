@@ -178,6 +178,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
     return h.dialog
       .class("dialog projects-dialog")
       .attr("aria-labelledby", "projects-title")
+      .attr("closedby", "any")
       .modal(props.open !== null)
       .on("cancel", ProjectsDialogMessage.Closed())
       .on("close", ProjectsDialogMessage.Closed())
