@@ -8,7 +8,8 @@ Paths are under `src/stage`.
 
 | File | Holds |
 | --- | --- |
-| `stage.ts` | `Stage`: mount, input, the frame loop and the worker pump |
+| `stage.ts` | `Stage`: mount, input, layer plans and the frame loop |
+| `raster/workerSync.ts` | `WorkerSync`: the port, the mirror, the asset feed, the pump, tile, index, snap and overview requests, and worker messages. It reaches `Stage` through `SyncHost` |
 | `DrawStage.ts` | The Effect UI mount for `Stage`. Its scope owns the listeners and a `FiberSet` runtime for image picks, blob stores, pastes and frame waits |
 | `compose/layers.ts` | The layer plan and the compose choice, as pure functions |
 | `compose/tiles.ts` | Tile keys, tiles, the tile cache and its limits |
@@ -160,7 +161,7 @@ The code in `src/stage` follows this spec with the changes below.
 | `StageController` | `Stage` class. `DrawStage` mounts it from Effect UI and closes it on unmount |
 | Mirror from a ref snapshot | `Mirror` keeps refs and sends plain elements in chunks of 2000. A certified move sends ids and the matrix |
 | Mirror from page buffers at load | Not built. A load resets the mirror from document refs |
-| Delta encode in idle slices | `pump` runs 4 ms slices. While the mirror has work, the next slice queues through a MessageChannel |
+| Delta encode in idle slices | `WorkerSync.pump` runs 4 ms slices. While the mirror has work, the next slice queues through a MessageChannel |
 | Run plan | Built for point mode only, as the split plan below. A drag selection with one unbroken run still uses the lift plan |
 | Split plan | While point mode is on, the stage sends `split` with a variant at or above `splitBase` (1 << 30), the path's order key and id. The worker draws that variant's tiles with the path and everything above it left out. A second `layer` job draws everything above the path over the view plus half a view on each side (`aboveReach` 0.5), at a scale that keeps each side at or below 4096 px. Each frame draws the split tiles, then the live candidate path, then the above layer, so the edit keeps its true stacking |
 | Split fallback | While the split tiles or the above layer are not ready, or are stale, or the path has more than 40,000 records (`candidateCap`), the frame draws the normal tiles and an outline of the candidate in its stroke or fill colour. On exit the split stays until the normal tiles are exact, then drops |

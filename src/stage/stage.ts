@@ -3,7 +3,7 @@ import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, typ
 import { addElements, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointBlock } from "../engine/points.ts"
-import { emptySelection, type GestureId, type GestureSample, type Preview } from "../engine/session.ts"
+import type { GestureId, GestureSample, Preview } from "../engine/session.ts"
 import {
   clampView,
   doublePress,
@@ -39,16 +39,13 @@ import { Cropper } from "./tools/cropper.ts"
 import { canvasCursor, installCursors, resizeCursor, type Side } from "./cursors/cursors.ts"
 import { frameAround, heldBox } from "../domain/bounds.ts"
 import type { AssetSource } from "./assets.ts"
-import { AssetFeed, type AssetProblem } from "./raster/assetFeed.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
-import { type PortMode, RasterPort } from "./raster/port.ts"
-import type { FromWorker } from "./raster/protocol.ts"
-import { Mirror } from "./raster/mirror.ts"
+import type { PortMode } from "./raster/port.ts"
+import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
 import { chooseComposition, type Cover, type Hold, type Layer, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
-import type { TileSpec } from "./raster/scene.ts"
-import { bucketFor, TileCache, tileKey, tileLimits, type VisibleRange, visibleRange } from "./compose/tiles.ts"
+import { bucketFor, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
 import { editProblemText } from "../ui/text.ts"
 
 export interface StageTheme {
@@ -133,14 +130,6 @@ type Shown = "tiles" | "split" | "moved" | "live" | "layer" | "lifted"
 
 const liveCap = { elements: 400, records: 40_000 } as const
 
-interface Overview {
-  readonly revision: number
-  readonly x: number
-  readonly y: number
-  readonly scale: number
-  readonly bitmap: ImageBitmap
-}
-
 interface Pointer {
   readonly id: number
   readonly kind: "gesture" | "pan" | "tool" | "crop" | "pending" | "canvas"
@@ -183,11 +172,6 @@ const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureI
 
 const viewKeyOf = (view: View): string => `${view.x}|${view.y}|${view.zoom}`
 
-const assetNotice: Record<AssetProblem, string> = {
-  missing: "An image is missing from storage.",
-  unreadable: "Could not read an image from storage."
-}
-const overviewPx = 1024
 const layerReach = 1
 const aboveReach = 0.5
 const candidateCap = 40_000
@@ -237,8 +221,7 @@ export class Stage {
   private readonly engine: EngineCore
   private readonly ctx: CanvasRenderingContext2D
   private readonly overlay: Overlay
-  private readonly mirror: Mirror
-  private readonly port: RasterPort
+  private readonly sync: WorkerSync
   private readonly tiles = new TileCache()
   private readonly cleanups: Array<() => void> = []
   private theme: StageTheme
@@ -248,24 +231,12 @@ export class Stage {
   private readonly onCamera: ((view: View) => void) | null
   private cameraKey = ""
   private readonly assets: AssetSource | null
-  private readonly assetFeed: AssetFeed | null
-  private readonly requested = new Map<string, number>()
   private width = 1
   private height = 1
   private dpr = 1
   private raf = 0
   private pumpTimer: ReturnType<typeof setTimeout> | null = null
   private deferTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly pumpChannel = new MessageChannel()
-  private pumpQueued = false
-  private job = 1
-  private indexJob = 0
-  private snapJob = 0
-  private snapFor = ""
-  private overview: Overview | null = null
-  private overviewJob = 0
-  private overviewAskedAt = 0
-  private overviewEmpty = -1
   private plan: Plan = "none"
   private liftVariant = 0
   private liftIds: ReadonlySet<Id> | null = null
@@ -337,13 +308,6 @@ export class Stage {
     this.overlay = new Overlay(host)
     const onEvent = options.onEvent ?? (() => {})
     this.onEvent = onEvent
-    const source = this.assets
-    this.assetFeed = source === null ? null : new AssetFeed({
-      source,
-      deliver: (id, asset) => this.port.send({ kind: "asset", id, bytes: asset.bytes, type: asset.type }, [asset.bytes]),
-      report: (_id, problem) => onEvent({ kind: "notice", text: assetNotice[problem] }),
-      now: this.now
-    })
     installCursors(host)
     this.textEditor = new TextEditor(host, (result) => this.textDone(result), () => engine.document.canvas)
     this.cropper = new Cropper(host, this.assets)
@@ -368,8 +332,26 @@ export class Stage {
         }, engine.camera, false)
     })
     this.penBar = new PenBar(host, this.tools, () => this.wake())
-    this.mirror = new Mirror(() => engine.document, this.now)
-    this.port = new RasterPort((message) => this.received(message), options.worker ?? true)
+    this.sync = new WorkerSync({
+      engine,
+      tiles: this.tiles,
+      now: this.now,
+      wake: () => this.wake(),
+      size: () => ({ width: this.width, height: this.height, dpr: this.dpr }),
+      layers: () => {
+        if (this.plan === "lift" && this.hold === null) {
+          const live = this.liveSet()
+          if (live === null || !this.liveReady(live)) this.requestLayer()
+        }
+        this.requestAbove()
+      },
+      variants: () => this.tileVariants(),
+      accepts: (variant) => variant <= 0 || variant === this.liftVariant || variant === this.split?.variant,
+      creating: () => this.tools.creating,
+      layer: (message) => this.layerArrived(message),
+      resynced: () => this.resynced(),
+      notice: (text) => onEvent({ kind: "notice", text })
+    }, this.assets, options.worker ?? true)
     this.stats = {
       frames: 0,
       composeMs: 0,
@@ -378,7 +360,7 @@ export class Stage {
       holding: false,
       plan: "none",
       shown: "tiles",
-      mode: this.port.mode,
+      mode: this.sync.port.mode,
       tiles: 0,
       lastInputAt: 0,
       lastInputFrameAt: 0,
@@ -393,28 +375,20 @@ export class Stage {
     const engine = this.engine
     this.cleanups.push(engine.attachStage(() => this.wake(), () => this.settle()))
     this.cleanups.push(engine.onScene((change) => {
-      this.mirror.enqueue(change)
+      this.sync.mirror.enqueue(change)
       this.tiles.invalidate(change)
       if (change.kind === "load") this.resetLift()
       else this.holdLive(change)
       this.splitChanged(change)
       this.wake()
     }))
-    this.mirror.snapshot()
+    this.sync.mirror.snapshot()
     this.tiles.reset(engine.document.generation, engine.document.revision)
     const resize = new ResizeObserver(() => this.measure())
     resize.observe(this.host)
     this.cleanups.push(() => resize.disconnect())
     this.measure()
-    this.pumpChannel.port1.onmessage = () => {
-      this.pumpQueued = false
-      this.pump(4)
-      this.wake()
-    }
-    this.cleanups.push(() => {
-      this.pumpChannel.port1.close()
-      this.pumpChannel.port2.close()
-    })
+    this.cleanups.push(this.sync.listen())
     this.listen(this.host, "pointerdown", (event) => this.pointerDown(event as PointerEvent))
     this.listen(this.host, "pointermove", (event) => this.pointerMove(event as PointerEvent))
     this.listen(this.host, "pointerup", (event) => this.pointerUp(event as PointerEvent))
@@ -464,7 +438,7 @@ export class Stage {
   private busy(): boolean {
     const engine = this.engine
     const active = this.pointer !== null || this.deferred !== null || this.hold !== null ||
-      engine.session.gesture !== null || engine.framesPending() || this.port.inFlight > 0 ||
+      engine.session.gesture !== null || engine.framesPending() || this.sync.port.inFlight > 0 ||
       !this.tiles.settled || this.hoverPoint !== null
     const view = engine.camera
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${view.x}|${view.y}|${view.zoom}|${
@@ -1430,7 +1404,7 @@ export class Stage {
     this.dropSplit()
     const variant = splitBase + ++this.splits
     this.split = { variant, key, target: element.id, ids: new Set([element.id]), others: engine.document.revision, leaving: false }
-    this.port.send({ kind: "split", variant, key: element.orderKey, id: element.id })
+    this.sync.port.send({ kind: "split", variant, key: element.orderKey, id: element.id })
   }
 
   private aboveRect(): { x0: number; y0: number; x1: number; y1: number; scale: number } {
@@ -1460,9 +1434,9 @@ export class Stage {
     const key = `${split.variant}|${split.others}|${r.scale}|${Math.round(r.x0 * r.scale)}|${Math.round(r.y0 * r.scale)}`
     if (key === this.aboveAsked) return
     this.aboveAsked = key
-    this.port.send({
+    this.sync.port.send({
       kind: "layer",
-      job: this.job++,
+      job: this.sync.nextJob(),
       variant: split.variant,
       x: r.x0,
       y: r.y0,
@@ -1558,7 +1532,7 @@ export class Stage {
     this.plan = next.kind
     this.liftVariant = next.kind === "none" ? 0 : next.variant
     this.liftIds = next.kind === "lift" ? next.ids : null
-    if (next.kind === "lift") this.port.send({ kind: "lift", variant: next.variant, ids: selection.ids })
+    if (next.kind === "lift") this.sync.port.send({ kind: "lift", variant: next.variant, ids: selection.ids })
     if (previous !== 0 && previous !== this.liftVariant) this.tiles.dropVariant(previous)
     if (this.layer !== null && this.layer.variant !== this.liftVariant) {
       this.layer.bitmap.close()
@@ -1586,8 +1560,8 @@ export class Stage {
     const key = `${this.liftVariant}|${engine.document.revision}|${s}|${Math.round(x0)}|${Math.round(y0)}`
     if (key === this.layerAskedFor) return
     this.layerAskedFor = key
-    this.layerJob = this.job++
-    this.port.send({
+    this.layerJob = this.sync.nextJob()
+    this.sync.port.send({
       kind: "layer",
       job: this.layerJob,
       variant: this.liftVariant,
@@ -1692,7 +1666,7 @@ export class Stage {
     this.probe?.(this.stats, this.now())
     if (this.pumpTimer === null) this.pumpTimer = setTimeout(() => {
       this.pumpTimer = null
-      this.pump(4)
+      this.sync.pump(4)
     }, 0)
   }
 
@@ -1776,7 +1750,7 @@ export class Stage {
       split?.variant,
       this.above,
       this.layer,
-      this.overview,
+      this.sync.overview,
       this.plan,
       this.liftVariant,
       this.candidate()?.path,
@@ -1853,10 +1827,10 @@ export class Stage {
   private choose(range: VisibleRange, variant: number, ox: number, oy: number): PaintPlan {
     const revision = this.engine.document.revision
     const place = this.placement(ox, oy)
-    const now = planSet(this.tiles, this.overview, range, variant, revision, place)
+    const now = planSet(this.tiles, this.sync.overview, range, variant, revision, place)
     const front = this.fronts.get(variant)
     if (now.gaps > 0 && front !== undefined && front !== revision) {
-      const old = planSet(this.tiles, this.overview, range, variant, front, place)
+      const old = planSet(this.tiles, this.sync.overview, range, variant, front, place)
       if (old.gaps === 0) return old
     }
     if (now.gaps === 0) {
@@ -1868,12 +1842,12 @@ export class Stage {
 
   private drawSet(range: VisibleRange, variant: number, ox: number, oy: number): PaintPlan {
     const plan = this.choose(range, variant, ox, oy)
-    runPlan(this.ctx, plan, this.overview, this.placement(ox, oy))
+    runPlan(this.ctx, plan, this.sync.overview, this.placement(ox, oy))
     return plan
   }
 
   private setReady(range: VisibleRange, variant: number): boolean {
-    return planSet(this.tiles, this.overview, range, variant, this.engine.document.revision, this.placement(0, 0)).gaps === 0
+    return planSet(this.tiles, this.sync.overview, range, variant, this.engine.document.revision, this.placement(0, 0)).gaps === 0
   }
 
   private compose(): void {
@@ -2129,201 +2103,65 @@ export class Stage {
     return true
   }
 
-  private pump(budgetMs: number): void {
-    if (this.closed) return
+  private layerArrived(message: LayerMessage): void {
     const engine = this.engine
-    const start = this.now()
-    this.mirror.encode(budgetMs, (message) => this.port.send(message))
-    if (this.indexJob === 0 && engine.indexDue()) {
-      const input = engine.indexInput()
-      this.indexJob = this.job++
-      this.port.send({ kind: "index", job: this.indexJob, input }, [input.slots.buffer, input.boxes.buffer])
-    }
-    if (engine.replayIndex(Math.max(0.5, budgetMs - (this.now() - start)))) this.wake()
-    this.assetFeed?.sync(this.engine.indexes.docAssetRefs.keys())
-    if (!this.mirror.idle) {
-      if (!this.pumpQueued) {
-        this.pumpQueued = true
-        this.pumpChannel.port2.postMessage(0)
+    if (this.split !== null && message.variant === this.split.variant && message.generation === engine.document.generation) {
+      if (this.above !== null && this.above.variant === message.variant && this.above.revision > message.revision) {
+        message.bitmap.close()
+        return
+      }
+      this.above?.bitmap.close()
+      this.above = {
+        variant: message.variant,
+        revision: message.revision,
+        x: message.x,
+        y: message.y,
+        scale: message.scale,
+        bitmap: message.bitmap
       }
       return
     }
-    const selection = engine.session.selection
-    if (this.plan === "lift" && this.hold === null) {
-      const live = this.liveSet()
-      if (live === null || !this.liveReady(live)) this.requestLayer()
+    if (message.variant !== this.liftVariant || message.generation !== engine.document.generation) {
+      message.bitmap.close()
+      return
     }
-    this.requestAbove()
-    const drawing = this.tools.creating
-    const snapRevision = drawing ? emptySelection.revision : selection.revision
-    const snapKey = `${snapRevision}|${engine.document.revision}`
-    if (
-      (drawing || selection.size > 0) && this.snapJob === 0 && snapKey !== this.snapFor && engine.session.gesture === null
-    ) {
-      this.snapFor = snapKey
-      this.snapJob = this.job++
-      this.port.send({ kind: "snap", job: this.snapJob, selectionRevision: snapRevision })
+    this.layer?.bitmap.close()
+    this.layer = {
+      variant: message.variant,
+      revision: message.revision,
+      x: message.x,
+      y: message.y,
+      scale: message.scale,
+      bitmap: message.bitmap
     }
-    this.requestTiles()
+    return
   }
 
-  private requestTiles(): void {
-    if (this.port.inFlight >= tileLimits.inFlight) return
+  private tileVariants(): ReadonlyArray<number> {
     const engine = this.engine
-    const revision = engine.document.revision
-    const view = engine.camera
-    const range = visibleRange(view, this.width, this.height, this.dpr)
     const lift = this.plan === "lift" && this.liftVariant !== 0 ? [this.liftVariant] : []
     const split = this.split
-    const variants: Array<number> = split !== null
+    return split !== null
       ? split.leaving ? [0] : [split.variant, 0]
       : this.hold !== null
       ? this.hold.plan === "all" && !this.hold.live ? [-1] : [0, ...lift]
       : engine.session.gesture !== null
       ? [...lift, 0]
       : [0, ...lift]
-    const keep = new Set<string>()
-    const cx = (range.c0 + range.c1) / 2
-    const cy = (range.r0 + range.r1) / 2
-    for (const variant of variants) {
-      const wanted: Array<TileSpec> = []
-      for (let r = range.r0; r <= range.r1; r++) {
-        for (let c = range.c0; c <= range.c1; c++) {
-          const key = tileKey(variant, range.scale, c, r)
-          keep.add(key)
-          const entry = this.tiles.entries.get(key)
-          if (entry !== undefined && entry.revision === revision && !entry.dirty) continue
-          if (this.requested.get(key) === revision) continue
-          wanted.push({ scale: range.scale, col: c, row: r })
-        }
-      }
-      wanted.sort((a, b) => Math.hypot(a.col - cx, a.row - cy) - Math.hypot(b.col - cx, b.row - cy))
-      while (wanted.length > 0 && this.port.inFlight < tileLimits.inFlight) {
-        const batch = wanted.splice(0, tileLimits.perJob)
-        for (const spec of batch) this.requested.set(tileKey(variant, spec.scale, spec.col, spec.row), revision)
-        this.port.send({ kind: "tiles", job: this.job++, variant, tiles: batch })
-      }
-      if (wanted.length > 0) {
-        this.tiles.trim(keep)
-        return
-      }
-    }
-    this.tiles.trim(keep)
-    const at = this.now()
-    if (
-      this.port.inFlight < tileLimits.inFlight && this.overviewJob === 0 &&
-      (this.overview === null ? this.overviewEmpty !== revision : this.overview.revision !== revision) &&
-      at - this.overviewAskedAt > 500
-    ) {
-      this.overviewAskedAt = at
-      this.overviewJob = this.job++
-      this.port.send({ kind: "overview", job: this.overviewJob, px: overviewPx })
-    }
   }
 
-  private received(message: FromWorker): void {
-    this.wake()
+  private resynced(): void {
     const engine = this.engine
-    switch (message.kind) {
-      case "tiles": {
-        for (const tile of message.tiles) {
-          const key = tileKey(message.variant, tile.spec.scale, tile.spec.col, tile.spec.row)
-          if (this.requested.get(key) !== undefined && this.requested.get(key)! <= message.revision) this.requested.delete(key)
-          const fresh = message.variant <= 0 || message.variant === this.liftVariant || message.variant === this.split?.variant
-          if (!fresh || !this.tiles.put(message.variant, message.generation, message.revision, tile.spec, tile.bitmap)) {
-            tile.bitmap.close()
-          }
-        }
-        return
-      }
-      case "layer": {
-        if (this.split !== null && message.variant === this.split.variant && message.generation === engine.document.generation) {
-          if (this.above !== null && this.above.variant === message.variant && this.above.revision > message.revision) {
-            message.bitmap.close()
-            return
-          }
-          this.above?.bitmap.close()
-          this.above = {
-            variant: message.variant,
-            revision: message.revision,
-            x: message.x,
-            y: message.y,
-            scale: message.scale,
-            bitmap: message.bitmap
-          }
-          return
-        }
-        if (message.variant !== this.liftVariant || message.generation !== engine.document.generation) {
-          message.bitmap.close()
-          return
-        }
-        this.layer?.bitmap.close()
-        this.layer = {
-          variant: message.variant,
-          revision: message.revision,
-          x: message.x,
-          y: message.y,
-          scale: message.scale,
-          bitmap: message.bitmap
-        }
-        return
-      }
-      case "overview": {
-        if (message.job === this.overviewJob) this.overviewJob = 0
-        if (message.generation !== engine.document.generation) {
-          message.bitmap?.close()
-          return
-        }
-        if (message.bitmap === null) {
-          this.overview?.bitmap.close()
-          this.overview = null
-          this.overviewEmpty = message.revision
-          return
-        }
-        this.overview?.bitmap.close()
-        this.overview = {
-          revision: message.revision,
-          x: message.x,
-          y: message.y,
-          scale: message.scale,
-          bitmap: message.bitmap
-        }
-        return
-      }
-      case "index":
-        if (message.job === this.indexJob) this.indexJob = 0
-        engine.installIndex(message.built)
-        return
-      case "snap":
-        if (message.job === this.snapJob) this.snapJob = 0
-        if (!engine.installSnap(message.snap)) this.snapFor = ""
-        return
-      case "resync":
-        this.mirror.snapshot()
-        this.assetFeed?.forget()
-        this.requested.clear()
-        this.indexJob = 0
-        this.snapJob = 0
-        this.overviewJob = 0
-        this.layerAskedFor = ""
-        this.aboveAsked = ""
-        if (this.split !== null) {
-          const target = engine.document.byId.get(this.split.target)
-          if (target !== undefined) this.port.send({ kind: "split", variant: this.split.variant, key: target.orderKey, id: target.id })
-        }
-        this.stats.mode = this.port.mode
-        if (this.plan === "lift") {
-          const selection = engine.session.selection
-          this.port.send({ kind: "lift", variant: this.liftVariant, ids: selection.ids })
-        }
-        return
-      case "asset":
-        this.tiles.staleAll()
-        this.requested.clear()
-        return
-      case "failed":
-        this.onEvent({ kind: "notice", text: "Drawing stopped. Reload the page to draw again." })
-        return
+    this.layerAskedFor = ""
+    this.aboveAsked = ""
+    if (this.split !== null) {
+      const target = engine.document.byId.get(this.split.target)
+      if (target !== undefined) this.sync.port.send({ kind: "split", variant: this.split.variant, key: target.orderKey, id: target.id })
+    }
+    this.stats.mode = this.sync.port.mode
+    if (this.plan === "lift") {
+      const selection = engine.session.selection
+      this.sync.port.send({ kind: "lift", variant: this.liftVariant, ids: selection.ids })
     }
   }
 
@@ -2352,12 +2190,10 @@ export class Stage {
     if (this.pumpTimer !== null) clearTimeout(this.pumpTimer)
     if (this.deferTimer !== null) clearTimeout(this.deferTimer)
     for (const cleanup of this.cleanups.splice(0).reverse()) cleanup()
-    this.assetFeed?.close()
-    this.port.close()
+    this.sync.close()
     this.tiles.free()
     this.layer?.bitmap.close()
     this.above?.bitmap.close()
-    this.overview?.bitmap.close()
     this.images.close()
     this.textEditor.remove()
     this.cropper.remove()
