@@ -2,9 +2,8 @@ import { it as effectIt } from "@effect/vitest"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { addElements, moveBy, removeElements, rename, reorder, restack, setFields } from "./edits.ts"
-import { EngineCore } from "./engine.ts"
 import { EngineInstance } from "./service.ts"
-import { loadedEngine, project } from "./testing.ts"
+import { loadedEngine, project, testEngine } from "./testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { Topic } from "./topics.ts"
 
@@ -12,7 +11,7 @@ const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod:
 
 describe("engine", () => {
   it("follows the mode table", () => {
-    const engine = new EngineCore({ schedule: () => () => {} })
+    const engine = testEngine()
     expect(engine.mode()).toBe("loading")
     expect(engine.run(moveBy(1, 1))).toEqual({ kind: "rejected", error: { kind: "loading" } })
     expect(engine.select({ kind: "all" }).kind).toBe("rejected")

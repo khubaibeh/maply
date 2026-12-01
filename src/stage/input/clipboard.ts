@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Result } from "effect"
+import { Context, Effect, Layer, Option, Random, Result } from "effect"
 import { fitGroup } from "../../domain/bounds.ts"
 import { shapeRect, translateElement } from "../../domain/geometry.ts"
 import type { Element, Rect } from "../../domain/model.ts"
@@ -8,7 +8,7 @@ import { repairModes } from "../../domain/path/pathRepair.ts"
 import { type Command, planned, UNCHANGED } from "../../engine/commands.ts"
 import type { ClipPort } from "../../engine/actions.ts"
 import type { EngineCore } from "../../engine/engine.ts"
-import { freshName, newId, topKey } from "../../engine/steps.ts"
+import { freshName, topKey } from "../../engine/steps.ts"
 
 export const clipType = "application/x-mappd+json"
 
@@ -359,7 +359,7 @@ const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number):
   const added = placed.map((element, i) => ({
     ...element,
     name: freshName(context.indexes.names, counters, element.name),
-    id: newId(),
+    id: context.newId(),
     orderKey: keys[i]!,
     locked: false
   }) as Element)
@@ -499,7 +499,13 @@ export class Clipboard {
 }
 
 export class ClipboardStore extends Context.Service<ClipboardStore, Clipboard>()("mappd/Clipboard") {
-  static readonly layer = Layer.sync(ClipboardStore, () => new Clipboard(() => Math.random().toString(36).slice(2)))
+  static readonly layer = Layer.effect(
+    ClipboardStore,
+    Effect.gen(function*() {
+      const random = yield* Random.Random
+      return new Clipboard(() => random.nextDoubleUnsafe().toString(36).slice(2))
+    })
+  )
 }
 
 export const systemClip = (core: EngineCore, clipboard: Clipboard): ClipPort => ({

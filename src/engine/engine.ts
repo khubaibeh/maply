@@ -89,7 +89,8 @@ import { Topic, type TopicMask } from "./topics.ts"
 
 export interface EngineOptions {
   readonly schedule?: FrameScheduler
-  readonly now?: () => number
+  readonly now: () => number
+  readonly ids: () => Id
   readonly report?: (error: unknown) => void
 }
 
@@ -102,8 +103,6 @@ export type RemoteOutcome = Installed | Rejected
 export type EnterOutcome = { readonly kind: "entered" } | Rejected
 
 export type PointCommand = (editor: PointEditor) => PointCommandOut
-
-const clock = (): number => performance.now()
 
 
 export class EngineCore {
@@ -119,9 +118,13 @@ export class EngineCore {
   readonly #sceneRead: SceneRead
   #snapping = true
   private readonly report: (error: unknown) => void
+  private readonly now: () => number
+  private readonly ids: () => Id
 
-  constructor(options: EngineOptions = {}) {
-    const now = options.now ?? clock
+  constructor(options: EngineOptions) {
+    const now = options.now
+    this.now = now
+    this.ids = options.ids
     this.report = options.report ?? ((error) => console.error(error))
     this.#indexes = new Indexes(this.#document, now)
     this.#projections = new Projections(
@@ -196,7 +199,7 @@ export class EngineCore {
   }
 
   private context(): CommandContext {
-    return { document: this.#document, indexes: this.#indexes, selection: this.#session.selection }
+    return { document: this.#document, indexes: this.#indexes, selection: this.#session.selection, newId: this.ids }
   }
 
   private gate(need: Need): EditError | null {
@@ -305,6 +308,7 @@ export class EngineCore {
       document: this.#document,
       indexes: this.#indexes,
       selection: this.#session.selection,
+      newId: this.ids,
       anchor: this.#session.anchor,
       rows: this.#projections
     })
@@ -713,7 +717,7 @@ export class EngineCore {
   }
 
   prepare(source: PrepareSource, keep: "session" | "fresh"): Prepared {
-    return new PreparedLoad(source, this.#document, keep === "session" ? this.#session.keep() : null)
+    return new PreparedLoad(source, this.#document, keep === "session" ? this.#session.keep() : null, this.now)
   }
 
   install(prepared: Prepared): number | Rejected | null {

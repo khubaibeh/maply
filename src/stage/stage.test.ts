@@ -171,7 +171,7 @@ describe("mirror", () => {
       revision: 0,
       byId: new Map(elements.map((element) => [element.id, element]))
     }
-    const mirror = new Mirror(() => document as never)
+    const mirror = new Mirror(() => document as never, () => performance.now())
     mirror.snapshot()
     const sent: Array<ToWorker> = []
     while (mirror.encode(1000, (message) => sent.push(message))) continue

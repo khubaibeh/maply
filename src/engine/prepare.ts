@@ -25,8 +25,6 @@ export interface PreparedResult {
 
 type Phase = "collect" | "core" | "sort" | "index" | "done" | "cancelled"
 
-const now = (): number => performance.now()
-
 export class PreparedLoad implements Prepared {
   readonly source: PrepareSource["kind"]
   readonly baseRevision: number
@@ -52,10 +50,12 @@ export class PreparedLoad implements Prepared {
 
   private readonly from: PrepareSource
   readonly kept: SessionKeep | null
+  private readonly now: () => number
 
-  constructor(from: PrepareSource, base: DocumentRead, kept: SessionKeep | null) {
+  constructor(from: PrepareSource, base: DocumentRead, kept: SessionKeep | null, now: () => number) {
     this.from = from
     this.kept = kept
+    this.now = now
     this.source = from.kind
     this.baseRevision = base.revision
     this.baseGeneration = base.generation
@@ -107,7 +107,7 @@ export class PreparedLoad implements Prepared {
   }
 
   step(budgetMs: number): boolean {
-    const end = now() + budgetMs
+    const end = this.now() + budgetMs
     while (this.phase !== "done" && this.phase !== "cancelled") {
       if (!this.advance(end)) return false
     }
@@ -148,7 +148,7 @@ export class PreparedLoad implements Prepared {
         replaced!.delete(element.id)
         this.elements.push(swapped)
       } else this.elements.push(element)
-      if ((++count & 1023) === 0 && now() >= end) return false
+      if ((++count & 1023) === 0 && this.now() >= end) return false
     }
     if (replaced !== null) for (const element of replaced.values()) this.elements.push(element)
     this.iterator = null
@@ -168,7 +168,7 @@ export class PreparedLoad implements Prepared {
       this.slots[i] = i
       paintBounds(element, this.boxes, i * 4)
       if (i > 0 && this.sorted && compareOrder(elements[i - 1]!, element) > 0) this.sorted = false
-      if ((i & 255) === 255 && now() >= end) return false
+      if ((i & 255) === 255 && this.now() >= end) return false
     }
     core.setGrid(this.grid)
     this.cursor = 0
@@ -197,7 +197,7 @@ export class PreparedLoad implements Prepared {
         while (i < mid) dst[k++] = src[i++]!
         while (j < hi) dst[k++] = src[j++]!
         this.sortFrom = hi
-        if (now() >= end) return false
+        if (this.now() >= end) return false
       }
       const swap = this.order
       this.order = this.scratch

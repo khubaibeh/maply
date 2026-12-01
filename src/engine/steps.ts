@@ -26,10 +26,10 @@ import type { PointIntent, PointMarks } from "./points.ts"
 import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
 import { makeSelection } from "./session.ts"
 
-let idCounter = 0
-const idBase = Math.random().toString(36).slice(2, 8)
-
-export const newId = (): Id => `${idBase}${(idCounter++).toString(36)}`
+export const makeIds = (base: string): () => Id => {
+  let counter = 0
+  return () => `${base}${(counter++).toString(36)}`
+}
 
 export const needOf = (intent: GestureIntent): Need =>
   intent.kind === "marquee" || intent.kind === "point-marquee" ? "select" : "edit"
@@ -119,7 +119,7 @@ export const copiesOf = (
   const counters = new Map<string, number>()
   return sorted.map((id, i) => {
     const source = map(context.document.byId.get(id)!)
-    return { ...source, name: freshName(taken, counters, source.name), id: newId(), orderKey: keys[i]! }
+    return { ...source, name: freshName(taken, counters, source.name), id: context.newId(), orderKey: keys[i]! }
   })
 }
 

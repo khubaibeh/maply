@@ -1,6 +1,7 @@
 import type { Element } from "../domain/model.ts"
 import { defaultCanvas, emptyGrid, type LoadedProject } from "./document.ts"
 import { EngineCore, type EngineOptions } from "./engine.ts"
+import { makeIds } from "./steps.ts"
 
 export const project = (elements: ReadonlyArray<Element>): LoadedProject => ({
   name: "Test",
@@ -9,11 +10,14 @@ export const project = (elements: ReadonlyArray<Element>): LoadedProject => ({
   elements
 })
 
+export const testEngine = (options: Partial<EngineOptions> = {}): EngineCore =>
+  new EngineCore({ schedule: () => () => {}, now: () => performance.now(), ids: makeIds("t"), ...options })
+
 export const loadedEngine = (
   elements: ReadonlyArray<Element>,
-  options: EngineOptions = {}
+  options: Partial<EngineOptions> = {}
 ): EngineCore => {
-  const engine = new EngineCore({ schedule: () => () => {}, ...options })
+  const engine = testEngine(options)
   const prepared = engine.prepare({ kind: "load", project: project(elements) }, "fresh")
   while (!prepared.step(1000)) {
     continue

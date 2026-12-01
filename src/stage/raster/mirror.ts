@@ -18,7 +18,6 @@ interface Work {
   started: boolean
 }
 
-const now = (): number => performance.now()
 
 export class Mirror {
   generation = 0
@@ -26,9 +25,11 @@ export class Mirror {
   private readonly queue: Array<SceneChange> = []
   private work: Work | null = null
   private readonly document: () => DocumentRead
+  private readonly now: () => number
 
-  constructor(document: () => DocumentRead) {
+  constructor(document: () => DocumentRead, now: () => number) {
     this.document = document
+    this.now = now
   }
 
   get idle(): boolean {
@@ -59,9 +60,9 @@ export class Mirror {
   }
 
   encode(budgetMs: number, send: (message: ToWorker) => void): boolean {
-    const start = now()
+    const start = this.now()
     let sent = false
-    while (now() - start < budgetMs) {
+    while (this.now() - start < budgetMs) {
       if (this.work === null) {
         const change = this.queue.shift()
         if (change === undefined) break

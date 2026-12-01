@@ -43,7 +43,7 @@ const persistence = () => services_.persistence
 
 const mount = () => {
   stage?.close()
-  stage = new Stage(host, core())
+  stage = new Stage(host, core(), { now: () => performance.now() })
   stage.probe = (stats: StageStats, now: number) => {
     composes.push(stats.composeMs)
     if (lastFrame > 0) frameGaps.push(now - lastFrame)

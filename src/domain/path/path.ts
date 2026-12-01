@@ -28,7 +28,7 @@ export const effectiveMode = (meta: number): "corner" | "smooth" | "symmetric" =
   return mode === 2 ? "smooth" : mode === 3 ? "symmetric" : "corner"
 }
 
-let nextStamp = Date.now() * 1000
+let nextStamp = 0
 
 export const freshStamp = (): number => ++nextStamp
 

@@ -5,7 +5,7 @@ import { closedOf } from "../domain/path/pathEdit.ts"
 import { clampShift, fitGroup, frameAround, heldBox, limitsFor, tidy, unionOf } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
-import { copiesOf, keepsRatio, lockedIn, newId, topKey } from "./steps.ts"
+import { copiesOf, keepsRatio, lockedIn, topKey } from "./steps.ts"
 
 type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
@@ -36,7 +36,7 @@ const targetIds = (ids: ReadonlyArray<Id> | "selection", context: CommandContext
 export const addElements = (drafts: ReadonlyArray<Draft>, label = "Add"): Command => (context) => {
   if (drafts.length === 0) return UNCHANGED
   const keys = keysBetween(topKey(context), null, drafts.length)
-  const elements = drafts.map((draft, i) => ({ ...draft, id: newId(), orderKey: keys[i]! }) as Element)
+  const elements = drafts.map((draft, i) => ({ ...draft, id: context.newId(), orderKey: keys[i]! }) as Element)
   return planned({
     changeSet: { label, elements: elements.map((after) => ({ kind: "add", after })) },
     selectionAfter: { kind: "set", ids: elements.map((element) => element.id) }

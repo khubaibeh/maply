@@ -1,5 +1,5 @@
 import { Mount } from "@effect/ui"
-import { Cause, Data, Effect, FiberSet, Option, Queue, Schema, Stream } from "effect"
+import { Cause, Clock, Data, Effect, FiberSet, Option, Queue, Schema, Stream } from "effect"
 import type { Point, Rect } from "../domain/model.ts"
 import { repairNotice } from "../ui/text.ts"
 import { addElements, setFields } from "../engine/edits.ts"
@@ -134,6 +134,7 @@ export const DrawStage = Mount.makeStream(
   (node: HTMLElement, _args, changes) =>
     Stream.callback<StageReport, never, EngineInstance | Persistence | PointerFeed | ClipboardStore>(Effect.fnUntraced(function*(queue) {
       const core = yield* EngineInstance
+      const clock = yield* Clock.Clock
       const clipboard = yield* ClipboardStore
       const pointerFeed = yield* PointerFeed
       const persistence = yield* Persistence
@@ -195,6 +196,7 @@ export const DrawStage = Mount.makeStream(
       const stage = yield* Effect.acquireRelease(
         Effect.sync(() =>
           new Stage(node, core, {
+            now: () => Number(clock.monotonicTimeNanosUnsafe()) / 1e6,
             assets,
             theme: readTheme(),
             onPointer: (at) => {

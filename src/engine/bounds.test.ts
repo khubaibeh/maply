@@ -6,8 +6,8 @@ import { PathBuilder } from "../domain/path/path.ts"
 import { Topology } from "../domain/path/pathEdit.ts"
 import { addElements, align, duplicate, moveBy, resizeSelection, setCanvas, setFields } from "./edits.ts"
 import type { GestureSample } from "./session.ts"
-import { EngineCore } from "./engine.ts"
-import { project } from "./testing.ts"
+import type { EngineCore } from "./engine.ts"
+import { project, testEngine } from "./testing.ts"
 
 const keys = sequentialKeys(10)
 const rect = (i: number, x: number, y: number, width: number, height: number): Element =>
@@ -40,7 +40,7 @@ const sample = (x: number, y: number, extra: Partial<GestureSample> = {}): Gestu
 const frame = { x: 0, y: 0, width: 1000, height: 800, color: "#ffffff" }
 
 const engineWith = (elements: ReadonlyArray<Element>) => {
-  const engine = new EngineCore({ schedule: () => () => {} })
+  const engine = testEngine()
   const prepared = engine.prepare({ kind: "load", project: { ...project(elements), canvas: frame } }, "fresh")
   while (!prepared.step(1000)) continue
   engine.install(prepared)

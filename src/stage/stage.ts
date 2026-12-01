@@ -64,6 +64,7 @@ export type StageEvent =
   | { readonly kind: "context-menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly target: Id | null }
 
 export interface StageOptions {
+  readonly now: () => number
   readonly worker?: boolean
   readonly assets?: AssetSource
   readonly theme?: StageTheme
@@ -182,8 +183,6 @@ const pointerOf = (event: PointerEvent, kind: Pointer["kind"], gesture: GestureI
 
 const viewKeyOf = (view: View): string => `${view.x}|${view.y}|${view.zoom}`
 
-const now = (): number => performance.now()
-
 const assetNotice: Record<AssetProblem, string> = {
   missing: "An image is missing from storage.",
   unreadable: "Could not read an image from storage."
@@ -234,6 +233,7 @@ export class Stage {
   readonly stats: StageStats
   probe: ((stats: StageStats, time: number) => void) | null = null
   private readonly host: HTMLElement
+  private readonly now: () => number
   private readonly engine: EngineCore
   private readonly ctx: CanvasRenderingContext2D
   private readonly overlay: Overlay
@@ -315,7 +315,8 @@ export class Stage {
   private composeParts: ReadonlyArray<unknown> = []
   private pointSession = 0
 
-  constructor(host: HTMLElement, engine: EngineCore, options: StageOptions = {}) {
+  constructor(host: HTMLElement, engine: EngineCore, options: StageOptions) {
+    this.now = options.now
     this.host = host
     this.engine = engine
     this.theme = options.theme ?? defaultTheme
@@ -341,7 +342,7 @@ export class Stage {
       source,
       deliver: (id, asset) => this.port.send({ kind: "asset", id, bytes: asset.bytes, type: asset.type }, [asset.bytes]),
       report: (_id, problem) => onEvent({ kind: "notice", text: assetNotice[problem] }),
-      now
+      now: this.now
     })
     installCursors(host)
     this.textEditor = new TextEditor(host, (result) => this.textDone(result), () => engine.document.canvas)
@@ -367,7 +368,7 @@ export class Stage {
         }, engine.camera, false)
     })
     this.penBar = new PenBar(host, this.tools, () => this.wake())
-    this.mirror = new Mirror(() => engine.document)
+    this.mirror = new Mirror(() => engine.document, this.now)
     this.port = new RasterPort((message) => this.received(message), options.worker ?? true)
     this.stats = {
       frames: 0,
@@ -1600,7 +1601,7 @@ export class Stage {
 
   private frame(_time: number): void {
     const engine = this.engine
-    const start = now()
+    const start = this.now()
     this.claimPoints()
     if (this.pointer === null && this.host.classList.contains("grabbing")) this.host.classList.remove("grabbing")
     if (this.dprDue) {
@@ -1626,7 +1627,7 @@ export class Stage {
       } else if (sample !== null) {
         engine.moveGesture(pointer.gesture, sample)
         pointer.sample = null
-        this.stats.lastInputFrameAt = now()
+        this.stats.lastInputFrameAt = this.now()
       }
     } else if (this.hoverPoint !== null && pointer === null) {
       const point = this.hoverPoint
@@ -1649,7 +1650,7 @@ export class Stage {
           engine.hover(handle === null && edge === null && !this.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
         }
       }
-      this.stats.lastInputFrameAt = now()
+      this.stats.lastInputFrameAt = this.now()
     }
     engine.flush()
     if (engine.session.gesture === null && this.hold === null) this.planLayers()
@@ -1683,12 +1684,12 @@ export class Stage {
     this.chip.render(engine, this.pointHint() || (this.overlay.pointsCrowded ? crowdedHint : ""))
     this.penBar.render(this.tools)
     this.frameLabel.render(this.frameNow(), view)
-    const elapsed = now() - start
+    const elapsed = this.now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
     if (elapsed > this.stats.maxComposeMs) this.stats.maxComposeMs = elapsed
-    if (released) this.stats.releaseShownAt = now()
-    this.probe?.(this.stats, now())
+    if (released) this.stats.releaseShownAt = this.now()
+    this.probe?.(this.stats, this.now())
     if (this.pumpTimer === null) this.pumpTimer = setTimeout(() => {
       this.pumpTimer = null
       this.pump(4)
@@ -1989,7 +1990,7 @@ export class Stage {
           else this.tiles.dropVariant(-1)
           this.fronts.delete(-1)
         }
-        this.stats.exactAt = now()
+        this.stats.exactAt = this.now()
         this.compose()
         return
       }
@@ -1998,7 +1999,7 @@ export class Stage {
     this.dimOutside(fx, fy, fw, fh)
     this.drawMarks(fx, fy, fw, fh)
     this.stats.exact = exact && this.tiles.settled && this.tiles.revision === revision
-    if (this.stats.exact && this.stats.exactAt === 0) this.stats.exactAt = now()
+    if (this.stats.exact && this.stats.exactAt === 0) this.stats.exactAt = this.now()
     this.stats.holding = this.hold !== null
     this.stats.plan = this.plan
     this.stats.shown = shown
@@ -2131,14 +2132,14 @@ export class Stage {
   private pump(budgetMs: number): void {
     if (this.closed) return
     const engine = this.engine
-    const start = now()
+    const start = this.now()
     this.mirror.encode(budgetMs, (message) => this.port.send(message))
     if (this.indexJob === 0 && engine.indexDue()) {
       const input = engine.indexInput()
       this.indexJob = this.job++
       this.port.send({ kind: "index", job: this.indexJob, input }, [input.slots.buffer, input.boxes.buffer])
     }
-    if (engine.replayIndex(Math.max(0.5, budgetMs - (now() - start)))) this.wake()
+    if (engine.replayIndex(Math.max(0.5, budgetMs - (this.now() - start)))) this.wake()
     this.assetFeed?.sync(this.engine.indexes.docAssetRefs.keys())
     if (!this.mirror.idle) {
       if (!this.pumpQueued) {
@@ -2208,7 +2209,7 @@ export class Stage {
       }
     }
     this.tiles.trim(keep)
-    const at = now()
+    const at = this.now()
     if (
       this.port.inFlight < tileLimits.inFlight && this.overviewJob === 0 &&
       (this.overview === null ? this.overviewEmpty !== revision : this.overview.revision !== revision) &&

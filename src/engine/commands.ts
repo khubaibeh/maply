@@ -34,6 +34,7 @@ export interface CommandContext {
   readonly document: DocumentRead
   readonly indexes: IndexRead
   readonly selection: SelectionRef
+  readonly newId: () => Id
 }
 
 export interface PointsPlan {
