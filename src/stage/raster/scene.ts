@@ -40,7 +40,6 @@ export class RasterScene {
   private stamp = 0
   private structural = true
   private readonly patched = new Set<Id>()
-  private place: Map<Id, number> | null = null
   readonly bounds = new Float64Array(4)
 
   reset(generation: number, revision: number): void {
@@ -85,7 +84,6 @@ export class RasterScene {
 
   private rebuild(): void {
     this.counts.rebuilds++
-    this.place = null
     const sorted = Array.from(this.byId.values())
     sorted.sort((a, b) =>
       a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
@@ -148,15 +146,24 @@ export class RasterScene {
     this.bounds[3] = maxY
   }
 
+  private indexOf(element: Element): number {
+    const sorted = this.sorted
+    const key = element.orderKey
+    const id = element.id
+    let lo = 0
+    let hi = sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      const at = sorted[mid]!
+      if (at.orderKey < key || (at.orderKey === key && at.id < id)) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
   private patch(): void {
     this.counts.patches++
     const sorted = this.sorted
-    if (this.place === null) {
-      const place = new Map<Id, number>()
-      for (let i = 0; i < sorted.length; i++) place.set(sorted[i]!.id, i)
-      this.place = place
-    }
-    const place = this.place
     const boxes = this.boxes
     const bounds = this.bounds
     const marks = this.marks
@@ -166,7 +173,7 @@ export class RasterScene {
     let bigTouched = false
     let edge = false
     for (const id of this.patched) {
-      const i = place.get(id)!
+      const i = this.indexOf(this.byId.get(id)!)
       changed[n++] = i
       marks[i] = 1
       const x0 = boxes[i * 4]!
