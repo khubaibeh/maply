@@ -105,17 +105,17 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 
 ## Projects
 
-The project menu holds New project, New 50k demo, Rename, All projects…, Open file…, Import SVG…, Download project…, Export SVG…, Delete project… and the 8 newest other projects under Recent. Recent leaves out the open project.
+The project menu holds New project, New 50k demo, Rename, All projects, Open file, Import SVG, Download project, Export SVG, Delete project and the 8 newest other projects under Recent. Recent leaves out the open project.
 
-- Open file…, Import SVG…, Download project… and Export SVG… follow `spec/modules/transfer/transfer.md`. Import SVG… needs edit mode.
+- Open file, Import SVG, Download project and Export SVG follow `spec/modules/transfer/transfer.md`. Import SVG needs edit mode.
 - A dropped `.mappd` opens as a new project. A dropped SVG from mappd adds its shapes. Any other SVG shows "This SVG was not exported from mappd."
 
 - "New project" names the project `Untitled`, or `Untitled N` with the smallest free N of 2 or more. `untitledName` in `src/persistence/workspace.ts` picks it.
-- "All projects…" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
+- "All projects" opens a modal list of every project, newest first. Each row shows the name, the shape count and the save time. The open project says "Open now", and its row does not open again.
   - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
   - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine, and its row shows the engine's live name before the save lands. A closed one renames its stored meta.
   - Delete asks first, in the same dialog.
-- "Delete project…" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
+- "Delete project" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
 - "Open" on a row closes the dialog and opens the project.
 - A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
 - After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.

@@ -52,7 +52,7 @@ The file name keeps `A-Z`, `a-z`, `0-9`, `_` and `-`. Other runs become `_`. A n
 
 ### Open
 
-1. Open file… and a dropped `.mappd` both run `OpenFile`. It also works in a read-only tab.
+1. Open file and a dropped `.mappd` both run `OpenFile`. It also works in a read-only tab.
 2. The reader checks the whole file before it writes anything.
 3. It reads `mappd.json` first. A newer format stops with "This file comes from a newer version of mappd".
 4. It hashes each image again, checks the type from the first bytes, and checks width × height before any decode.
@@ -94,7 +94,7 @@ Data attributes escape `\` and the characters that XML forbids as `\uXXXX`. Attr
 
 ### Export
 
-Export SVG… opens a dialog:
+Export SVG opens a dialog:
 
 - Area: the canvas frame (default), the selection, or all content.
 - A switch for a transparent background.
@@ -103,8 +103,8 @@ The download follows the project download steps.
 
 ### Import
 
-- Import SVG… and a dropped SVG add the shapes to the open project. They follow the paste rules and make one undo step, "Import SVG". Both need edit mode.
-- Open file… with an SVG makes a new project from it.
+- Import SVG and a dropped SVG add the shapes to the open project. They follow the paste rules and make one undo step, "Import SVG". Both need edit mode.
+- Open file with an SVG makes a new project from it.
 - The reader never puts the parsed tree in the page and never fetches. Only `data:` images in `<defs>` count.
 - The XML reader rejects a doctype, CDATA, processing instructions and unknown entities.
 - The reader rejects any element or attribute that the writer does not write. It also rejects numbers that `String(n)` would not write. There is no partial import.

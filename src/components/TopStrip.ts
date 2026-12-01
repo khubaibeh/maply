@@ -158,12 +158,12 @@ export const TopStripNoDeps = TopStripDef.make({
       { value: "new", label: "New project" },
       { value: "demo", label: "New 50k demo" },
       { value: "rename", label: "Rename", disabled: !editable },
-      { value: "all", label: "All projects…" },
-      { value: "open-file", label: "Open file…", disabled: props.opening },
-      { value: "import-svg", label: "Import SVG…", disabled: !editable || readOnly },
-      { value: "download", label: "Download project…", disabled: info === null },
-      { value: "export-svg", label: "Export SVG…", disabled: info === null },
-      { value: "delete", label: "Delete project…", disabled: info === null || props.project === null },
+      { value: "all", label: "All projects" },
+      { value: "open-file", label: "Open file", disabled: props.opening },
+      { value: "import-svg", label: "Import SVG", disabled: !editable || readOnly },
+      { value: "download", label: "Download project", disabled: info === null },
+      { value: "export-svg", label: "Export SVG", disabled: info === null },
+      { value: "delete", label: "Delete project", disabled: info === null || props.project === null },
       ...recent.map((entry) => ({ value: `open:${entry.project}`, label: entry.name }))
     ]
     const undoLabel = info?.undo ?? null
@@ -223,30 +223,30 @@ export const TopStripNoDeps = TopStripDef.make({
                   ),
                   projectMenu.item({ element: h.div, value: "all" }).class("menu-item").children(
                     Icon(h, "grid"),
-                    "All projects…"
+                    "All projects"
                   ),
                   projectMenu.separator(h.div).class("menu-sep"),
                   projectMenu.item({ element: h.div, value: "open-file" }).class("menu-item").children(
                     Icon(h, "upload"),
-                    "Open file…",
+                    "Open file",
                     h.span.class("hint").children(".mappd, .svg")
                   ),
                   projectMenu.item({ element: h.div, value: "import-svg" }).class("menu-item").children(
                     Icon(h, "image"),
-                    "Import SVG…"
+                    "Import SVG"
                   ),
                   projectMenu.item({ element: h.div, value: "download" }).class("menu-item").children(
                     Icon(h, "download"),
-                    "Download project…"
+                    "Download project"
                   ),
                   projectMenu.item({ element: h.div, value: "export-svg" }).class("menu-item").children(
                     Icon(h, "download"),
-                    "Export SVG…"
+                    "Export SVG"
                   ),
                   projectMenu.separator(h.div).class("menu-sep"),
                   projectMenu.item({ element: h.div, value: "delete" }).class("menu-item danger").children(
                     Icon(h, "trash"),
-                    "Delete project…"
+                    "Delete project"
                   ),
                   recent.length > 0 && projectMenu.separator(h.div).class("menu-sep"),
                   recent.length > 0 && h.div.class("menu-label").attr("role", "presentation").children("Recent"),
