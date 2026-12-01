@@ -372,6 +372,12 @@ export class Projections implements RowOrder {
   private readonly scratch = new Scratch()
   private stackOrder: { readonly revision: number; readonly core: IndexCore; readonly slots: Int32Array } | null = null
   private measured: { readonly selection: SelectionRef; readonly core: IndexCore; readonly measure: SlotMeasure } | null = null
+  private summed: {
+    readonly selection: SelectionRef
+    readonly core: IndexCore
+    readonly content: number
+    readonly fields: Readonly<Record<string, Mixed<string | number | boolean>>>
+  } | null = null
 
   private readonly document: Document
   private readonly indexes: Indexes
@@ -480,9 +486,14 @@ export class Projections implements RowOrder {
   private summarySlice(base: Versioned): Slices["summary"] {
     const fields: Record<string, Mixed<string | number | boolean>> = {}
     const bits = this.measure().bits
-    const slots = this.session.selection.slots
+    const selection = this.session.selection
+    const slots = selection.slots
     const core = this.indexes.core
-    const elementAt = core.elementAt
+    const last = this.summed
+    const kept = last !== null && last.selection === selection && last.core === core && last.content === core.contentVersion
+      ? last.fields
+      : null
+    const held: Record<string, Mixed<string | number | boolean>> = {}
     for (const field of summaryFields) {
       if (field.kind === "flag") {
         const on = (bits & field.on) !== 0
@@ -492,15 +503,24 @@ export class Projections implements RowOrder {
         continue
       }
       if ((bits & field.bits) === 0) continue
+      const placed = field.key === "x" || field.key === "y"
+      if (!placed && kept !== null) {
+        const value = kept[field.key]
+        if (value !== undefined) {
+          fields[field.key] = value
+          held[field.key] = value
+        }
+        continue
+      }
       const filtered = (bits & allTypeBits & ~field.bits) !== 0
       let seen = false
       let first: string | number | boolean = false
       for (let i = 0; i < slots.length; i++) {
         const slot = slots[i]!
-        const element = slot < 0 ? undefined : elementAt[slot] as unknown as Record<string, unknown> | null | undefined
-        if (element === null || element === undefined) continue
+        const raw = slot < 0 ? null : core.raw(slot) as unknown as Record<string, unknown> | null
+        if (raw === null) continue
         if (filtered && (core.measuredBits(slot) & field.bits) === 0) continue
-        const value = element[field.key]
+        const value = placed ? core.field(slot, field.key) : raw[field.key]
         if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue
         if (!seen) {
           seen = true
@@ -511,7 +531,10 @@ export class Projections implements RowOrder {
           break
         }
       }
+      const value = fields[field.key]
+      if (!placed && value !== undefined) held[field.key] = value
     }
+    this.summed = { selection, core, content: core.contentVersion, fields: held }
     return { ...base, ready: true, fields }
   }
 
@@ -576,7 +599,6 @@ export class Projections implements RowOrder {
       kept = out.slice(0, n)
     } else {
       const stack = this.stackSlots(core)
-      const elementAt = core.elementAt
       const idOf = core.idOf
       const types = filter.types.length === 0 ? null : new Set(filter.types)
       const issues = core.withIssues
@@ -584,7 +606,7 @@ export class Projections implements RowOrder {
       let n = 0
       for (let i = stack.length - 1; i >= 0; i--) {
         const slot = stack[i]!
-        if (types !== null && !types.has(elementAt[slot]!.type)) continue
+        if (types !== null && !types.has(core.raw(slot)!.type)) continue
         if (filter.issuesOnly && !issues.has(idOf[slot]!)) continue
         if (search !== "" && !core.lowerName(slot).includes(search)) continue
         out[n++] = slot

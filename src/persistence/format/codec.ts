@@ -233,7 +233,7 @@ const strings = (members: ReadonlyArray<Element>): Map<string, number> => {
 
 export const textPayload = (text: string): boolean => text.length * 2 > pageLimits.inlineText
 
-export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions): ArrayBuffer => {
+export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions, at?: Float64Array): ArrayBuffer => {
   const table = strings(members)
   const out = new Bytes(4096)
   out.u32(pageMagic)
@@ -265,8 +265,8 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions)
     out.str(element.orderKey)
     switch (element.type) {
       case "rect":
-        out.f64(element.x)
-        out.f64(element.y)
+        out.f64(at === undefined ? element.x : at[i * 2]!)
+        out.f64(at === undefined ? element.y : at[i * 2 + 1]!)
         out.f64(element.width)
         out.f64(element.height)
         ref(element.fill)
@@ -274,16 +274,16 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions)
         out.f64(element.strokeWidth)
         return
       case "circle":
-        out.f64(element.cx)
-        out.f64(element.cy)
+        out.f64(at === undefined ? element.cx : at[i * 2]!)
+        out.f64(at === undefined ? element.cy : at[i * 2 + 1]!)
         out.f64(element.r)
         ref(element.fill)
         ref(element.stroke)
         out.f64(element.strokeWidth)
         return
       case "path":
-        out.f64(element.x)
-        out.f64(element.y)
+        out.f64(at === undefined ? element.x : at[i * 2]!)
+        out.f64(at === undefined ? element.y : at[i * 2 + 1]!)
         ref(element.fill)
         ref(element.stroke)
         out.f64(element.strokeWidth)
@@ -295,8 +295,8 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions)
         }
         return
       case "text":
-        out.f64(element.x)
-        out.f64(element.y)
+        out.f64(at === undefined ? element.x : at[i * 2]!)
+        out.f64(at === undefined ? element.y : at[i * 2 + 1]!)
         out.f64(element.width)
         out.f64(element.height)
         out.f64(element.fontSize)
@@ -311,8 +311,8 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions)
         }
         return
       case "image":
-        out.f64(element.x)
-        out.f64(element.y)
+        out.f64(at === undefined ? element.x : at[i * 2]!)
+        out.f64(at === undefined ? element.y : at[i * 2 + 1]!)
         out.f64(element.width)
         out.f64(element.height)
         out.u8(element.assetId === null ? 0 : 1)

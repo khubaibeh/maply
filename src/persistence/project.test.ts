@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { PathElement } from "../domain/model.ts"
 import { modeName, PathBuilder } from "../domain/path/path.ts"
 import { closedOf } from "../domain/path/pathEdit.ts"
-import { moveBy, removeElements, rename, setProjectName } from "../engine/edits.ts"
+import { moveBy, removeElements, rename, setProjectName, shiftFloor } from "../engine/edits.ts"
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { readProject } from "../queries/views.ts"
@@ -36,6 +36,23 @@ describe("project tabs", () => {
     expect(reader.core.history.undo.length).toBe(0)
     expect(reader.persistence.status().synced).toBe("patch")
     expect(reader.persistence.status().seq).toBe(owner.persistence.status().seq)
+  })
+
+  it("saves and reopens a large group move, its nudges and its undo", async () => {
+    const { w, owner, reader, id } = await pair(makeElements(shiftFloor + 200, 8))
+    owner.core.select({ kind: "all" })
+    owner.core.run(moveBy(0.1, -0.3, "nudge"))
+    owner.core.run(moveBy(-2, 0.5, "nudge"))
+    await owner.run(owner.persistence.save)
+    await until(() => reader.persistence.status().seq === owner.persistence.status().seq)
+    expect(positions(reader.core)).toEqual(positions(owner.core))
+    const fresh = await tab(w)
+    await fresh.run(fresh.persistence.open(id))
+    expect(positions(fresh.core)).toEqual(positions(owner.core))
+    owner.core.undo()
+    await owner.run(owner.persistence.save)
+    await until(() => reader.persistence.status().seq === owner.persistence.status().seq)
+    expect(positions(reader.core)).toEqual(positions(owner.core))
   })
 
   it("keeps edits out of a reader", async () => {

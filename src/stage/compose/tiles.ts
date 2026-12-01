@@ -1,5 +1,5 @@
 import { paintBounds } from "../../domain/geometry.ts"
-import { changeAfter, changeBefore, changeId, type Id, type View } from "../../domain/model.ts"
+import { changeAfter, changeBefore, changeId, type Id, touchCount, type View } from "../../domain/model.ts"
 import type { SceneChange } from "../../engine/publisher.ts"
 import type { TileSpec } from "../raster/scene.ts"
 import { tilePx, tileWorld } from "../raster/scene.ts"
@@ -191,7 +191,8 @@ export class TileCache {
       const base = this.revision
       this.revision = target
       const elements = changeSet.elements
-      const all = elements.length > tileLimits.boxLimit || changeSet.canvas !== undefined
+      const moves = changeSet.moves
+      const all = touchCount(changeSet) > tileLimits.boxLimit || changeSet.canvas !== undefined || moves !== undefined
       const boxes = all ? null : new Float64Array(elements.length * 8)
       let liftOnly = lifted !== null
       if (boxes !== null) {
@@ -212,6 +213,17 @@ export class TileCache {
         }
       }
       if (liftOnly) for (const element of elements) if (!lifted!.has(changeId(element))) liftOnly = false
+      if (liftOnly && moves !== undefined) {
+        for (const move of moves) {
+          for (const id of move.ids) {
+            if (!lifted!.has(id)) {
+              liftOnly = false
+              break
+            }
+          }
+          if (!liftOnly) break
+        }
+      }
       for (const entry of this.entries.values()) {
         if (entry.revision !== base) continue
         if (entry.variant !== 0 && entry.variant === liftVariant && liftOnly) {

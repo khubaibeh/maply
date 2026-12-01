@@ -122,13 +122,29 @@ export interface GroupTransform {
   readonly certified: boolean
 }
 
+export interface SlotMove {
+  readonly ids: ReadonlyArray<Id>
+  readonly members: Int32Array
+  readonly dx: number
+  readonly dy: number
+}
+
 export interface ChangeSet {
   readonly label: string
   readonly elements: ReadonlyArray<ElementChange>
+  readonly moves?: ReadonlyArray<SlotMove>
   readonly transform?: GroupTransform
   readonly canvas?: { readonly before: CanvasFrame; readonly after: CanvasFrame }
   readonly name?: { readonly before: string; readonly after: string }
   readonly grid?: GridChange
+  readonly origin?: ChangeSet
+}
+
+export const touchCount = (changeSet: ChangeSet): number => {
+  let n = changeSet.elements.length
+  const moves = changeSet.moves
+  if (moves !== undefined) for (const move of moves) n += move.members.length
+  return n
 }
 
 export const changeBefore = (change: ElementChange): Element | null =>

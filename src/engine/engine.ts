@@ -1,6 +1,6 @@
 import { confine, limitsFor } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
-import type { ChangeSet, Id, PathElement, Point, Rect, View } from "../domain/model.ts"
+import { type ChangeSet, type Id, type PathElement, type Point, type Rect, touchCount, type View } from "../domain/model.ts"
 import { Access, type EngineMode, Errors, type Need } from "./access.ts"
 import {
   type Applied,
@@ -109,7 +109,7 @@ export class EngineCore {
   readonly #access = new Access()
   readonly #document = new Document()
   readonly #indexes: Indexes
-  readonly #history = new History()
+  readonly #history = new History((move) => this.#indexes.heldBytes(move))
   readonly #session = new Session()
   readonly #camera = new Camera()
   readonly #resources: Resources = { fontsReady: true, pendingImages: 0 }
@@ -236,7 +236,7 @@ export class EngineCore {
   private verify(changeSet: ChangeSet): EditError | null {
     const transform = changeSet.transform
     if (transform !== undefined && transform.certified) {
-      return transform.members.length === changeSet.elements.length ? null : { kind: "invalid", reason: { kind: "members" } }
+      return transform.members.length === touchCount(changeSet) ? null : { kind: "invalid", reason: { kind: "members" } }
     }
     const byId = this.#document.byId
     for (const change of changeSet.elements) {

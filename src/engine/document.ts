@@ -1,3 +1,4 @@
+import { anchorX, anchorY } from "../domain/geometry.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, NameGrid } from "../domain/model.ts"
 
 export type Direction = "forward" | "backward"
@@ -26,6 +27,7 @@ export interface DocumentRead {
   readonly order: ReadonlyArray<Id>
   readonly rank: ReadonlyMap<Id, number>
   positionOf(id: Id): number
+  placed(id: Id, at: Float64Array, offset: number): Element | undefined
   readonly name: string
   readonly canvas: CanvasFrame
   readonly grid: NameGrid
@@ -51,8 +53,64 @@ export const defaultCanvas: CanvasFrame = { x: 0, y: 0, width: 1920, height: 108
 
 let nextGeneration = 1
 
+export interface DriftLens {
+  readonly driftCount: number
+  fresh(id: Id): Element | undefined
+  settleAll(): void
+  placed(id: Id, out: Float64Array, offset: number): Element | undefined
+}
+
+export class ElementTable implements ReadonlyMap<Id, Element> {
+  raw: Map<Id, Element>
+  lens: DriftLens | null = null
+
+  constructor(raw: Map<Id, Element>) {
+    this.raw = raw
+  }
+
+  get size(): number {
+    return this.raw.size
+  }
+
+  get(id: Id): Element | undefined {
+    const lens = this.lens
+    if (lens === null || lens.driftCount === 0) return this.raw.get(id)
+    return this.raw.has(id) ? lens.fresh(id) : undefined
+  }
+
+  has(id: Id): boolean {
+    return this.raw.has(id)
+  }
+
+  private settled(): Map<Id, Element> {
+    const lens = this.lens
+    if (lens !== null && lens.driftCount !== 0) lens.settleAll()
+    return this.raw
+  }
+
+  keys(): MapIterator<Id> {
+    return this.raw.keys()
+  }
+
+  values(): MapIterator<Element> {
+    return this.settled().values()
+  }
+
+  entries(): MapIterator<[Id, Element]> {
+    return this.settled().entries()
+  }
+
+  [Symbol.iterator](): MapIterator<[Id, Element]> {
+    return this.settled().entries()
+  }
+
+  forEach(visit: (value: Element, key: Id, map: ReadonlyMap<Id, Element>) => void): void {
+    for (const [key, value] of this.settled()) visit(value, key, this)
+  }
+}
+
 export class Document implements DocumentRead {
-  byId: Map<Id, Element> = new Map()
+  readonly byId = new ElementTable(new Map())
   name = "Untitled"
   canvas: CanvasFrame = defaultCanvas
   grid: NameGrid = emptyGrid
@@ -63,9 +121,19 @@ export class Document implements DocumentRead {
   private orderDirty = false
   private rankMap: Map<Id, number> | null = null
 
+  placed(id: Id, at: Float64Array, offset: number): Element | undefined {
+    const lens = this.byId.lens
+    if (lens !== null && lens.driftCount !== 0) return lens.placed(id, at, offset)
+    const element = this.byId.raw.get(id)
+    if (element === undefined) return undefined
+    at[offset] = anchorX(element)
+    at[offset + 1] = anchorY(element)
+    return element
+  }
+
   get order(): ReadonlyArray<Id> {
     if (this.orderDirty) {
-      const elements = Array.from(this.byId.values())
+      const elements = Array.from(this.byId.raw.values())
       elements.sort(compareOrder)
       this.sorted = elements.map((element) => element.id)
       this.orderDirty = false
@@ -83,8 +151,16 @@ export class Document implements DocumentRead {
     return this.rankMap
   }
 
+  attach(lens: DriftLens): void {
+    this.byId.lens = lens
+  }
+
+  refresh(element: Element): void {
+    this.byId.raw.set(element.id, element)
+  }
+
   swap(content: DocumentContent): void {
-    this.byId = content.byId
+    this.byId.raw = content.byId
     this.sorted = content.order
     this.orderDirty = false
     this.rankMap = null
@@ -110,7 +186,7 @@ export class Document implements DocumentRead {
     let hi = order.length
     while (lo < hi) {
       const mid = (lo + hi) >> 1
-      if (compareOrder(this.byId.get(order[mid]!)!, element) < 0) lo = mid + 1
+      if (compareOrder(this.byId.raw.get(order[mid]!)!, element) < 0) lo = mid + 1
       else hi = mid
     }
     return lo
@@ -170,24 +246,24 @@ export class Document implements DocumentRead {
         const to = forward ? change.after : change.before
         if (from.orderKey !== to.orderKey) {
           this.removeOrder(from)
-          this.byId.set(to.id, to)
+          this.byId.raw.set(to.id, to)
           this.insertOrder(to)
-        } else this.byId.set(to.id, to)
+        } else this.byId.raw.set(to.id, to)
         return
       }
     }
   }
 
   private put(element: Element): void {
-    this.byId.set(element.id, element)
+    this.byId.raw.set(element.id, element)
     this.insertOrder(element)
   }
 
   private drop(element: Element): void {
-    const current = this.byId.get(element.id)
+    const current = this.byId.raw.get(element.id)
     if (current === undefined) return
     this.removeOrder(current)
-    this.byId.delete(element.id)
+    this.byId.raw.delete(element.id)
   }
 
   changesFrom(patch: RemotePatch): ChangeSet {

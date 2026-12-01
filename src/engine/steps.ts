@@ -1,3 +1,4 @@
+import { typeBit } from "./indexes/indexCore.ts"
 import {
   isIdentity,
   isTranslation,
@@ -129,7 +130,12 @@ export const circlesOnly = (selection: SelectionRef, byId: ReadonlyMap<Id, Eleme
   return true
 }
 
-export const keepsRatio = (selection: SelectionRef, byId: ReadonlyMap<Id, Element>): boolean => {
+export const keepsRatio = (selection: SelectionRef, byId: ReadonlyMap<Id, Element>, bits?: number): boolean => {
+  if (bits !== undefined && selection.size > 0) {
+    const types = bits & (typeBit.rect | typeBit.circle | typeBit.path | typeBit.text | typeBit.image)
+    if ((types & typeBit.image) !== 0) return true
+    return selection.size <= 2000 && types === typeBit.circle
+  }
   if (circlesOnly(selection, byId)) return true
   if (selection.size === 0) return false
   for (const id of selection.ids) if (byId.get(id)?.type === "image") return true
