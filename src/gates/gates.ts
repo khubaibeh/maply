@@ -8,6 +8,11 @@ import { EngineInstance } from "../engine/service.ts"
 import { makeElements, random } from "../domain/demo.ts"
 import { Database, Persistence } from "../persistence/service.ts"
 import { Stage, type StageStats } from "../stage/stage.ts"
+import { beginDraw, drawElement, noAssets } from "../stage/raster/draw.ts"
+import { browserMeasure } from "../transfer/measure.ts"
+import { parseProjectFile, writeProjectFile } from "../transfer/projectFile.ts"
+import { writeSvg } from "../transfer/svgExport.ts"
+import { parseSvg } from "../transfer/svgImport.ts"
 
 const services = Persistence.layerWith({ tickMs: 3_600_000 }).pipe(
   Layer.provideMerge(
@@ -88,7 +93,73 @@ const inView = (x: number, y: number) => {
   return sx > 40 && sy > 40 && sx < rect.width - 300 && sy < rect.height - 200
 }
 
+const sampleShapes = (): Array<Element> => {
+  const base = { orderKey: "a0", locked: false, visible: true }
+  return [
+    ...makeElements(160, 5, 760),
+    { ...base, id: "s1", name: "note", type: "text", x: 40, y: 40, width: 220, height: 80, text: "Plan & notes for the west wing", fontSize: 18, fill: "#1a1a1a", bindable: false },
+    { ...base, id: "s2", name: "line", type: "rect", x: 300, y: 40, width: 0, height: 120, fill: "none", stroke: "#aa0000", strokeWidth: 3, bindable: true },
+    { ...base, id: "s3", name: "photo", type: "image", x: 500, y: 300, width: 120, height: 90, assetId: null, crop: { x: 0, y: 0, width: 1, height: 1 }, bindable: false }
+  ]
+}
+
+const pixels = (source: CanvasImageSource, width: number, height: number, paint: string) => {
+  const canvas = new OffscreenCanvas(width, height)
+  const ctx = canvas.getContext("2d")!
+  ctx.fillStyle = paint
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(source, 0, 0)
+  return ctx.getImageData(0, 0, width, height).data
+}
+
 const gates = {
+  async transfer(count: number, seed: number) {
+    const shapes = makeElements(count, seed)
+    const canvas = { ...defaultCanvas, width: 11_000, height: 11_000 }
+    const t0 = performance.now()
+    const written = await Effect.runPromise(writeProjectFile({ name: "gates", canvas, grid: emptyGrid, camera: null, shapes }, () => Effect.succeed(null)))
+    const t1 = performance.now()
+    const project = await Effect.runPromise(parseProjectFile(new Uint8Array(await written.blob.arrayBuffer()), () => Effect.succeed(false)))
+    const t2 = performance.now()
+    const svg = await Effect.runPromise(writeSvg({ name: "gates", canvas, shapes, area: canvas, background: "canvas" }, [], browserMeasure()))
+    const t3 = performance.now()
+    const back = await Effect.runPromise(parseSvg(new Uint8Array(await svg.arrayBuffer()), () => Effect.succeed(false)))
+    const t4 = performance.now()
+    return {
+      projectBytes: written.blob.size,
+      projectWrite: t1 - t0,
+      projectRead: t2 - t1,
+      svgBytes: svg.size,
+      svgWrite: t3 - t2,
+      svgRead: t4 - t3,
+      same: project.project.elements.length === count && back.shapes.length === count
+    }
+  },
+  async svgMatch() {
+    const shapes = sampleShapes()
+    const canvas = { x: 0, y: 0, width: 800, height: 520, color: "#fdfdf8" }
+    const drawn = new OffscreenCanvas(canvas.width, canvas.height)
+    const ctx = drawn.getContext("2d")!
+    ctx.fillStyle = canvas.color
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    beginDraw(ctx)
+    for (const shape of shapes) drawElement(ctx, shape, noAssets, 1)
+    const svg = await Effect.runPromise(writeSvg({ name: "match", canvas, shapes, area: canvas, background: "canvas" }, [], browserMeasure()))
+    const url = URL.createObjectURL(svg)
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    URL.revokeObjectURL(url)
+    const a = pixels(drawn, canvas.width, canvas.height, "#ffffff")
+    const b = pixels(image, canvas.width, canvas.height, "#ffffff")
+    let off = 0
+    let ink = 0
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i]! - b[i]!) > 64 || Math.abs(a[i + 1]! - b[i + 1]!) > 64 || Math.abs(a[i + 2]! - b[i + 2]!) > 64) off++
+      if (a[i] !== 0xfd || a[i + 1] !== 0xfd || a[i + 2] !== 0xf8) ink++
+    }
+    return { off: off / (canvas.width * canvas.height), ink: ink / (canvas.width * canvas.height) }
+  },
   async create(count: number, seed: number) {
     const elements = makeElements(count, seed)
     longTasks.length = 0
