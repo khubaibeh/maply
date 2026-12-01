@@ -26,7 +26,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 | --- | --- | --- |
 | `DocView` | doc, access, grid | Top strip, left panel head, right panel canvas, bottom strip |
 | `SelectionView` | selection, summary, doc, access | Right panel, bottom strip |
-| `CameraView` | camera | Bottom strip zoom |
+| `ZoomView` | camera | Bottom strip zoom; emits only when zoom changes |
 | `ElementRows` | rows for one filter and page | Left panel list |
 | `SaveView` | persistence status | Bottom strip |
 | `PointsView` | points, doc, access | Right panel, stage menu |

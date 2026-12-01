@@ -104,8 +104,8 @@ export const readPoints = (core: EngineCore): PointsInfo => {
   }
 }
 
-export const CameraInfo = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
-export type CameraInfo = typeof CameraInfo.Type
+export const ZoomInfo = Schema.Struct({ zoom: Schema.Number })
+export type ZoomInfo = typeof ZoomInfo.Type
 
 export const RowInfo = Schema.Struct({
   id: Schema.String,
@@ -272,13 +272,16 @@ export class PointsView extends Query.StreamService<PointsView>()("views/PointsV
   }))
 }
 
-export class CameraView extends Query.StreamService<CameraView>()("views/CameraView", {
-  success: CameraInfo,
+export class ZoomView extends Query.StreamService<ZoomView>()("views/ZoomView", {
+  success: ZoomInfo,
   idleTimeToLive: "10 seconds"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    return () => follow(core, Topic.camera, () => ({ x: core.camera.x, y: core.camera.y, zoom: core.camera.zoom }))
+    return () =>
+      follow(core, Topic.camera, () => ({ zoom: core.camera.zoom })).pipe(
+        Stream.changesWith((a, b) => a.zoom === b.zoom)
+      )
   }))
 }
 
@@ -399,7 +402,7 @@ export class ProjectView extends Query.StreamService<ProjectView>()("views/Proje
 export const viewLayers = [
   DocView.layer,
   SelectionView.layer,
-  CameraView.layer,
+  ZoomView.layer,
   PointsView.layer,
   ElementRows.layer,
   SelectedRowView.layer,
