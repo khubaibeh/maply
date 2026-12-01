@@ -69,7 +69,7 @@ describe("raster scene patches", () => {
     const element = scene.byId.get(left[0]!)!
     scene.put({ ...element, visible: false })
     expectSameAsFresh(scene)
-    scene.put({ ...element, visible: true, fill: "#123456" })
+    scene.put({ ...element, visible: true, name: "renamed" })
     expectSameAsFresh(scene)
     expect(scene.counts.rebuilds).toBe(1)
   })

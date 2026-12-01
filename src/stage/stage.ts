@@ -280,7 +280,7 @@ export class Stage {
     this.cleanups.push(engine.attachStage(() => this.wake(), () => this.input.settle()))
     this.cleanups.push(engine.onScene((change) => {
       this.sync.mirror.enqueue(change)
-      this.tiles.invalidate(change, shiftBoxes(change, (slots) => engine.indexes.measure(slots)))
+      this.tiles.invalidate(change, shiftBoxes(change, (slots) => engine.indexes.core.measure(slots)))
       if (change.kind === "load") this.resetLift()
       else this.holdLive(change)
       this.splitChanged(change)
