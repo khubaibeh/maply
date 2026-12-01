@@ -42,6 +42,8 @@ const smoothCurve = (at: ReadonlyArray<Point>, closed: boolean): PathData => {
   return builder.build()
 }
 
+const demoMargin = 120
+
 export const makeElements = (count: number, seed = 1, span = 10_000): Array<Element> => {
   const rand = random(seed)
   const keys = sequentialKeys(count)
@@ -50,8 +52,8 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
   const nameOf = (type: ElementType) => `${namePrefix[type]}_${++counts[type]}`
   for (let i = 0; i < count; i++) {
     const kind = rand()
-    const x = rand() * span
-    const y = rand() * span
+    const x = demoMargin + rand() * (span - 2 * demoMargin)
+    const y = demoMargin + rand() * (span - 2 * demoMargin)
     const base = { id: `e${i}`, orderKey: keys[i]!, locked: false, visible: true }
     if (kind < 0.55) {
       out.push({
