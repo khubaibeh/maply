@@ -196,8 +196,14 @@ const heldScan = (engine: EngineCore) => {
     else {
       box.x0 = Math.min(box.x0, r.x)
       box.y0 = Math.min(box.y0, r.y)
-      if (x1 > box.x1) box = { ...box, x1, right: element.id }
-      if (y1 > box.y1) box = { ...box, y1, bottom: element.id }
+      if (x1 > box.x1) {
+        box.x1 = x1
+        box.right = element.id
+      }
+      if (y1 > box.y1) {
+        box.y1 = y1
+        box.bottom = element.id
+      }
     }
   }
   return box

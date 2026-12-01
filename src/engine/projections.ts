@@ -153,31 +153,139 @@ class StackList implements RowList {
   }
 }
 
-class ListedIds implements RowList {
-  readonly ids: ReadonlyArray<Id>
+class Scratch {
+  private ints = new Int32Array(0)
+  private keys = new Int32Array(0)
+  private bytes = new Uint8Array(0)
 
-  constructor(ids: ReadonlyArray<Id>) {
-    this.ids = ids
+  slots(n: number): Int32Array {
+    if (this.ints.length < n) this.ints = new Int32Array(n)
+    return this.ints
+  }
+
+  lengths(n: number): Int32Array {
+    if (this.keys.length < n) this.keys = new Int32Array(n)
+    return this.keys
+  }
+
+  scores(n: number): Uint8Array {
+    if (this.bytes.length < n) this.bytes = new Uint8Array(n)
+    return this.bytes
+  }
+}
+
+const scoreOf = (name: string, search: string): number => name === search ? 0 : name.startsWith(search) ? 1 : 2
+
+class SlotList implements RowList {
+  readonly slots: Int32Array
+  private readonly core: IndexCore
+  private readonly search: string
+  private readonly rank: Int32Array | null
+  private readonly starts: Int32Array
+  private readonly sorted: Uint8Array
+  private readonly width: number
+
+  constructor(core: IndexCore, slots: Int32Array, search: string, scratch: Scratch) {
+    this.core = core
+    this.slots = slots
+    this.search = search
+    if (search === "") {
+      this.rank = null
+      this.starts = new Int32Array(0)
+      this.sorted = new Uint8Array(0)
+      this.width = 0
+      return
+    }
+    const n = slots.length
+    const lengths = scratch.lengths(n)
+    const scores = scratch.scores(n)
+    let longest = 0
+    for (let p = 0; p < n; p++) {
+      const name = core.lowerName(slots[p]!)
+      lengths[p] = name.length
+      scores[p] = scoreOf(name, search)
+      if (name.length > longest) longest = name.length
+    }
+    const width = longest + 1
+    const counts = new Int32Array(width * 3 + 1)
+    for (let p = 0; p < n; p++) {
+      const key = scores[p]! * width + lengths[p]!
+      lengths[p] = key
+      counts[key + 1]!++
+    }
+    for (let k = 1; k < counts.length; k++) counts[k]! += counts[k - 1]!
+    const starts = counts.slice()
+    const rank = new Int32Array(n)
+    for (let p = 0; p < n; p++) rank[counts[lengths[p]!]!++] = p
+    this.rank = rank
+    this.starts = starts
+    this.sorted = new Uint8Array(width * 3)
+    this.width = width
   }
 
   get length(): number {
-    return this.ids.length
+    return this.slots.length
+  }
+
+  private ready(key: number): void {
+    if (this.sorted[key] === 1) return
+    this.sorted[key] = 1
+    const from = this.starts[key]!
+    const to = this.starts[key + 1]!
+    if (to - from < 2) return
+    const core = this.core
+    const slots = this.slots
+    this.rank!.subarray(from, to).sort((a, b) => {
+      const x = core.lowerName(slots[a]!)
+      const y = core.lowerName(slots[b]!)
+      return x < y ? -1 : x > y ? 1 : a - b
+    })
+  }
+
+  private keyAt(index: number): number {
+    const starts = this.starts
+    let lo = 0
+    let hi = starts.length - 2
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid]! <= index) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+
+  private positionAt(index: number): number {
+    const rank = this.rank
+    if (rank === null) return index
+    this.ready(this.keyAt(index))
+    return rank[index]!
   }
 
   idAt(index: number): Id {
-    return this.ids[index]!
+    return this.core.idOf[this.slots[this.positionAt(index)]!]!
   }
 
   indexOf(id: Id): number {
-    return this.ids.indexOf(id)
+    const slot = this.core.slotOf.get(id)
+    if (slot === undefined) return -1
+    const position = this.slots.indexOf(slot)
+    const rank = this.rank
+    if (position < 0 || rank === null) return position
+    const name = this.core.lowerName(slot)
+    const key = scoreOf(name, this.search) * this.width + name.length
+    this.ready(key)
+    const from = this.starts[key]!
+    return from + rank.subarray(from, this.starts[key + 1]!).indexOf(position)
   }
 
   slice(start: number, end: number): Array<Id> {
-    return this.ids.slice(start, end)
+    const out: Array<Id> = []
+    for (let i = Math.max(0, start); i < Math.min(end, this.length); i++) out.push(this.idAt(i))
+    return out
   }
 
-  [Symbol.iterator](): Iterator<Id> {
-    return this.ids[Symbol.iterator]()
+  *[Symbol.iterator](): Iterator<Id> {
+    for (let i = 0; i < this.length; i++) yield this.idAt(i)
   }
 }
 
@@ -247,39 +355,11 @@ const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i]))
 
 const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}`
 
-const rankByName = (
-  ids: ReadonlyArray<Id>,
-  names: ReadonlyArray<string>,
-  search: string
-): { readonly ids: Array<Id>; readonly names: Array<string> } => {
-  const groups = new Map<number, Array<number>>()
-  for (let i = 0; i < ids.length; i++) {
-    const name = names[i]!
-    const key = (name === search ? 0 : name.startsWith(search) ? 1 : 2) * 4294967296 + name.length
-    const group = groups.get(key)
-    if (group === undefined) groups.set(key, [i])
-    else group.push(i)
-  }
-  const byName = (a: number, b: number) => names[a]! < names[b]! ? -1 : names[a]! > names[b]! ? 1 : a - b
-  const ranked = { ids: [] as Array<Id>, names: [] as Array<string> }
-  for (const key of [...groups.keys()].sort((a, b) => a - b)) {
-    const group = groups.get(key)!
-    if (group.length > 1) group.sort(byName)
-    for (const i of group) {
-      ranked.ids.push(ids[i]!)
-      ranked.names.push(names[i]!)
-    }
-  }
-  return ranked
-}
-
 interface CachedOrder {
   readonly revision: string
   readonly base: string
   readonly search: string
-  readonly ids: ReadonlyArray<Id>
-  readonly names: ReadonlyArray<string>
-  readonly list: ListedIds
+  readonly list: SlotList
 }
 
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
@@ -289,6 +369,8 @@ export class Projections implements RowOrder {
   private cache: Array<unknown> = new Array(sliceTopics.length).fill(undefined)
   private orders: Array<CachedOrder> = []
   private box = new Float64Array(4)
+  private readonly scratch = new Scratch()
+  private stackOrder: { readonly revision: number; readonly core: IndexCore; readonly slots: Int32Array } | null = null
   private measured: { readonly selection: SelectionRef; readonly core: IndexCore; readonly measure: SlotMeasure } | null = null
 
   private readonly document: Document
@@ -476,44 +558,56 @@ export class Projections implements RowOrder {
     for (const cached of this.orders) {
       if (cached.revision !== revision || cached.base !== base) continue
       if (cached.search === search) return cached.list
-      if (cached.search !== "" && search.includes(cached.search) && (from === null || cached.ids.length < from.ids.length)) {
-        from = cached
-      }
+      if (
+        cached.search !== "" && search.includes(cached.search) &&
+        (from === null || cached.list.length < from.list.length)
+      ) from = cached
     }
-    const ids: Array<Id> = []
-    const names: Array<string> = []
+    const core = this.indexes.core
+    let kept: Int32Array
     if (from !== null) {
-      for (let i = 0; i < from.ids.length; i++) {
-        const name = from.names[i]!
-        if (!name.includes(search)) continue
-        ids.push(from.ids[i]!)
-        names.push(name)
+      const source = from.list.slots
+      const out = this.scratch.slots(source.length)
+      let n = 0
+      for (let i = 0; i < source.length; i++) {
+        const slot = source[i]!
+        if (core.lowerName(slot).includes(search)) out[n++] = slot
       }
+      kept = out.slice(0, n)
     } else {
-      const order = this.document.order
-      const byId = this.document.byId
+      const stack = this.stackSlots(core)
+      const elementAt = core.elementAt
+      const idOf = core.idOf
       const types = filter.types.length === 0 ? null : new Set(filter.types)
-      const issues = this.indexes.core.withIssues
-      for (let i = order.length - 1; i >= 0; i--) {
-        const id = order[i]!
-        const element = byId.get(id)!
-        if (types !== null && !types.has(element.type)) continue
-        if (filter.issuesOnly && !issues.has(id)) continue
-        if (search === "") {
-          ids.push(id)
-          continue
-        }
-        const name = element.name.toLowerCase()
-        if (!name.includes(search)) continue
-        ids.push(id)
-        names.push(name)
+      const issues = core.withIssues
+      const out = this.scratch.slots(stack.length)
+      let n = 0
+      for (let i = stack.length - 1; i >= 0; i--) {
+        const slot = stack[i]!
+        if (types !== null && !types.has(elementAt[slot]!.type)) continue
+        if (filter.issuesOnly && !issues.has(idOf[slot]!)) continue
+        if (search !== "" && !core.lowerName(slot).includes(search)) continue
+        out[n++] = slot
       }
+      kept = out.slice(0, n)
     }
-    const ranked = search === "" ? { ids, names } : rankByName(ids, names, search)
-    const list = new ListedIds(ranked.ids)
-    this.orders.unshift({ revision, base, search, ...ranked, list })
+    const list = new SlotList(core, kept, search, this.scratch)
+    this.orders = this.orders.filter((cached) => cached.revision === revision)
+    this.orders.unshift({ revision, base, search, list })
     if (this.orders.length > 8) this.orders.length = 8
     return list
+  }
+
+  private stackSlots(core: IndexCore): Int32Array {
+    const revision = this.document.orderRevision
+    const last = this.stackOrder
+    if (last !== null && last.revision === revision && last.core === core) return last.slots
+    const order = this.document.order
+    const slotOf = core.slotOf
+    const slots = new Int32Array(order.length)
+    for (let i = 0; i < order.length; i++) slots[i] = slotOf.get(order[i]!)!
+    this.stackOrder = { revision, core, slots }
+    return slots
   }
 
   rows(request: RowsRequest): RowWindow {

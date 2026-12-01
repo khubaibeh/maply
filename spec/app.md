@@ -37,7 +37,7 @@ Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actio
 
 ## Element list
 
-The list shows the top of the stack first. A search changes the order. `rankByName` in `src/engine/projections.ts` puts an exact name first, then names that start with the text, then names that hold it. Shorter names come first in each group, then names in text order. So `rect_1` lists before `rect_10` and `rect_19999`. It sorts each group of score and length on its own, so most compares stay cheap. Row drags do nothing while a search is on, because the order is not the stack.
+The list shows the top of the stack first. A search changes the order. `SlotList` in `src/engine/projections.ts` puts an exact name first, then names that start with the text, then names that hold it. Shorter names come first in each group, then names in text order, then stack order. So `rect_1` lists before `rect_10` and `rect_19999`. It buckets the matches by score and length in one pass. It sorts a bucket only when a row in it gets read, so the first page sorts only the first few buckets. Row drags do nothing while a search is on, because the order is not the stack.
 
 A drag on a row moves it in the stack:
 

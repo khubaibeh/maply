@@ -35,6 +35,7 @@ export class IndexCore {
   private factBox = new Float64Array(0)
   private factBits = new Uint16Array(0)
   private heldFor: Rect | null = null
+  private lowerAt: Array<string | undefined> = []
   private readonly heldEdges = new Float64Array(4)
 
   get issueCount(): number {
@@ -49,6 +50,7 @@ export class IndexCore {
       this.idOf.push(id)
       this.elementAt.push(null)
       this.factOf.push(null)
+      this.lowerAt.push(undefined)
       if (slot >= this.factBits.length) this.grow(slot + 1)
     }
     return slot
@@ -100,6 +102,15 @@ export class IndexCore {
       if (box[at + 3]! > maxY) maxY = box[at + 3]!
     }
     return { box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY }, bits }
+  }
+
+  lowerName(slot: number): string {
+    let lower = this.lowerAt[slot]
+    if (lower === undefined) {
+      lower = this.elementAt[slot]!.name.toLowerCase()
+      this.lowerAt[slot] = lower
+    }
+    return lower
   }
 
   measuredBits(slot: number): number {
@@ -236,6 +247,7 @@ export class IndexCore {
     this.addName(element.id, element.name)
     if (element.locked) this.locked.add(element.id)
     this.asset(element, 1)
+    this.lowerAt[slot] = undefined
     this.fact(slot, element)
     if (this.heldFor !== null) this.hold(slot)
     const size = sizeOf(element)
@@ -274,6 +286,7 @@ export class IndexCore {
       this.types[before.type]--
       this.types[after.type]++
     }
+    if (current.name !== after.name) this.lowerAt[slot] = undefined
     if (before.name !== after.name) {
       this.removeName(before.id, before.name)
       this.addName(after.id, after.name)

@@ -170,6 +170,40 @@ describe("engine", () => {
     expect(listed(typed, "e_12")).toEqual(listed(fresh, "e_12"))
   })
 
+  it("ranks a search by match, length, name and stack, however its rows are read", () => {
+    const names = ["Wall", "wall", "wall_2", "Wall_10", "door", "a_wall", "wall", "WALL_2", "x", "wall_b", "big_wall"]
+    const elements = makeElements(300, 9).map((element, i) => ({ ...element, name: names[i % names.length]! }))
+    const ranked = (engine: ReturnType<typeof loadedEngine>, search: string) => {
+      const lower = search.toLowerCase()
+      const stack = [...engine.document.order].reverse()
+      return stack
+        .map((id, at) => ({ id, at, name: engine.document.byId.get(id)!.name.toLowerCase() }))
+        .filter((row) => row.name.includes(lower))
+        .map((row) => ({ ...row, score: row.name === lower ? 0 : row.name.startsWith(lower) ? 1 : 2 }))
+        .sort((a, b) =>
+          a.score - b.score || a.name.length - b.name.length || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
+          a.at - b.at
+        )
+        .map((row) => row.id)
+    }
+    const engine = loadedEngine(elements)
+    for (const search of ["WALL", "wall_", "a", "wall_1"]) {
+      const want = ranked(engine, search)
+      const filter = { search, types: [], issuesOnly: false }
+      const list = engine.projections.order(filter)
+      expect(list.length).toBe(want.length)
+      for (let i = want.length - 1; i >= 0; i -= 7) expect(list.indexOf(want[i]!)).toBe(i)
+      expect(list.slice(3, 40)).toEqual(want.slice(3, 40))
+      expect([...list]).toEqual(want)
+      expect(list.indexOf("missing")).toBe(-1)
+    }
+    engine.run(rename(engine.document.order[5]!, "wall_0"))
+    expect([...engine.projections.order({ search: "wall_", types: [], issuesOnly: false })]).toEqual(ranked(engine, "wall_"))
+    engine.select({ kind: "set", ids: [engine.document.order[20]!, engine.document.order[42]!] })
+    expect(engine.run(reorder("front")).kind).toBe("applied")
+    expect([...engine.projections.order({ search: "Wall", types: [], issuesOnly: false })]).toEqual(ranked(engine, "wall"))
+  })
+
   it("reorders and keeps paint order", () => {
     const engine = loadedEngine(makeElements(50, 6))
     engine.select({ kind: "set", ids: ["e0"] })
