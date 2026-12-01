@@ -234,7 +234,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
 - With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and a preview of the new frame. Release sets the canvas as one undo step, and the save picks it up like any edit. A drag that ends at the start size records nothing. Escape drops the preview and leaves history as it was.
 - The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
-- Right click opens the canvas menu. It selects the shape under the pointer first.
+- Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back.
 - Copy and cut write three types to the system clipboard:
   - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.
   - `text/html` holds the same JSON in a `data-mappd-clip` attribute, so the async clipboard can read it back.

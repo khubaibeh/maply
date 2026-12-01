@@ -10,6 +10,8 @@ export const menuActions: Record<string, EngineAction> = {
   duplicate: EngineAction.Duplicate(),
   delete: EngineAction.Remove(),
   front: EngineAction.Reorder({ where: "front" }),
+  forward: EngineAction.Reorder({ where: "forward" }),
+  backward: EngineAction.Reorder({ where: "backward" }),
   back: EngineAction.Reorder({ where: "back" }),
   selectAll: EngineAction.SelectAll(),
   editPoints: EngineAction.EnterPoints({ id: null }),
@@ -136,6 +138,8 @@ export const StageMenu = <M>(
       ],
       [
         { item: "front", label: "Bring to front", keys: combo(modKey, "]"), edits: true },
+        { item: "forward", label: "Bring forward", keys: "]", edits: true },
+        { item: "backward", label: "Send backward", keys: "[", edits: true },
         { item: "back", label: "Send to back", keys: combo(modKey, "["), edits: true }
       ],
       [
