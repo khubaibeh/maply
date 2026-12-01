@@ -1755,8 +1755,8 @@ const appGates = async (browser: Browser, port: number) => {
   await waitFor(page, `(() => { const view = document.querySelector(".panel-left .list-viewport"); view.scrollTop = 0; return view.querySelector("li.row[data-index='0'] .row-name")?.textContent === ${name} })()`)
 
   const searchStart = performance.now()
-  await page.fill("[aria-label='Search element names']", "el_4999")
-  await waitFor(page, "(() => { const names = Array.from(document.querySelectorAll('.panel-left .row .row-name')).map((n) => n.textContent ?? ''); return names.length > 0 && names.every((n) => n.includes('el_4999')) })()")
+  await page.fill("[aria-label='Search element names']", "rect_4999")
+  await waitFor(page, "(() => { const names = Array.from(document.querySelectorAll('.panel-left .row .row-name')).map((n) => n.textContent ?? ''); return names.length > 0 && names.every((n) => n.includes('rect_4999')) })()")
   gate("list search at 50k", performance.now() - searchStart, performance.now() - searchStart <= 500)
   await page.fill("[aria-label='Search element names']", "")
 

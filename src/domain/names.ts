@@ -1,4 +1,12 @@
-import type { NameIssue } from "./model.ts"
+import type { ElementType, NameIssue } from "./model.ts"
+
+export const namePrefix: Record<ElementType, string> = {
+  rect: "rect",
+  circle: "circle",
+  path: "path",
+  text: "txt",
+  image: "img"
+}
 
 const none: ReadonlyArray<NameIssue> = []
 const cache = new Map<string, ReadonlyArray<NameIssue>>()

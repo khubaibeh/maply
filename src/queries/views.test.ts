@@ -38,9 +38,9 @@ describe("panel views at 50k", () => {
   })
 
   it("filters rows by name and type", () => {
-    const named = readRows(engine, { ...all, search: "el_4999", page: 0 })
+    const named = readRows(engine, { ...all, search: "rect_4999", page: 0 })
     expect(named.total).toBeGreaterThan(0)
-    expect(named.rows.every((row) => row.name.includes("el_4999"))).toBe(true)
+    expect(named.rows.every((row) => row.name.includes("rect_4999"))).toBe(true)
     const doc = readDoc(engine)
     const circles = readRows(engine, { ...all, types: ["circle"], page: 0 })
     expect(circles.total).toBe(doc.types.circle)

@@ -249,7 +249,7 @@ The project menu holds New project, New 50k demo, Rename, All projects…, Delet
 - An engine action in the same tick as a mouse release still lands. The engine commits the released gesture before it checks for `busy`. Lock and hide read the selection inside the engine, after that commit.
 - The camera saves per project to `localStorage` under `mappd:camera:<project>`. It saves at most once per 500 ms while it moves, and again on `pagehide`. On open it comes back through the pan clamp. A project with no saved camera fits.
 
-New names come from `uniqueName`, which adds `_N` to the base until the name is free.
+New names come from `uniqueName`. It takes the type prefix from `namePrefix` (`rect`, `circle`, `path`, `txt` or `img`) and adds `_N` until the name is free. The 50k demo names its elements the same way.
 
 ## Keymap
 

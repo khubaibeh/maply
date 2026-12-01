@@ -1,7 +1,8 @@
 import { editProblemText } from "../../ui/text.ts"
 import { scaleInto } from "../../domain/bounds.ts"
 import { shapeRect } from "../../domain/geometry.ts"
-import type { Element, Id, PathElement, Point, Rect, Tool } from "../../domain/model.ts"
+import type { Element, ElementType, Id, PathElement, Point, Rect, Tool } from "../../domain/model.ts"
+import { namePrefix } from "../../domain/names.ts"
 import { pathFromArrays } from "../../domain/path/path.ts"
 import { Topology } from "../../domain/path/pathEdit.ts"
 import { continueBase, draftRecords, type DraftShape, replaceContour } from "../../domain/path/pathShape.ts"
@@ -45,8 +46,9 @@ const defaults = {
   circle: { width: 100, height: 100 }
 } as const
 
-export const uniqueNames = (core: EngineCore, base: string, count: number): Array<string> => {
+export const uniqueNames = (core: EngineCore, type: ElementType, count: number): Array<string> => {
   const names = core.indexes.core.names
+  const base = namePrefix[type]
   const out: Array<string> = []
   let n = 1
   while (out.length < count) {
@@ -56,7 +58,7 @@ export const uniqueNames = (core: EngineCore, base: string, count: number): Arra
   return out
 }
 
-export const uniqueName = (core: EngineCore, base: string): string => uniqueNames(core, base, 1)[0]!
+export const uniqueName = (core: EngineCore, type: ElementType): string => uniqueNames(core, type, 1)[0]!
 
 interface Drag {
   readonly from: Point

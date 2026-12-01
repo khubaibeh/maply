@@ -125,16 +125,16 @@ describe("engine", () => {
   it("serves windows of rows and cells with a generation check", () => {
     const engine = loadedEngine(makeElements(2000, 5))
     const generation = engine.document.generation
-    const window = engine.rows({ generation, filter: { search: "el_1", types: [], issuesOnly: false }, start: 0, count: 50 })
+    const window = engine.rows({ generation, filter: { search: "rect_1", types: [], issuesOnly: false }, start: 0, count: 50 })
     expect(window?.rows.length).toBe(50)
-    expect(window?.rows.every((row) => row.name.includes("el_1"))).toBe(true)
+    expect(window?.rows.every((row) => row.name.includes("rect_1"))).toBe(true)
     expect(engine.rows({ generation: generation + 99, filter: { search: "", types: [], issuesOnly: false }, start: 0, count: 5 }))
       .toBeNull()
     engine.run(rename("e1", "bad name"))
     const issues = engine.rows({ generation, filter: { search: "", types: [], issuesOnly: true }, start: 0, count: 10 })
     expect(issues?.rows.map((row) => row.id)).toContain("e1")
     expect(issues?.rows.find((row) => row.id === "e1")?.issues).toContain("spaces")
-    engine.run(rename("e2", "el_3"))
+    engine.run(rename("e2", engine.document.byId.get("e3")!.name))
     expect(engine.indexes.issuesOf("e3")).toContain("duplicate")
   })
 

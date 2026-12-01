@@ -1,4 +1,5 @@
-import type { Element, Point } from "./model.ts"
+import type { Element, ElementType, Point } from "./model.ts"
+import { namePrefix } from "./names.ts"
 import { sequentialKeys } from "./order.ts"
 import { PathBuilder, type PathData } from "./path/path.ts"
 
@@ -45,14 +46,17 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
   const rand = random(seed)
   const keys = sequentialKeys(count)
   const out: Array<Element> = []
+  const counts: Record<ElementType, number> = { rect: 0, circle: 0, path: 0, text: 0, image: 0 }
+  const nameOf = (type: ElementType) => `${namePrefix[type]}_${++counts[type]}`
   for (let i = 0; i < count; i++) {
     const kind = rand()
     const x = rand() * span
     const y = rand() * span
-    const base = { id: `e${i}`, name: `el_${i}`, orderKey: keys[i]!, locked: false, visible: true }
+    const base = { id: `e${i}`, orderKey: keys[i]!, locked: false, visible: true }
     if (kind < 0.55) {
       out.push({
         ...base,
+        name: nameOf("rect"),
         type: "rect",
         x,
         y,
@@ -66,6 +70,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
     } else if (kind < 0.8) {
       out.push({
         ...base,
+        name: nameOf("circle"),
         type: "circle",
         cx: x,
         cy: y,
@@ -82,6 +87,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
       const shape = i % 3
       out.push({
         ...base,
+        name: nameOf("path"),
         type: "path",
         x,
         y,
@@ -95,6 +101,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
     } else {
       out.push({
         ...base,
+        name: nameOf("text"),
         type: "text",
         x,
         y,
