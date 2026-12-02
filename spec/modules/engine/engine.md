@@ -233,7 +233,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - `runGrid` runs a grid command and keeps its problem: a limit, `key-column` or `range`. The grid slice shows it until the next grid edit or `ClearGridProblem`.
     - `addElementRows` adds one row per bindable element with no row, in stack order. It skips blank names and names with an error.
 42. Grid views:
-    - `gridRows` serves a window of rows. Each row carries its index, its cells for the asked columns, its status, its issues and its holder count. The window holds at most 20k cells.
+    - `gridRows` serves a window of rows. Each row carries its index, its cells for the asked columns, its status, its issues, its holder count and a key suggestion. `keySuggestion` cleans a key with an issue and gives it a free `_N` name among the grid keys. The window holds at most 20k cells.
     - A search, filter or sort builds an Int32Array of row indexes. The cache keys it by grid object, index core and query. A status filter also keys it by `bindRevision`. It keeps six lists.
     - Search matches any cell, with no case. Sort uses a numeric collator, so `seat_2` comes before `seat_10`. Blank cells go last in both directions.
     - `binding(id)` returns the element's status and its first row. The first-row map builds once per grid object.

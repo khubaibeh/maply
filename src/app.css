@@ -2953,8 +2953,22 @@ button {
   color: var(--bad);
 }
 
-.names-row.has-issue .names-status .icon:last-child {
+.names-issue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
   color: var(--warn);
+}
+
+.names-issue:hover,
+.names-issue[aria-expanded="true"] {
+  background: var(--bar2);
 }
 
 .names-dot {

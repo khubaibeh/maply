@@ -21,9 +21,9 @@ const page: GridPage = {
   total: 3,
   start: 0,
   rows: [
-    { index: 0, cells: ["door_1", "Front"], status: "bound", issues: [], holders: 1 },
-    { index: 1, cells: ["wall", "West"], status: "conflict", issues: [], holders: 2 },
-    { index: 2, cells: ["gate", ""], status: "missing", issues: [], holders: 0 }
+    { index: 0, cells: ["door_1", "Front"], status: "bound", issues: [], holders: 1, suggestion: null },
+    { index: 1, cells: ["wall", "West"], status: "conflict", issues: [], holders: 2, suggestion: null },
+    { index: 2, cells: ["gate", ""], status: "missing", issues: [], holders: 0, suggestion: null }
   ]
 }
 
@@ -127,6 +127,28 @@ describe("NamesView story", () => {
       s.send(NamesMessage.ClickedShowHolders({ key: "wall" })).expectExact(RunNamesAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectKey({ key: "wall" }) })
       s.resolve(RunNamesAction, Component.noop).expectNone().emitted(NamesEvents.ShowedElements())
+    }))
+
+  it.effect("the issue mark opens a fix menu that renames, edits or deletes the row", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(NamesNoDeps, props))
+      const mark = { row: 1, index: 1, key: "wall", issues: ["duplicate-key"], suggestion: "wall_1", x: 10, y: 20 }
+      s.send(NamesMessage.ClickedIssueMark(mark)).expectNone()
+      assert.deepStrictEqual(s.model.active, { row: 1, col: 0 })
+      s.send(NamesMessage.ClickedApplyFix()).expectExact(RunNamesAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.SetCells({ writes: [{ row: 1, col: 0, value: "wall_1" }], label: "Fix name" })
+      })
+      assert.isNull(s.model.fix)
+      s.resolve(RunNamesAction, Component.noop)
+      s.send(NamesMessage.ClickedIssueMark(mark)).expectNone()
+      s.send(NamesMessage.ClickedEditFromFix()).expectNone()
+      assert.deepStrictEqual(s.model.editing, { row: 1, col: 0, draft: "wall", typed: false })
+      s.send(NamesMessage.ClickedIssueMark(mark)).expectExact(RunGridOp)
+      s.resolve(RunGridOp, NamesMessage.FinishedGridOp({ row: -1 }))
+      s.send(NamesMessage.ClickedDeleteFromFix()).expectExact(RunNamesAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.RemoveRows({ indexes: [1] }) })
+      s.resolve(RunNamesAction, Component.noop)
     }))
 
   it.effect("a located row clears the view and becomes the active cell", () =>

@@ -1,4 +1,5 @@
 import type { Element, Id, NameGrid } from "../domain/model.ts"
+import { nextFreeName, sanitizeName, type TakenNames } from "../domain/names.ts"
 import type { EditError } from "./commands.ts"
 import { type BindStatus, type IndexCore, type RowIssue, rowHasError, type RowStatus } from "./indexes/indexCore.ts"
 
@@ -32,6 +33,13 @@ export interface GridRow {
   readonly status: RowStatus
   readonly issues: ReadonlyArray<RowIssue>
   readonly holders: number
+  readonly suggestion: string | null
+}
+
+export const keySuggestion = (key: string, issues: ReadonlyArray<RowIssue>, taken: TakenNames): string | null => {
+  if (key === "" || issues.length === 0) return null
+  const name = nextFreeName(sanitizeName(key, "row"), taken)
+  return name === key ? null : name
 }
 
 export interface GridRowWindow {
@@ -157,12 +165,14 @@ export class GridView {
       const index = order === null ? i : order[i]!
       const row = grid.rows[index]!
       const key = row[0] ?? ""
+      const issues = core.rowIssues(key)
       rows.push({
         index,
         cells: colStart === 0 && colEnd === row.length ? row : row.slice(colStart, colEnd),
         status: core.rowStatus(key),
-        issues: core.rowIssues(key),
-        holders: key === "" ? 0 : core.bindCount.get(key) ?? 0
+        issues,
+        holders: key === "" ? 0 : core.bindCount.get(key) ?? 0,
+        suggestion: keySuggestion(key, issues, core.keyRows)
       })
     }
     return { total, start, colStart, rows }

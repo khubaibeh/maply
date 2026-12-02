@@ -9,7 +9,7 @@ import { type GridFilter, gridFilters } from "../../engine/gridView.ts"
 import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, type GridRowInfo, GridRows, type RowsPage } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
-import { FocusEnd, FocusGrid, FocusInput } from "../mounts.ts"
+import { FocusEnd, FocusGrid, FocusInput, RowMenu } from "../mounts.ts"
 import { GridOpArgs, planGridOp } from "./gridOps.ts"
 import { ImportNoDeps } from "./ImportDialog.ts"
 import { importLayer, ImportRead, ReadImport } from "./importCommands.ts"
@@ -58,7 +58,21 @@ export const NamesMessage = UiSchema.TaggedEnum({
   ReadDroppedImport: { id: Schema.Number, read: ImportRead },
   ClosedImport: {},
   ImportedRows: { text: Schema.String },
-  ClickedDownloadMapping: {}
+  ClickedDownloadMapping: {},
+  ClickedIssueMark: {
+    row: Schema.Number,
+    index: Schema.Number,
+    key: Schema.String,
+    issues: Schema.Array(Schema.String),
+    suggestion: Schema.NullOr(Schema.String),
+    x: Schema.Number,
+    y: Schema.Number
+  },
+  ClickedApplyFix: {},
+  ClickedEditFromFix: {},
+  ClickedDeleteFromFix: {},
+  DismissedFix: {},
+  PressedFixEscape: {}
 })
 export type NamesMessage = typeof NamesMessage.Type
 
@@ -133,6 +147,15 @@ const NamesModel = Schema.Struct({
   unbound: Schema.Boolean,
   refocus: Schema.Number,
   scroll: Schema.Number,
+  fix: Schema.NullOr(Schema.Struct({
+    row: Schema.Number,
+    index: Schema.Number,
+    key: Schema.String,
+    issues: Schema.Array(Schema.String),
+    suggestion: Schema.NullOr(Schema.String),
+    x: Schema.Number,
+    y: Schema.Number
+  })),
   importer: Schema.NullOr(Schema.Struct({ id: Schema.Number, reading: Schema.NullOr(Schema.String), read: Schema.NullOr(ImportRead) })),
   seq: Schema.Number
 })
@@ -189,7 +212,7 @@ const plain = (model: Model): boolean => model.search === "" && model.filter ===
 
 const origin = { row: 0, col: 0 }
 
-const resetView = { first: 0, last: 40, active: origin, anchor: origin, editing: null }
+const resetView = { first: 0, last: 40, active: origin, anchor: origin, editing: null, fix: null }
 
 const commitEdit = (model: Model) => {
   const editing = model.editing
@@ -389,7 +412,37 @@ export const NamesNoDeps = NamesDef.make({
     ImportedRows: ($, { text }) =>
       $.evolve({ importer: null, search: "", filter: "all", sortCol: -1, sortDir: "asc", ...resetView, refocus: (n) => n + 1, scroll: (n) => n + 1 })
         .emit(NamesEvents.Noticed({ text })),
-    ClickedDownloadMapping: ($) => $.evolve({}).run(DownloadMapping.make())
+    ClickedDownloadMapping: ($) => $.evolve({}).run(DownloadMapping.make()),
+    ClickedIssueMark: ($, fix) => {
+      if ($.model.fix !== null && $.model.fix.index === fix.index) return $.evolve({ fix: null })
+      const spot = { row: fix.row, col: 0 }
+      const commit = commitEdit($.model)
+      const step = $.evolve({ fix, active: spot, anchor: spot, editing: null, header: null })
+      return commit === null ? step : step.run(commit)
+    },
+    ClickedApplyFix: ($) => {
+      const fix = $.model.fix
+      if (fix === null) return $.model
+      const closed = $.evolve({ fix: null, refocus: (n) => n + 1 })
+      return $.props.readOnly || fix.suggestion === null
+        ? closed
+        : closed.run(run(EngineAction.SetCells({ writes: [{ row: fix.index, col: 0, value: fix.suggestion }], label: "Fix name" })))
+    },
+    ClickedEditFromFix: ($) => {
+      const fix = $.model.fix
+      if (fix === null) return $.model
+      return $.props.readOnly
+        ? $.evolve({ fix: null, refocus: (n) => n + 1 })
+        : $.evolve({ fix: null, editing: { row: fix.row, col: 0, draft: fix.key, typed: false } })
+    },
+    ClickedDeleteFromFix: ($) => {
+      const fix = $.model.fix
+      if (fix === null) return $.model
+      const closed = $.evolve({ fix: null, refocus: (n) => n + 1 })
+      return $.props.readOnly ? closed : closed.run(run(EngineAction.RemoveRows({ indexes: [fix.index] })))
+    },
+    DismissedFix: ($) => $.model.fix === null ? $.model : $.evolve({ fix: null }),
+    PressedFixEscape: ($) => $.evolve({ fix: null, refocus: (n) => n + 1 })
   },
   subscriptions: ($) => {
     const locate = $.props.locate
@@ -490,8 +543,24 @@ export const NamesNoDeps = NamesDef.make({
         .children(
           h.div.key("n").class("names-num num").attrs({ role: "rowheader", "aria-colindex": "1" }).children(String(row.index + 1)),
           h.div.key("s").class("names-status").attrs({ role: "gridcell", "aria-colindex": "2", "aria-label": marks, "data-tip": marks }).children(
-            row.status === "bound" ? Icon(h, "link") : row.status === "conflict" ? Icon(h, "copy") : h.span.class("names-dot"),
-            issues.length > 0 && Icon(h, "warn")
+            issues.length > 0
+              ? h.button
+                .class("names-issue")
+                .attrs({
+                  type: "button",
+                  tabindex: "-1",
+                  "aria-label": `Fix name on row ${row.index + 1}`,
+                  "aria-haspopup": "menu",
+                  "aria-expanded": model.fix !== null && model.fix.index === row.index ? "true" : "false"
+                })
+                .on("click", ({ x, y }) =>
+                  NamesMessage.ClickedIssueMark({ row: index, index: row.index, key, issues: row.issues, suggestion: row.suggestion, x, y }))
+                .children(Icon(h, "warn"))
+              : row.status === "bound"
+              ? Icon(h, "link")
+              : row.status === "conflict"
+              ? Icon(h, "copy")
+              : h.span.class("names-dot")
           ),
           ...row.cells.map((value, col) => {
             const editing = model.editing !== null && model.editing.row === index && model.editing.col === col
@@ -544,6 +613,33 @@ export const NamesNoDeps = NamesDef.make({
           )
         )
     }
+    const fix = model.fix
+    const fixMenu = fix !== null &&
+      h.div
+        .key(`fix-${fix.index}`)
+        .class("menu-popup row-menu fix-menu")
+        .attrs({ role: "menu", "aria-label": `Name issues on row ${fix.index + 1}` })
+        .popover("manual", true)
+        .onMount(RowMenu({ x: fix.x, y: fix.y, row: "", fromKey: false }).pipe(Mount.map(() => NamesMessage.DismissedFix())))
+        .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? NamesMessage.PressedFixEscape() : undefined, { preventDefault: true })
+        .children(
+          h.div.class("fix-issues").children(
+            fix.issues.map((issue) => h.p.key(issue).class(issue === "key-note" ? "fix-note" : "fix-error").children(issueText[issue] ?? issue))
+          ),
+          h.div.class("menu-sep").attr("role", "separator"),
+          h.button.key("apply").class("menu-item").attrs({ type: "button", role: "menuitem" })
+            .disabled(readOnly || fix.suggestion === null)
+            .on("click", NamesMessage.ClickedApplyFix())
+            .children(Icon(h, "check"), h.span.class("fix-apply").children(fix.suggestion === null ? "No suggestion" : `Rename to ${fix.suggestion}`)),
+          h.button.key("edit").class("menu-item").attrs({ type: "button", role: "menuitem" })
+            .disabled(readOnly)
+            .on("click", NamesMessage.ClickedEditFromFix())
+            .children(Icon(h, "pencil"), h.span("Edit name…")),
+          h.button.key("delete").class("menu-item").attrs({ type: "button", role: "menuitem" })
+            .disabled(readOnly)
+            .on("click", NamesMessage.ClickedDeleteFromFix())
+            .children(Icon(h, "trash"), h.span("Delete row"))
+        )
     const problem = info?.problem ?? null
     const empty = total !== null && rows === 0
     const rangeTouchesKey = range.colFrom === 0
@@ -561,6 +657,7 @@ export const NamesNoDeps = NamesDef.make({
             Imported: ({ text }) => NamesMessage.ImportedRows({ text })
           }
         }),
+      fixMenu,
       h.span.key(`refocus-${model.refocus}`).class("sr-only").onMount(FocusGrid().pipe(Mount.map(() => Component.noop))),
       h.div.class("names-bar").children(
         h.div.class("search names-search").attr("role", "search").children(

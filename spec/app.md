@@ -153,7 +153,8 @@ The view holds one grid:
 
 - Column 0 holds the keys and stays first. The other columns hold the user's data.
 - Each row shows its number, a status mark, its cells and an Elements count.
-- The status is missing, bound or conflict. A conflict row matches more than one element. A warning mark joins it for a blank, repeated or broken key.
+- The status is missing, bound or conflict. A conflict row matches more than one element.
+- A row with a blank, repeated or broken key shows only a warning mark. A click on it opens a fix menu. The menu lists the issues and offers "Rename to" the suggestion, "Edit name…" and "Delete row".
 - A click on the Elements count selects the top element of that name. Once the select runs, the canvas shows and zooms to it.
 - A click on a header sorts up, then down, then off. Blanks sort last, and numbers sort in number order. A double-click renames the header.
 - The search matches any cell. The filter chips are All, Missing, Bound, Conflict and Issues, each with its count.

@@ -485,7 +485,8 @@ export const GridRowInfo = Schema.Struct({
   cells: Schema.Array(Schema.String),
   status: Schema.Literals(["missing", "bound", "conflict"]),
   issues: Schema.Array(Schema.String),
-  holders: Schema.Number
+  holders: Schema.Number,
+  suggestion: Schema.NullOr(Schema.String)
 })
 export type GridRowInfo = typeof GridRowInfo.Type
 

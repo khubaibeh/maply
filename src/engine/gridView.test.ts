@@ -6,7 +6,7 @@ import { makeElements } from "../domain/demo.ts"
 import type { Element } from "../domain/model.ts"
 import type { EngineCore } from "./engine.ts"
 import { replaceGrid, setCells } from "./gridEdits.ts"
-import { type GridQuery, plainGrid } from "./gridView.ts"
+import { type GridQuery, keySuggestion, plainGrid } from "./gridView.ts"
 import { rename } from "./nameEdits.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -94,6 +94,17 @@ describe("grid rows", () => {
 })
 
 const clip: ClipPort = { copy: () => undefined, cut: () => undefined }
+
+describe("key suggestions", () => {
+  it("cleans a broken key and keeps it free among the grid keys", () => {
+    const taken = new Set(["wall", "rect-1"])
+    expect(keySuggestion("wall", ["duplicate-key"], taken)).toBe("wall_1")
+    expect(keySuggestion("rect 1", ["key-error"], taken)).toBe("rect-1_1")
+    expect(keySuggestion("door", ["key-error"], taken)).toBeNull()
+    expect(keySuggestion("", ["blank-key"], taken)).toBeNull()
+    expect(keySuggestion("gate", [], taken)).toBeNull()
+  })
+})
 
 describe("names of elements and rows", () => {
   const setup = () => {
