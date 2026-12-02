@@ -39,15 +39,18 @@ export const engineActionCases = {
     to: Schema.String,
     search: Schema.String,
     types: Schema.Array(Schema.Literals(elementTypes)),
-    issuesOnly: Schema.Boolean
+    issuesOnly: Schema.Boolean,
+    unboundOnly: Schema.optionalKey(Schema.Boolean)
   },
   SelectAll: {},
   SelectListed: {
     search: Schema.String,
     types: Schema.Array(Schema.Literals(elementTypes)),
-    issuesOnly: Schema.Boolean
+    issuesOnly: Schema.Boolean,
+    unboundOnly: Schema.optionalKey(Schema.Boolean)
   },
   SelectNone: {},
+  SelectKey: { key: Schema.String },
   SelectSame: { by: Schema.Literals(["type", "fill"]) },
   Patch: {
     ids: Schema.NullOr(Schema.Array(Schema.String)),
@@ -130,17 +133,23 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       core.select({
         kind: "range",
         to: action.to,
-        filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly }
+        filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly, unboundOnly: action.unboundOnly === true }
       })
       return
     case "SelectAll":
       core.select({ kind: "all" })
       return
     case "SelectListed":
-      core.select({ kind: "listed", filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly } })
+      core.select({
+        kind: "listed",
+        filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly, unboundOnly: action.unboundOnly === true }
+      })
       return
     case "SelectNone":
       core.select({ kind: "none" })
+      return
+    case "SelectKey":
+      core.select({ kind: "set", ids: core.indexes.core.holdersOf(action.key) })
       return
     case "SelectSame":
       core.select({ kind: "same", by: action.by })

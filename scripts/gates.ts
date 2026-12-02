@@ -1885,6 +1885,62 @@ const textEdgeGates = async (page: Page) => {
   await clearStage(page)
 }
 
+const rowCount = (page: Page): Promise<number> =>
+  page.evaluate<number>("Number(document.querySelector('.names-grid')?.getAttribute('aria-rowcount') ?? 0) - 1")
+
+const namesGates = async (page: Page) => {
+  const settle = () => page.waitForTimeout(200)
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("n")
+  const opened = await waitFor(
+    page,
+    "document.querySelector('#tab-names')?.getAttribute('aria-selected') === 'true' && document.activeElement?.classList.contains('names-grid') === true",
+    3000
+  ).then(() => true, () => false)
+  const inert = await page.evaluate<boolean>("document.querySelector('#canvas-panel')?.hasAttribute('inert') === true")
+  gate("N opens Names with the grid focused", `open ${opened}, canvas inert ${inert}`, opened && inert)
+
+  const before = await rowCount(page)
+  await page.getByRole("button", { name: "Row", exact: true }).click()
+  await waitFor(page, `Number(document.querySelector('.names-grid')?.getAttribute('aria-rowcount') ?? 0) - 1 === ${before + 1}`, 3000)
+  await page.locator(".names-cell.active").click()
+  await page.keyboard.press("n")
+  await waitFor(page, "document.activeElement?.classList.contains('names-input') === true", 3000)
+  await page.keyboard.type("ames_probe")
+  await page.keyboard.press("Enter")
+  await settle()
+  const typed = await page.evaluate<string>("Array.from(document.querySelectorAll('.names-row.missing .names-cell.key')).map((cell) => cell.textContent).join(',')")
+  const refocused = await page.evaluate<boolean>("document.activeElement?.classList.contains('names-grid') === true")
+  gate("a typed key makes a missing row and gives focus back", `${typed}, grid focus ${refocused}`, typed.includes("names_probe") && refocused)
+
+  await page.keyboard.press("ArrowUp")
+  await page.keyboard.press("Control+c")
+  await settle()
+  const copied = await page.evaluate<string>("navigator.clipboard.readText()")
+  await page.evaluate(`navigator.clipboard.writeText(${JSON.stringify("paste_a\tx\npaste_b\ty")})`)
+  await page.keyboard.press("Control+ArrowDown")
+  await page.keyboard.press("Home")
+  await page.keyboard.press("Control+v")
+  await settle()
+  const pasted = await page.evaluate<string>("Array.from(document.querySelectorAll('.names-row .names-cell')).map((cell) => cell.textContent).join(',')")
+  const grown = await rowCount(page)
+  gate(
+    "copy and paste in the name grid",
+    `copied "${copied}", rows ${before} to ${grown}`,
+    copied === "names_probe" && pasted.includes("paste_a,x") && pasted.includes("paste_b,y") && grown >= before + 1
+  )
+
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z")
+  await settle()
+  const undone = await rowCount(page)
+  gate("undo walks the grid back", `${undone} rows, was ${before}`, undone === before)
+
+  await page.getByRole("tab", { name: "Canvas" }).click()
+  await settle()
+  const back = await page.evaluate<boolean>("document.querySelector('.names-panel') === null && document.querySelector('#canvas-panel')?.hasAttribute('inert') === false")
+  gate("the Canvas tab brings the canvas back", back ? "canvas shown" : "names still shown", back)
+}
+
 const appGates = async (browser: Browser, port: number) => {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -1979,6 +2035,7 @@ const appGates = async (browser: Browser, port: number) => {
   await raceGates(page)
   await releaseGates(page)
   await listDragGates(page)
+  await namesGates(page)
   await panelGates(page)
   await textEdgeGates(page)
   await projectGates(page)
@@ -2021,9 +2078,33 @@ const appGates = async (browser: Browser, port: number) => {
   await waitFor(page, `(${countsText}).includes("50,000 selected") && (document.querySelector('.panel-right')?.textContent ?? '').includes("50,000 selected")`)
   const selectMs = performance.now() - selectStart
   gate("select all reaches every panel at 50k", selectMs, selectMs <= 500)
-  const layout = await page.evaluate("Array.from(document.querySelectorAll('.panel-right input')).slice(0, 4).map((input) => input.value)")
+  const layout = await page.evaluate("['X position', 'Y position', 'Width', 'Height'].map((label) => document.querySelector(`.panel-right input[aria-label='${label}']`)?.value ?? '')")
   gate("right panel layout at 50k", (layout as Array<string>).join(", "), (layout as Array<string>).every((value) => value !== ""))
   await page.keyboard.press("Escape")
+
+  const namesStart = performance.now()
+  await page.keyboard.press("n")
+  await waitFor(page, "document.querySelector('.names-grid') !== null && /[1-9]/.test(document.querySelector('.names-tools .chip.unbound .n')?.textContent ?? '')")
+  const namesMs = performance.now() - namesStart
+  gate("Names opens at 50k", namesMs, namesMs <= 500)
+  await page.locator(".names-tools .chip.unbound").click()
+  await waitFor(page, "document.querySelector('.names-side') !== null")
+  const addStart = performance.now()
+  await page.getByRole("button", { name: "Add as rows" }).click()
+  await waitFor(page, "Number(document.querySelector('.names-grid')?.getAttribute('aria-rowcount') ?? 0) > 1000 && document.querySelector('.names-row .names-cell') !== null", 30_000)
+  const addMs = performance.now() - addStart
+  const added = await rowCount(page)
+  gate("add 50k elements as rows", `${added} rows, ${addMs.toFixed(0)} ms`, addMs <= 1500)
+  const sortStart = performance.now()
+  await page.locator(".names-header .names-sort").first().click()
+  await waitFor(page, "document.querySelector('.names-head-cell.key')?.getAttribute('aria-sort') === 'ascending' && document.querySelector('.names-row:not(.skeleton) .names-cell') !== null")
+  const sortMs = performance.now() - sortStart
+  gate("sort the name grid at 50k", sortMs, sortMs <= 500)
+  await page.locator(".names-grid").focus()
+  await page.keyboard.press("Control+z")
+  await waitFor(page, "Number(document.querySelector('.names-grid')?.getAttribute('aria-rowcount') ?? 0) < 1000", 10_000)
+  await page.getByRole("tab", { name: "Canvas" }).click()
+  await waitFor(page, "document.querySelector('.names-panel') === null")
 
   const reader = await context.newPage()
   reader.on("pageerror", (error) => console.log(`reader page error: ${error.message}`))

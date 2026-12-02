@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { EngineAction } from "../components/engineAction.ts"
+import { readBinding, readGridPage, readRows } from "../queries/views.ts"
+import { applyAction, type ClipPort } from "./actions.ts"
 import { makeElements } from "../domain/demo.ts"
 import type { Element } from "../domain/model.ts"
 import type { EngineCore } from "./engine.ts"
@@ -87,5 +90,47 @@ describe("grid rows", () => {
     expect(window.rows.map((row) => row.cells)).toEqual([["3"], ["1"]])
     expect(engine.projections.firstRow("seat_10")).toBe(4)
     expect(engine.projections.firstRow("nope")).toBe(-1)
+  })
+})
+
+const clip: ClipPort = { copy: () => undefined, cut: () => undefined }
+
+describe("names of elements and rows", () => {
+  const setup = () => {
+    const engine = loadedEngine(shapes(["a", "b", "b", "c"]))
+    engine.run(replaceGrid({ headers: ["name"], rows: [["b"], ["x"]] }))
+    return engine
+  }
+
+  const idsOf = (engine: EngineCore, name: string) => engine.document.order.filter((id) => engine.document.byId.get(id)!.name === name)
+
+  it("lists only bindable elements without a row and follows binding changes", () => {
+    const engine = setup()
+    const unbound = () => readRows(engine, { search: "", types: [], issuesOnly: false, unboundOnly: true, page: 0 }).rows.map((row) => row.name)
+    expect(unbound().sort()).toEqual(["a", "c"])
+    engine.run(setCells([{ row: 1, col: 0, value: "c" }]))
+    expect(unbound()).toEqual(["a"])
+    applyAction(engine, EngineAction.SelectListed({ search: "", types: [], issuesOnly: false, unboundOnly: true }), clip)
+    expect([...engine.session.selection.ids]).toEqual(idsOf(engine, "a"))
+  })
+
+  it("selects every holder of a key and reads one element's binding", () => {
+    const engine = setup()
+    applyAction(engine, EngineAction.SelectKey({ key: "b" }), clip)
+    expect([...engine.session.selection.ids].sort()).toEqual(idsOf(engine, "b").sort())
+    expect(readBinding(engine).status).toBe("none")
+    applyAction(engine, EngineAction.SelectSet({ ids: [idsOf(engine, "b")[0]!] }), clip)
+    expect(readBinding(engine)).toMatchObject({ status: "bound", row: 0, name: "b" })
+    applyAction(engine, EngineAction.SelectSet({ ids: idsOf(engine, "a") }), clip)
+    expect(readBinding(engine)).toMatchObject({ status: "unbound", row: -1, name: "a" })
+    applyAction(engine, EngineAction.AddElementRows({ ids: idsOf(engine, "a") }), clip)
+    expect(readBinding(engine)).toMatchObject({ status: "bound", row: 2 })
+  })
+
+  it("pages grid rows in view order", () => {
+    const engine = setup()
+    const page = readGridPage(engine, { search: "", filter: "all", sortCol: 0, sortDir: "desc", page: 0 })
+    expect(page.total).toBe(2)
+    expect(page.rows.map((row) => [row.index, row.cells[0], row.status, row.holders])).toEqual([[1, "x", "missing", 0], [0, "b", "conflict", 2]])
   })
 })

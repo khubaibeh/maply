@@ -52,6 +52,7 @@ export type Shortcut =
   | { readonly kind: "toggle"; readonly field: "locked" | "visible" }
   | { readonly kind: "help" }
   | { readonly kind: "tool"; readonly tool: StageTool }
+  | { readonly kind: "screen" }
 
 export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): Shortcut | null => {
   const lower = layoutKey(key, code)
@@ -84,6 +85,7 @@ export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): Shortcut | n
   const digit = code.startsWith("Digit") ? code.slice(5) : null
   const zoom = shift && digit !== null ? shiftedDigits[digit] : zoomKeys[key] ?? (shift ? shiftedDigits[key] : undefined)
   if (zoom !== undefined) return { kind: "view", view: zoom }
+  if (!shift && lower === "n") return { kind: "screen" }
   const tool = shift ? undefined : toolKeys[lower]
   if (tool !== undefined) return { kind: "tool", tool }
   return null

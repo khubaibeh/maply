@@ -9,7 +9,7 @@ import type { Indexes, IndexesRead } from "./indexes/indexes.ts"
 import { type PointsInfo, pointsInfo } from "./points.ts"
 import type { Camera, Guide, SelectionRef, Session, SessionRead } from "./session.ts"
 import { Topic, type TopicMask, type TopicName } from "./topics.ts"
-import { type Binding, type GridProblem, type GridRowWindow, type GridRowsRequest, type GridTotals, gridTotals, GridView } from "./gridView.ts"
+import { type Binding, type GridProblem, type GridQuery, type GridRowWindow, type GridRowsRequest, type GridTotals, gridTotals, GridView } from "./gridView.ts"
 
 export interface Versioned {
   readonly generation: number
@@ -75,6 +75,7 @@ export interface RowFilter {
   readonly search: string
   readonly types: ReadonlyArray<ElementType>
   readonly issuesOnly: boolean
+  readonly unboundOnly?: boolean
 }
 
 export const noFilter: RowFilter = { search: "", types: [], issuesOnly: false }
@@ -358,7 +359,7 @@ const sliceTopics: ReadonlyArray<SliceTopic> = [
 
 const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i])) as Record<SliceTopic, number>
 
-const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}`
+const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}${filter.unboundOnly === true ? 1 : 0}|${filter.types.join(",")}`
 
 interface CachedOrder {
   readonly revision: string
@@ -372,7 +373,7 @@ export interface TurnFrame {
   readonly angle: number
 }
 
-export type ProjectionsRead = Pick<Projections, "get" | "rows" | "gridRows" | "binding" | "firstRow" | "order" | "view">
+export type ProjectionsRead = Pick<Projections, "get" | "rows" | "gridRows" | "gridOrder" | "binding" | "firstRow" | "order" | "view">
 
 export class Projections implements RowOrder {
   readonly limits = { rows: 500, cells: 20_000 }
@@ -607,8 +608,9 @@ export class Projections implements RowOrder {
   }
 
   order(filter: RowFilter): RowList {
-    if (filter.search === "" && filter.types.length === 0 && !filter.issuesOnly) return this.stack
-    const revision = `${this.document.generation}|${this.indexes.rowsRevision}`
+    const unbound = filter.unboundOnly === true
+    if (filter.search === "" && filter.types.length === 0 && !filter.issuesOnly && !unbound) return this.stack
+    const revision = `${this.document.generation}|${this.indexes.rowsRevision}|${unbound ? this.indexes.core.bindRevision : ""}`
     const base = baseKey(filter)
     const search = filter.search.toLowerCase()
     let from: CachedOrder | null = null
@@ -642,6 +644,7 @@ export class Projections implements RowOrder {
         const slot = stack[i]!
         if (types !== null && !types.has(core.raw(slot)!.type)) continue
         if (filter.issuesOnly && !issues.has(idOf[slot]!)) continue
+        if (unbound && !core.unbound.has(idOf[slot]!)) continue
         if (search !== "" && !core.lowerName(slot).includes(search)) continue
         out[n++] = slot
       }
@@ -693,6 +696,10 @@ export class Projections implements RowOrder {
 
   gridRows(request: GridRowsAt): GridWindow {
     return { ...this.versioned(), ...this.gridView.rows(this.document.grid, this.indexes.core, request, this.limits.cells) }
+  }
+
+  gridOrder(query: GridQuery): Int32Array | null {
+    return this.gridView.order(this.document.grid, this.indexes.core, query)
   }
 
   binding(id: Id): Binding | null {

@@ -95,6 +95,7 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   ClickedKind: { kind: ElementKind },
   ClickedAllKinds: {},
   ToggledIssues: {},
+  ToggledUnbound: {},
   ClickedRow: { id: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
   DoubleClickedRow: { id: Schema.String, name: Schema.String },
   OpenedRowMenu: { ...RowState, x: Schema.Number, y: Schema.Number },
@@ -158,6 +159,7 @@ const LeftPanelDef = Html.component({
     search: Schema.String,
     types: Schema.Array(ElementKind),
     issuesOnly: Schema.Boolean,
+    unboundOnly: Schema.Boolean,
     first: Schema.Number,
     last: Schema.Number,
     menu: Schema.NullOr(RowMenuState),
@@ -172,7 +174,7 @@ const LeftPanelDef = Html.component({
     doc: { query: DocView, args: () => ({}) },
     selected: {
       query: SelectedRowView,
-      args: ({ model }) => ({ search: model.search, types: model.types, issuesOnly: model.issuesOnly })
+      args: ({ model }) => ({ search: model.search, types: model.types, issuesOnly: model.issuesOnly, unboundOnly: model.unboundOnly })
     },
     pages: {
       queryMany: ElementRows,
@@ -181,6 +183,7 @@ const LeftPanelDef = Html.component({
           search: model.search,
           types: model.types,
           issuesOnly: model.issuesOnly,
+          unboundOnly: model.unboundOnly,
           page
         }))
     },
@@ -225,8 +228,9 @@ const commitRename = LeftPanelDef.update(($) => {
   return step.run(run(EngineAction.Patch({ ids: [renaming.id], patch: { name }, label: "Rename" })))
 })
 
-const selectListed = (model: { readonly search: string; readonly types: ReadonlyArray<typeof ElementKind.Type>; readonly issuesOnly: boolean }) =>
-  EngineAction.SelectListed({ search: model.search, types: model.types, issuesOnly: model.issuesOnly })
+const selectListed = (
+  model: { readonly search: string; readonly types: ReadonlyArray<typeof ElementKind.Type>; readonly issuesOnly: boolean; readonly unboundOnly: boolean }
+) => EngineAction.SelectListed({ search: model.search, types: model.types, issuesOnly: model.issuesOnly, unboundOnly: model.unboundOnly })
 
 const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAction | null => {
   switch (item) {
@@ -291,7 +295,7 @@ export const rowMenuGroups = (
 ]
 
 export const LeftPanelNoDeps = LeftPanelDef.make({
-  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll, menu: null, renaming: null, fix: null, revealed: 0, focusing: false }),
+  init: () => ({ search: "", types: [], issuesOnly: false, unboundOnly: false, ...resetScroll, menu: null, renaming: null, fix: null, revealed: 0, focusing: false }),
   update: {
     UpdatedSearch: ($, { value }) => $.evolve({ search: value, ...resetScroll }),
     ClickedClearSearch: ($) => $.evolve({ search: "", ...resetScroll }),
@@ -302,6 +306,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       }),
     ClickedAllKinds: ($) => $.evolve({ types: [], ...resetScroll }),
     ToggledIssues: ($) => $.evolve({ issuesOnly: (on) => !on, ...resetScroll }),
+    ToggledUnbound: ($) => $.evolve({ unboundOnly: (on) => !on, ...resetScroll }),
     ClickedRow: ($, { id, shift, mod }) =>
       $.evolve({}).run(run(
         shift
@@ -309,7 +314,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             to: id,
             search: $.model.search,
             types: $.model.types,
-            issuesOnly: $.model.issuesOnly
+            issuesOnly: $.model.issuesOnly,
+            unboundOnly: $.model.unboundOnly
           })
           : mod
           ? EngineAction.SelectToggle({ id })
@@ -361,7 +367,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       const selected = $.queries.selected
       const hidden = selected._tag === "Success" && selected.value.index < 0
       const step = $.evolve({ revealed: id, focusing: true, menu: null, renaming: null, fix: null })
-      return (hidden ? step.evolve({ search: "", types: [], issuesOnly: false, ...resetScroll }) : step).emit(LeftPanelEvents.Revealed())
+      return (hidden ? step.evolve({ search: "", types: [], issuesOnly: false, unboundOnly: false, ...resetScroll }) : step).emit(LeftPanelEvents.Revealed())
     },
     FocusedRevealedRow: ($) => $.model.focusing ? $.evolve({ focusing: false }) : $.model,
     ClickedIssueMark: ($, { id, name, issues }) =>
@@ -407,7 +413,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       return page?.rows[index - number * rowsPageSize]
     }
     const count = total ?? 0
-    const filtering = model.search !== "" || model.types.length > 0 || model.issuesOnly
+    const filtering = model.search !== "" || model.types.length > 0 || model.issuesOnly || model.unboundOnly
     const allTotal = info?.total ?? 0
     const readOnly = h.props.readOnly
     const suggestionResult = h.queries.suggestion
@@ -440,7 +446,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .attrs({
           type: "button",
           "aria-pressed": row.selected ? "true" : "false",
-          "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
+          "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${row.bind === "bound" ? ", bound" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
         })
         .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
         .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
@@ -455,6 +461,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .children(
           h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
           h.span.class("row-name").children(row.name === "" ? "—" : row.name),
+          row.bind === "bound" &&
+            h.span.class("row-bound").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link")),
           !hasError && notes.length > 0 &&
             h.span.class("row-hint").attrs({ "aria-hidden": "true", "data-tip": describeIssues(notes), "data-tip-side": "left" }).children(
               Icon(h, "info")
@@ -661,7 +669,19 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           })
           .disabled((info?.issueCount ?? 0) === 0 && !model.issuesOnly)
           .on("click", LeftPanelMessage.ToggledIssues())
-          .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en")))
+          .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en"))),
+        h.button
+          .class("chip unbound")
+          .attrs({
+            type: "button",
+            "aria-pressed": model.unboundOnly ? "true" : "false",
+            "aria-label": `Only bindable elements without a row, ${info?.unbound ?? 0}`,
+            "data-tip": "Bindable, without a row",
+            "data-tip-side": "down-end"
+          })
+          .disabled((info?.unbound ?? 0) === 0 && !model.unboundOnly)
+          .on("click", LeftPanelMessage.ToggledUnbound())
+          .children(Icon(h, "link"), h.span.class("n").children((info?.unbound ?? 0).toLocaleString("en")))
       ),
       issuesBar,
       h.div.class("list-wrap").onMount(
@@ -680,7 +700,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               measure: false,
               overscan: 8,
               initialCount: 40,
-              dataset: `${info?.generation ?? 0}|${model.search}|${model.types.join(",")}|${model.issuesOnly}`,
+              dataset: `${info?.generation ?? 0}|${model.search}|${model.types.join(",")}|${model.issuesOnly}|${model.unboundOnly}`,
               ...(selected === null || selected.index < 0
                 ? {}
                 : { scrollTo: { target: { _tag: "Index", index: selected.index }, align: "nearest", id: `${selected.revision}:${model.revealed}` } })

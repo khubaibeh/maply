@@ -13,6 +13,7 @@ const doc: DocInfo = {
   total: 0,
   types: { rect: 0, circle: 0, path: 0, text: 0, image: 0 },
   issueCount: 0,
+  unbound: 0,
   canvas: { x: 0, y: 0, width: 1000, height: 800, color: "#ffffff" },
   minWidth: 0,
   minHeight: 0,
@@ -106,6 +107,23 @@ describe("App story", () => {
       assert.isNotNull(s.model.menu)
       s.send(AppMessage.OpenedListMenu())
       assert.isNull(s.model.menu)
+    }))
+
+  it.effect("the screen tabs switch views, a row request opens Names and shown elements go back to the canvas", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      s.send(AppMessage.ToggledScreen())
+      assert.strictEqual(s.model.screen, "names")
+      s.send(AppMessage.PressedEscape())
+      assert.strictEqual(s.model.screen, "names")
+      s.send(AppMessage.RequestedScreen({ screen: "canvas" }))
+      assert.strictEqual(s.model.screen, "canvas")
+      s.send(AppMessage.RequestedRow({ index: 7 }))
+      assert.strictEqual(s.model.screen, "names")
+      assert.strictEqual(s.model.locate?.index, 7)
+      s.send(AppMessage.ShowedElements())
+      assert.strictEqual(s.model.screen, "canvas")
+      assert.strictEqual(s.model.view?.kind, "selection")
     }))
 })
 

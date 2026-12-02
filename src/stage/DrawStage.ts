@@ -313,6 +313,7 @@ export const DrawStage = Mount.makeStream(
           })
       )
       const typing = (event: Event) => {
+        if (node.inert) return true
         const target = event.target
         if (!(target instanceof HTMLElement)) return false
         return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ||

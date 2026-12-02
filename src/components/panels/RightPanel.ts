@@ -1,9 +1,9 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import { cleanName, nameLimit } from "../../domain/names.ts"
+import { cleanName, hasNameError, nameIssues, nameLimit } from "../../domain/names.ts"
 import { pointBlock } from "../../engine/points.ts"
-import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../../queries/views.ts"
+import { BindingView, DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { focusQuietly } from "../../ui/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
@@ -115,11 +115,14 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedCancelFit: {},
   ClickedContinue: {},
   ClickedResetRotation: {},
-  ClickedBindable: { bindable: Schema.Boolean }
+  ClickedBindable: { bindable: Schema.Boolean },
+  ClickedShowRow: { index: Schema.Number },
+  ClickedAddRow: { id: Schema.String }
 })
 
 export const RightPanelEvents = UiSchema.TaggedEnum({
-  RequestedContinue: {}
+  RequestedContinue: {},
+  RequestedRow: { index: Schema.Number }
 })
 
 const run = (action: EngineAction) => RunPanelAction.make({ action })
@@ -293,7 +296,8 @@ const RightPanelDef = Html.component({
   queries: {
     doc: { query: DocView, args: () => ({}) },
     selection: { query: SelectionView, args: () => ({}) },
-    points: { query: PointsView, args: () => ({}) }
+    points: { query: PointsView, args: () => ({}) },
+    binding: { query: BindingView, args: () => ({}) }
   }
 })
 
@@ -353,7 +357,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
       $.props.readOnly
         ? $.model
         : $.set($.model).run(run(EngineAction.Patch({ ids: null, patch: { bindable }, label: bindable ? "Bindable" : "Not bindable" }))),
-    ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue())
+    ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue()),
+    ClickedShowRow: ($, { index }) => $.set($.model).emit(RightPanelEvents.RequestedRow({ index })),
+    ClickedAddRow: ($, { id }) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.AddElementRows({ ids: [id] })))
   },
   view: (h) => {
     const readOnly = h.props.readOnly
@@ -363,6 +369,8 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const selection = selectionResult._tag === "Success" ? selectionResult.value : null
     const pointsResult = h.queries.points
     const points = pointsResult._tag === "Success" && pointsResult.value.active ? pointsResult.value : null
+    const bindingResult = h.queries.binding
+    const binding = bindingResult._tag === "Success" ? bindingResult.value : null
     const field = (key: string, target: Target, props: Partial<FieldProps>) =>
       Field(h, {
         key,
@@ -665,6 +673,24 @@ export const RightPanelNoDeps = RightPanelDef.make({
             })
             .on("click", () => readOnly ? undefined : RightPanelMessage.ClickedBindable({ bindable: !bindOn }))
             .children(h.span.children(bindMixed ? "Bindable (mixed)" : "Bindable"), h.span.class("switch").attr("aria-hidden", "true")),
+        binding !== null && (binding.status === "bound" || binding.status === "unbound") &&
+          h.div.class("bind-row").attrs({ role: "group", "aria-label": "Row" }).children(
+            h.span.class("label").children("Row"),
+            binding.status === "bound"
+              ? h.span.class("bind-row-text").children(Icon(h, "link"), h.span.class("num").children(String(binding.row + 1)))
+              : h.span.class("bind-row-text muted").children("No row"),
+            binding.status === "bound"
+              ? h.button.class("btn small").attrs({ type: "button", "data-tip": "Open this row in Names" })
+                .on("click", RightPanelMessage.ClickedShowRow({ index: binding.row }))
+                .children("Show row")
+              : h.button.class("btn small").attrs({
+                type: "button",
+                "data-tip": hasNameError(nameIssues(binding.name)) ? "Fix the name first" : "Add a row with this name"
+              })
+                .disabled(readOnly || hasNameError(nameIssues(binding.name)))
+                .on("click", RightPanelMessage.ClickedAddRow({ id: binding.id }))
+                .children(Icon(h, "plus"), "Add as row")
+          ),
         h.div.class("row-line").attr("style", "margin-top:8px").children(
           h.button
             .class("btn small outline")

@@ -15,6 +15,7 @@ const doc: DocInfo = {
   total: 2,
   types: { rect: 2, circle: 0, path: 0, text: 0, image: 0 },
   issueCount: 0,
+  unbound: 0,
   canvas: { x: 0, y: 0, width: 1000, height: 800, color: "#ffffff" },
   minWidth: 0,
   minHeight: 0,
@@ -30,7 +31,7 @@ const rows: ReadonlyArray<RowInfo> = [
 ]
 
 const page = (n: number): RowsPage => ({ generation: 1, total: rows.length, start: n * 64, rows: n === 0 ? rows : [] })
-const filter = { search: "", types: [], issuesOnly: false } as const
+const filter = { search: "", types: [], issuesOnly: false, unboundOnly: false } as const
 
 const ready = <S extends { loaded: (...args: Array<any>) => S }>(s: S): S =>
   s.loaded("doc", doc)
@@ -139,6 +140,21 @@ describe("LeftPanel story", () => {
       assert.deepStrictEqual(s.model.types, [])
     }))
 
+  it.effect("the Unbound chip lists bindable elements without a row, and select all keeps that filter", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
+      s.send(LeftPanelMessage.ToggledUnbound()).keepPending("selected").keepPending("pages")
+      assert.isTrue(s.model.unboundOnly)
+      s.send(LeftPanelMessage.PressedSelectAllKey()).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectListed({ ...filter, unboundOnly: true }) })
+      s.resolve(RunListAction, Component.noop)
+      s.send(LeftPanelMessage.ClickedRow({ id: "e1", shift: true, mod: false })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.SelectRange({ to: "e1", search: "", types: [], issuesOnly: false, unboundOnly: true })
+      })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
   it.effect("a rename trims the draft, and an empty or unchanged draft keeps the name", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
@@ -171,6 +187,18 @@ describe("LeftPanel story", () => {
 })
 
 describe("LeftPanel scene", () => {
+  it.effect("a bound row shows the bound mark, and the Unbound chip shows its count", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null })
+      s.loaded("doc", { ...doc, unbound: 1 })
+        .loaded("selected", { revision: 1, index: 1, errors: 0 })
+        .loaded("pages", { ...filter, page: 0 }, { ...page(0), rows: [{ ...rows[0]!, bind: "bound" }, rows[1]!] })
+        .loaded("pages", { ...filter, page: 1 }, page(1))
+        .expectMount(RowDrag({ frozen: false }))
+        .expect(HtmlLocator.role("button", { name: "door_1, Rectangle, bound" })).toExist()
+        .expect(HtmlLocator.role("button", { name: "Only bindable elements without a row, 1" })).toHaveAttributes({ "aria-pressed": "false" })
+    }))
+
   it.effect("right-click on a row opens its menu at the pointer, and an item runs and closes it", () =>
     Effect.gen(function*() {
       const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))

@@ -9,6 +9,7 @@ import { shortcut, type Shortcut, ViewKind } from "./components/shortcuts.ts"
 import { menuActions, StageMenu } from "./components/StageMenu.ts"
 import { comboLabel, comboParts, pressedCode, shortcutGroups } from "./ui/keys.ts"
 import { LeftPanel } from "./components/panels/LeftPanel.ts"
+import { NamesView } from "./components/names/NamesView.ts"
 import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/panels/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
@@ -84,7 +85,11 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedExportArea: { area: ExportArea },
   ClickedExportBackground: {},
   ClickedExportSvg: {},
-  ClosedExportDialog: {}
+  ClosedExportDialog: {},
+  RequestedScreen: { screen: Schema.Literals(["canvas", "names"]) },
+  ToggledScreen: {},
+  RequestedRow: { index: Schema.Number },
+  ShowedElements: {}
 })
 
 const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
@@ -242,8 +247,14 @@ const shortcutMessage = (found: Shortcut): typeof AppMessage.Type => {
       return AppMessage.RequestedHelp()
     case "tool":
       return AppMessage.PickedTool({ tool: found.tool })
+    case "screen":
+      return AppMessage.ToggledScreen()
   }
 }
+
+const namesShortcut = (found: Shortcut): boolean =>
+  found.kind === "screen" || found.kind === "help" ||
+  (found.kind === "edit" && (found.action._tag === "Undo" || found.action._tag === "Redo"))
 
 const exportAreas: ReadonlyArray<{ readonly area: ExportArea; readonly label: string }> = [
   { area: "canvas", label: "Canvas frame" },
@@ -277,7 +288,9 @@ const AppDef = Html.component({
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
     error: Schema.NullOr(Schema.String),
-    menu: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number }))
+    menu: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })),
+    screen: Schema.Literals(["canvas", "names"]),
+    locate: Schema.NullOr(Schema.Struct({ index: Schema.Number, id: Schema.Number }))
   }),
   message: AppMessage,
   queries: {
@@ -359,7 +372,9 @@ export const AppNoDeps = AppDef.make({
       seq: 0,
       toast: null,
       error: null,
-      menu: null
+      menu: null,
+      screen: "canvas",
+      locate: null
     }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
     SucceededOpenWorkspace: ($, { repaired, notes }) =>
@@ -378,7 +393,13 @@ export const AppNoDeps = AppDef.make({
         .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text }) => $.combine(showToast(text)),
-    PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false }).run(run(EngineAction.ExitPoints())),
+    PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false, screen: "canvas" }).run(run(EngineAction.ExitPoints())),
+    RequestedScreen: ($, { screen }) => $.model.screen === screen ? $.model : $.evolve({ screen, menu: null }),
+    ToggledScreen: ($) => $.evolve({ screen: $.model.screen === "canvas" ? "names" : "canvas", menu: null }),
+    RequestedRow: ($, { index }) =>
+      $.evolve({ screen: "names", menu: null, locate: { index, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    ShowedElements: ($) =>
+      $.evolve({ screen: "canvas", view: { kind: "selection", id: $.model.seq + 1 }, reveal: $.model.seq + 2, seq: (n) => n + 2 }),
     LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
     RequestedImageFile: ($) => $.evolve({ tool: "image", toolLock: false, pick: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     RequestedContinue: ($) => $.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
@@ -477,6 +498,8 @@ export const AppNoDeps = AppDef.make({
         ? $.evolve({ menu: null })
         : $.model.help
         ? $.evolve({ help: false })
+        : $.model.screen === "names"
+        ? $.model
         : $.model.tool !== "select"
         ? $.evolve({ tool: "select", toolLock: false })
         : $.evolve({}).run(run(EngineAction.SelectNone()))
@@ -491,7 +514,9 @@ export const AppNoDeps = AppDef.make({
       if (mod && !key.alt && !key.shift && key.key.toLowerCase() === "s") return AppMessage.PressedSave()
       if (key.editable || key.modal) return undefined
       const found = shortcut({ key: key.key, code: pressedCode(), mod, shift: key.shift, alt: key.alt })
-      return found === null ? undefined : shortcutMessage(found)
+      if (found === null) return undefined
+      if ($.model.screen === "names" && !namesShortcut(found)) return undefined
+      return shortcutMessage(found)
     }, { preventDefault: true })
   ],
   view: (h, model) => {
@@ -510,8 +535,9 @@ export const AppNoDeps = AppDef.make({
     return h.div.class("root").children(
       h.div.class("shell").children(
         TopStrip(h, {
-          props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock },
+          props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock, screen: model.screen },
           onEmit: {
+            RequestedScreen: ({ screen }) => AppMessage.RequestedScreen({ screen }),
             RequestedNewProject: ({ kind }) => AppMessage.RequestedNewProject({ kind }),
             RequestedOpenProject: ({ project }) => AppMessage.RequestedOpenProject({ project }),
             RequestedAllProjects: () => AppMessage.RequestedAllProjects(),
@@ -536,14 +562,16 @@ export const AppNoDeps = AppDef.make({
             Revealed: () => AppMessage.RevealedListRow()
           }
         }),
-        h.main.class("stage-wrap").attr("aria-label", "Canvas").children(
+        h.main.class("stage-wrap").attr("aria-label", model.screen === "names" ? "Names" : "Canvas").children(
           h.div
             .class("stage")
             .attrs({
+              id: "canvas-panel",
               role: "application",
               "aria-label": "Drawing canvas",
               "aria-roledescription": "canvas",
-              "aria-describedby": "stage-help"
+              "aria-describedby": "stage-help",
+              ...(model.screen === "names" ? { inert: "", "aria-hidden": "true" } : {})
             })
             .onMount(
               DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick, file: model.file }).pipe(
@@ -619,6 +647,13 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
+          model.screen === "names" && model.phase === "ready" &&
+            h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
+              NamesView(h, {
+                props: { readOnly, locate: model.locate },
+                onEmit: { ShowedElements: () => AppMessage.ShowedElements() }
+              })
+            ),
           model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item }), AppMessage.PressedOutsideStageMenu()),
           model.toast !== null &&
             h.div.class("toast").attr("role", "alert").children(
@@ -647,7 +682,13 @@ export const AppNoDeps = AppDef.make({
               .children(Icon(h, entry.icon))
           ])
         ),
-        RightPanel(h, { props: { readOnly }, onEmit: { RequestedContinue: () => AppMessage.RequestedContinue() } }),
+        RightPanel(h, {
+          props: { readOnly },
+          onEmit: {
+            RequestedContinue: () => AppMessage.RequestedContinue(),
+            RequestedRow: ({ index }) => AppMessage.RequestedRow({ index })
+          }
+        }),
         BottomStrip(h, {
           onEmit: { RequestedView: ({ kind }) => AppMessage.RequestedView({ kind }) }
         })

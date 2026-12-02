@@ -19,6 +19,25 @@ export const FocusElement = Mount.make(
     Effect.sync(() => node.focus({ preventScroll: true })).pipe(Effect.as(Component.noop))
 )
 
+export const FocusEnd = Mount.make(
+  "FocusEnd",
+  {},
+  (node: HTMLInputElement) =>
+    Effect.sync(() => {
+      node.focus({ preventScroll: true })
+      node.setSelectionRange(node.value.length, node.value.length)
+    }).pipe(Effect.as(Component.noop))
+)
+
+export const FocusGrid = Mount.make(
+  "FocusGrid",
+  {},
+  (node: HTMLElement) =>
+    Effect.sync(() => node.closest(".names")?.querySelector<HTMLElement>(".names-grid")?.focus({ preventScroll: true })).pipe(
+      Effect.as(Component.noop)
+    )
+)
+
 export const menuItems = (node: HTMLElement): Array<HTMLButtonElement> =>
   Array.from(node.querySelectorAll<HTMLButtonElement>(".menu-item")).filter((item) => !item.disabled)
 

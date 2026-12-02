@@ -135,7 +135,22 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Zoom with the wheel", keys: [modKey, "scroll"] },
       { label: "Actual size", keys: [shiftKey, "0"] },
       { label: "Fit canvas", keys: [shiftKey, "1"] },
-      { label: "Zoom to selection", keys: [shiftKey, "2"] }
+      { label: "Zoom to selection", keys: [shiftKey, "2"] },
+      { label: "Switch between Canvas and Names", keys: ["N"] }
+    ]
+  },
+  {
+    title: "Names",
+    rows: [
+      { label: "Move between cells", keys: ["←", "→", "↑", "↓"], alt: ["Tab"] },
+      { label: "Select a range", keys: [shiftKey, "←"], alt: [shiftKey, "Click"] },
+      { label: "Edit a cell", keys: ["↵"], alt: ["F2"] },
+      { label: "Clear cells", keys: [deleteKey] },
+      { label: "Copy cells", keys: [modKey, "C"] },
+      { label: "Cut cells", keys: [modKey, "X"] },
+      { label: "Paste cells", keys: [modKey, "V"] },
+      { label: "Sort by a column", keys: ["Click a column head"] },
+      { label: "Rename a column", keys: ["Double-click a column head"] }
     ]
   },
   {

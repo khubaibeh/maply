@@ -1,6 +1,7 @@
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
-import { elementTypes } from "../domain/model.ts"
+import { canBind, elementTypes } from "../domain/model.ts"
+import { type GridFilter, gridFilters, type GridQuery } from "../engine/gridView.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointActionNames } from "../engine/points.ts"
@@ -24,6 +25,7 @@ export const DocInfo = Schema.Struct({
   total: Schema.Number,
   types: Schema.Record(ElementKind, Schema.Number),
   issueCount: Schema.Number,
+  unbound: Schema.Number,
   canvas: Schema.Struct({ ...Box.fields, color: Schema.String }),
   minWidth: Schema.Number,
   minHeight: Schema.Number,
@@ -133,6 +135,7 @@ export const RowsArgs = Schema.Struct({
   search: Schema.String,
   types: Schema.Array(ElementKind),
   issuesOnly: Schema.Boolean,
+  unboundOnly: Schema.optionalKey(Schema.Boolean),
   page: Schema.Number
 })
 export type RowsArgs = typeof RowsArgs.Type
@@ -191,6 +194,7 @@ const readDocWith = (
   total: doc.total,
   types: { ...doc.types },
   issueCount: doc.issueCount,
+  unbound: core.indexes.core.unbound.size,
   canvas: { ...doc.canvas },
   minWidth: held.width,
   minHeight: held.height,
@@ -223,7 +227,7 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
 }
 
 export const readRows = (core: EngineCore, args: RowsArgs): RowsPage => {
-  const filter: RowFilter = { search: args.search, types: args.types, issuesOnly: args.issuesOnly }
+  const filter: RowFilter = { search: args.search, types: args.types, issuesOnly: args.issuesOnly, unboundOnly: args.unboundOnly === true }
   const window = core.projections.rows({
     generation: core.document.generation,
     filter,
@@ -300,13 +304,14 @@ export type SelectedRow = typeof SelectedRow.Type
 export const FilterArgs = Schema.Struct({
   search: Schema.String,
   types: Schema.Array(ElementKind),
-  issuesOnly: Schema.Boolean
+  issuesOnly: Schema.Boolean,
+  unboundOnly: Schema.optionalKey(Schema.Boolean)
 })
 
 export const readSelectedRow = (core: EngineCore, args: typeof FilterArgs.Type): SelectedRow => {
   const ref = core.session.selection
   if (ref.primary === null) return { revision: ref.revision, index: -1, errors: 0 }
-  const order = core.projections.order({ search: args.search, types: args.types, issuesOnly: args.issuesOnly })
+  const order = core.projections.order({ search: args.search, types: args.types, issuesOnly: args.issuesOnly, unboundOnly: args.unboundOnly === true })
   return { revision: ref.revision, index: order.indexOf(ref.primary), errors: countSelectionErrors(core) }
 }
 
@@ -329,7 +334,7 @@ export class SelectedRowView extends Query.StreamService<SelectedRowView>()("vie
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
     return (args) =>
-      follow(core, Topic.selection | Topic.rows, () => readSelectedRow(core, args)).pipe(
+      follow(core, Topic.selection | Topic.rows | (args.unboundOnly === true ? Topic.grid : 0), () => readSelectedRow(core, args)).pipe(
         Stream.changesWith((a, b) => a.revision === b.revision && a.index === b.index && a.errors === b.errors)
       )
   }))
@@ -350,6 +355,136 @@ export class NameSuggestion extends Query.StreamService<NameSuggestion>()("views
     return (args) =>
       follow(core, Topic.rows | Topic.grid | Topic.doc, () => ({ name: core.suggest(args.id, args.draft) })).pipe(
         Stream.changesWith((a, b) => a.name === b.name)
+      )
+  }))
+}
+
+const Count = Schema.Number
+
+export const GridTotals = Schema.Struct({
+  rows: Schema.Struct({ missing: Count, bound: Count, conflict: Count, issues: Count }),
+  elements: Schema.Struct({ bound: Count, unbound: Count, off: Count })
+})
+
+export const GridInfo = Schema.Struct({
+  generation: Schema.Number,
+  headers: Schema.Array(Schema.String),
+  rowCount: Schema.Number,
+  totals: GridTotals,
+  problem: Schema.NullOr(Schema.Literals(["rows", "columns", "cells", "key-column", "range"]))
+})
+export type GridInfo = typeof GridInfo.Type
+
+export const readGrid = (core: EngineCore): GridInfo => {
+  const grid = core.projections.get("grid")
+  return {
+    generation: grid.generation,
+    headers: [...grid.headers],
+    rowCount: grid.rowCount,
+    totals: { rows: { ...grid.totals.rows }, elements: { ...grid.totals.elements } },
+    problem: grid.problem
+  }
+}
+
+export class GridInfoView extends Query.StreamService<GridInfoView>()("views/GridInfoView", {
+  success: GridInfo,
+  idleTimeToLive: "10 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () => follow(core, Topic.grid | Topic.doc | Topic.access, () => readGrid(core))
+  }))
+}
+
+export const gridPageSize = 64
+
+export const GridRowsArgs = Schema.Struct({
+  search: Schema.String,
+  filter: Schema.Literals(gridFilters),
+  sortCol: Schema.Number,
+  sortDir: Schema.Literals(["asc", "desc"]),
+  page: Schema.Number
+})
+export type GridRowsArgs = typeof GridRowsArgs.Type
+
+export const GridRowInfo = Schema.Struct({
+  index: Schema.Number,
+  cells: Schema.Array(Schema.String),
+  status: Schema.Literals(["missing", "bound", "conflict"]),
+  issues: Schema.Array(Schema.String),
+  holders: Schema.Number
+})
+export type GridRowInfo = typeof GridRowInfo.Type
+
+export const GridPage = Schema.Struct({
+  generation: Schema.Number,
+  total: Schema.Number,
+  start: Schema.Number,
+  rows: Schema.Array(GridRowInfo)
+})
+export type GridPage = typeof GridPage.Type
+
+export const gridQueryOf = (args: { readonly search: string; readonly filter: GridFilter; readonly sortCol: number; readonly sortDir: "asc" | "desc" }): GridQuery => ({
+  search: args.search,
+  filter: args.filter,
+  sort: args.sortCol < 0 ? null : { col: args.sortCol, dir: args.sortDir }
+})
+
+export const readGridPage = (core: EngineCore, args: GridRowsArgs): GridPage => {
+  const generation = core.document.generation
+  const window = core.projections.gridRows({
+    generation,
+    ...gridQueryOf(args),
+    start: args.page * gridPageSize,
+    count: gridPageSize,
+    colStart: 0,
+    colCount: core.document.grid.headers.length
+  })
+  return {
+    generation,
+    total: window.total,
+    start: window.start,
+    rows: window.rows.map((row) => ({ ...row, cells: [...row.cells], issues: [...row.issues] }))
+  }
+}
+
+export class GridRows extends Query.StreamService<GridRows>()("views/GridRows", {
+  args: GridRowsArgs,
+  success: GridPage,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return (args) => follow(core, Topic.grid | Topic.doc, () => readGridPage(core, args))
+  }))
+}
+
+export const BindingInfo = Schema.Struct({
+  id: Schema.String,
+  status: Schema.Literals(["bound", "unbound", "off", "none"]),
+  row: Schema.Number,
+  name: Schema.String
+})
+export type BindingInfo = typeof BindingInfo.Type
+
+export const readBinding = (core: EngineCore): BindingInfo => {
+  const selection = core.session.selection
+  const id = selection.size === 1 ? selection.primary : null
+  const element = id === null ? undefined : core.document.byId.get(id)
+  if (id === null || element === undefined) return { id: "", status: "none", row: -1, name: "" }
+  const binding = core.binding(id)
+  return { id, status: canBind(element.type) ? binding?.status ?? "off" : "none", row: binding?.row ?? -1, name: element.name }
+}
+
+export class BindingView extends Query.StreamService<BindingView>()("views/BindingView", {
+  success: BindingInfo,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () =>
+      follow(core, Topic.grid | Topic.rows | Topic.doc | Topic.selection, () => readBinding(core)).pipe(
+        Stream.changesWith((a, b) => a.id === b.id && a.status === b.status && a.row === b.row && a.name === b.name)
       )
   }))
 }
@@ -436,5 +571,8 @@ export const viewLayers = [
   SelectedRowView.layer,
   SaveView.layer,
   ProjectView.layer,
-  NameSuggestion.layer
+  NameSuggestion.layer,
+  GridInfoView.layer,
+  GridRows.layer,
+  BindingView.layer
 ] as const

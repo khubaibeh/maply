@@ -236,6 +236,7 @@ export class StageInput {
       return
     }
     if (event.code !== "Space") return
+    if (down && this.host.inert) return
     if (!down) {
       if (this.spaceHeld) {
         event.preventDefault()
@@ -919,7 +920,7 @@ export class StageInput {
   }
 
   routeKey(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || event.target === this.host) return
+    if (event.defaultPrevented || event.isComposing || event.target === this.host || this.host.inert) return
     if (!this.engine.session.points.active) return
     const key = keyOf(event)
     if (!routedKey(key) || !routable(event.target)) return

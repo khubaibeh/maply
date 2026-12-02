@@ -15,3 +15,10 @@ describe("turn keys", () => {
     expect(shortcut({ key: "R", code: "KeyR", mod: true, shift: true, alt: false })).toBeNull()
   })
 })
+
+describe("screen key", () => {
+  it("switches between Canvas and Names with N", () => {
+    expect(press("n", "KeyN", false, false)).toEqual({ kind: "screen" })
+    expect(press("N", "KeyN", true, false)).toBeNull()
+  })
+})
