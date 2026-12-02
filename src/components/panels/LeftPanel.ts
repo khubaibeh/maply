@@ -541,13 +541,30 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .children(
           h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
           h.span.class("row-name").children(row.name === "" ? "—" : row.name),
-          row.bind === "bound" &&
-            h.span.class("row-bound").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link")),
-          !hasError && notes.length > 0 &&
-            h.span.class("row-hint").attrs({ "aria-hidden": "true", "data-tip": describeIssues(notes), "data-tip-side": "left" }).children(
-              Icon(h, "info")
-            )
+          row.bind === "bound"
+            ? h.span.class("row-bound").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link"))
+            : h.span.class("row-bound").attr("aria-hidden", "true")
         )
+      const quietMark = h.span
+        .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
+        .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
+      const mark = hasError
+        ? h.button
+          .class("row-issue")
+          .attrs({
+            type: "button",
+            tabindex: "-1",
+            "aria-label": `Fix name of ${row.name || "Unnamed"}`,
+            "aria-haspopup": "menu",
+            "aria-expanded": model.fix !== null && model.fix.id === row.id ? "true" : "false",
+            "data-tip": describeIssues(row.issues),
+            "data-tip-side": "left"
+          })
+          .on("click", LeftPanelMessage.ClickedIssueMark({ id: row.id, name: row.name, issues: row.issues }))
+          .children(Icon(h, "warn"))
+        : notes.length > 0
+        ? quietMark.class("row-hint").attrs({ "aria-hidden": "true", "data-tip": describeIssues(notes), "data-tip-side": "left" }).children(Icon(h, "info"))
+        : quietMark.class("row-mark").attr("aria-hidden", "true")
       return h.li
         .key(row.id)
         .class("row", row.selected && "selected", !row.visible && "hidden-el", renaming !== null && "renaming")
@@ -594,20 +611,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             : model.focusing && index === selected?.index
             ? main.onMount(FocusElement().pipe(Mount.map(() => LeftPanelMessage.FocusedRevealedRow())))
             : main,
-          renaming === null && hasError &&
-            h.button
-              .class("row-issue")
-              .attrs({
-                type: "button",
-                tabindex: "-1",
-                "aria-label": `Fix name of ${row.name || "Unnamed"}`,
-                "aria-haspopup": "menu",
-                "aria-expanded": model.fix !== null && model.fix.id === row.id ? "true" : "false",
-                "data-tip": describeIssues(row.issues),
-                "data-tip-side": "left"
-              })
-              .on("click", LeftPanelMessage.ClickedIssueMark({ id: row.id, name: row.name, issues: row.issues }))
-              .children(Icon(h, "warn")),
+          renaming === null && mark,
           h.button
             .class("row-tool", !row.visible && "kept")
             .attrs({

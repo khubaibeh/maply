@@ -770,6 +770,8 @@ button {
 .row-bound {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  height: 22px;
   justify-content: center;
   width: 22px;
   color: var(--ok);
@@ -966,6 +968,7 @@ button {
 
 .row-issue {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 22px;
@@ -987,8 +990,16 @@ button {
   height: 14px;
 }
 
+.row-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
 .row-hint {
   display: inline-flex;
+  align-items: center;
+  height: 22px;
   flex: none;
   justify-content: center;
   width: 22px;
