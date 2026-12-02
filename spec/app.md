@@ -86,7 +86,7 @@ The name rules in `src/domain/names.ts` sort each issue into an error or a note.
 A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
 
 - A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
-- The items come in five groups: Focus on canvas, Rename, Fix names, Assign keys and Select all; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show, Lock or Unlock, and Make bindable or Make not bindable. Each item shows its key, if it has one.
+- The items come in six groups: Focus on canvas, Rename, Fix names, Assign keys and Select all; Make bindable or Make not bindable; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show, and Lock or Unlock. Each item shows its key, if it has one.
 - The bindable item shows only for a rect, circle or path row. Its label reads the clicked row's `bind` state from the rows window.
 - Fix names shows only when the selection holds names with errors. It reads "Fix name" or "Fix N names" and fixes only the selected names. `SelectedRowView` counts them.
 - Assign keys… shows when two or more elements are selected and the clicked row can bind. It opens the Assign keys panel.

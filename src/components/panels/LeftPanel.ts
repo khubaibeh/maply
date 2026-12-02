@@ -323,6 +323,7 @@ export const rowMenuGroups = (
     ...(selected > 1 && menu.bind !== "none" ? [{ item: "assignKeys" as const, label: "Assign keys…", keys: [] }] : []),
     { item: "selectAll", label: "Select all", keys: [modKey, "A"] }
   ],
+  ...(menu.bind === "none" ? [] : [[{ item: "bindable" as const, label: menu.bind === "off" ? "Make bindable" : "Make not bindable", keys: [] }]]),
   [
     { item: "duplicate", label: "Duplicate", keys: [modKey, "D"] },
     { item: "delete", label: "Delete", keys: [deleteKey] }
@@ -340,8 +341,7 @@ export const rowMenuGroups = (
   ],
   [
     { item: "hide", label: menu.visible ? "Hide" : "Show", keys: [shiftKey, modKey, "H"] },
-    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"] },
-    ...(menu.bind === "none" ? [] : [{ item: "bindable" as const, label: menu.bind === "off" ? "Make bindable" : "Make not bindable", keys: [] }])
+    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"] }
   ]
 ]
 

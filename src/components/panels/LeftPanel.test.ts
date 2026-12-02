@@ -414,6 +414,7 @@ describe("LeftPanel scene", () => {
       assert.include(labels("bound"), "Make not bindable")
       assert.notInclude(labels("none"), "Make bindable")
       assert.notInclude(labels("none"), "Make not bindable")
+      assert.deepStrictEqual(rowMenuGroups({ visible: true, locked: false, bind: "off" })[1]!.map((entry) => entry.label), ["Make bindable"])
       const s = yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null })
       s.loaded("doc", doc)
         .loaded("selected", { revision: 1, index: 1, errors: 0, size: 1 })
