@@ -225,8 +225,8 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
 - A pill under the box shows `W × H` while you draw or resize, `X, Y` while you move, and the angle while you turn. Sizes and places show whole units, and the angle shows up to two decimals. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
-- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
-- Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, enters point editing. A double click needs both presses in the same tool, point session and pen draft.
+- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A turned image crops along its own sides, and the edge under the pointer moves. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
+- Double click on text edits it in place. A turned text edits in a turned box, and its top-left corner stays put while the box grows. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, enters point editing. A double click needs both presses in the same tool, point session and pen draft.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
 - A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
 - The wheel pans. Ctrl or ⌘ with the wheel, and a pinch, zoom by at most 1.2× per event. Line and page wheel modes turn into pixels.
@@ -327,6 +327,7 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Rotation: Shift R, a typed sum, reset and undo | 90° with the own W and H and a turned frame, then 45, then 0 with no turn, then 45 after undo | Pass |
 | Rotation: drag outside a corner | Turn cursor, pill `90°`, turned frame while dragging, angle 90, 0 after undo | Pass |
 | Rotation: handle drag on a 30° shape | Own width grows, height and angle stay, pill shows the own `W × H` | Pass |
+| Rotation: a turned text edits in a turned box | Textarea has `rotate(30deg)`, text kept, box grows, angle stays | Pass |
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
 | Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |

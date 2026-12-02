@@ -6,6 +6,7 @@ import { modeCodes, PathBuilder } from "../../domain/path/path.ts"
 import { Topology } from "../../domain/path/pathEdit.ts"
 import type { EngineCore } from "../../engine/engine.ts"
 import { loadedEngine } from "../../engine/testing.ts"
+import { rotateBy } from "../../engine/edits.ts"
 import { continueState, emptyPen, type PenInput, type PenMods, PenDraft, shapeOf } from "./pen.ts"
 import { penElement, Tools } from "./tools.ts"
 
@@ -544,6 +545,34 @@ describe("pen tool", () => {
     const nodes = new Topology(after.path).allNodes().map((node) => new Topology(after.path).point(node))
     expect(nodes.length).toBe(3)
     expect(nodes.some((p) => p.x === 0 && p.y === 50)).toBe(true)
+  })
+
+  it("continues a turned Bézier path from its end and undoes each step apart", () => {
+    const bent: PathElement = { ...openPath(), path: new PathBuilder().moveTo(0, 0, "corner").cubicTo(10, -20, 40, -20, 50, 0).build() }
+    const { engine, tools } = setup([bent])
+    engine.select({ kind: "set", ids: [bent.id] })
+    expect(engine.run(rotateBy(90)).kind).toBe("applied")
+    const turned = engine.document.byId.get(bent.id) as PathElement
+    const topo = new Topology(turned.path)
+    const ends = topo.allNodes().map((node) => topo.point(node))
+    const end = { x: turned.x + ends[ends.length - 1]!.x, y: turned.y + ends[ends.length - 1]!.y }
+    const steps = history(engine)
+    tools.set("path")
+    expect(tools.continueFrom(bent.id, 1)).toBe(true)
+    press(tools, end.x + 40, end.y)
+    expect(tools.key("Enter")).toBe(true)
+    const grown = engine.document.byId.get(bent.id) as PathElement
+    const grownTopo = new Topology(grown.path)
+    const points = grownTopo.allNodes().map((node) => grownTopo.point(node))
+    expect(points.length).toBe(3)
+    expect(grown.x + points[1]!.x).toBeCloseTo(end.x, 9)
+    expect(grown.y + points[1]!.y).toBeCloseTo(end.y, 9)
+    expect(history(engine)).toBe(steps + 1)
+    engine.undo()
+    expect(new Topology((engine.document.byId.get(bent.id) as PathElement).path).allNodes().length).toBe(2)
+    expect(engine.document.byId.get(bent.id)).toEqual(turned)
+    engine.undo()
+    expect(engine.document.byId.get(bent.id)).toEqual(bent)
   })
 
   it("refuses Continue without edit access or on a locked path", () => {

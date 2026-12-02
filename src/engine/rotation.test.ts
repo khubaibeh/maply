@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { makeElements } from "../domain/demo.ts"
 import { shapeRect, turnElement } from "../domain/geometry.ts"
-import type { CircleElement, Element, Id, ImageElement, RectElement } from "../domain/model.ts"
+import type { CircleElement, Element, Id, ImageElement, PathElement, RectElement } from "../domain/model.ts"
+import { PathBuilder } from "../domain/path/path.ts"
+import { Topology } from "../domain/path/pathEdit.ts"
 import { moveBy, resizeSelection, rotateBy, setRotation, shiftFloor } from "./edits.ts"
 import { applyAction } from "./actions.ts"
 import { toWorld, turnPoint } from "../domain/rotation.ts"
@@ -537,5 +539,94 @@ describe("turned resize drags", () => {
     sizeDrag(engine, "e", east, { x: east.x + box.width, y: east.y })
     expect(get(engine, "1")).toMatchObject({ width: 200, height: 200, rotation: 90 })
     expect(get(engine, "2")).toMatchObject({ width: 200, height: 100 })
+  })
+})
+
+const wave = (): PathElement => ({
+  id: "p0",
+  orderKey: "a0",
+  type: "path",
+  name: "p0",
+  locked: false,
+  visible: true,
+  x: 1000,
+  y: 1000,
+  path: new PathBuilder().moveTo(0, 0).cubicTo(30, -40, 70, -40, 100, 0, "smooth").cubicTo(130, 40, 170, 40, 200, 0).build(),
+  closed: false,
+  fill: "none",
+  stroke: "#000000",
+  strokeWidth: 2,
+  bindable: true
+})
+
+const worldNodes = (engine: EngineCore) => {
+  const element = get(engine, "p0") as PathElement
+  const topo = new Topology(element.path)
+  return topo.allNodes().map((node) => {
+    const p = topo.point(node)
+    return { x: element.x + p.x, y: element.y + p.y }
+  })
+}
+
+const pointSample = (x: number, y: number, mod = false) => ({ x, y, shift: false, alt: false, mod })
+
+describe("turned paths", () => {
+  it("take the turn into their points and show an outer box", () => {
+    const engine = loadedEngine([wave()])
+    engine.select({ kind: "set", ids: ["p0"] })
+    const before = worldNodes(engine)
+    expect(engine.run(rotateBy(90)).kind).toBe("applied")
+    expect("rotation" in get(engine, "p0")).toBe(false)
+    const selection = engine.projections.get("selection")
+    expect(selection.frame).toBeNull()
+    expect(selection.box).toEqual(shapeRect(get(engine, "p0")))
+    const after = worldNodes(engine)
+    expect(after[0]!.x).toBeCloseTo(after[2]!.x, 9)
+    expect(Math.hypot(after[2]!.x - after[0]!.x, after[2]!.y - after[0]!.y)).toBeCloseTo(Math.hypot(before[2]!.x - before[0]!.x, before[2]!.y - before[0]!.y), 9)
+  })
+
+  it("drag a control handle, select by point marquee and snap points after a turn", () => {
+    const engine = loadedEngine([wave()])
+    engine.select({ kind: "set", ids: ["p0"] })
+    engine.run(rotateBy(90))
+    engine.setSnap(false)
+    expect(engine.enterPoints("p0").kind).toBe("entered")
+    const element = get(engine, "p0") as PathElement
+    const handle = new Topology(element.path).outHandle(0)!
+    const at = { x: element.x + handle.x, y: element.y + handle.y }
+    const started = engine.startGesture({ kind: "handle", at, node: 0, side: "out" })
+    if (started.kind !== "started") throw new Error("no start")
+    engine.moveGesture(started.id, pointSample(at.x + 10, at.y))
+    expect(engine.commitGesture(started.id, pointSample(at.x + 10, at.y)).kind).toBe("applied")
+    const moved = get(engine, "p0") as PathElement
+    const next = new Topology(moved.path).outHandle(0)!
+    expect(moved.x + next.x).toBeCloseTo(at.x + 10, 9)
+    expect(moved.y + next.y).toBeCloseTo(at.y, 9)
+    const nodes = worldNodes(engine)
+    const marquee = engine.startGesture({ kind: "point-marquee", at: { x: nodes[1]!.x - 5, y: nodes[1]!.y - 5 } })
+    if (marquee.kind !== "started") throw new Error("no start")
+    engine.commitGesture(marquee.id, pointSample(nodes[1]!.x + 5, nodes[1]!.y + 5))
+    expect(engine.view().points.anchors).toBe(1)
+    engine.setSnap(true)
+    const grab = nodes[1]!
+    const snapped = engine.startGesture({ kind: "anchors", at: grab, node: 1, pull: false })
+    if (snapped.kind !== "started") throw new Error("no start")
+    const near = pointSample(nodes[0]!.x + 3, grab.y + 20)
+    engine.moveGesture(snapped.id, near)
+    engine.commitGesture(snapped.id, near)
+    expect(worldNodes(engine)[1]!.x).toBeCloseTo(nodes[0]!.x, 9)
+  })
+
+  it("moves an off-centre circle in a group turn and keeps its radius", () => {
+    const engine = loadedEngine([circle("1", 1000, 1000, 30), rect("2", 1200, 1100, 100, 100)])
+    engine.select({ kind: "all" })
+    const box = engine.projections.get("selection").box!
+    const pivot = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    engine.run(rotateBy(90))
+    const moved = get(engine, "1") as CircleElement
+    const want = turnPoint(90, pivot.x, pivot.y, 1000, 1000)
+    expect(moved.r).toBe(30)
+    expect(moved.cx).toBeCloseTo(want.x, 9)
+    expect(moved.cy).toBeCloseTo(want.y, 9)
   })
 })

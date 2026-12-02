@@ -14,7 +14,8 @@ import type { PointChip } from "../points/pointChip.ts"
 import { pickPart, type PointKey, pointKey, type PointPress, pressPoints, routedKey, touchRadius } from "../points/pointInput.ts"
 import type { Cropper } from "../tools/cropper.ts"
 import type { PenBar } from "../tools/penBar.ts"
-import { measureText, newTextSize, type TextEditor, type TextResult } from "../tools/textEditor.ts"
+import { measureText, newTextSize, pinnedSpot, type TextEditor, type TextResult } from "../tools/textEditor.ts"
+import { toWorld } from "../../domain/rotation.ts"
 import { contentStyle, type Tools, uniqueName } from "../tools/tools.ts"
 import { textSpot } from "./clipboard.ts"
 
@@ -511,7 +512,8 @@ export class StageInput {
         width: element.width,
         fontSize: element.fontSize,
         text: element.text,
-        fill: element.fill
+        fill: element.fill,
+        ...(element.rotation === undefined ? {} : { turn: { angle: element.rotation, pin: toWorld(element, element.x, element.y) } })
       }, engine.camera, true)
       return true
     }
@@ -591,7 +593,8 @@ export class StageInput {
     }
     const element = engine.document.byId.get(target.id)!
     const height = element.type === "text" ? Math.max(result.height, element.fontSize) : result.height
-    engine.run(setFields([target.id], { text: result.text, height, width: result.width, y: result.y }, { label: "Edit text" }))
+    const spot = target.turn === undefined ? { x: target.x, y: result.y } : pinnedSpot(target.turn, result.width, height)
+    engine.run(setFields([target.id], { text: result.text, height, width: result.width, x: spot.x, y: spot.y }, { label: "Edit text" }))
   }
 
   private markAt(at: Point, touch: boolean): void {

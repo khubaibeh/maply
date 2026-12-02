@@ -1,4 +1,5 @@
-import type { Id, Rect, View } from "../../domain/model.ts"
+import type { Id, Point, Rect, View } from "../../domain/model.ts"
+import { cosSin } from "../../domain/rotation.ts"
 import { fontFor, textLines } from "../raster/draw.ts"
 import { focusQuietly } from "../../ui/focus.ts"
 
@@ -10,6 +11,15 @@ export interface TextTarget {
   readonly fontSize: number
   readonly text: string
   readonly fill: string
+  readonly turn?: { readonly angle: number; readonly pin: Point }
+}
+
+export const pinnedSpot = (turn: { readonly angle: number; readonly pin: Point }, width: number, height: number): Point => {
+  const [c, s] = cosSin(turn.angle)
+  return {
+    x: turn.pin.x + (c * width) / 2 - (s * height) / 2 - width / 2,
+    y: turn.pin.y + (s * width) / 2 + (c * height) / 2 - height / 2
+  }
 }
 
 export interface TextResult {
@@ -152,7 +162,7 @@ export class TextEditor {
   layout(): TextLayout | null {
     const target = this.target
     if (target === null) return null
-    return layoutText(this.node.value === "" ? " " : this.node.value, target, this.frame())
+    return layoutText(this.node.value === "" ? " " : this.node.value, target, target.turn === undefined ? this.frame() : null)
   }
 
   private fit(): void {
@@ -163,8 +173,18 @@ export class TextEditor {
     const zoom = view.zoom
     const style = this.node.style
     style.whiteSpace = layout.wrap === null ? "pre" : "pre-wrap"
-    style.left = `${(target.x - view.x) * zoom}px`
-    style.top = `${(layout.y - view.y) * zoom - target.fontSize * 0.125 * zoom}px`
+    const turn = target.turn
+    const lift = target.fontSize * 0.125 * zoom
+    if (turn === undefined) {
+      style.transform = ""
+      style.left = `${(target.x - view.x) * zoom}px`
+      style.top = `${(layout.y - view.y) * zoom - lift}px`
+    } else {
+      style.transformOrigin = "0 0"
+      style.transform = `rotate(${turn.angle}deg) translateY(${-lift}px)`
+      style.left = `${(turn.pin.x - view.x) * zoom}px`
+      style.top = `${(turn.pin.y - view.y) * zoom}px`
+    }
     style.paddingRight = layout.wrap === null ? "" : "0px"
     style.width = layout.wrap === null ? `${layout.width * zoom + 4}px` : `${layout.wrap * zoom}px`
     style.height = `${layout.height * zoom}px`
@@ -182,7 +202,7 @@ export class TextEditor {
       this.onDone({ target, text: "", y: target.y, width: 0, height: 0 })
       return
     }
-    const layout = layoutText(text, target, this.frame())
+    const layout = layoutText(text, target, target.turn === undefined ? this.frame() : null)
     this.onDone({ target, text, y: layout.y, width: layout.width, height: layout.height })
   }
 

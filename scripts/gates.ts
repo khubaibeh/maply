@@ -796,6 +796,44 @@ const interactionGates = async (page: Page) => {
   gate("double-click opens a selected text", `centre ${opens[0]}, edge ${opens[1]}`, opens.every((open) => open === "true"))
   await page.keyboard.press("Escape")
 
+  {
+    const middle = { x: stage.x + textBox.x + textBox.width / 2, y: stage.y + textBox.y + textBox.height / 2 }
+    await page.waitForTimeout(600)
+    await page.mouse.click(middle.x, middle.y)
+    await settle()
+    await page.click("[aria-label='Rotation']")
+    await page.fill("[aria-label='Rotation']", "30")
+    await page.keyboard.press("Enter")
+    await settle()
+    const high = await field(page, "Height")
+    await page.mouse.dblclick(middle.x, middle.y)
+    await page.waitForTimeout(150)
+    const open = String(await page.evaluate(editorUp))
+    const turn = String(await page.evaluate("document.querySelector('.stage-text')?.style.transform ?? ''"))
+    await page.keyboard.press("End")
+    await page.keyboard.type(" and more")
+    await page.keyboard.press("Escape")
+    await settle()
+    const editorShut = String(await page.evaluate(editorUp))
+    if ((await page.locator("[aria-label='Rotation']").count()) === 0) {
+      await page.mouse.click(middle.x, middle.y)
+      await settle()
+    }
+    const after = { r: await field(page, "Rotation"), h: await field(page, "Height") }
+    const kept = await page.inputValue("[aria-label='Text content']").catch(() => "")
+    gate(
+      "rotation: a turned text edits in a turned box",
+      `editor ${open} "${turn}", closed ${editorShut === "false"}, text "${kept}", height ${high} to ${after.h} at ${after.r}°`,
+      open === "true" && editorShut === "false" && turn.startsWith("rotate(30deg)") && kept === "hover rpt and more" && after.h > high && after.r === 30
+    )
+    await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+    await page.keyboard.press("Control+z")
+    await settle()
+    await page.keyboard.press("Control+z")
+    await settle()
+    await page.keyboard.press("Escape")
+  }
+
   const lockStart = await counts(page)
   await page.click("[aria-label='Rectangle (R)']", { modifiers: ["Shift"] })
   await dragTo(at(60, 500), at(110, 540))

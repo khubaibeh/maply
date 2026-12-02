@@ -1151,6 +1151,13 @@ button {
   pointer-events: none;
 }
 
+.stage-crop .crop-turn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
 .stage-crop img,
 .stage-crop .crop-scrim,
 .stage-crop .crop-window,

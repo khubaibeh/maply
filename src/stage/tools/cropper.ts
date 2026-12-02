@@ -3,6 +3,8 @@ import { canvasCursor, resizeCursor } from "../cursors/cursors.ts"
 import type { AssetSource } from "../assets.ts"
 import type { Id, ImageElement, Point, Rect, View } from "../../domain/model.ts"
 import type { Handle } from "../../engine/session.ts"
+import { turnHandle } from "../../engine/steps.ts"
+import { centreOf, turnPoint } from "../../domain/rotation.ts"
 
 export const cropMin = 4
 
@@ -82,7 +84,22 @@ export const grabAt = (box: Rect, view: View, x: number, y: number): CropGrab | 
   return x > left && x < right && y > top && y < bottom ? "pan" : null
 }
 
-const grabCursor = (grab: CropGrab): string => grab === "pan" ? canvasCursor.allScroll : resizeCursor(grab)
+export interface CropFrame {
+  readonly angle: number
+  readonly centre: Point
+}
+
+export const cropLocal = (frame: CropFrame, at: Point): Point =>
+  frame.angle === 0 ? at : turnPoint(-frame.angle, frame.centre.x, frame.centre.y, at.x, at.y)
+
+export const cropPlaced = (frame: CropFrame, box: Rect): Rect => {
+  if (frame.angle === 0) return box
+  const middle = centreOf(box)
+  const world = turnPoint(frame.angle, frame.centre.x, frame.centre.y, middle.x, middle.y)
+  return { x: world.x - box.width / 2, y: world.y - box.height / 2, width: box.width, height: box.height }
+}
+
+const grabCursor = (grab: CropGrab, angle: number): string => grab === "pan" ? canvasCursor.allScroll : resizeCursor(turnHandle(grab, angle))
 
 const corners: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
 
@@ -110,6 +127,8 @@ export class Cropper {
   private readonly source: AssetSource | null
   private url: string | null = null
   private placed = ""
+  private frame: CropFrame = { angle: 0, centre: { x: 0, y: 0 } }
+  private readonly turn: HTMLDivElement
 
   constructor(host: HTMLElement, source: AssetSource | null) {
     this.source = source
@@ -131,7 +150,10 @@ export class Cropper {
       node.className = `crop-handle crop-handle-${handle}`
       return node
     })
-    this.root.append(this.ghost, this.scrim, this.window, ...this.handles)
+    this.turn = document.createElement("div")
+    this.turn.className = "crop-turn"
+    this.turn.append(this.ghost, this.scrim, this.window, ...this.handles)
+    this.root.append(this.turn)
     host.append(this.root)
   }
 
@@ -147,6 +169,7 @@ export class Cropper {
     this.close()
     this.target = element
     const box = { x: element.x, y: element.y, width: element.width, height: element.height }
+    this.frame = { angle: element.rotation ?? 0, centre: centreOf(box) }
     this.draft = { box, full: fullRect(box, element.crop) }
     this.root.hidden = false
     this.revision++
@@ -167,22 +190,25 @@ export class Cropper {
   }
 
   grabAt(view: View, x: number, y: number): CropGrab | null {
-    return this.draft === null ? null : grabAt(this.draft.box, view, x, y)
+    if (this.draft === null) return null
+    const local = cropLocal(this.frame, { x: x / view.zoom + view.x, y: y / view.zoom + view.y })
+    return grabAt(this.draft.box, view, (local.x - view.x) * view.zoom, (local.y - view.y) * view.zoom)
   }
 
   cursorAt(view: View, x: number, y: number): string {
     const grab = this.grabAt(view, x, y)
-    return grab === null ? "" : grabCursor(grab)
+    return grab === null ? "" : grabCursor(grab, this.frame.angle)
   }
 
   begin(kind: CropGrab, at: Point): void {
     if (this.draft === null) return
-    this.grab = { kind, at, start: this.draft }
+    this.grab = { kind, at: cropLocal(this.frame, at), start: this.draft }
   }
 
-  drag(at: Point): void {
+  drag(world: Point): void {
     const grab = this.grab
     if (grab === null) return
+    const at = cropLocal(this.frame, world)
     const dx = at.x - grab.at.x
     const dy = at.y - grab.at.y
     this.draft = grab.kind === "pan" ? panCrop(grab.start, dx, dy) : resizeCrop(grab.start, grab.kind, dx, dy)
@@ -208,8 +234,9 @@ export class Cropper {
     if (target === null || draft === null) return null
     const crop = cropOf(draft)
     const box = { x: target.x, y: target.y, width: target.width, height: target.height }
-    if (same(box, draft.box) && same(crop, target.crop)) return null
-    return { id: target.id, box: draft.box, crop }
+    const placed = cropPlaced(this.frame, draft.box)
+    if (same(box, placed) && same(crop, target.crop)) return null
+    return { id: target.id, box: placed, crop }
   }
 
   close(): void {
@@ -234,6 +261,10 @@ export class Cropper {
     this.placed = key
     const z = view.zoom
     const { box, full } = draft
+    const { angle, centre } = this.frame
+    const cx = (centre.x - view.x) * z
+    const cy = (centre.y - view.y) * z
+    this.turn.style.transform = angle === 0 ? "" : `translate(${cx}px, ${cy}px) rotate(${angle}deg) translate(${-cx}px, ${-cy}px)`
     const bx = (box.x - view.x) * z
     const by = (box.y - view.y) * z
     const bw = box.width * z
