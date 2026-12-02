@@ -1,7 +1,7 @@
 import { scaleProblem, scaling, shapeRect, transformElement, translateElement, turnElement } from "../domain/geometry.ts"
 import { cosSin, normalizeAngle, type Turnable, turnable, toWorld, withRotation } from "../domain/rotation.ts"
 import { typeBit } from "./indexes/indexCore.ts"
-import { type CanvasFrame, canBind, type CellChange, type Element, type ElementChange, type Id, type NameGrid, type PathElement, type Rect } from "../domain/model.ts"
+import { type CanvasFrame, canBind, type Element, type ElementChange, type Id, type PathElement, type Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path/path.ts"
 import { closedOf } from "../domain/path/pathEdit.ts"
 import { clampShift, fitGroup, frameAround, limitsFor, slanted, tidy } from "../domain/bounds.ts"
@@ -395,24 +395,3 @@ export const setProjectName = (name: string): Command => (context) => {
   return planned({ changeSet: { label: "Rename project", elements: [], name: { before: context.document.name, after: name } } })
 }
 
-export const setCells = (
-  cells: ReadonlyArray<{ readonly row: number; readonly col: number; readonly value: string }>
-): Command =>
-(context) => {
-  const grid = context.document.grid
-  const changes: Array<CellChange> = []
-  for (const cell of cells) {
-    if (cell.row < 0 || cell.col < 0) return invalid({ kind: "negative-cell" })
-    const before = grid.rows[cell.row]?.[cell.col] ?? ""
-    if (before !== cell.value) changes.push({ row: cell.row, col: cell.col, before, after: cell.value })
-  }
-  if (changes.length === 0) return UNCHANGED
-  return planned({ changeSet: { label: "Edit cells", elements: [], grid: { kind: "cells", cells: changes } } })
-}
-
-export const replaceGrid = (after: NameGrid): Command => (context) => {
-  if (context.document.grid === after) return UNCHANGED
-  return planned({
-    changeSet: { label: "Import grid", elements: [], grid: { kind: "replace", before: context.document.grid, after } }
-  })
-}

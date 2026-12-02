@@ -26,7 +26,9 @@ export type InvalidReason =
   | { readonly kind: "zero-size" }
   | { readonly kind: "no-room" }
   | { readonly kind: "no-turn" }
-  | { readonly kind: "negative-cell" }
+  | { readonly kind: "grid-range" }
+  | { readonly kind: "grid-limit"; readonly limit: "rows" | "columns" | "cells" }
+  | { readonly kind: "key-column" }
   | { readonly kind: "scale"; readonly problem: ScaleProblem }
   | { readonly kind: "payload"; readonly bytes: number }
   | { readonly kind: "defect" }

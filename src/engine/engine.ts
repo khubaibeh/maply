@@ -30,11 +30,13 @@ import {
 import { type Direction, Document, type DocumentRead, type PrepareSource, type RemotePatch } from "./document.ts"
 import { History, historyLimits, type HistoryRead, measure } from "./history.ts"
 import { type BuiltIndex, type IndexInput, Indexes, type IndexesRead, type SnapIndex } from "./indexes/indexes.ts"
+import { type Binding, gridProblem } from "./gridView.ts"
 import { suggestName } from "./nameEdits.ts"
 import { type Prepared, PreparedLoad } from "./prepare.ts"
 import {
-  type CellsRequest,
-  type CellWindow,
+  type GridRowsAt,
+  type GridState,
+  type GridWindow,
   Projections,
   type ProjectionsRead,
   type Resources,
@@ -121,6 +123,7 @@ export class EngineCore {
   readonly #session = new Session()
   readonly #camera = new Camera()
   readonly #resources: Resources = { fontsReady: true, pendingImages: 0 }
+  readonly #grid: GridState = { problem: null }
   readonly #projections: Projections
   readonly #publisher: Publisher
   readonly #sceneRead: SceneRead
@@ -142,7 +145,8 @@ export class EngineCore {
       this.#session,
       this.#camera,
       this.#access,
-      this.#resources
+      this.#resources,
+      this.#grid
     )
     this.#publisher = new Publisher(
       options.schedule ?? animationFrames,
@@ -719,9 +723,31 @@ export class EngineCore {
     return this.#projections.rows(request)
   }
 
-  cells(request: CellsRequest): CellWindow | null {
+  gridRows(request: GridRowsAt): GridWindow | null {
     if (this.#access.mode === "closed" || request.generation !== this.#document.generation) return null
-    return this.#projections.cells(request)
+    return this.#projections.gridRows(request)
+  }
+
+  binding(id: Id): Binding | null {
+    if (this.#access.mode === "closed") return null
+    return this.#projections.binding(id)
+  }
+
+  runGrid(command: Command): RunOutcome {
+    const outcome = this.run(command)
+    const problem = outcome.kind === "rejected" ? gridProblem(outcome.error) : null
+    if (outcome.kind === "rejected" && problem === null) return outcome
+    if (this.#grid.problem !== problem) {
+      this.#grid.problem = problem
+      this.#publisher.mark(Topic.grid)
+    }
+    return outcome
+  }
+
+  clearGridProblem(): void {
+    if (this.#grid.problem === null) return
+    this.#grid.problem = null
+    this.#publisher.mark(Topic.grid)
   }
 
   view(): Slices {

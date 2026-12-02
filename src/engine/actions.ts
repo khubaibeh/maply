@@ -2,6 +2,18 @@ import { Schema } from "effect"
 import { elementTypes } from "../domain/model.ts"
 import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, rotateBy, setCanvas, setFields, setProjectName, setRotation } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
+import {
+  addElementRows,
+  addKeyRows,
+  insertBlankRows,
+  insertColumns,
+  moveRows,
+  removeColumns,
+  removeRows,
+  renameHeader,
+  setCells,
+  writeBlock
+} from "./gridEdits.ts"
 import { applySuggestion, fixNames, rename, renameEach } from "./nameEdits.ts"
 import { pointEditNames } from "./points.ts"
 
@@ -60,6 +72,20 @@ export const engineActionCases = {
   Toggle: { field: Schema.Literals(["locked", "visible", "bindable"]) },
   FixNames: { scope: Schema.Literals(["all", "selection"]) },
   ApplySuggestion: { id: Schema.String, draft: Schema.NullOr(Schema.String) },
+  SetCells: {
+    writes: Schema.Array(Schema.Struct({ row: Schema.Int, col: Schema.Int, value: Schema.String })),
+    label: Schema.String
+  },
+  WriteBlock: { row: Schema.Int, col: Schema.Int, block: Schema.Array(Schema.Array(Schema.String)) },
+  InsertRows: { at: Schema.Int, count: Schema.Int },
+  AddKeyRows: { keys: Schema.Array(Schema.String) },
+  AddElementRows: { ids: Schema.NullOr(Schema.Array(Schema.String)) },
+  RemoveRows: { indexes: Schema.Array(Schema.Int) },
+  MoveRows: { from: Schema.Int, count: Schema.Int, to: Schema.Int },
+  InsertColumns: { at: Schema.Int, headers: Schema.Array(Schema.String) },
+  RemoveColumns: { at: Schema.Int, count: Schema.Int },
+  RenameHeader: { col: Schema.Int, name: Schema.String },
+  ClearGridProblem: {},
   EnterPoints: { id: Schema.NullOr(Schema.String) },
   ExitPoints: {},
   PointEdit: { name: Schema.Literals(pointEditNames) },
@@ -210,6 +236,39 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       return
     case "Cut":
       clip.cut()
+      return
+    case "SetCells":
+      core.runGrid(setCells(action.writes, action.label))
+      return
+    case "WriteBlock":
+      core.runGrid(writeBlock(action.row, action.col, action.block))
+      return
+    case "InsertRows":
+      core.runGrid(insertBlankRows(action.at, action.count))
+      return
+    case "AddKeyRows":
+      core.runGrid(addKeyRows(action.keys))
+      return
+    case "AddElementRows":
+      core.runGrid(addElementRows(action.ids))
+      return
+    case "RemoveRows":
+      core.runGrid(removeRows(action.indexes))
+      return
+    case "MoveRows":
+      core.runGrid(moveRows(action.from, action.count, action.to))
+      return
+    case "InsertColumns":
+      core.runGrid(insertColumns(action.at, action.headers))
+      return
+    case "RemoveColumns":
+      core.runGrid(removeColumns(action.at, action.count))
+      return
+    case "RenameHeader":
+      core.runGrid(renameHeader(action.col, action.name))
+      return
+    case "ClearGridProblem":
+      core.clearGridProblem()
       return
     case "EnterPoints": {
       const selection = core.session.selection

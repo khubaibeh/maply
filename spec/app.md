@@ -27,7 +27,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 | `DocView` | doc, access, grid | Top strip, left panel head, right panel canvas, bottom strip |
 | `SelectionView` | selection, summary, doc, access | Right panel, bottom strip |
 | `ZoomView` | camera | Bottom strip zoom; emits only when zoom changes |
-| `ElementRows` | rows for one filter and page | Left panel list |
+| `ElementRows` | rows, selection, doc, grid for one filter and page | Left panel list |
 | `SaveView` | persistence status | Bottom strip |
 | `PointsView` | points, doc, access | Right panel, stage menu |
 | `NameSuggestion` | rows, grid, doc | Left panel rename field and fix menu |
@@ -35,6 +35,8 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 `ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
 
 Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/input/clipboard.ts` writes the system clipboard.
+
+Grid actions (`SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns`, `RenameHeader`) run through `runGrid`. A refused grid edit leaves its problem in the grid slice. `ClearGridProblem` clears it.
 
 ## Element list
 
@@ -79,7 +81,8 @@ The name rules in `src/domain/names.ts` sort each issue into an error or a note.
 A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
 
 - A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
-- The items come in five groups: Focus on canvas, Rename and Fix names; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- The items come in five groups: Focus on canvas, Rename and Fix names; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show, Lock or Unlock, and Make bindable or Make not bindable. Each item shows its key, if it has one.
+- The bindable item shows only for a rect, circle or path row. Its label reads the clicked row's `bind` state from the rows window.
 - Fix names shows only when the selection holds names with errors. It reads "Fix name" or "Fix N names" and fixes only the selected names. `SelectedRowView` counts them.
 - Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
 - In read-only mode, every item but Focus on canvas is disabled.

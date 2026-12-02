@@ -26,6 +26,10 @@ export type RowIssue = "blank-key" | "duplicate-key" | "key-error" | "key-note"
 
 export type BindStatus = "bound" | "unbound" | "off"
 
+export type RowBind = BindStatus | "none"
+
+export const rowBinds: ReadonlyArray<RowBind> = ["bound", "unbound", "off", "none"]
+
 export interface RowTotals {
   missing: number
   bound: number
@@ -48,7 +52,9 @@ export const keyIssues = (key: string, rows: number): ReadonlyArray<RowIssue> =>
   return out
 }
 
-const rowsWithIssues = (key: string, rows: number): number => rows === 0 ? 0 : keyIssues(key, rows).length > 0 ? rows : 0
+export const rowHasError = (issues: ReadonlyArray<RowIssue>): boolean => issues.length > 0 && (issues.length > 1 || issues[0] !== "key-note")
+
+const rowsWithIssues = (key: string, rows: number): number => rows === 0 ? 0 : rowHasError(keyIssues(key, rows)) ? rows : 0
 
 export class IndexCore {
   readonly slotOf = new Map<Id, number>()
@@ -60,6 +66,7 @@ export class IndexCore {
   readonly unbound = new Set<Id>()
   readonly rowTotals: RowTotals = { missing: 0, bound: 0, conflict: 0, issues: 0 }
   bindRevision = 0
+  bindableCount = 0
   readonly withIssues = new Set<Id>()
   readonly locked = new Set<Id>()
   readonly docAssetRefs = new Map<string, number>()
@@ -535,6 +542,7 @@ export class IndexCore {
 
   private bind(id: Id, name: string, delta: 1 | -1): void {
     this.bindRevision++
+    this.bindableCount += delta
     if (name === "") {
       if (delta > 0) this.unbound.add(id)
       else this.unbound.delete(id)

@@ -21,6 +21,7 @@ import { kindIcons, kindNames } from "./kinds.ts"
 import { altKey, deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
+import { rowBinds } from "../../engine/indexes/indexCore.ts"
 
 export class RunListAction extends Command.Service<RunListAction>()("app/RunListAction", {
   args: { action: EngineAction }
@@ -72,11 +73,21 @@ export const RowMenuItem = Schema.Literals([
   "resetRotation",
   "hide",
   "lock",
+  "bindable",
   "fixNames"
 ])
 export type RowMenuItem = typeof RowMenuItem.Type
 
-const RowState = { id: Schema.String, name: Schema.String, selected: Schema.Boolean, visible: Schema.Boolean, locked: Schema.Boolean }
+const RowBind = Schema.Literals(rowBinds)
+
+const RowState = {
+  id: Schema.String,
+  name: Schema.String,
+  selected: Schema.Boolean,
+  visible: Schema.Boolean,
+  locked: Schema.Boolean,
+  bind: RowBind
+}
 
 export const LeftPanelMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
@@ -122,7 +133,8 @@ const RowMenuState = Schema.Struct({
   y: Schema.Number,
   fromKey: Schema.Boolean,
   visible: Schema.Boolean,
-  locked: Schema.Boolean
+  locked: Schema.Boolean,
+  bind: RowBind
 })
 
 const RenameState = Schema.Struct({ id: Schema.String, name: Schema.String, draft: Schema.String })
@@ -200,6 +212,7 @@ const editsOnly: ReadonlySet<RowMenuItem> = new Set([
   "resetRotation",
   "hide",
   "lock",
+  "bindable",
   "fixNames"
 ])
 
@@ -236,6 +249,8 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
       return EngineAction.Patch({ ids: null, patch: { visible: !menu.visible }, label: menu.visible ? "Hide" : "Show" })
     case "lock":
       return EngineAction.Patch({ ids: null, patch: { locked: !menu.locked }, label: menu.locked ? "Unlock" : "Lock" })
+    case "bindable":
+      return EngineAction.Patch({ ids: null, patch: { bindable: menu.bind === "off" }, label: menu.bind === "off" ? "Bindable" : "Not bindable" })
     case "fixNames":
       return EngineAction.FixNames({ scope: "selection" })
     default:
@@ -244,7 +259,7 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
 }
 
 export const rowMenuGroups = (
-  menu: { readonly visible: boolean; readonly locked: boolean },
+  menu: { readonly visible: boolean; readonly locked: boolean; readonly bind: typeof RowBind.Type },
   nameErrors = 0
 ): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: ReadonlyArray<string> }>> => [
   [
@@ -270,7 +285,8 @@ export const rowMenuGroups = (
   ],
   [
     { item: "hide", label: menu.visible ? "Hide" : "Show", keys: [shiftKey, modKey, "H"] },
-    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"] }
+    { item: "lock", label: menu.locked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"] },
+    ...(menu.bind === "none" ? [] : [{ item: "bindable" as const, label: menu.bind === "off" ? "Make bindable" : "Make not bindable", keys: [] }])
   ]
 ]
 
@@ -303,12 +319,12 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       $.props.readOnly
         ? $.evolve({}).run(run(EngineAction.SelectSet({ ids: [id] })))
         : $.evolve({ renaming: { id, name, draft: name }, menu: null, fix: null }).run(run(EngineAction.SelectSet({ ids: [id] }))),
-    OpenedRowMenu: ($, { id, name, selected, visible, locked, x, y }) => {
-      const step = $.evolve({ menu: { id, name, visible, locked, x, y, fromKey: false }, renaming: null, fix: null })
+    OpenedRowMenu: ($, { id, name, selected, visible, locked, bind, x, y }) => {
+      const step = $.evolve({ menu: { id, name, visible, locked, bind, x, y, fromKey: false }, renaming: null, fix: null })
       return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
     },
-    PressedRowMenuKey: ($, { id, name, selected, visible, locked }) => {
-      const step = $.evolve({ menu: { id, name, visible, locked, x: 0, y: 0, fromKey: true }, renaming: null, fix: null })
+    PressedRowMenuKey: ($, { id, name, selected, visible, locked, bind }) => {
+      const step = $.evolve({ menu: { id, name, visible, locked, bind, x: 0, y: 0, fromKey: true }, renaming: null, fix: null })
       return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
     },
     ClickedMenuItem: ($, { item }) => {
@@ -407,7 +423,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       const issues = row.issues.length > 0
       const { errors, notes } = splitIssues(row.issues)
       const hasError = errors.length > 0
-      const state = { id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked }
+      const state = { id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked, bind: row.bind }
       const renaming = model.renaming !== null && model.renaming.id === row.id ? model.renaming : null
       const draft = renaming === null ? "" : cleanName(renaming.draft)
       const draftOwn = draft === "" ? [] : nameIssues(draft)

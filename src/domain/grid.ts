@@ -5,6 +5,14 @@ export const gridLimits = { rows: 100_000, columns: 50, cells: 1_000_000 } as co
 
 export const keyHeader = "name"
 
+export const cellLimit = 32_767
+
+export const cleanCell = (raw: string): string => {
+  if (raw.length <= cellLimit) return raw
+  const code = raw.charCodeAt(cellLimit - 1)
+  return raw.slice(0, code >= 0xd800 && code <= 0xdbff ? cellLimit - 1 : cellLimit)
+}
+
 export const emptyNameGrid: NameGrid = { headers: [keyHeader], rows: [] }
 
 export type GridNotice =

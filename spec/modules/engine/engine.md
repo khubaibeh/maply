@@ -15,6 +15,8 @@ Paths are under `src/engine`.
 | `commands.ts` | Commands, plans, outcomes, `InvalidReason` |
 | `edits.ts` | Edit builders: add, remove, set fields, move, duplicate |
 | `nameEdits.ts` | Rename, rename in reading order, Fix names, name suggestions |
+| `gridEdits.ts` | Grid edit builders: cells, paste blocks, rows, columns, headers, key rows, grid replace |
+| `gridView.ts` | Grid row windows with search, filter and sort, element binding, grid totals |
 | `document.ts` | The document and its read view |
 | `prepare.ts` | The sliced load that builds a document and its index |
 | `indexes/indexes.ts` | `Indexes`: names, locks, issues, size heaps, snap targets |
@@ -24,7 +26,7 @@ Paths are under `src/engine`.
 | `points.ts` | The point editor, point picks and point commands |
 | `access.ts` | Modes, needs, phases |
 | `publisher.ts`, `topics.ts` | Topics, commits, the frame flush |
-| `projections.ts` | Slices, rows, cells, the stage read view |
+| `projections.ts` | Slices, rows, grid rows, the stage read view |
 
 ## Parts and calls
 
@@ -53,7 +55,7 @@ flowchart LR
   DRAW -->|flush at end of rAF| PUB
   PUB -->|"onScene, O(1)"| MIR
   WRK -->|installIndex, installSnap| IDX
-  LP & RP & SB & GR -->|"slice / rows / cells + generation"| PRJ
+  LP & RP & SB & GR -->|"slice / rows / gridRows + generation"| PRJ
   PUB -->|onFrame mask| UI
   PUB -->|onCommit, every edit| SAVE[Persistence]
 ```
@@ -135,10 +137,10 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 
 | Call | loading | read-only | ready | closed |
 | --- | --- | --- | --- | --- |
-| `slice`, `rows`, `cells`, `moveCamera` | yes | yes | yes | no |
+| `slice`, `rows`, `gridRows`, `binding`, `moveCamera` | yes | yes | yes | no |
 | `hover`, `pickAt`, `pickHandle` | null | yes | yes | no |
 | `select`, marquee | no | yes | yes | no |
-| `run`, `undo`, `redo`, edit gestures | no | no | yes | no |
+| `run`, `runGrid`, `undo`, `redo`, edit gestures | no | no | yes | no |
 | `applyRemote` | yes | yes | no | no |
 | `prepare` | yes | yes | yes | no |
 | `install` | yes | yes | no | null |
@@ -159,8 +161,8 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 10. The UI selects by intent, including a Shift range. It never sends 50k ids.
 11. `TopicMask` numbers carry every mark, so no flush allocates.
 12. The stage rAF is the only frame driver. It calls `moveGesture`, then `flush`, then draws. With no stage attached, the Publisher runs its own rAF. With a stage attached, each `mark` calls the stage's wake callback, so an idle stage still sees selection, hover and camera changes.
-13. Each topic has one immutable slice. Slice, row and cell queries carry the generation. A stale generation returns null.
-14. Rows and cells come in bounded windows. The filtered id list gets cached per generation, filter and the revisions that affect it. Camera, preview and fill changes never rebuild it. With no search or filter, the list reads the document stack in place, top first, and finds a row by binary search, so an edit rebuilds nothing. The cache keeps the last eight lists of the current revision and drops older ones. A filtered list is an Int32Array of slots, so the GC never walks it. The index core caches each lowercase name per slot, and the scan walks the stack as slots, cached per order change. A longer search that holds an older one filters that list and skips the full scan. Scratch buffers get reused across searches.
+13. Each topic has one immutable slice. Slice, row and grid row queries carry the generation. A stale generation returns null.
+14. Rows and grid rows come in bounded windows. The filtered id list gets cached per generation, filter and the revisions that affect it. Camera, preview and fill changes never rebuild it. With no search or filter, the list reads the document stack in place, top first, and finds a row by binary search, so an edit rebuilds nothing. The cache keeps the last eight lists of the current revision and drops older ones. A filtered list is an Int32Array of slots, so the GC never walks it. The index core caches each lowercase name per slot, and the scan walks the stack as slots, cached per order change. A longer search that holds an older one filters that list and skips the full scan. Scratch buffers get reused across searches.
 15. The stage reads one live view per mount: document, indexes, selection, gesture and camera. It never copies elements per frame. `onScene` hands it each commit, remote patch and load in O(1).
 16. Fixed results are shared constants: `MOVED`, `CANCELLED`, `SELECTED`, `UNCHANGED`, `busy`, `stale`.
 17. The pointer path uses a scratch area, reused traversal stacks and caller-owned output arrays. Production client calls are plain sync calls.
@@ -216,16 +218,36 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 37. Path and text caches key on shape and layout inputs, never on the whole element.
 38. `PathData` holds sealed, immutable chunks of up to 16 KiB, split at segment ends. An edit copies at most 2 chunks. Code reads a chunk through tag iterators.
 39. The overlay is imperative SVG inside the stage Mount. The engine Layer lives at project scope, so a switch to the grid keeps history.
-40. Text and image elements have `bindable: false`. `bindableByDefault` in `src/domain/model.ts` is the one source for the default of each type, and `canBind` says which types may bind. `setFields` drops a `bindable` patch for text and images.
-41. Stage surfaces take at most 128 MiB per visible tab. One surface = CSS width × CSS height × DPR² × 4.
-42. A read-only tab changes its document only through `applyRemote` or `install`. Neither writes history or calls `onCommit`, so the save queue never sees them.
-43. `applyRemote` builds `before` from the document itself. It returns `busy` during a gesture and `stale` when the generation moved.
-44. A user edit to a missing id gets `rejected`, never an upsert. New elements from another tab arrive only through `applyRemote`.
-45. Gesture ids stay unique across loads.
-46. An element payload caps at 32 MB. The history byte pass checks it for each changed payload field and returns `invalid` before any write. A move skips it.
-47. `prepare(source, keep)` builds the next document in idle slices, and the worker builds its index. `"session"` keeps the surviving selection and anchor. A takeover uses `"fresh"`.
-48. `install(prepared)` swaps document and indexes in at most 2 ms. It returns `busy` during a phase or gesture. It returns `stale` when the selection or the patch base moved, and the caller prepares again.
-49. `onScene` fires for each commit, remote patch and install. It only hands over a ref.
+40. Binding:
+    - A row binds to each bindable element whose name equals its key, by exact match with case. A blank key binds to nothing. The grid stores no blank row for elements.
+    - The index core keeps `keyRows` (rows per key), `bindCount` (bindable holders per name), `unbound` (bindable elements with no row), `rowTotals` and `bindableCount`. Each rename, bindable change, add, remove and grid change updates them in O(1) per touched key. `bindRevision` counts those changes.
+    - A row is `missing` with no holder, `bound` with one and `conflict` with more. A row issue is `blank-key`, `duplicate-key`, `key-error` or `key-note`. `rowTotals.issues` counts rows with any issue except a lone `key-note`.
+    - An element is `bound`, `unbound` or `off` (not bindable). The rows window adds `bind` to each row: one of those, or `none` for a type that cannot bind.
+    - The indexes mark `Topic.grid` when `bindRevision` or the live count moves, or when a change set has a grid change.
+41. Grid edits:
+    - `gridEdits.ts` builds each edit as one change set with one `GridChange`. A paste that adds columns and rows is one `batch` entry. A delete of scattered rows is one `batch` of row runs, last run first.
+    - Column 0 holds the keys. `insertColumns` and `removeColumns` refuse it with `key-column`. A blank header 0 reads as `name`.
+    - A key cell runs `cleanName`. Any other cell keeps its spaces and cuts at 32,767 characters with `cleanCell`.
+    - The grid holds at most 100k rows, 50 columns and 1M cells. An edit past a limit gets `invalid` with `grid-limit`. An index out of range gets `grid-range`.
+    - `replaceGrid` and every load, import and remote patch run `normalizeGrid` first. It pads or cuts rows to the header width, cleans keys and cuts past the limits. It returns the same grid when nothing changed.
+    - `runGrid` runs a grid command and keeps its problem: a limit, `key-column` or `range`. The grid slice shows it until the next grid edit or `ClearGridProblem`.
+    - `addElementRows` adds one row per bindable element with no row, in stack order. It skips blank names and names with an error.
+42. Grid views:
+    - `gridRows` serves a window of rows. Each row carries its index, its cells for the asked columns, its status, its issues and its holder count. The window holds at most 20k cells.
+    - A search, filter or sort builds an Int32Array of row indexes. The cache keys it by grid object, index core and query. A status filter also keys it by `bindRevision`. It keeps six lists.
+    - Search matches any cell, with no case. Sort uses a numeric collator, so `seat_2` comes before `seat_10`. Blank cells go last in both directions.
+    - `binding(id)` returns the element's status and its first row. The first-row map builds once per grid object.
+    - The grid slice holds the headers, the row count, the totals and the problem. Totals count rows by status and issues, and elements as bound, unbound and off.
+43. Text and image elements have `bindable: false`. `bindableByDefault` in `src/domain/model.ts` is the one source for the default of each type, and `canBind` says which types may bind. `setFields` drops a `bindable` patch for text and images.
+44. Stage surfaces take at most 128 MiB per visible tab. One surface = CSS width × CSS height × DPR² × 4.
+45. A read-only tab changes its document only through `applyRemote` or `install`. Neither writes history or calls `onCommit`, so the save queue never sees them.
+46. `applyRemote` builds `before` from the document itself. It returns `busy` during a gesture and `stale` when the generation moved.
+47. A user edit to a missing id gets `rejected`, never an upsert. New elements from another tab arrive only through `applyRemote`.
+48. Gesture ids stay unique across loads.
+49. An element payload caps at 32 MB. The history byte pass checks it for each changed payload field and returns `invalid` before any write. A move skips it.
+50. `prepare(source, keep)` builds the next document in idle slices, and the worker builds its index. `"session"` keeps the surviving selection and anchor. A takeover uses `"fresh"`.
+51. `install(prepared)` swaps document and indexes in at most 2 ms. It returns `busy` during a phase or gesture. It returns `stale` when the selection or the patch base moved, and the caller prepares again.
+52. `onScene` fires for each commit, remote patch and install. It only hands over a ref.
 
 ## Point mode
 

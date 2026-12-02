@@ -1,4 +1,5 @@
 import { paintBounds } from "../domain/geometry.ts"
+import { normalizeGrid } from "../domain/grid.ts"
 import type { CanvasFrame, Element, Id, NameGrid } from "../domain/model.ts"
 import { compareOrder, type DocumentContent, type DocumentRead, type PrepareSource } from "./document.ts"
 import { IndexCore } from "./indexes/indexCore.ts"
@@ -63,14 +64,14 @@ export class PreparedLoad implements Prepared {
       this.elements = from.project.elements.slice()
       this.name = from.project.name
       this.canvas = from.project.canvas
-      this.grid = from.project.grid
+      this.grid = normalizeGrid(from.project.grid).grid
       this.phase = "core"
       this.allocate()
     } else {
       this.iterator = base.byId.values()
       this.name = from.patch.name ?? base.name
       this.canvas = from.patch.canvas ?? base.canvas
-      this.grid = from.patch.grid ?? base.grid
+      this.grid = from.patch.grid === undefined ? base.grid : normalizeGrid(from.patch.grid).grid
     }
   }
 

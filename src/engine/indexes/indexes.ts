@@ -302,6 +302,7 @@ export class Indexes implements IndexRead {
     const core = this.core
     const rowsBefore = core.rowsRevision
     const bindBefore = core.bindRevision
+    const liveBefore = core.liveCount
     const batch = this.batch
     const added = this.added
     const removed = this.removed
@@ -356,7 +357,7 @@ export class Indexes implements IndexRead {
     let mask = 0
     if (changes.length > 0 || moves !== undefined) mask |= Topic.doc | Topic.selection | Topic.summary
     if (core.rowsRevision !== rowsBefore) mask |= Topic.rows
-    if (core.bindRevision !== bindBefore) mask |= Topic.grid
+    if (core.bindRevision !== bindBefore || core.liveCount !== liveBefore) mask |= Topic.grid
     if (changeSet.grid !== undefined) mask |= Topic.grid | Topic.doc
     if (changeSet.name !== undefined || changeSet.canvas !== undefined) mask |= Topic.doc
     return mask

@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { DocInfo, RowInfo, RowsPage } from "../../queries/views.ts"
 import { EngineAction } from "../engineAction.ts"
-import { LeftPanelEvents, LeftPanelMessage, LeftPanelNoDeps, RunListAction } from "./LeftPanel.ts"
+import { LeftPanelEvents, LeftPanelMessage, LeftPanelNoDeps, rowMenuGroups, RunListAction } from "./LeftPanel.ts"
 import { FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
@@ -25,8 +25,8 @@ const doc: DocInfo = {
 }
 
 const rows: ReadonlyArray<RowInfo> = [
-  { id: "e1", name: "door_1", type: "rect", issues: [], visible: true, locked: false, selected: false },
-  { id: "e2", name: "wall", type: "rect", issues: [], visible: false, locked: true, selected: true }
+  { id: "e1", name: "door_1", type: "rect", issues: [], visible: true, locked: false, selected: false, bind: "unbound" },
+  { id: "e2", name: "wall", type: "rect", issues: [], visible: false, locked: true, selected: true, bind: "off" }
 ]
 
 const page = (n: number): RowsPage => ({ generation: 1, total: rows.length, start: n * 64, rows: n === 0 ? rows : [] })
@@ -41,7 +41,7 @@ const ready = <S extends { loaded: (...args: Array<any>) => S }>(s: S): S =>
 const shown = <S extends { expectMount: (mount: any) => S; loaded: (...args: Array<any>) => S }>(s: S, readOnly = false): S =>
   ready(s).expectMount(RowDrag({ frozen: readOnly }))
 
-const state = (row: RowInfo) => ({ id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked })
+const state = (row: RowInfo) => ({ id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked, bind: row.bind })
 
 const pointer = { button: 2, x: 40, y: 120, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse" }
 const door = HtmlLocator.role("button", { name: "door_1, Rectangle" })
@@ -57,7 +57,7 @@ describe("LeftPanel story", () => {
       s.send(LeftPanelMessage.OpenedRowMenu({ ...state(rows[0]!), x: 40, y: 120 })).expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectSet({ ids: ["e1"] }) })
       s.emitted(LeftPanelEvents.OpenedMenu()).resolve(RunListAction, Component.noop)
-      assert.deepStrictEqual(s.model.menu, { id: "e1", name: "door_1", visible: true, locked: false, x: 40, y: 120, fromKey: false })
+      assert.deepStrictEqual(s.model.menu, { id: "e1", name: "door_1", visible: true, locked: false, bind: "unbound", x: 40, y: 120, fromKey: false })
     }))
 
   it.effect("right-click on a selected row keeps the selection", () =>
@@ -347,6 +347,26 @@ describe("LeftPanel scene", () => {
       s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
       s.send(LeftPanelMessage.ClickedMenuItem({ item: "fixNames" })).expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.FixNames({ scope: "selection" }) })
+      s.resolve(RunListAction, Component.noop)
+    }))
+
+  it.effect("the layer menu turns binding on or off for the clicked row's state", () =>
+    Effect.gen(function*() {
+      const labels = (bind: RowInfo["bind"]) => rowMenuGroups({ visible: true, locked: false, bind }).flat().map((entry) => entry.label)
+      assert.include(labels("off"), "Make bindable")
+      assert.include(labels("bound"), "Make not bindable")
+      assert.notInclude(labels("none"), "Make bindable")
+      assert.notInclude(labels("none"), "Make not bindable")
+      const s = yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null })
+      s.loaded("doc", doc)
+        .loaded("selected", { revision: 1, index: 1, errors: 0 })
+        .loaded("pages", { ...filter, page: 0 }, page(0))
+        .loaded("pages", { ...filter, page: 1 }, page(1))
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "bindable" })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, {
+        action: EngineAction.Patch({ ids: null, patch: { bindable: true }, label: "Bindable" })
+      })
       s.resolve(RunListAction, Component.noop)
     }))
 })

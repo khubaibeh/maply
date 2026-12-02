@@ -1,3 +1,4 @@
+import { normalizeGrid } from "../domain/grid.ts"
 import { anchorX, anchorY } from "../domain/geometry.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, GridChange, Id, NameGrid } from "../domain/model.ts"
 
@@ -284,7 +285,7 @@ export class Document implements DocumentRead {
         ? { name: { before: this.name, after: patch.name } }
         : {}),
       ...(patch.canvas !== undefined ? { canvas: { before: this.canvas, after: patch.canvas } } : {}),
-      ...(patch.grid !== undefined ? { grid: { kind: "replace", before: this.grid, after: patch.grid } } : {})
+      ...(patch.grid !== undefined ? { grid: { kind: "replace", before: this.grid, after: normalizeGrid(patch.grid).grid } } : {})
     }
   }
 }

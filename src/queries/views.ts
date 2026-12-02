@@ -4,6 +4,7 @@ import { elementTypes } from "../domain/model.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { pointActionNames } from "../engine/points.ts"
+import { rowBinds } from "../engine/indexes/indexCore.ts"
 import type { RowFilter, Slices } from "../engine/projections.ts"
 import { EngineInstance } from "../engine/service.ts"
 import { Topic, type TopicMask } from "../engine/topics.ts"
@@ -115,7 +116,8 @@ export const RowInfo = Schema.Struct({
   issues: Schema.Array(Schema.String),
   visible: Schema.Boolean,
   locked: Schema.Boolean,
-  selected: Schema.Boolean
+  selected: Schema.Boolean,
+  bind: Schema.Literals(rowBinds)
 })
 export type RowInfo = typeof RowInfo.Type
 
@@ -288,7 +290,7 @@ export class ElementRows extends Query.StreamService<ElementRows>()("views/Eleme
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
-    return (args) => follow(core, Topic.rows | Topic.selection | Topic.doc, () => readRows(core, args))
+    return (args) => follow(core, Topic.rows | Topic.selection | Topic.doc | Topic.grid, () => readRows(core, args))
   }))
 }
 
