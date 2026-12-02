@@ -88,6 +88,14 @@ const nameOf = (found: Map<string, string>): string => {
   return unescapeData(data) ?? changed("bad name")
 }
 
+const turnOf = (found: Map<string, string>, box: Rect): { readonly rotation?: number } => {
+  const text = found.get("transform")
+  if (text === undefined) return {}
+  const turn = /^rotate\((\S+) (\S+) (\S+)\)$/.exec(text) ?? changed("bad transform")
+  if (turn[2] !== String(box.x + box.width / 2) || turn[3] !== String(box.y + box.height / 2)) changed("bad turn centre")
+  return { rotation: num(turn[1]) }
+}
+
 const boxText = (rect: Rect): string => `${String(rect.x)} ${String(rect.y)} ${String(rect.width)} ${String(rect.height)}`
 
 const shapeOf = (value: Record<string, unknown>): Shape => parseShape({ ...value, visible: true }) ?? changed(`bad ${String(value.type)}`)
@@ -124,16 +132,15 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
   const painted = [...common, "fill", "stroke", "stroke-width", "data-mappd-bindable"]
   switch (element.name) {
     case "rect": {
-      const found = attributes(element, "rect", [...painted, "x", "y", "width", "height"], ["data-name"])
+      const found = attributes(element, "rect", [...painted, "x", "y", "width", "height"], ["data-name", "transform"])
       if (elements(element).length > 0) changed("rect has children")
+      const rectBox = { x: num(found.get("x")), y: num(found.get("y")), width: num(found.get("width")), height: num(found.get("height")) }
       const shape = shapeOf({
         type: "rect",
         name: nameOf(found),
         locked: flag(found.get("data-mappd-locked")),
-        x: num(found.get("x")),
-        y: num(found.get("y")),
-        width: num(found.get("width")),
-        height: num(found.get("height")),
+        ...rectBox,
+        ...turnOf(found, rectBox),
         fill: paint(found.get("fill")),
         stroke: paint(found.get("stroke")),
         strokeWidth: num(found.get("stroke-width")),
@@ -149,6 +156,7 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
         y1: String(shape.y),
         x2: String(shape.x + shape.width),
         y2: String(shape.y + shape.height),
+        ...(found.has("transform") ? { transform: found.get("transform")! } : {}),
         stroke: shape.stroke,
         "stroke-width": String(shape.strokeWidth)
       })
@@ -197,7 +205,7 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
       return { shape, used: 1 }
     }
     case "text": {
-      const found = attributes(element, "text", [...common, "clip-path", "fill", "font-size", "font-family", "xml:space", "data-mappd-box", "data-mappd-text"], ["data-name"])
+      const found = attributes(element, "text", [...common, "clip-path", "fill", "font-size", "font-family", "xml:space", "data-mappd-box", "data-mappd-text"], ["data-name", "transform"])
       if (found.get("font-family") !== fontFamily || found.get("xml:space") !== "preserve") changed("text style differs")
       const box = rectOf(found.get("data-mappd-box"))
       const clip = clipId(reader.texts++)
@@ -216,6 +224,7 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
           name: nameOf(found),
           locked: flag(found.get("data-mappd-locked")),
           ...box,
+          ...turnOf(found, box),
           text: unescapeData(found.get("data-mappd-text")!) ?? changed("bad text"),
           fontSize: num(found.get("font-size")),
           fill: paint(found.get("fill")),
@@ -225,7 +234,7 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
       }
     }
     case "svg": {
-      const found = attributes(element, "svg", [...common, "x", "y", "width", "height", "viewBox", "preserveAspectRatio", "data-mappd-crop", "data-mappd-asset"], ["data-name"])
+      const found = attributes(element, "svg", [...common, "x", "y", "width", "height", "viewBox", "preserveAspectRatio", "data-mappd-crop", "data-mappd-asset"], ["data-name", "transform"])
       const asset = found.get("data-mappd-asset")!
       const image = reader.images.get(asset) ?? changed("image has no data")
       const header = readImageHeader(image.bytes)!
@@ -240,15 +249,14 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
       const children = elements(element)
       if (children.length !== 1) changed("image wraps more than one node")
       exact(children[0]!, "use", { href: `#${imageId(asset)}` })
+      const imageBox = { x: num(found.get("x")), y: num(found.get("y")), width: num(found.get("width")), height: num(found.get("height")) }
       return {
         shape: shapeOf({
           type: "image",
           name: nameOf(found),
           locked: flag(found.get("data-mappd-locked")),
-          x: num(found.get("x")),
-          y: num(found.get("y")),
-          width: num(found.get("width")),
-          height: num(found.get("height")),
+          ...imageBox,
+          ...turnOf(found, imageBox),
           assetId: asset,
           crop,
           bindable: false
@@ -257,7 +265,7 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
       }
     }
     case "g": {
-      const found = attributes(element, "g", [...common, "data-mappd-role", "data-mappd-box", "data-mappd-crop", "data-mappd-asset"], ["data-name"])
+      const found = attributes(element, "g", [...common, "data-mappd-role", "data-mappd-box", "data-mappd-crop", "data-mappd-asset"], ["data-name", "transform"])
       if (found.get("data-mappd-role") !== "missing-image") changed("unknown group")
       const box = rectOf(found.get("data-mappd-box"))
       const asset = found.get("data-mappd-asset")!
@@ -280,6 +288,7 @@ const readShape = (reader: Reader, element: XmlElement, next: XmlElement | undef
           name: nameOf(found),
           locked: flag(found.get("data-mappd-locked")),
           ...box,
+          ...turnOf(found, box),
           assetId: asset === "" ? null : asset,
           crop: rectOf(found.get("data-mappd-crop")),
           bindable: false

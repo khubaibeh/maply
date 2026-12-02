@@ -1,5 +1,6 @@
 import { Data } from "effect"
 import type { Element, Rect } from "../domain/model.ts"
+import { normalizeAngle } from "../domain/rotation.ts"
 import { contourEnds, normalizePath, type PathData, pathFault, pathFromArrays, stampPath } from "../domain/path/path.ts"
 import { repairModes } from "../domain/path/pathRepair.ts"
 import { historyLimits } from "../engine/history.ts"
@@ -36,7 +37,15 @@ export const pathJson = (path: PathData, closed: boolean): { readonly path: Path
   }
 }
 
-export const encodeShape = (shape: Shape): Record<string, unknown> => {
+export const turnedShape = (shape: Shape): boolean =>
+  shape.type !== "circle" && shape.type !== "path" && shape.rotation !== undefined
+
+const turnOf = (shape: Shape): Record<string, unknown> =>
+  shape.type !== "circle" && shape.type !== "path" && shape.rotation !== undefined ? { rotation: shape.rotation } : {}
+
+export const encodeShape = (shape: Shape): Record<string, unknown> => ({ ...encodeFields(shape), ...turnOf(shape) })
+
+const encodeFields = (shape: Shape): Record<string, unknown> => {
   const base = { type: shape.type, name: shape.name, locked: shape.locked, visible: shape.visible }
   switch (shape.type) {
     case "rect":
@@ -119,6 +128,14 @@ const parsePath = (value: unknown, meta: "meta" | "no-meta"): PathData | null =>
 }
 
 const parseWith = (value: unknown, meta: "meta" | "no-meta"): Shape | null => {
+  const shape = parseFields(value, meta)
+  if (shape === null || !isRecord(value) || value.rotation === undefined) return shape
+  if (shape.type === "circle" || shape.type === "path" || !isNumber(value.rotation)) return null
+  const rotation = normalizeAngle(value.rotation)
+  return rotation === 0 ? shape : { ...shape, rotation }
+}
+
+const parseFields = (value: unknown, meta: "meta" | "no-meta"): Shape | null => {
   if (!isRecord(value) || typeof value.name !== "string" || typeof value.locked !== "boolean" || typeof value.visible !== "boolean") return null
   const base = { name: value.name, locked: value.locked, visible: value.visible }
   const { x, y, width, height, fill, stroke, strokeWidth, bindable } = value

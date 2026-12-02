@@ -103,6 +103,31 @@ describe("clip codec", () => {
     expect(back.closed).toBe(true)
   })
 
+  it("writes version 3 only for a turned shape and keeps its angle", () => {
+    const turned: Element = { ...rect, rotation: 37.5 } as Element
+    const plain = JSON.parse(clipboard.encode("t7", [rect], box, "").json) as { version: number }
+    const out = clipboard.encode("t8", [rect, turned], box, "")
+    expect(plain.version).toBe(2)
+    expect((JSON.parse(out.json) as { version: number }).version).toBe(3)
+    const back = decodeClip(out.json)!.elements
+    expect("rotation" in back[0]!).toBe(false)
+    expect(back[1]).toMatchObject({ rotation: 37.5 })
+  })
+
+  it("rejects a bad angle and an angle on a path", () => {
+    const out = JSON.parse(clipboard.encode("t9", [rect], box, "").json) as { version: number; elements: Array<Record<string, unknown>> }
+    const bad = structuredClone(out)
+    bad.elements[0]!.rotation = "45"
+    const odd = structuredClone(out)
+    odd.elements[0]!.rotation = 400
+    const onPath = JSON.parse(clipboard.encode("t10", [path], box, "").json) as { elements: Array<Record<string, unknown>> }
+    onPath.elements[0]!.rotation = 10
+    expect(decodeClip(JSON.stringify(bad))).toBe(null)
+    expect(decodeClip(JSON.stringify(odd))!.elements[0]).toMatchObject({ rotation: 40 })
+    expect(decodeClip(JSON.stringify(onPath))).toBe(null)
+    expect(decodeClip(JSON.stringify({ ...out, version: 4 }))).toBe(null)
+  })
+
   it("pastes a version 1 clip with an explicit move and a final close", () => {
     const legacy = {
       kind: "mappd-clip",
@@ -164,7 +189,7 @@ describe("clip codec", () => {
     reserved.elements[0]!.path.meta[1]! |= 8
     const data = (json: string) => ({ getData: (type: string) => (type === clipType ? json : type === "text/plain" ? "path_1" : "") })
     expect(readClipData(data(JSON.stringify(reserved)))).toEqual({ kind: "bad", notice: clipUnreadable })
-    const newer = { ...structuredClone(out), version: 3 }
+    const newer = { ...structuredClone(out), version: 4 }
     expect(readClipData(data(JSON.stringify(newer)))).toEqual({ kind: "bad", notice: clipNewer })
     expect(readClipHtml('<pre data-mappd-clip="{}">path_1</pre>')).toEqual({ kind: "bad", notice: clipUnreadable })
     expect(readClipData(data(""))).toEqual({ kind: "none" })

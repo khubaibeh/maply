@@ -96,6 +96,19 @@ describe("mappd svg", () => {
     expect(text).not.toContain("hidden")
   })
 
+  it("writes and reads back the angle of rects, lines, texts and images", async () => {
+    const bytes = png()
+    const hash = await Effect.runPromise(sha256(bytes))
+    const shapes = extras(hash).map((shape) => shape.type === "circle" || shape.type === "path" ? shape : { ...shape, rotation: 33.5 } as Element)
+    const text = await Effect.runPromise(svgText(shapes, [{ hash, type: "image/png", bytes }]))
+    expect(text).toContain("transform=\"rotate(33.5 63 29)\"")
+    expect(text.match(/rotate\(/g)!.length).toBe(6)
+    const out = await Effect.runPromise(parse(text))
+    expect(out.shapes.map(encodeShape)).toEqual(shapes.filter((shape) => shape.visible).map(encodeShape))
+    expect(await failure(text.replace("rotate(33.5 63 29)", "rotate(33.5 60 29)"))).toBe("changed")
+    expect(await failure(text.replace("rotate(33.5 63 29)", "matrix(1 0 0 1 0 0)"))).toBe("changed")
+  })
+
   it("tells a foreign svg from a changed one", async () => {
     const text = await Effect.runPromise(svgText(makeElements(5, 1), []))
     expect(await failure("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>")).toBe("foreign")

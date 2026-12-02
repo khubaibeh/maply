@@ -7,14 +7,15 @@ import type { CanvasFrame, Id, Point, Rect, Tool, View } from "../../domain/mode
 import { focusQuietly } from "../../ui/focus.ts"
 import { editProblemText } from "../../ui/text.ts"
 import { doublePress, edgePan, type PressMark, wheelPixels, wheelZoomFactor } from "../camera/camera.ts"
-import { canvasCursor, resizeCursor, type Side } from "../cursors/cursors.ts"
+import { canvasCursor, resizeCursor, type Side, turnCursor } from "../cursors/cursors.ts"
 import type { FrameLabel } from "../overlays/frameLabel.ts"
 import type { Overlay } from "../overlays/overlay.ts"
 import type { PointChip } from "../points/pointChip.ts"
 import { pickPart, type PointKey, pointKey, type PointPress, pressPoints, routedKey, touchRadius } from "../points/pointInput.ts"
 import type { Cropper } from "../tools/cropper.ts"
 import type { PenBar } from "../tools/penBar.ts"
-import { measureText, newTextSize, type TextEditor, type TextResult } from "../tools/textEditor.ts"
+import { measureText, newTextSize, pinnedSpot, type TextEditor, type TextResult } from "../tools/textEditor.ts"
+import { toWorld } from "../../domain/rotation.ts"
 import { contentStyle, type Tools, uniqueName } from "../tools/tools.ts"
 import { textSpot } from "./clipboard.ts"
 
@@ -379,7 +380,9 @@ export class StageInput {
         return
       }
     }
-    const edge = engine.pickHandle(at) === null ? this.canvasEdgeAt(at) : null
+    const handle = engine.pickHandle(at)
+    const turn = handle === null ? engine.pickTurn(at) : null
+    const edge = handle === null && turn === null ? this.canvasEdgeAt(at) : null
     if (edge !== null) {
       this.startCanvasDrag(event, edge, at)
       return
@@ -391,8 +394,8 @@ export class StageInput {
       event.preventDefault()
       return
     }
-    const handle = engine.pickHandle(at)
     if (handle !== null) started = engine.startGesture({ kind: "resize", at, handle })
+    else if (turn !== null) started = engine.startGesture({ kind: "rotate", at })
     else {
       const selection = engine.session.selection
       if (hit !== null) {
@@ -425,6 +428,8 @@ export class StageInput {
     pointer.gesture = started.id
     pointer.viewKey = viewKeyOf(engine.camera)
     if (engine.session.gesture?.intent.kind === "move") this.host.style.cursor = canvasCursor.allScroll
+    const turning = engine.session.gesture?.turn ?? null
+    if (turning !== null) this.host.style.cursor = turnCursor(at.x - turning.pivot.x, at.y - turning.pivot.y)
     this.pointer = pointer
   }
 
@@ -508,7 +513,8 @@ export class StageInput {
         width: element.width,
         fontSize: element.fontSize,
         text: element.text,
-        fill: element.fill
+        fill: element.fill,
+        ...(element.rotation === undefined ? {} : { turn: { angle: element.rotation, pin: toWorld(element, element.x, element.y) } })
       }, engine.camera, true)
       return true
     }
@@ -588,7 +594,8 @@ export class StageInput {
     }
     const element = engine.document.byId.get(target.id)!
     const height = element.type === "text" ? Math.max(result.height, element.fontSize) : result.height
-    engine.run(setFields([target.id], { text: result.text, height, width: result.width, y: result.y }, { label: "Edit text" }))
+    const spot = target.turn === undefined ? { x: target.x, y: result.y } : pinnedSpot(target.turn, result.width, height)
+    engine.run(setFields([target.id], { text: result.text, height, width: result.width, x: spot.x, y: spot.y }, { label: "Edit text" }))
   }
 
   private markAt(at: Point, touch: boolean): void {

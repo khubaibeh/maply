@@ -44,6 +44,23 @@ const smoothCurve = (at: ReadonlyArray<Point>, closed: boolean): PathData => {
 
 const demoMargin = 120
 
+const turnOf = (i: number): number => {
+  const angle = ((i * 37) % 359) - 179
+  return angle === 0 ? 30 : angle
+}
+
+const turnDemo = (element: Element, i: number): Element => {
+  if (element.type === "rect" && i % 13 === 0) {
+    const { fill: _, stroke: __, strokeWidth: ___, ...rest } = element
+    return { ...rest, name: `${namePrefix.image}_${i}`, type: "image", assetId: null, crop: { x: 0, y: 0, width: 1, height: 1 }, bindable: false, rotation: turnOf(i) }
+  }
+  if ((element.type === "rect" && i % 5 === 0) || (element.type === "text" && i % 3 === 0)) return { ...element, rotation: turnOf(i) }
+  return element
+}
+
+export const makeTurnedElements = (count: number, seed = 1, span = 10_000): Array<Element> =>
+  makeElements(count, seed, span).map(turnDemo)
+
 export const makeElements = (count: number, seed = 1, span = 10_000): Array<Element> => {
   const rand = random(seed)
   const keys = sequentialKeys(count)

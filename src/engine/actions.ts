@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { elementTypes } from "../domain/model.ts"
-import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, setCanvas, setFields, setProjectName } from "./edits.ts"
+import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, rotateBy, setCanvas, setFields, setProjectName, setRotation } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
 import { pointEditNames } from "./points.ts"
 
@@ -12,7 +12,8 @@ const Patch = Schema.Struct({
   locked: Schema.optionalKey(Schema.Boolean),
   visible: Schema.optionalKey(Schema.Boolean),
   text: Schema.optionalKey(Schema.String),
-  fontSize: Schema.optionalKey(Schema.Number)
+  fontSize: Schema.optionalKey(Schema.Number),
+  rotation: Schema.optionalKey(Schema.Finite)
 })
 
 export const engineActionCases = {
@@ -43,6 +44,7 @@ export const engineActionCases = {
   MoveBy: { dx: Schema.Number, dy: Schema.Number, coalesce: Schema.NullOr(Schema.String) },
   Place: { x: Schema.NullOr(Schema.Number), y: Schema.NullOr(Schema.Number), coalesce: Schema.NullOr(Schema.String) },
   Resize: { width: Schema.NullOr(Schema.Number), height: Schema.NullOr(Schema.Number), coalesce: Schema.NullOr(Schema.String) },
+  Rotate: { by: Schema.NullOr(Schema.Finite), to: Schema.NullOr(Schema.Finite), coalesce: Schema.NullOr(Schema.String) },
   Align: { to: Schema.Literals(["left", "center", "right", "top", "middle", "bottom"]) },
   Reorder: { where: Schema.Literals(["front", "back", "forward", "backward"]) },
   Restack: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) },
@@ -121,11 +123,16 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       core.run(setFields("selection", action.field === "locked" ? { locked: !on } : { visible: !on }, { label }))
       return
     }
-    case "Patch":
-      core.run(setFields(action.ids ?? "selection", action.patch, {
-        label: action.label,
-        ...(action.coalesce === undefined ? {} : { coalesce: action.coalesce })
-      }))
+    case "Patch": {
+      const { rotation, ...patch } = action.patch
+      const coalesce = action.coalesce === undefined ? {} : { coalesce: action.coalesce }
+      if (rotation !== undefined) core.run(setRotation(action.ids ?? "selection", rotation, action.coalesce))
+      if (Object.keys(patch).length > 0) core.run(setFields(action.ids ?? "selection", patch, { label: action.label, ...coalesce }))
+      return
+    }
+    case "Rotate":
+      if (action.to !== null) core.run(setRotation("selection", action.to, action.coalesce ?? undefined))
+      else if (action.by !== null) core.run(rotateBy(action.by, action.coalesce ?? undefined))
       return
     case "MoveBy":
       core.run(moveBy(action.dx, action.dy, action.coalesce ?? undefined))

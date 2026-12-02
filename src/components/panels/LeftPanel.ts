@@ -8,7 +8,7 @@ import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { KeyChips } from "../KeyChips.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
-import { deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
+import { altKey, deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
@@ -45,6 +45,9 @@ export const RowMenuItem = Schema.Literals([
   "forward",
   "backward",
   "back",
+  "rotateRight",
+  "rotateLeft",
+  "resetRotation",
   "hide",
   "lock"
 ])
@@ -142,7 +145,20 @@ const LeftPanelDef = Html.component({
 
 const resetScroll = { first: 0, last: 40 }
 
-const editsOnly: ReadonlySet<RowMenuItem> = new Set(["rename", "duplicate", "delete", "front", "forward", "backward", "back", "hide", "lock"])
+const editsOnly: ReadonlySet<RowMenuItem> = new Set([
+  "rename",
+  "duplicate",
+  "delete",
+  "front",
+  "forward",
+  "backward",
+  "back",
+  "rotateRight",
+  "rotateLeft",
+  "resetRotation",
+  "hide",
+  "lock"
+])
 
 const commitRename = LeftPanelDef.update(($) => {
   const renaming = $.model.renaming
@@ -167,6 +183,12 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
     case "backward":
     case "back":
       return EngineAction.Reorder({ where: item })
+    case "rotateRight":
+      return EngineAction.Rotate({ by: 90, to: null, coalesce: null })
+    case "rotateLeft":
+      return EngineAction.Rotate({ by: -90, to: null, coalesce: null })
+    case "resetRotation":
+      return EngineAction.Rotate({ by: null, to: 0, coalesce: null })
     case "hide":
       return EngineAction.Patch({ ids: null, patch: { visible: !menu.visible }, label: menu.visible ? "Hide" : "Show" })
     case "lock":
@@ -193,6 +215,11 @@ export const rowMenuGroups = (
     { item: "forward", label: "Bring forward", keys: ["]"] },
     { item: "backward", label: "Send backward", keys: ["["] },
     { item: "back", label: "Send to back", keys: [modKey, "["] }
+  ],
+  [
+    { item: "rotateRight", label: "Rotate 90° right", keys: [shiftKey, "R"] },
+    { item: "rotateLeft", label: "Rotate 90° left", keys: [altKey, shiftKey, "R"] },
+    { item: "resetRotation", label: "Reset rotation", keys: [] }
   ],
   [
     { item: "hide", label: menu.visible ? "Hide" : "Show", keys: [shiftKey, modKey, "H"] },

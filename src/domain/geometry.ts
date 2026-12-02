@@ -1,6 +1,7 @@
 import { type Cubic, nearestOnCubic, segmentNearest, splitCubic } from "./path/bezier.ts"
 import type { Affine, Element, PathElement, Rect } from "./model.ts"
-import { mapPath, type SpanVisitor, walkPath } from "./path/path.ts"
+import { mapPath, mapPathLinear, type SpanVisitor, walkPath } from "./path/path.ts"
+import { cornersOf, cosSin, normalizeAngle, outerBox, polygonsMeet, quarterTurn, turnedBox, type Turnable, turnPoint, withRotation } from "./rotation.ts"
 
 export const identity: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
 
@@ -96,6 +97,10 @@ export const paintBoundsAt = (element: Element, x: number, y: number, out: Float
   switch (element.type) {
     case "rect": {
       const s = element.stroke === "none" ? 0 : element.strokeWidth / 2
+      if (element.rotation !== undefined) {
+        turnedBox(x - s, y - s, element.width + 2 * s, element.height + 2 * s, element.rotation, out, offset)
+        return
+      }
       out[offset] = x - s
       out[offset + 1] = y - s
       out[offset + 2] = x + element.width + s
@@ -121,6 +126,10 @@ export const paintBoundsAt = (element: Element, x: number, y: number, out: Float
     }
     case "text": {
       const o = textOverhang(element.fontSize)
+      if (element.rotation !== undefined) {
+        turnedBox(x - o, y - o, element.width + 2 * o, element.height + 2 * o, element.rotation, out, offset)
+        return
+      }
       out[offset] = x - o
       out[offset + 1] = y - o
       out[offset + 2] = x + element.width + o
@@ -128,6 +137,10 @@ export const paintBoundsAt = (element: Element, x: number, y: number, out: Float
       return
     }
     case "image": {
+      if (element.rotation !== undefined) {
+        turnedBox(x, y, element.width, element.height, element.rotation, out, offset)
+        return
+      }
       out[offset] = x
       out[offset + 1] = y
       out[offset + 2] = x + element.width
@@ -150,9 +163,25 @@ export const shapeRect = (element: Element): Rect => {
         height: pathBox[3]! - pathBox[1]!
       }
     }
-    default:
-      return { x: element.x, y: element.y, width: element.width, height: element.height }
+    default: {
+      const box = { x: element.x, y: element.y, width: element.width, height: element.height }
+      return element.rotation === undefined ? box : outerBox(box, element.rotation)
+    }
   }
+}
+
+export const ownRect = (element: Element): Rect =>
+  element.type === "circle" || element.type === "path"
+    ? shapeRect(element)
+    : { x: element.x, y: element.y, width: element.width, height: element.height }
+
+export const marqueeHit = (element: Element, rect: Rect, inside: boolean): boolean => {
+  if (inside) {
+    const shape = shapeRect(element)
+    return rectContains(rect, shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)
+  }
+  if (element.type === "circle" || element.type === "path" || element.rotation === undefined) return true
+  return polygonsMeet(cornersOf(ownRect(element), element.rotation), cornersOf(rect, 0))
 }
 
 export const sizeOf = (element: Element): { readonly width: number; readonly height: number } => {
@@ -163,15 +192,18 @@ export const sizeOf = (element: Element): { readonly width: number; readonly hei
       element.path.bounds(pathBox)
       return { width: pathBox[2]! - pathBox[0]!, height: pathBox[3]! - pathBox[1]! }
     }
-    default:
-      return { width: element.width, height: element.height }
+    default: {
+      if (element.rotation === undefined) return { width: element.width, height: element.height }
+      const box = outerBox({ x: 0, y: 0, width: element.width, height: element.height }, element.rotation)
+      return { width: box.width, height: box.height }
+    }
   }
 }
 
 export const placeElement = (e: Element, x: number, y: number): Element => {
   switch (e.type) {
-    case "rect":
-      return {
+    case "rect": {
+      const out: Element = {
         id: e.id,
         name: e.name,
         orderKey: e.orderKey,
@@ -187,6 +219,8 @@ export const placeElement = (e: Element, x: number, y: number): Element => {
         strokeWidth: e.strokeWidth,
         bindable: e.bindable
       }
+      return e.rotation === undefined ? out : { ...out, rotation: e.rotation }
+    }
     case "circle":
       return {
         id: e.id,
@@ -234,38 +268,108 @@ export const translateElement = <E extends Element>(element: E, dx: number, dy: 
 
 export type ScaleProblem = "non-finite" | "shear" | "zero-axis" | "reflection" | "singular"
 
-export const scaleProblem = (m: Affine, reflect: boolean): ScaleProblem | null => {
+const square = (ux: number, uy: number, vx: number, vy: number): boolean =>
+  Math.abs(ux * vx + uy * vy) <= 1e-9 * Math.hypot(ux, uy) * Math.hypot(vx, vy)
+
+export const scaleProblem = (m: Affine, reflect: boolean, frame = 0): ScaleProblem | null => {
   if (![m.a, m.b, m.c, m.d, m.e, m.f].every(Number.isFinite)) return "non-finite"
-  if (m.b !== 0 || m.c !== 0) return "shear"
-  if (m.a === 0 || m.d === 0) return "zero-axis"
-  if (!reflect && (m.a < 0 || m.d < 0)) return "reflection"
+  const [c, s] = cosSin(frame)
+  const ux = m.a * c + m.c * s
+  const uy = m.b * c + m.d * s
+  const vx = -m.a * s + m.c * c
+  const vy = -m.b * s + m.d * c
+  if ((ux === 0 && uy === 0) || (vx === 0 && vy === 0)) return "zero-axis"
+  if (!square(ux, uy, vx, vy)) return "shear"
+  if (!reflect && determinant(m) < 0) return "reflection"
   if (isSingular(m)) return "singular"
   return null
 }
 
-export const transformElement = (element: Element, m: Affine): Element => {
-  if (m.b !== 0 || m.c !== 0) throw new Error("shear and rotation are not supported")
+export const skews = (element: Element, m: Affine): boolean => {
+  if (element.type === "circle" || element.type === "path") return false
+  const angle = element.rotation ?? 0
+  if (angle === 0 && m.b === 0 && m.c === 0) return false
+  const [c, s] = cosSin(angle)
+  return !square(m.a * c + m.c * s, m.b * c + m.d * s, -m.a * s + m.c * c, -m.b * s + m.d * c)
+}
+
+const rigid = (m: Affine): boolean =>
+  Math.abs(m.a - m.d) <= 1e-12 && Math.abs(m.b + m.c) <= 1e-12 && Math.abs(m.a * m.d - m.b * m.c - 1) <= 1e-12
+
+const degreesOf = (y: number, x: number): number => (Math.atan2(y, x) * 180) / Math.PI
+
+const nearer = (angle: number, from: number): number => {
+  const flip = normalizeAngle(angle + 180)
+  const plain = normalizeAngle(angle)
+  return Math.abs(normalizeAngle(plain - from)) <= Math.abs(normalizeAngle(flip - from)) ? plain : flip
+}
+
+const minStretch = (m: Affine): number => {
+  const p = m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d
+  const det = Math.abs(determinant(m))
+  const q = Math.sqrt(Math.max(0, p * p - 4 * det * det))
+  return Math.sqrt(Math.max(0, (p - q) / 2))
+}
+
+const mapTurnable = <E extends Turnable>(element: E, m: Affine, upright: boolean): E => {
+  const angle = element.rotation ?? 0
+  const cx = element.x + element.width / 2
+  const cy = element.y + element.height / 2
+  const nx = m.a * cx + m.c * cy + m.e
+  const ny = m.b * cx + m.d * cy + m.f
+  if (rigid(m)) {
+    const next = withRotation({ ...element, x: nx - element.width / 2, y: ny - element.height / 2 }, angle + degreesOf(m.b, m.a))
+    return upright ? withRotation(next, nearer(next.rotation ?? 0, angle)) : next
+  }
+  const [c, s] = cosSin(angle)
+  const ux = m.a * c + m.c * s
+  const uy = m.b * c + m.d * s
+  const vx = -m.a * s + m.c * c
+  const vy = -m.b * s + m.d * c
+  if (!square(ux, uy, vx, vy)) throw new Error("skew is not supported")
+  const base = degreesOf(uy, ux)
+  const next = upright || determinant(m) < 0 ? nearer(base, angle) : normalizeAngle(base)
+  const width = element.width * Math.hypot(ux, uy)
+  const height = element.height * Math.hypot(vx, vy)
+  return withRotation({ ...element, x: nx - width / 2, y: ny - height / 2, width, height }, next)
+}
+
+const mapElement = (element: Element, m: Affine, upright: boolean): Element => {
   if (isTranslation(m)) return translateElement(element, m.e, m.f)
-  const sx = m.a
-  const sy = m.d
+  const axis = m.b === 0 && m.c === 0
   switch (element.type) {
     case "circle":
+      if (axis) {
+        return {
+          ...element,
+          cx: m.a * element.cx + m.e,
+          cy: m.d * element.cy + m.f,
+          r: element.r * Math.min(Math.abs(m.a), Math.abs(m.d))
+        }
+      }
       return {
         ...element,
-        cx: sx * element.cx + m.e,
-        cy: sy * element.cy + m.f,
-        r: element.r * Math.min(Math.abs(sx), Math.abs(sy))
+        cx: m.a * element.cx + m.c * element.cy + m.e,
+        cy: m.b * element.cx + m.d * element.cy + m.f,
+        r: rigid(m) ? element.r : element.r * minStretch(m)
       }
     case "path": {
-      const x = sx * element.x + m.e
-      const y = sy * element.y + m.f
-      return { ...element, x, y, path: mapPath(element.path, sx, sy, 0, 0) }
+      if (axis) {
+        return { ...element, x: m.a * element.x + m.e, y: m.d * element.y + m.f, path: mapPath(element.path, m.a, m.d, 0, 0) }
+      }
+      return {
+        ...element,
+        x: m.a * element.x + m.c * element.y + m.e,
+        y: m.b * element.x + m.d * element.y + m.f,
+        path: mapPathLinear(element.path, m.a, m.b, m.c, m.d)
+      }
     }
     default: {
-      const x0 = sx * element.x + m.e
-      const y0 = sy * element.y + m.f
-      const x1 = sx * (element.x + element.width) + m.e
-      const y1 = sy * (element.y + element.height) + m.f
+      if (!axis || element.rotation !== undefined) return mapTurnable(element, m, upright)
+      const x0 = m.a * element.x + m.e
+      const y0 = m.d * element.y + m.f
+      const x1 = m.a * (element.x + element.width) + m.e
+      const y1 = m.d * (element.y + element.height) + m.f
       return {
         ...element,
         x: Math.min(x0, x1),
@@ -277,6 +381,30 @@ export const transformElement = (element: Element, m: Affine): Element => {
   }
 }
 
+export const transformElement = (element: Element, m: Affine): Element => mapElement(element, m, false)
+
+export const turnElement = (element: Element, degrees: number, px: number, py: number): Element => {
+  if (degrees === 0) return element
+  switch (element.type) {
+    case "circle": {
+      const at = turnPoint(degrees, px, py, element.cx, element.cy)
+      return { ...element, cx: at.x, cy: at.y }
+    }
+    case "path": {
+      const [c, s] = cosSin(degrees)
+      const at = turnPoint(degrees, px, py, element.x, element.y)
+      return { ...element, x: at.x, y: at.y, path: mapPathLinear(element.path, c, s, -s, c) }
+    }
+    default: {
+      const at = turnPoint(degrees, px, py, element.x + element.width / 2, element.y + element.height / 2)
+      return withRotation(
+        { ...element, x: at.x - element.width / 2, y: at.y - element.height / 2 },
+        (element.rotation ?? 0) + degrees
+      )
+    }
+  }
+}
+
 export const roundElement = (element: Element): Element => {
   switch (element.type) {
     case "circle":
@@ -284,6 +412,21 @@ export const roundElement = (element: Element): Element => {
     case "path":
       return element
     default: {
+      const angle = element.rotation
+      if (angle !== undefined) {
+        const width = Math.max(1, Math.round(element.width))
+        const height = Math.max(1, Math.round(element.height))
+        let cx = element.x + element.width / 2
+        let cy = element.y + element.height / 2
+        if (quarterTurn(angle)) {
+          const swap = Math.abs(angle) === 90
+          const hx = (swap ? height : width) / 2
+          const hy = (swap ? width : height) / 2
+          cx = Math.round(cx - hx) + hx
+          cy = Math.round(cy - hy) + hy
+        }
+        return { ...element, x: cx - width / 2, y: cy - height / 2, width, height }
+      }
       const x0 = Math.round(element.x)
       const y0 = Math.round(element.y)
       const x1 = Math.round(element.x + element.width)
@@ -295,11 +438,17 @@ export const roundElement = (element: Element): Element => {
 
 export const resizeMember = (element: Element, m: Affine, inGroup: boolean): Element => {
   if (element.type === "text" && inGroup) {
-    const cx = m.a * (element.x + element.width / 2) + m.e
-    const cy = m.d * (element.y + element.height / 2) + m.f
-    return { ...element, x: Math.round(cx - element.width / 2), y: Math.round(cy - element.height / 2) }
+    const cx = element.x + element.width / 2
+    const cy = element.y + element.height / 2
+    if (m.b === 0 && m.c === 0 && element.rotation === undefined) {
+      return { ...element, x: Math.round(m.a * cx + m.e - element.width / 2), y: Math.round(m.d * cy + m.f - element.height / 2) }
+    }
+    const turned = mapTurnable(element, m, true)
+    const nx = turned.x + turned.width / 2
+    const ny = turned.y + turned.height / 2
+    return { ...turned, x: nx - element.width / 2, y: ny - element.height / 2, width: element.width, height: element.height }
   }
-  return roundElement(transformElement(element, m))
+  return roundElement(mapElement(element, m, true))
 }
 
 export const pickBudget = 20_000
@@ -462,8 +611,15 @@ export const pickPath = (element: PathElement, px: number, py: number, tolerance
   return pick.unresolved ? "unresolved" : "miss"
 }
 
-export const hitElement = (element: Element, px: number, py: number, tolerance: number): boolean => {
+export const hitElement = (element: Element, wx: number, wy: number, tolerance: number): boolean => {
   if (!element.visible) return false
+  let px = wx
+  let py = wy
+  if (element.type !== "circle" && element.type !== "path" && element.rotation !== undefined) {
+    const local = turnPoint(-element.rotation, element.x + element.width / 2, element.y + element.height / 2, wx, wy)
+    px = local.x
+    py = local.y
+  }
   switch (element.type) {
     case "rect": {
       const s = (element.stroke === "none" ? 0 : element.strokeWidth / 2) + tolerance

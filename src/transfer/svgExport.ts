@@ -121,14 +121,18 @@ const textBody = (writer: Writer, shape: Extract<Shape, { type: "text" }>): stri
   return out
 }
 
+export const turnText = (shape: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly rotation?: number }): string =>
+  shape.rotation === undefined ? "" : ` transform="rotate(${n(shape.rotation)} ${n(shape.x + shape.width / 2)} ${n(shape.y + shape.height / 2)})"`
+
 const shapeSvg = (writer: Writer, shape: Shape, index: number): string => {
   const id = identity(writer, shape, index)
   switch (shape.type) {
     case "rect": {
-      const rect = `<rect${id} x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}"${paint(shape)}${flags(shape)}/>`
+      const turn = turnText(shape)
+      const rect = `<rect${id} x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}"${turn}${paint(shape)}${flags(shape)}/>`
       const line = shape.stroke !== "none" && shape.strokeWidth > 0 && (shape.width === 0) !== (shape.height === 0)
       if (!line) return rect
-      return `${rect}<line data-mappd-role="stroke-line" x1="${n(shape.x)}" y1="${n(shape.y)}" x2="${n(shape.x + shape.width)}" y2="${n(shape.y + shape.height)}" stroke="${shape.stroke}" stroke-width="${n(shape.strokeWidth)}"/>`
+      return `${rect}<line data-mappd-role="stroke-line" x1="${n(shape.x)}" y1="${n(shape.y)}" x2="${n(shape.x + shape.width)}" y2="${n(shape.y + shape.height)}"${turn} stroke="${shape.stroke}" stroke-width="${n(shape.strokeWidth)}"/>`
     }
     case "circle":
       return `<circle${id} cx="${n(shape.cx)}" cy="${n(shape.cy)}" r="${n(shape.r)}"${paint(shape)}${flags(shape)}/>`
@@ -138,7 +142,7 @@ const shapeSvg = (writer: Writer, shape: Shape, index: number): string => {
     }
     case "text": {
       const clip = clipId(writer.texts++)
-      return `<text${id} clip-path="url(#${clip})" fill="${shape.fill}" font-size="${n(shape.fontSize)}" font-family="${fontFamily}" xml:space="preserve" data-mappd-box="${box(shape)}" data-mappd-text="${attribute(escapeData(shape.text))}"${flags(shape)}>${textBody(writer, shape)}</text>`
+      return `<text${id}${turnText(shape)} clip-path="url(#${clip})" fill="${shape.fill}" font-size="${n(shape.fontSize)}" font-family="${fontFamily}" xml:space="preserve" data-mappd-box="${box(shape)}" data-mappd-text="${attribute(escapeData(shape.text))}"${flags(shape)}>${textBody(writer, shape)}</text>`
     }
     case "image": {
       const crop = ` data-mappd-crop="${box(shape.crop)}" data-mappd-asset="${shape.assetId ?? ""}"${flags(shape)}`
@@ -147,7 +151,7 @@ const shapeSvg = (writer: Writer, shape: Shape, index: number): string => {
       if (image === undefined || header === null) {
         const x1 = n(shape.x + shape.width)
         const y1 = n(shape.y + shape.height)
-        return `<g${id} data-mappd-role="missing-image" data-mappd-box="${box(shape)}"${crop}><rect x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}" fill="${missingFill}"/><path d="M${n(shape.x)} ${n(shape.y)} L${x1} ${y1} M${x1} ${n(shape.y)} L${n(shape.x)} ${y1}" fill="none" stroke="${missingStroke}" stroke-width="1" vector-effect="non-scaling-stroke"/></g>`
+        return `<g${id}${turnText(shape)} data-mappd-role="missing-image" data-mappd-box="${box(shape)}"${crop}><rect x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}" fill="${missingFill}"/><path d="M${n(shape.x)} ${n(shape.y)} L${x1} ${y1} M${x1} ${n(shape.y)} L${n(shape.x)} ${y1}" fill="none" stroke="${missingStroke}" stroke-width="1" vector-effect="non-scaling-stroke"/></g>`
       }
       const view = {
         x: shape.crop.x * header.width,
@@ -155,7 +159,7 @@ const shapeSvg = (writer: Writer, shape: Shape, index: number): string => {
         width: Math.max(1, shape.crop.width * header.width),
         height: Math.max(1, shape.crop.height * header.height)
       }
-      return `<svg${id} x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}" viewBox="${box(view)}" preserveAspectRatio="none"${crop}><use href="#${imageId(image.hash)}"/></svg>`
+      return `<svg${id} x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.width)}" height="${n(shape.height)}"${turnText(shape)} viewBox="${box(view)}" preserveAspectRatio="none"${crop}><use href="#${imageId(image.hash)}"/></svg>`
     }
   }
 }

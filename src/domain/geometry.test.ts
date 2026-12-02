@@ -176,7 +176,8 @@ describe("transform", () => {
     expect(scaleProblem({ a: 1e-12, b: 0, c: 0, d: 1, e: 0, f: 0 }, true)).toBe("singular")
     expect(scaleProblem({ a: 1, b: 0.2, c: 0, d: 1, e: 0, f: 0 }, true)).toBe("shear")
     expect(scaleProblem({ a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 }, false)).toBe("reflection")
-    expect(() => transformElement(pathOf(path), { a: 1, b: 0.2, c: 0, d: 1, e: 0, f: 0 })).toThrow()
+    expect(() => transformElement(pathOf(path), { a: 1, b: 0.2, c: 0, d: 1, e: 0, f: 0 })).not.toThrow()
+    expect(() => transformElement(rect, { a: 1, b: 0.2, c: 0, d: 1, e: 0, f: 0 })).toThrow()
   })
 
   it("keeps the fixed edge for a fractional negative origin", () => {

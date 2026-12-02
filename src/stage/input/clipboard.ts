@@ -7,7 +7,7 @@ import { type Command, planned, UNCHANGED } from "../../engine/commands.ts"
 import type { ClipPort } from "../../engine/actions.ts"
 import type { EngineCore } from "../../engine/engine.ts"
 import { freshName, topKey } from "../../engine/steps.ts"
-import { encodeShape, isRecord, isRect, parseLegacyShape, parseShape, repairShape } from "../../transfer/shape.ts"
+import { encodeShape, isRecord, isRect, parseLegacyShape, parseShape, repairShape, turnedShape } from "../../transfer/shape.ts"
 
 export const clipType = "application/x-mappd+json"
 
@@ -23,7 +23,7 @@ interface ClipAsset {
 
 export interface ClipPayload {
   readonly kind: "mappd-clip"
-  readonly version: 2
+  readonly version: 2 | 3
   readonly token: string
   readonly box: Rect
   readonly elements: ReadonlyArray<Element>
@@ -80,7 +80,9 @@ const fromBase64 = (data: string): ArrayBuffer => {
   return view.buffer
 }
 
-export const clipVersion = 2
+export const clipVersion = 3
+
+export const plainClipVersion = 2
 
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -109,7 +111,7 @@ export const encodeClip = (
     budget -= asset.bytes.byteLength
     carried[element.assetId] = { type: asset.type, data: toBase64(asset.bytes) }
   }
-  const json = JSON.stringify({ kind: "mappd-clip", version: clipVersion, token, box, elements: elements.map((element) => ({ id: element.id, orderKey: element.orderKey, ...encodeShape(element) })), assets: carried })
+  const json = JSON.stringify({ kind: "mappd-clip", version: elements.some(turnedShape) ? clipVersion : plainClipVersion, token, box, elements: elements.map((element) => ({ id: element.id, orderKey: element.orderKey, ...encodeShape(element) })), assets: carried })
   const html = `<pre data-mappd-clip="${escapeHtml(json)}">${escapeHtml(text)}</pre>`
   return { json, html, text }
 }
@@ -125,7 +127,7 @@ export const decodeClip = (json: string): ClipPayload | null => {
   const parsed = parseJson(json)
   if (Result.isFailure(parsed)) return null
   const value = parsed.success
-  if (!isRecord(value) || value.kind !== "mappd-clip" || (value.version !== 1 && value.version !== clipVersion) || typeof value.token !== "string") return null
+  if (!isRecord(value) || value.kind !== "mappd-clip" || (value.version !== 1 && value.version !== plainClipVersion && value.version !== clipVersion) || typeof value.token !== "string") return null
   if (!isRect(value.box)) return null
   if (!Array.isArray(value.elements) || value.elements.length === 0) return null
   const elements: Array<Element> = []

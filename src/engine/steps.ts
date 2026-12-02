@@ -1,13 +1,16 @@
-import { typeBit } from "./indexes/indexCore.ts"
+import { typeBit, typesIn } from "./indexes/indexCore.ts"
 import {
   isIdentity,
   isTranslation,
-  rectContains,
+  marqueeHit,
   resizeMember,
   scaleProblem,
   shapeRect,
-  transformElement
+  skews,
+  transformElement,
+  turnElement
 } from "../domain/geometry.ts"
+import { slanted, turnShift } from "../domain/bounds.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
 import { stampPath } from "../domain/path/path.ts"
@@ -26,11 +29,34 @@ import type { RowOrder, Slices } from "./projections.ts"
 import type { PointIntent, PointMarks } from "./points.ts"
 import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
 import { makeSelection, selectionOfSlots } from "./session.ts"
+import { turnable, turnPoint } from "../domain/rotation.ts"
 
 export const makeIds = (base: string): () => Id => {
   let counter = 0
   return () => `${base}${(counter++).toString(36)}`
 }
+
+export const planTurn = (
+  context: CommandContext,
+  befores: ReadonlyArray<Element>,
+  afters: ReadonlyArray<Element>,
+  coalesce?: string
+): PlanOutcome => {
+  const elements: Array<ElementChange> = []
+  const kept: Array<Element> = []
+  const moved: Array<Element> = []
+  for (let i = 0; i < befores.length; i++) {
+    if (afters[i] === befores[i]) continue
+    elements.push({ kind: "update", before: befores[i]!, after: afters[i]! })
+    kept.push(befores[i]!)
+    moved.push(afters[i]!)
+  }
+  if (elements.length === 0) return UNCHANGED
+  if (turnShift(kept, moved, context.document.canvas) === null) return invalid({ kind: "no-room" })
+  return planned({ changeSet: { label: "Rotate", elements, turn: true }, ...(coalesce !== undefined ? { coalesce } : {}) })
+}
+
+export const turnsNothing = (types: ReadonlyArray<string>): boolean => types.length === 0 || (types.length === 1 && types[0] === "circle")
 
 export const needOf = (intent: GestureIntent): Need =>
   intent.kind === "marquee" || intent.kind === "point-marquee" ? "select" : "edit"
@@ -59,9 +85,13 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
       return null
     case "move":
     case "resize":
+    case "rotate":
     case "style": {
       if (context.selection.size === 0) return { kind: "invalid", reason: { kind: "empty-selection" } }
       if (intent.kind === "style") return null
+      if (intent.kind === "rotate" && turnsNothing(typesIn(context.indexes.measure(context.selection.slots).bits))) {
+        return { kind: "invalid", reason: { kind: "no-turn" } }
+      }
       const locked = lockedIn(context.selection, context.indexes.locked)
       return locked.length > 0 ? { kind: "locked", ids: locked } : null
     }
@@ -138,7 +168,10 @@ export const keepsRatio = (selection: SelectionRef, byId: ReadonlyMap<Id, Elemen
   }
   if (circlesOnly(selection, byId)) return true
   if (selection.size === 0) return false
-  for (const id of selection.ids) if (byId.get(id)?.type === "image") return true
+  for (const id of selection.ids) {
+    const element = byId.get(id)
+    if (element !== undefined && (element.type === "image" || slanted(element))) return true
+  }
   return false
 }
 
@@ -211,6 +244,30 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
         selectionAfter: { kind: "rect", rect: preview.rect, inside: preview.inside, add: preview.add }
       })
     case "transform": {
+      const turn = preview.turn
+      if (turn !== undefined) {
+        if (!gesture.moved || turn.by === 0 || gesture.turn === null) return UNCHANGED
+        const pivot = gesture.turn.pivot
+        const befores: Array<Element> = []
+        const afters: Array<Element> = []
+        for (const id of gesture.selection.ids) {
+          const before = byId.get(id)
+          if (before === undefined) return invalid({ kind: "missing", id })
+          befores.push(before)
+          afters.push(turnElement(before, turn.by, pivot.x, pivot.y))
+        }
+        return planTurn(context, befores, afters)
+      }
+      const own = preview.own
+      if (own !== undefined && gesture.own !== null && !gesture.own.quarter) {
+        if (!gesture.moved) return UNCHANGED
+        const id = gesture.selection.ids[0]
+        const before = id === undefined ? undefined : byId.get(id)
+        if (before === undefined || !turnable(before)) return UNCHANGED
+        const after = { ...before, x: own.box.x, y: own.box.y, width: own.box.width, height: own.box.height }
+        if (after.x === before.x && after.y === before.y && after.width === before.width && after.height === before.height) return UNCHANGED
+        return planned({ changeSet: { label: "Resize", elements: [{ kind: "update", before, after }] } })
+      }
       const matrix = preview.matrix
       if (isIdentity(matrix) || !gesture.moved) return UNCHANGED
       const ids = gesture.selection.ids
@@ -224,6 +281,9 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
       const problem = scaleProblem(matrix, true)
       if (problem !== null) return invalid({ kind: "scale", problem })
       const translation = isTranslation(matrix)
+      if (!translation && ids.some((id) => { const element = byId.get(id); return element !== undefined && skews(element, matrix) })) {
+        return invalid({ kind: "scale", problem: "shear" })
+      }
       const group = ids.length > 1
       const elements = translateAll(
         ids,
@@ -313,9 +373,12 @@ export const handleReach = 6
 export const sideHandleMin = 24
 export const innerCornerMin = 10
 
-export const handleAt = (selection: Slices["selection"], zoom: number, point: Point): Handle | null => {
-  const box = selection.box
-  if (box === null || selection.locked) return null
+export const handleAt = (selection: Slices["selection"], zoom: number, at: Point): Handle | null => {
+  if (selection.locked) return null
+  const frame = selection.frame
+  const box = frame === null ? selection.box : frame.box
+  if (box === null) return null
+  const point = frame === null ? at : turnPoint(-frame.angle, box.x + box.width / 2, box.y + box.height / 2, at.x, at.y)
   const reach = handleReach / zoom
   const screenW = box.width * zoom
   const screenH = box.height * zoom
@@ -346,6 +409,35 @@ export const handleAt = (selection: Slices["selection"], zoom: number, point: Po
   if (insideY && Math.abs(point.x - x0) <= reach) return "w"
   if (insideY && Math.abs(point.x - x1) <= reach) return "e"
   return null
+}
+
+const handleRing: ReadonlyArray<Handle> = ["e", "se", "s", "sw", "w", "nw", "n", "ne"]
+
+export const turnHandle = (handle: Handle, degrees: number): Handle => {
+  const steps = Math.round(degrees / 45)
+  return handleRing[(((handleRing.indexOf(handle) + steps) % 8) + 8) % 8]!
+}
+
+export const turnReach = 18
+
+export const turnAt = (selection: Slices["selection"], zoom: number, at: Point): Handle | null => {
+  if (selection.locked || turnsNothing(selection.types)) return null
+  const frame = selection.frame
+  const box = frame === null ? selection.box : frame.box
+  if (box === null) return null
+  const point = frame === null ? at : turnPoint(-frame.angle, box.x + box.width / 2, box.y + box.height / 2, at.x, at.y)
+  const x0 = box.x
+  const y0 = box.y
+  const x1 = box.x + box.width
+  const y1 = box.y + box.height
+  if (point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y1) return null
+  const reach = turnReach / zoom
+  const west = point.x < x0 + box.width / 2
+  const north = point.y < y0 + box.height / 2
+  const cx = west ? x0 : x1
+  const cy = north ? y0 : y1
+  if (Math.hypot(point.x - cx, point.y - cy) > reach) return null
+  return north ? (west ? "nw" : "ne") : west ? "sw" : "se"
 }
 
 export interface SelectContext extends CommandContext {
@@ -414,10 +506,7 @@ export const selectionFor = (intent: SelectIntent, context: SelectContext): Sele
       for (const id of scratch) {
         const element = document.byId.get(id)!
         if (element.locked || !element.visible) continue
-        if (intent.inside) {
-          const shape = shapeRect(element)
-          if (!rectContains(intent.rect, shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)) continue
-        }
+        if (!marqueeHit(element, intent.rect, intent.inside)) continue
         hits.push(id)
       }
       scratch.length = 0

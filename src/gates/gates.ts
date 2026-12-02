@@ -5,7 +5,7 @@ import { PathBuilder } from "../domain/path/path.ts"
 import { defaultCanvas, emptyGrid } from "../engine/document.ts"
 import { moveBy } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
-import { makeElements, random } from "../domain/demo.ts"
+import { makeTurnedElements as makeElements, random } from "../domain/demo.ts"
 import { Database, Persistence } from "../persistence/service.ts"
 import { Stage, type StageStats } from "../stage/stage.ts"
 import { beginDraw, drawElement, noAssets } from "../stage/raster/draw.ts"
@@ -315,7 +315,7 @@ const gates = {
     return core().document.revision
   },
 
-  async bigPath(knots: number) {
+  async bigPath(knots: number, tall = 2_000) {
     const builder = new PathBuilder().moveTo(0, 0, "smooth")
     for (let i = 1; i < knots; i++) {
       const x = i * 4
@@ -341,7 +341,7 @@ const gates = {
     const engine = core()
     const prepared = engine.prepare({
       kind: "load",
-      project: { name: "big", canvas: { ...defaultCanvas, width: 10_000, height: 2_000 }, grid: emptyGrid, elements: [element] }
+      project: { name: "big", canvas: { ...defaultCanvas, width: 10_000, height: tall }, grid: emptyGrid, elements: [element] }
     }, "fresh")
     while (!prepared.step(8)) await new Promise((r) => setTimeout(r, 0))
     engine.install(prepared)
@@ -382,6 +382,62 @@ const gates = {
     return { x: (x - view.x) * view.zoom + rect.left, y: (y - view.y) * view.zoom + rect.top }
   },
 
+  async turnZone() {
+    const engine = core()
+    const selection = engine.projections.get("selection")
+    const box = selection.frame?.box ?? selection.box
+    if (box === null) return null
+    const angle = selection.frame?.angle ?? 0
+    const rect = host.getBoundingClientRect()
+    const zoom = Math.min(2, Math.min(rect.width / box.width, rect.height / box.height) / 2)
+    engine.moveCamera({ x: box.x + box.width / 2 - rect.width / 2 / zoom, y: box.y + box.height / 2 - rect.height / 2 / zoom, zoom })
+    await until(() => stage!.stats.exact, 20_000)
+    await frames(2)
+    const view = engine.camera
+    const cx = box.x + box.width / 2
+    const cy = box.y + box.height / 2
+    const out = 12 / view.zoom / Math.SQRT2
+    const t = (angle * Math.PI) / 180
+    const spots = [[1, -1], [-1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+      const dx = sx! * (box.width / 2 + out)
+      const dy = sy! * (box.height / 2 + out)
+      return { x: cx + dx * Math.cos(t) - dy * Math.sin(t), y: cy + dx * Math.sin(t) + dy * Math.cos(t) }
+    })
+    const at = spots.find((spot) => inView(spot.x, spot.y) && engine.pickHandle(spot) === null && engine.pickTurn(spot) !== null)
+    if (at === undefined) return null
+    return {
+      x: (at.x - view.x) * view.zoom + rect.left,
+      y: (at.y - view.y) * view.zoom + rect.top,
+      cx: (cx - view.x) * view.zoom + rect.left,
+      cy: (cy - view.y) * view.zoom + rect.top
+    }
+  },
+
+  watchPuts(id: string) {
+    const sync = (stage as unknown as { sync: { port: { send: (message: unknown, transfer?: Array<Transferable>) => void } } }).sync
+    const port = sync.port
+    const send = port.send.bind(port)
+    const seen: Array<{ chunks: number; last: string }> = []
+    port.send = (message, transfer) => {
+      const apply = message as { kind: string; put?: Array<{ id: string; path?: Array<{ coords: ArrayLike<number> }> }> }
+      if (apply.kind === "apply") {
+        for (const plain of apply.put ?? []) {
+          if (plain.id !== id || plain.path === undefined) continue
+          const coords = plain.path[plain.path.length - 1]?.coords
+          seen.push({ chunks: plain.path.length, last: coords === undefined ? "" : Array.from(coords).slice(-2).join(",") })
+        }
+      }
+      send(message, transfer)
+    }
+    return () => {
+      port.send = send
+      const element = core().document.byId.get(id)
+      const chunks = element?.type === "path" ? element.path.chunks : []
+      const coords = chunks[chunks.length - 1]?.coords
+      return { seen, chunks: chunks.length, last: coords === undefined ? "" : Array.from(coords).slice(-2).join(",") }
+    }
+  },
+
   resetProbes() {
     lags.length = 0
     frameGaps.length = 0
@@ -392,7 +448,7 @@ const gates = {
 
   async afterRelease(timeoutMs: number) {
     const s = stage!.stats
-    const exact = await until(() => !s.holding && s.exact, timeoutMs)
+    const exact = await until(() => core().session.gesture === null && !s.holding && s.exact, timeoutMs)
     return {
       releaseToShown: s.releaseShownAt - s.releaseAt,
       exactAfter: exact,

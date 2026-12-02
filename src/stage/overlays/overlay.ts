@@ -1,8 +1,10 @@
-import { rectContains, shapeRect } from "../../domain/geometry.ts"
-import type { Element, Id, Rect, View } from "../../domain/model.ts"
+import { isTranslation, marqueeHit, ownRect } from "../../domain/geometry.ts"
+import type { Affine, Element, Id, Rect, View } from "../../domain/model.ts"
 import { forEachSegment } from "../../domain/path/path.ts"
 import type { EngineCore } from "../../engine/engine.ts"
+import type { TurnFrame } from "../../engine/projections.ts"
 import type { Guide, Handle } from "../../engine/session.ts"
+import { cornersOf } from "../../domain/rotation.ts"
 import { innerCornerMin, sideHandleMin } from "../../engine/steps.ts"
 import { type HandleDensity, PointOverlay } from "../points/pointOverlay.ts"
 
@@ -48,6 +50,8 @@ export const pillText = (kind: "move" | "size", box: Rect): string =>
   kind === "move"
     ? `${Math.round(box.x)}, ${Math.round(box.y)}`
     : `${Math.round(box.width)} × ${Math.round(box.height)}`
+
+export const angleText = (angle: number): string => `${angle === 0 ? 0 : angle}°`
 
 const make = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
   const node = document.createElementNS(ns, tag)
@@ -97,6 +101,10 @@ export const shapeOutline = (element: Element, view: View): string => {
       return parts.join("")
     }
     default: {
+      if (element.rotation !== undefined) {
+        const [a, b, c, d] = cornersOf(ownRect(element), element.rotation)
+        return `M${sx(a!.x)} ${sy(a!.y)}L${sx(b!.x)} ${sy(b!.y)}L${sx(c!.x)} ${sy(c!.y)}L${sx(d!.x)} ${sy(d!.y)}Z`
+      }
       const x = sx(element.x)
       const y = sy(element.y)
       const w = fmt(element.width * zoom)
@@ -104,6 +112,16 @@ export const shapeOutline = (element: Element, view: View): string => {
       return `M${x} ${y}h${w}v${h}h${-Number(w)}Z`
     }
   }
+}
+
+const turnAttr = (node: SVGGElement, frame: TurnFrame | null, view: View): void => {
+  if (frame === null) {
+    node.removeAttribute("transform")
+    return
+  }
+  const cx = (frame.box.x + frame.box.width / 2 - view.x) * view.zoom
+  const cy = (frame.box.y + frame.box.height / 2 - view.y) * view.zoom
+  node.setAttribute("transform", `rotate(${frame.angle} ${fmt(cx)} ${fmt(cy)})`)
 }
 
 const marqueeScratch: Array<Id> = []
@@ -118,6 +136,9 @@ export class Overlay {
   private readonly marquee: SVGRectElement
   private readonly gestureBox: SVGRectElement
   private readonly handleNodes: Array<SVGRectElement>
+  private readonly selectionTurn: SVGGElement
+  private readonly handleTurn: SVGGElement
+  private readonly gestureTurn: SVGGElement
   private readonly guides: SVGGElement
   private readonly outlines: SVGGElement
   private readonly hits: SVGGElement
@@ -162,20 +183,27 @@ export class Overlay {
         visibility: "hidden"
       })
     )
+    this.selectionTurn = make("g", { class: "ov-turn" })
+    this.selectionTurn.append(this.selection)
+    this.handleTurn = make("g", { class: "ov-turn" })
+    this.handleTurn.append(...this.handleNodes)
+    this.gestureTurn = make("g", { class: "ov-turn" })
+    this.gestureTurn.append(this.gestureBox)
     this.svg.append(
       this.outlines,
       this.hits,
       this.hover,
-      this.selection,
-      this.gestureBox,
+      this.selectionTurn,
+      this.gestureTurn,
       this.marquee,
       this.guides,
-      ...this.handleNodes,
+      this.handleTurn,
       this.points.root
     )
     this.pill = document.createElement("div")
     this.pill.className = "stage-pill"
     this.pill.hidden = true
+    this.pill.setAttribute("aria-live", "polite")
     host.append(this.svg, this.pill)
   }
 
@@ -195,9 +223,14 @@ export class Overlay {
       this.hover.setAttribute("visibility", "visible")
       this.hover.setAttribute("d", shapeOutline(hovered, view))
     }
-    const box = moving ? slices.gesture.box : selection.box
+    const turning = slices.gesture.frame
+    const frame = turning ?? this.frameFor(selection.frame, moving ? gesture.preview : null)
+    const box = frame !== null ? frame.box : moving ? slices.gesture.box : selection.box
+    turnAttr(this.selectionTurn, frame, view)
+    turnAttr(this.handleTurn, frame, view)
+    turnAttr(this.gestureTurn, turning, view)
     place(this.selection, (gesture !== null && !moving) || quiet ? null : box, view)
-    place(this.gestureBox, moving && !state.live ? slices.gesture.box : null, view)
+    place(this.gestureBox, moving && !state.live ? turning?.box ?? slices.gesture.box : null, view)
     const marquee = gesture !== null && gesture.preview.kind === "marquee" ? gesture.preview : null
     const pointMarquee = gesture !== null && gesture.preview.kind === "point-marquee" ? gesture.preview : null
     place(this.marquee, marquee?.rect ?? pointMarquee?.rect ?? null, view)
@@ -270,20 +303,35 @@ export class Overlay {
     const intent = gesture?.intent.kind
     const readout = gesture !== null && gesture.preview.kind === "points" && gesture.moved ? gesture.preview.readout : null
     if (readout !== null) {
-      this.placePill(readout.box, readout.kind, view, state)
+      this.placePill(readout.box, pillText(readout.kind, readout.box), view, state)
       return
     }
     if (state.frame !== null) {
-      this.placePill(state.frame, "size", view, state)
+      this.placePill(state.frame, pillText("size", state.frame), view, state)
       return
     }
     const gestureBox = moving ? slices.gesture.box : null
     const pillBox = gestureBox !== null ? gestureBox : state.draft !== null && state.draft.sized ? state.draft.rect : null
-    const kind = gestureBox !== null && intent === "move" ? "move" : "size"
-    this.placePill(pillBox === null || (gestureBox !== null && !gesture!.moved) ? null : pillBox, kind, view, state)
+    const shown = pillBox === null || (gestureBox !== null && !gesture!.moved) ? null : pillBox
+    const angle = slices.gesture.angle
+    const text = shown === null
+      ? ""
+      : angle !== null
+      ? angleText(angle)
+      : turning !== null && intent === "resize"
+      ? pillText("size", turning.box)
+      : pillText(gestureBox !== null && intent === "move" ? "move" : "size", shown)
+    this.placePill(shown, text, view, state)
   }
 
-  private placePill(box: Rect | null, kind: "move" | "size", view: View, state: OverlayState): void {
+  private frameFor(frame: TurnFrame | null, preview: { readonly kind: string; readonly matrix?: Affine } | null): TurnFrame | null {
+    if (frame === null || preview === null) return frame
+    const m = preview.matrix
+    if (m === undefined || !isTranslation(m)) return null
+    return { box: { ...frame.box, x: frame.box.x + m.e, y: frame.box.y + m.f }, angle: frame.angle }
+  }
+
+  private placePill(box: Rect | null, text: string, view: View, state: OverlayState): void {
     if (box === null) {
       if (this.pillShown !== "") {
         this.pillShown = ""
@@ -291,7 +339,6 @@ export class Overlay {
       }
       return
     }
-    const text = pillText(kind, box)
     const left = (box.x - view.x) * view.zoom
     const top = (box.y - view.y) * view.zoom
     const { x, y } = pillSpot(text, {
@@ -326,10 +373,7 @@ export class Overlay {
     for (const id of marqueeScratch) {
       const element = engine.document.byId.get(id)
       if (element === undefined || element.locked || !element.visible) continue
-      if (marquee.inside) {
-        const shape = shapeRect(element)
-        if (!rectContains(marquee.rect, shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)) continue
-      }
+      if (!marqueeHit(element, marquee.rect, marquee.inside)) continue
       nodes.push(make("path", { d: shapeOutline(element, view) }))
       if (nodes.length > outlineLimit) break
     }

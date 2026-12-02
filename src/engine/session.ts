@@ -5,7 +5,8 @@ import type { Direction, DocumentRead } from "./document.ts"
 import type { EditResult } from "../domain/path/pathEdit.ts"
 import type { SnapIndex } from "./indexes/indexes.ts"
 import { type PointBaseline, PointEditor, type PointIntent, type PointMarks, type PointsRead, type Readout } from "./points.ts"
-import type { RowFilter } from "./projections.ts"
+import type { RowFilter, TurnFrame } from "./projections.ts"
+import { centreOf, cosSin, normalizeAngle, outerBox, turnAbout, turnPoint } from "../domain/rotation.ts"
 import { Topic, type TopicMask } from "./topics.ts"
 
 export interface SelectionRef {
@@ -33,6 +34,7 @@ export type GestureId = number
 export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
+  | { readonly kind: "rotate"; readonly at: Point }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
   | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean; readonly leave?: boolean }
   | PointIntent
@@ -46,8 +48,33 @@ export interface GestureSample {
   readonly value?: string | number
 }
 
+export interface TurnStart {
+  readonly pivot: Point
+  readonly base: number
+  readonly frame: TurnFrame
+}
+
+export interface OwnStart {
+  readonly box: Rect
+  readonly angle: number
+  readonly quarter: boolean
+  readonly limits: Rect | null
+}
+
+export interface TurnPreview {
+  readonly by: number
+  readonly to: number
+  readonly frame: TurnFrame
+}
+
 export type Preview =
-  | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
+  | {
+    readonly kind: "transform"
+    readonly matrix: Affine
+    readonly copy: boolean
+    readonly turn?: TurnPreview
+    readonly own?: TurnFrame
+  }
   | { readonly kind: "style"; readonly field: string; readonly value: string | number | null }
   | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
   | {
@@ -80,6 +107,8 @@ export interface GestureState {
   readonly uniform: boolean
   readonly snapping: boolean
   readonly points: PointBaseline | null
+  readonly turn: TurnStart | null
+  readonly own: OwnStart | null
 }
 
 export interface SessionKeep {
@@ -96,6 +125,84 @@ export interface GestureStart {
   readonly uniform?: boolean
   readonly snapping?: boolean
   readonly points?: PointBaseline | null
+  readonly turn?: TurnStart | null
+  readonly own?: OwnStart | null
+}
+
+const fitSlack = 1e-6
+
+const fits = (box: Rect, limits: Rect): boolean =>
+  box.x >= limits.x - fitSlack && box.y >= limits.y - fitSlack && box.x + box.width <= limits.x + limits.width + fitSlack &&
+  box.y + box.height <= limits.y + limits.height + fitSlack
+
+export const ownMatrix = (own: OwnStart, frame: TurnFrame): Affine => {
+  const sx = own.box.width > 0 ? frame.box.width / own.box.width : 1
+  const sy = own.box.height > 0 ? frame.box.height / own.box.height : 1
+  const [c, s] = cosSin(own.angle)
+  const a = c * c * sx + s * s * sy
+  const skew = c * s * (sx - sy)
+  const d = s * s * sx + c * c * sy
+  const from = centreOf(own.box)
+  const to = centreOf(frame.box)
+  return { a, b: skew, c: skew, d, e: to.x - (a * from.x + skew * from.y), f: to.y - (skew * from.x + d * from.y) }
+}
+
+export const quarterFrame = (own: OwnStart, m: Affine): TurnFrame => {
+  const from = centreOf(own.box)
+  const x = m.a * from.x + m.c * from.y + m.e
+  const y = m.b * from.x + m.d * from.y + m.f
+  const swap = Math.abs(cosSin(own.angle)[1]) === 1
+  const width = own.box.width * Math.abs(swap ? m.d : m.a)
+  const height = own.box.height * Math.abs(swap ? m.a : m.d)
+  return { box: { x: x - width / 2, y: y - height / 2, width, height }, angle: own.angle }
+}
+
+export const ownResize = (own: OwnStart, handle: Handle, at: Point, sample: GestureSample, uniform: boolean): TurnFrame => {
+  const centre = centreOf(own.box)
+  const from = turnPoint(-own.angle, centre.x, centre.y, at.x, at.y)
+  const fit = (x: number, y: number): TurnFrame | null => {
+    const local = turnPoint(-own.angle, centre.x, centre.y, x, y)
+    const box = resizeBox(own.box, handle, from, { ...sample, x: local.x, y: local.y }, uniform, null, true, null).box
+    const middle = centreOf(box)
+    const world = turnPoint(own.angle, centre.x, centre.y, middle.x, middle.y)
+    const frame = { box: { x: world.x - box.width / 2, y: world.y - box.height / 2, width: box.width, height: box.height }, angle: own.angle }
+    return own.limits === null || fits(outerBox(frame.box, own.angle), own.limits) ? frame : null
+  }
+  const whole = fit(sample.x, sample.y)
+  if (whole !== null) return whole
+  let lo = 0
+  let hi = 1
+  let best: TurnFrame = { box: own.box, angle: own.angle }
+  for (let i = 0; i < 24; i++) {
+    const t = (lo + hi) / 2
+    const frame = fit(at.x + (sample.x - at.x) * t, at.y + (sample.y - at.y) * t)
+    if (frame === null) hi = t
+    else {
+      lo = t
+      best = frame
+    }
+  }
+  return best
+}
+
+export const turnStep = 15
+export const turnPull = 3
+
+export const turnTotal = (base: number, delta: number, step: boolean, pull: boolean): number => {
+  let total = base + delta
+  if (step) total = Math.round(total / turnStep) * turnStep
+  else if (pull) {
+    const quarter = Math.round(total / 90) * 90
+    if (Math.abs(total - quarter) <= turnPull) total = quarter
+  }
+  return Math.round(total * 100) / 100
+}
+
+export const turnFrame = (frame: TurnFrame, by: number, pivot: Point): TurnFrame => {
+  if (by === 0) return frame
+  const c = centreOf(frame.box)
+  const n = turnPoint(by, pivot.x, pivot.y, c.x, c.y)
+  return { box: { ...frame.box, x: frame.box.x + n.x - c.x, y: frame.box.y + n.y - c.y }, angle: frame.angle + by }
 }
 
 let nextSelection = 1
@@ -414,7 +521,9 @@ export class Session implements SessionRead {
       moved: false,
       uniform: start.uniform ?? false,
       snapping: start.snapping ?? true,
-      points: start.points ?? null
+      points: start.points ?? null,
+      turn: start.turn ?? null,
+      own: start.own ?? null
     }
     this.live = gesture
     return gesture
@@ -491,6 +600,13 @@ export class Session implements SessionRead {
         return
       }
       case "resize": {
+        const own = gesture.own
+        if (own !== null && !own.quarter) {
+          const frame = ownResize(own, intent.handle, intent.at, sample, gesture.uniform)
+          gesture.guides = []
+          gesture.preview = { kind: "transform", matrix: ownMatrix(own, frame), copy: false, own: frame }
+          return
+        }
         const b = gesture.baseBounds
         if (b === null) return
         const canvas = this.document?.canvas
@@ -511,7 +627,26 @@ export class Session implements SessionRead {
             )
         const result = resizeBox(b, intent.handle, intent.at, sample, gesture.uniform, snapper, true, canvas === undefined ? null : limitsFor(canvas, b))
         gesture.guides = result.guides
-        gesture.preview = { kind: "transform", matrix: result.matrix, copy: false }
+        gesture.preview = own === null
+          ? { kind: "transform", matrix: result.matrix, copy: false }
+          : { kind: "transform", matrix: result.matrix, copy: false, own: quarterFrame(own, result.matrix) }
+        return
+      }
+      case "rotate": {
+        const turn = gesture.turn
+        if (turn === null) return
+        const p = turn.pivot
+        const from = Math.atan2(intent.at.y - p.y, intent.at.x - p.x)
+        const to = Math.atan2(sample.y - p.y, sample.x - p.x)
+        const total = turnTotal(turn.base, ((to - from) * 180) / Math.PI, sample.shift, !sample.mod && gesture.snapping)
+        const by = Math.round((total - turn.base) * 100) / 100
+        gesture.guides = []
+        gesture.preview = {
+          kind: "transform",
+          matrix: turnAbout(by, p.x, p.y),
+          copy: false,
+          turn: { by, to: normalizeAngle(total), frame: turnFrame(turn.frame, by, p) }
+        }
         return
       }
       case "marquee":
@@ -566,6 +701,13 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
     case "move":
     case "resize":
       return { kind: "transform", matrix: translation(0, 0), copy: false }
+    case "rotate": {
+      const turn = start.turn
+      const identity = translation(0, 0)
+      return turn === undefined || turn === null
+        ? { kind: "transform", matrix: identity, copy: false }
+        : { kind: "transform", matrix: identity, copy: false, turn: { by: 0, to: normalizeAngle(turn.base), frame: turn.frame } }
+    }
     case "marquee":
       return { kind: "marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, inside: true, add: false }
     case "style":
@@ -691,6 +833,27 @@ export const resizeBox = (
     y1 = roundEdge(y1, b.y + b.height)
     if (b.width > 0 && Math.abs(x1 - x0) < 1) x1 = x0 + (x1 >= x0 ? 1 : -1)
     if (b.height > 0 && Math.abs(y1 - y0) < 1) y1 = y0 + (y1 >= y0 ? 1 : -1)
+    if (uniform && b.width > 0 && b.height > 0) {
+      const rx = (x1 - x0) / b.width
+      const ry = (y1 - y0) / b.height
+      if (Math.abs(rx) !== Math.abs(ry)) {
+        if (horizontal && (!vertical || Math.abs(rx) >= Math.abs(ry))) {
+          const height = b.height * Math.abs(rx) * (Math.sign(ry) || 1)
+          if (!vertical || fromCenter) {
+            y0 = cy - height / 2
+            y1 = cy + height / 2
+          } else if (south) y1 = y0 + height
+          else y0 = y1 - height
+        } else {
+          const width = b.width * Math.abs(ry) * (Math.sign(rx) || 1)
+          if (!horizontal || fromCenter) {
+            x0 = cx - width / 2
+            x1 = cx + width / 2
+          } else if (east) x1 = x0 + width
+          else x0 = x1 - width
+        }
+      }
+    }
   } else {
     if (b.width > 0 && x1 === x0) return { matrix: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }, box: b, guides: [] }
     if (b.height > 0 && y1 === y0) return { matrix: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }, box: b, guides: [] }

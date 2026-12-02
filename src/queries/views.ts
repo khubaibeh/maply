@@ -46,6 +46,8 @@ export const SelectionInfo = Schema.Struct({
   primary: Schema.NullOr(Schema.String),
   types: Schema.Array(ElementKind),
   box: Schema.NullOr(Box),
+  angle: Schema.NullOr(Schema.Number),
+  own: Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
   locked: Schema.Boolean,
   fields: Schema.Record(Schema.String, FieldValue),
   asset: Schema.NullOr(Schema.String)
@@ -202,6 +204,7 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
   const ref = core.session.selection
   const only = ref.size === 1 ? core.document.byId.get(ref.ids[0]!) : undefined
   const asset = only !== undefined && only.type === "image" ? only.assetId : null
+  const turned = only !== undefined && only.type !== "circle" && only.type !== "path" ? only : null
   return {
     generation: selection.generation,
     revision: selection.selectionRevision,
@@ -209,6 +212,8 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
     primary: selection.primary,
     types: [...selection.types],
     box: selection.box === null ? null : { ...selection.box },
+    angle: turned === null ? null : turned.rotation ?? 0,
+    own: turned === null || turned.rotation === undefined ? null : { width: turned.width, height: turned.height },
     locked: selection.locked,
     fields: { ...summary.fields },
     asset

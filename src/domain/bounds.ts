@@ -1,5 +1,8 @@
 import { scaling, shapeRect, transformElement, translateElement } from "./geometry.ts"
 import type { ChangeSet, Element, ElementChange, Rect } from "./model.ts"
+import { angleOf, quarterTurn } from "./rotation.ts"
+
+export const slanted = (element: Element): boolean => !quarterTurn(angleOf(element))
 
 const slack = 1e-6
 
@@ -132,7 +135,7 @@ export const fitChange = (before: Element, after: Element, limits: Rect): Elemen
   if (Math.abs(r.width - b.width) > slack || Math.abs(r.height - b.height) > slack) {
     const ax = anchorOn(r.x, r.width, b.x, b.width, limits.x, limits.x + limits.width)
     const ay = anchorOn(r.y, r.height, b.y, b.height, limits.y, limits.y + limits.height)
-    const edges = scaleInto({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }, limits, ax, ay, after.type === "image")
+    const edges = scaleInto({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }, limits, ax, ay, after.type === "image" || slanted(after))
     const sx = r.width > 0 ? (edges.x1 - edges.x0) / r.width : 1
     const sy = r.height > 0 ? (edges.y1 - edges.y0) / r.height : 1
     if (sx !== 1 || sy !== 1) {
@@ -164,8 +167,40 @@ export const frameAround = (frame: Rect, held: Rect | null, minimum = 1): Rect =
 
 const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 
+export const turnShift = (
+  befores: ReadonlyArray<Element>,
+  afters: ReadonlyArray<Element>,
+  canvas: Rect
+): { readonly dx: number; readonly dy: number } | null => {
+  const before = unionOf(befores.map(shapeRect))
+  const after = unionOf(afters.map(shapeRect))
+  if (before === null || after === null) return { dx: 0, dy: 0 }
+  const limits = limitsFor(canvas, before)
+  if (holds(limits, after)) return { dx: 0, dy: 0 }
+  const shift = clampShift(after, limits, 0, 0)
+  const moved = { x: after.x + shift.dx, y: after.y + shift.dy, width: after.width, height: after.height }
+  return holds(limits, moved) ? shift : null
+}
+
+const confineTurn = (changeSet: ChangeSet, frame: Rect): ChangeSet => {
+  const befores: Array<Element> = []
+  const afters: Array<Element> = []
+  for (const change of changeSet.elements) {
+    if (change.kind !== "update") continue
+    befores.push(change.before)
+    afters.push(change.after)
+  }
+  const shift = turnShift(befores, afters, frame)
+  if (shift === null || (shift.dx === 0 && shift.dy === 0)) return changeSet
+  const elements = changeSet.elements.map((change): ElementChange =>
+    change.kind === "update" ? { kind: "update", before: change.before, after: translateElement(change.after, shift.dx, shift.dy) } : change
+  )
+  return { ...changeSet, elements }
+}
+
 export const confine = (changeSet: ChangeSet, canvas: Rect): ChangeSet => {
   const frame = changeSet.canvas?.after ?? canvas
+  if (changeSet.turn === true) return confineTurn(changeSet, frame)
   let out: Array<ElementChange> | null = null
   changeSet.elements.forEach((change, i) => {
     if (change.kind === "remove") return

@@ -24,6 +24,8 @@ export type InvalidReason =
   | { readonly kind: "foreign-prepare" }
   | { readonly kind: "order-collision" }
   | { readonly kind: "zero-size" }
+  | { readonly kind: "no-room" }
+  | { readonly kind: "no-turn" }
   | { readonly kind: "negative-cell" }
   | { readonly kind: "scale"; readonly problem: ScaleProblem }
   | { readonly kind: "payload"; readonly bytes: number }

@@ -65,7 +65,8 @@ const Target = Schema.Literals([
   "pointX",
   "pointY",
   "handleX",
-  "handleY"
+  "handleY",
+  "rotation"
 ])
 type Target = typeof Target.Type
 
@@ -111,7 +112,8 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedOpenFit: {},
   ClickedApplyFit: {},
   ClickedCancelFit: {},
-  ClickedContinue: {}
+  ClickedContinue: {},
+  ClickedResetRotation: {}
 })
 
 export const RightPanelEvents = UiSchema.TaggedEnum({
@@ -184,6 +186,8 @@ const commit = (target: Target, raw: string, coalesce?: string): EngineAction | 
           return value > 0 ? EngineAction.Canvas({ width: Math.round(value), height: null, color: null }) : null
         case "canvasHeight":
           return value > 0 ? EngineAction.Canvas({ width: null, height: Math.round(value), color: null }) : null
+        case "rotation":
+          return EngineAction.Rotate({ by: null, to: value, coalesce: coalesce ?? null })
         case "pointX":
         case "pointY":
         case "handleX":
@@ -342,6 +346,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
     ClickedOpenFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.OpenFit())),
     ClickedApplyFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.ApplyFit())),
     ClickedCancelFit: ($) => $.set($.model).run(run(EngineAction.CancelFit())),
+    ClickedResetRotation: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Rotate({ by: null, to: 0, coalesce: null }))),
     ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue())
   },
   view: (h) => {
@@ -681,9 +686,21 @@ export const RightPanelNoDeps = RightPanelDef.make({
           h.div.class("grid2").children(
             field(`x`, "x", { value: shown(box.x), tag: "X", kind: "number", label: "X position", disabled: frozen }),
             field(`y`, "y", { value: shown(box.y), tag: "Y", kind: "number", label: "Y position", disabled: frozen }),
-            field(`w`, "width", { value: shown(box.width), tag: "W", kind: "number", label: "Width", disabled: frozen }),
-            field(`h`, "height", { value: shown(box.height), tag: "H", kind: "number", label: "Height", disabled: frozen })
-          )
+            field(`w`, "width", { value: shown(selection.own?.width ?? box.width), tag: "W", kind: "number", label: "Width", disabled: frozen }),
+            field(`h`, "height", { value: shown(selection.own?.height ?? box.height), tag: "H", kind: "number", label: "Height", disabled: frozen })
+          ),
+          selection.angle !== null && points === null &&
+            h.div.class("row-line").attr("style", "margin-top:6px").children(
+              h.div.attr("style", "flex:1").children(
+                field(`r`, "rotation", { value: shown(selection.angle), tag: "R", unit: "°", kind: "number", label: "Rotation", disabled: frozen })
+              ),
+              h.button
+                .class("btn small icon-only quiet")
+                .attrs({ type: "button", "aria-label": "Reset rotation", "data-tip": "Reset rotation" })
+                .disabled(frozen || selection.angle === 0)
+                .on("click", RightPanelMessage.ClickedResetRotation())
+                .children(Icon(h, "undo"))
+            )
         ),
       h.section.class("section").attr("aria-label", "Align and order").children(
         h.div.class("section-head").children(

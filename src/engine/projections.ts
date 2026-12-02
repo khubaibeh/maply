@@ -1,4 +1,5 @@
 import { mapBox } from "../domain/geometry.ts"
+import { outerBox } from "../domain/rotation.ts"
 import { elementTypes } from "../domain/model.ts"
 import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
@@ -31,6 +32,7 @@ export interface Slices {
     readonly size: number
     readonly primary: Id | null
     readonly box: Rect | null
+    readonly frame: TurnFrame | null
     readonly locked: boolean
     readonly types: ReadonlyArray<ElementType>
     readonly selectionRevision: number
@@ -46,6 +48,8 @@ export interface Slices {
     readonly kind: string | null
     readonly box: Rect | null
     readonly guides: ReadonlyArray<Guide>
+    readonly frame: TurnFrame | null
+    readonly angle: number | null
   }
   readonly grid: Versioned & {
     readonly headers: ReadonlyArray<string>
@@ -362,6 +366,11 @@ interface CachedOrder {
   readonly list: SlotList
 }
 
+export interface TurnFrame {
+  readonly box: Rect
+  readonly angle: number
+}
+
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
 
 export class Projections implements RowOrder {
@@ -477,10 +486,18 @@ export class Projections implements RowOrder {
       size: selection.size,
       primary: selection.primary,
       box: measure.box,
+      frame: this.frameOf(selection),
       locked: (measure.bits & flagBit.locked) !== 0,
       types: typesIn(measure.bits),
       selectionRevision: selection.revision
     }
+  }
+
+  private frameOf(selection: SelectionRef): TurnFrame | null {
+    if (selection.size !== 1 || selection.primary === null) return null
+    const element = this.document.byId.get(selection.primary)
+    if (element === undefined || element.type === "circle" || element.type === "path" || element.rotation === undefined) return null
+    return { box: { x: element.x, y: element.y, width: element.width, height: element.height }, angle: element.rotation }
   }
 
   private summarySlice(base: Versioned): Slices["summary"] {
@@ -540,7 +557,7 @@ export class Projections implements RowOrder {
 
   private gestureSlice(base: Versioned): Slices["gesture"] {
     const gesture = this.session.gesture
-    if (gesture === null) return { ...base, active: false, kind: null, box: null, guides: [] }
+    if (gesture === null) return { ...base, active: false, kind: null, box: null, guides: [], frame: null, angle: null }
     const preview = gesture.preview
     let box: Rect | null = null
     if (preview.kind === "marquee") box = preview.rect
@@ -554,7 +571,10 @@ export class Projections implements RowOrder {
       mapBox(preview.matrix, out, out)
       box = { x: out[0]!, y: out[1]!, width: out[2]! - out[0]!, height: out[3]! - out[1]! }
     } else box = gesture.baseBounds
-    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides }
+    const turn = preview.kind === "transform" ? preview.turn ?? null : null
+    const own = preview.kind === "transform" ? preview.own ?? null : null
+    if (own !== null) box = outerBox(own.box, own.angle)
+    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides, frame: turn?.frame ?? own, angle: turn?.to ?? null }
   }
 
   view(): Slices {
