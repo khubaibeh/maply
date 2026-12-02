@@ -784,7 +784,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           })
           .disabled((info?.unbound ?? 0) === 0 && !model.unboundOnly)
           .on("click", LeftPanelMessage.ToggledUnbound())
-          .children(Icon(h, "link"), h.span.class("n").children((info?.unbound ?? 0).toLocaleString("en")))
+          .children(Icon(h, "unlink"), h.span.class("n").children((info?.unbound ?? 0).toLocaleString("en")))
       ),
       issuesBar,
       h.div.class("list-wrap").onMount(
