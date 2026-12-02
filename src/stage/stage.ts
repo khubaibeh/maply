@@ -881,6 +881,12 @@ export class Stage {
     this.compose()
   }
 
+  private ownNow(): Rect | null {
+    const gesture = this.engine.session.gesture
+    if (gesture === null || gesture.own === null || gesture.own.quarter || gesture.preview.kind !== "transform") return null
+    return gesture.preview.own?.box ?? null
+  }
+
   private turnNow(): { readonly by: number; readonly pivot: Point } | null {
     const gesture = this.engine.session.gesture
     if (gesture === null || gesture.turn === null || gesture.preview.kind !== "transform" || gesture.preview.turn === undefined) return null
@@ -931,6 +937,7 @@ export class Stage {
     const k = view.zoom * this.dpr
     const group = elements.length > 1
     const turn = matrix === null ? null : this.turnNow()
+    const own = matrix === null ? null : this.ownNow()
     ctx.save()
     ctx.setTransform(k, 0, 0, k, -Math.round(view.x * k), -Math.round(view.y * k))
     beginDraw(ctx)
@@ -940,6 +947,8 @@ export class Stage {
         ? element
         : turn !== null
         ? turnElement(element, turn.by, turn.pivot.x, turn.pivot.y)
+        : own !== null
+        ? { ...element, ...own } as Element
         : isTranslation(matrix)
         ? transformElement(element, matrix)
         : resizeMember(element, matrix, group)

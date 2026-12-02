@@ -659,6 +659,39 @@ const interactionGates = async (page: Page) => {
     await page.keyboard.press("Delete")
     await settle()
   }
+
+  {
+    await page.keyboard.press("r")
+    await dragTo(at(300, 200), at(420, 260))
+    await settle()
+    await page.click("[aria-label='Rotation']")
+    await page.fill("[aria-label='Rotation']", "30")
+    await page.keyboard.press("Enter")
+    await settle()
+    const start = { w: await field(page, "Width"), h: await field(page, "Height") }
+    const grip = await page.locator(".stage-overlay .ov-handle-e").boundingBox()
+    let sizePill = ""
+    if (grip !== null) {
+      const cx = grip.x + grip.width / 2
+      const cy = grip.y + grip.height / 2
+      const reach = 40
+      await page.mouse.move(cx, cy)
+      await page.mouse.down()
+      await page.mouse.move(cx + reach * Math.cos(Math.PI / 6), cy + reach * Math.sin(Math.PI / 6), { steps: 6 })
+      await settle()
+      sizePill = String(await page.evaluate("(() => { const p = document.querySelector('.stage-pill'); return p && !p.hidden ? p.textContent : '' })()"))
+      await page.mouse.up()
+      await settle()
+    }
+    const end = { r: await field(page, "Rotation"), w: await field(page, "Width"), h: await field(page, "Height") }
+    gate(
+      "rotation: handle drag on a 30° shape resizes its own width",
+      `start ${start.w} × ${start.h}, pill "${sizePill}", end ${end.w} × ${end.h} at ${end.r}°`,
+      grip !== null && end.r === 30 && end.h === start.h && end.w > start.w + 10 && sizePill === `${end.w} × ${end.h}`
+    )
+    await page.keyboard.press("Delete")
+    await settle()
+  }
   await page.mouse.click(at(350, 250).x, at(350, 250).y)
   await settle()
 

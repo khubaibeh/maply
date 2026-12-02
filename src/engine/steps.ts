@@ -29,7 +29,7 @@ import type { RowOrder, Slices } from "./projections.ts"
 import type { PointIntent, PointMarks } from "./points.ts"
 import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
 import { makeSelection, selectionOfSlots } from "./session.ts"
-import { turnPoint } from "../domain/rotation.ts"
+import { turnable, turnPoint } from "../domain/rotation.ts"
 
 export const makeIds = (base: string): () => Id => {
   let counter = 0
@@ -257,6 +257,16 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
           afters.push(turnElement(before, turn.by, pivot.x, pivot.y))
         }
         return planTurn(context, befores, afters)
+      }
+      const own = preview.own
+      if (own !== undefined && gesture.own !== null && !gesture.own.quarter) {
+        if (!gesture.moved) return UNCHANGED
+        const id = gesture.selection.ids[0]
+        const before = id === undefined ? undefined : byId.get(id)
+        if (before === undefined || !turnable(before)) return UNCHANGED
+        const after = { ...before, x: own.box.x, y: own.box.y, width: own.box.width, height: own.box.height }
+        if (after.x === before.x && after.y === before.y && after.width === before.width && after.height === before.height) return UNCHANGED
+        return planned({ changeSet: { label: "Resize", elements: [{ kind: "update", before, after }] } })
       }
       const matrix = preview.matrix
       if (isIdentity(matrix) || !gesture.moved) return UNCHANGED

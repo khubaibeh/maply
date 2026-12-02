@@ -1,4 +1,5 @@
 import { mapBox } from "../domain/geometry.ts"
+import { outerBox } from "../domain/rotation.ts"
 import { elementTypes } from "../domain/model.ts"
 import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
@@ -571,7 +572,9 @@ export class Projections implements RowOrder {
       box = { x: out[0]!, y: out[1]!, width: out[2]! - out[0]!, height: out[3]! - out[1]! }
     } else box = gesture.baseBounds
     const turn = preview.kind === "transform" ? preview.turn ?? null : null
-    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides, frame: turn?.frame ?? null, angle: turn?.to ?? null }
+    const own = preview.kind === "transform" ? preview.own ?? null : null
+    if (own !== null) box = outerBox(own.box, own.angle)
+    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides, frame: turn?.frame ?? own, angle: turn?.to ?? null }
   }
 
   view(): Slices {

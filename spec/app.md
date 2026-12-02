@@ -240,6 +240,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back.
 - A selection with any shape other than a circle adds Rotate 90° right and Rotate 90° left to the canvas menu. A selection with a rect, text or image also gets Reset rotation.
 - With the select tool, a drag that starts within 18 px outside a selection corner turns the selection. The hover shows a turn cursor. A selection of only circles, a locked selection and point mode show no turn zone. The pill shows the angle. Shift turns in 15° steps. The angle pulls to the nearest multiple of 90° within 3°, and Ctrl or ⌘ turns that pull off. One rect, text or image turns about its own centre. A group turns about the centre of its outer box, and a second drag on the same group keeps that point and adds to the angle in the pill. Each drag is one undo step.
+- A handle drag on one turned rect, text or image resizes it along its own sides, and the far side stays put. The pill shows its own `W × H`. At an angle that is not a multiple of 90°, the drag does not snap, and the shape stops when its outer box meets the canvas edge. A group with a shape at such an angle resizes with its ratio kept.
 - A turn moves a group about the centre of its outer box. A rect, text or image keeps its own size and gains an angle. A path takes the turn into its points. A circle moves only its centre, so a turn of only circles does nothing and adds no undo step. A turn never scales. When the turned box leaves the canvas, the whole set shifts back in. A turn that cannot fit does nothing.
 - Copy and cut write three types to the system clipboard:
   - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.
@@ -325,6 +326,7 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Draw gives whole sizes | Integer X, W and H | Pass |
 | Rotation: Shift R, a typed sum, reset and undo | 90° with the own W and H and a turned frame, then 45, then 0 with no turn, then 45 after undo | Pass |
 | Rotation: drag outside a corner | Turn cursor, pill `90°`, turned frame while dragging, angle 90, 0 after undo | Pass |
+| Rotation: handle drag on a 30° shape | Own width grows, height and angle stay, pill shows the own `W × H` | Pass |
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
 | Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |

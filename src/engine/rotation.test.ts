@@ -5,7 +5,8 @@ import type { CircleElement, Element, Id, ImageElement, RectElement } from "../d
 import { moveBy, resizeSelection, rotateBy, setRotation, shiftFloor } from "./edits.ts"
 import { applyAction } from "./actions.ts"
 import { toWorld, turnPoint } from "../domain/rotation.ts"
-import { turnTotal } from "./session.ts"
+import { type Handle, turnTotal } from "./session.ts"
+import { turnHandle } from "./steps.ts"
 import type { EngineCore } from "./engine.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -422,5 +423,119 @@ describe("turn drag", () => {
     expect(turnDrag(engine, at, around(pivot, at, 90))).toMatchObject({ kind: "applied", angle: 90 })
     expect(get(engine, "1")).toMatchObject({ cx: 160, cy: 40, r: 20 })
     expect(get(engine, "2")).toMatchObject({ rotation: 90 })
+  })
+})
+
+const sizeDrag = (engine: EngineCore, handle: Handle, at: { x: number; y: number }, to: { x: number; y: number }, keys: { shift?: boolean } = {}) => {
+  const started = engine.startGesture({ kind: "resize", at, handle })
+  if (started.kind !== "started") return { kind: started.kind, frame: null }
+  const sample = { x: to.x, y: to.y, shift: keys.shift ?? false, alt: false, mod: false }
+  engine.moveGesture(started.id, sample)
+  const frame = engine.projections.get("gesture").frame
+  const outcome = engine.commitGesture(started.id, sample)
+  return { kind: outcome.kind, frame }
+}
+
+describe("turned resize drags", () => {
+  it("names the world side of a turned handle", () => {
+    expect(turnHandle("n", 90)).toBe("e")
+    expect(turnHandle("e", 90)).toBe("s")
+    expect(turnHandle("nw", -90)).toBe("sw")
+    expect(turnHandle("e", 30)).toBe("se")
+    expect(turnHandle("se", 0)).toBe("se")
+  })
+
+  it("resizes a shape at 30° in its own frame and pins the far side", () => {
+    const before = rect("1", 1000, 1000, 200, 100, { rotation: 30 })
+    const engine = loadedEngine([before])
+    engine.select({ kind: "set", ids: ["1"] })
+    const at = toWorld(before, 1200, 1050)
+    expect(engine.pickHandle(at)).toBe("e")
+    const out = sizeDrag(engine, "e", at, toWorld(before, 1250, 1050))
+    expect(out.kind).toBe("applied")
+    expect(out.frame!.box.width).toBe(250)
+    expect(out.frame!.angle).toBe(30)
+    const after = get(engine, "1") as RectElement
+    expect(after).toMatchObject({ width: 250, height: 100, rotation: 30 })
+    const pinned = toWorld(after, after.x, after.y + 50)
+    const want = toWorld(before, 1000, 1050)
+    expect(pinned.x).toBeCloseTo(want.x, 9)
+    expect(pinned.y).toBeCloseTo(want.y, 9)
+    engine.undo()
+    expect(get(engine, "1")).toEqual(before)
+  })
+
+  it("keeps the ratio of a turned image", () => {
+    const image: ImageElement = {
+      id: "1",
+      orderKey: "a1",
+      type: "image",
+      name: "1",
+      locked: false,
+      visible: true,
+      x: 1000,
+      y: 1000,
+      width: 200,
+      height: 100,
+      assetId: null,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      bindable: false,
+      rotation: 30
+    }
+    const engine = loadedEngine([image])
+    engine.select({ kind: "set", ids: ["1"] })
+    sizeDrag(engine, "e", toWorld(image, 1200, 1050), toWorld(image, 1300, 1050))
+    expect(get(engine, "1")).toMatchObject({ width: 300, height: 150, rotation: 30 })
+  })
+
+  it("stops the turned outer box at the canvas edge", () => {
+    const before = rect("1", 100, 100, 200, 100, { rotation: 30 })
+    const engine = loadedEngine([before])
+    engine.select({ kind: "set", ids: ["1"] })
+    const start = shapeRect(before)
+    sizeDrag(engine, "nw", toWorld(before, 100, 100), toWorld(before, -400, -400))
+    const after = get(engine, "1") as RectElement
+    const box = shapeRect(after)
+    expect(after.width).toBeGreaterThan(200)
+    expect(box.x).toBeGreaterThanOrEqual(Math.min(0, start.x) - 1e-6)
+    expect(box.y).toBeGreaterThanOrEqual(Math.min(0, start.y) - 1e-6)
+    expect(Math.min(box.x - Math.min(0, start.x), box.y - Math.min(0, start.y))).toBeLessThan(1)
+  })
+
+  it("resizes a quarter-turned shape through the world box and swaps the axes", () => {
+    const before = rect("1", 1000, 1000, 200, 100, { rotation: 90 })
+    const engine = loadedEngine([before])
+    engine.select({ kind: "set", ids: ["1"] })
+    const at = toWorld(before, 1200, 1050)
+    expect(engine.pickHandle(at)).toBe("e")
+    const out = sizeDrag(engine, "e", at, { x: at.x, y: at.y + 50 })
+    expect(out.frame!.box.width).toBe(250)
+    expect(out.frame!.box.height).toBe(100)
+    const after = get(engine, "1") as RectElement
+    expect(after).toMatchObject({ width: 250, height: 100, rotation: 90 })
+    const pinned = toWorld(after, after.x, after.y + 50)
+    const want = toWorld(before, 1000, 1050)
+    expect(pinned.x).toBeCloseTo(want.x, 9)
+    expect(pinned.y).toBeCloseTo(want.y, 9)
+  })
+
+  it("scales a group with a 30° member by one factor", () => {
+    const engine = loadedEngine([rect("1", 1000, 1000, 200, 100, { rotation: 30 }), rect("2", 1400, 1000, 100, 100)])
+    engine.select({ kind: "all" })
+    const box = engine.projections.get("selection").box!
+    const east = { x: box.x + box.width, y: box.y + box.height / 2 }
+    sizeDrag(engine, "e", east, { x: east.x + box.width / 2, y: east.y })
+    expect(get(engine, "1")).toMatchObject({ width: 300, height: 150, rotation: 30 })
+    expect(get(engine, "2")).toMatchObject({ width: 150, height: 150 })
+  })
+
+  it("scales a 90° group member along its turned axes", () => {
+    const engine = loadedEngine([rect("1", 1000, 1000, 200, 100, { rotation: 90 }), rect("2", 1400, 1000, 100, 100)])
+    engine.select({ kind: "all" })
+    const box = engine.projections.get("selection").box!
+    const east = { x: box.x + box.width, y: box.y + box.height / 2 }
+    sizeDrag(engine, "e", east, { x: east.x + box.width, y: east.y })
+    expect(get(engine, "1")).toMatchObject({ width: 200, height: 200, rotation: 90 })
+    expect(get(engine, "2")).toMatchObject({ width: 200, height: 100 })
   })
 })

@@ -1,6 +1,6 @@
 import { confine, limitsFor } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
-import { centreOf, turnable } from "../domain/rotation.ts"
+import { centreOf, quarterTurn, turnable } from "../domain/rotation.ts"
 import { type ChangeSet, type Element, type Id, type PathElement, type Point, type Rect, touchCount, type View } from "../domain/model.ts"
 import { Access, type EngineMode, Errors, type Need } from "./access.ts"
 import {
@@ -72,6 +72,7 @@ import {
   type SelectIntent,
   type SelectionRef,
   Session,
+  type OwnStart,
   type SessionRead,
   type TurnStart
 } from "./session.ts"
@@ -86,7 +87,8 @@ import {
   pointIntent,
   selectionFor,
   snapsFor,
-  turnAt
+  turnAt,
+  turnHandle
 } from "./steps.ts"
 import { Topic, type TopicMask } from "./topics.ts"
 
@@ -459,14 +461,19 @@ export class EngineCore {
     const box = intent.kind === "move" || intent.kind === "resize" || intent.kind === "rotate" ? this.#projections.get("selection").box : null
     const turn = intent.kind === "rotate" ? this.turnStart() : null
     if (intent.kind === "rotate" && turn === null) return invalid({ kind: "no-turn" })
-    const gesture = this.#session.start(intent, this.#document.revision, {
+    const own = intent.kind === "resize" ? this.ownStart(box) : null
+    const sized = own !== null && own.quarter && intent.kind === "resize" ? { ...intent, handle: turnHandle(intent.handle, own.angle) } : intent
+    const only = own === null ? undefined : this.#document.byId.get(this.#session.selection.ids[0]!)
+    const gesture = this.#session.start(sized, this.#document.revision, {
       document: this.#document,
       bounds: box,
-      snap,
+      snap: own !== null && !own.quarter ? null : snap,
       zoom: this.#camera.zoom,
-      uniform: intent.kind === "resize" && keepsRatio(this.#session.selection, this.#document.byId),
+      uniform: intent.kind === "resize" &&
+        (own !== null && !own.quarter ? only?.type === "image" : keepsRatio(this.#session.selection, this.#document.byId)),
       snapping: this.#snapping,
-      turn
+      turn,
+      own
     })
     this.#publisher.mark(Topic.gesture)
     return { kind: "started", id: gesture.id }
@@ -504,6 +511,12 @@ export class EngineCore {
     const turn = gesture.preview.kind === "transform" ? gesture.preview.turn : undefined
     if (outcome.kind === "applied" && turn !== undefined && gesture.turn !== null) this.keepTurn(planned.plan.changeSet, gesture.turn, turn.to)
     return outcome
+  }
+
+  private ownStart(box: Rect | null): OwnStart | null {
+    const frame = this.#projections.get("selection").frame
+    if (frame === null || box === null) return null
+    return { box: frame.box, angle: frame.angle, quarter: quarterTurn(frame.angle), limits: limitsFor(this.#document.canvas, box) }
   }
 
   private turnStart(): TurnStart | null {

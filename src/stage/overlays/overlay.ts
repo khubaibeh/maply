@@ -318,6 +318,8 @@ export class Overlay {
       ? ""
       : angle !== null
       ? angleText(angle)
+      : turning !== null && intent === "resize"
+      ? pillText("size", turning.box)
       : pillText(gestureBox !== null && intent === "move" ? "move" : "size", shown)
     this.placePill(shown, text, view, state)
   }
