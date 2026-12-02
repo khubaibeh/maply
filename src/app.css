@@ -2830,15 +2830,12 @@ button {
   outline: none;
 }
 
-.names-grid:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--sel);
-}
-
 .names-viewport {
   position: absolute;
   inset: 0;
   overflow: auto;
   scrollbar-gutter: stable;
+  outline: none;
 }
 
 .names-empty {

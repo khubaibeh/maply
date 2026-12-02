@@ -416,6 +416,7 @@ export const NamesNoDeps = NamesDef.make({
     const cols = headers.length
     const rows = total ?? 0
     const range = rangeOf(cursorOf(model))
+    const single = range.rowFrom === range.rowTo && range.colFrom === range.colTo
     const activeRow = rowAt(model.active.row)
     const activeValue = activeRow?.cells[model.active.col] ?? null
     const unboundResult = h.queries.unboundRows
@@ -493,7 +494,7 @@ export const NamesNoDeps = NamesDef.make({
             const selected = inRange(range, index, col)
             return h.div
               .key(`c${col}`)
-              .class("names-cell", col === 0 && "key", active && "active", selected && "in-range")
+              .class("names-cell", col === 0 && "key", active && "active", selected && !single && "in-range")
               .attrs({
                 role: "gridcell",
                 id: cellId(index, col),
