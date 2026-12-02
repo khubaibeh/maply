@@ -86,6 +86,58 @@ const drag = async (page: Page, label: string, at: { x: number; y: number }) => 
   gate(`${label} frame gaps over 50 ms`, String(bigGaps), bigGaps <= 2)
 }
 
+interface TurnZone {
+  readonly x: number
+  readonly y: number
+  readonly cx: number
+  readonly cy: number
+}
+
+interface TurnFrame {
+  readonly moving: boolean
+  readonly shown: string
+  readonly outline: boolean
+  readonly turned: boolean
+}
+
+const turnDrag = async (page: Page, label: string, zone: TurnZone, commits = true) => {
+  await call(page, "gates.layersReady(20000)")
+  await call(page, "gates.resetProbes()")
+  const before = await call<number>(page, "gates.revision()")
+  await call(page, `(() => {
+    const s = gates.stage()
+    window.turnFrames = []
+    const compose = s.compose.bind(s)
+    s.compose = () => {
+      compose()
+      const box = document.querySelector(".ov-gesture")
+      const turned = /rotate\\(/.test(box?.parentElement?.getAttribute("transform") ?? "")
+      const preview = s.transformPreview()
+      turnFrames.push({ moving: preview !== null, turned: preview !== null && !preview.moves, shown: s.stats.shown, outline: box !== null && box.getAttribute("visibility") === "visible" && turned })
+    }
+  })()`)
+  const r = Math.hypot(zone.x - zone.cx, zone.y - zone.cy)
+  const start = Math.atan2(zone.y - zone.cy, zone.x - zone.cx)
+  await page.mouse.move(zone.x, zone.y)
+  await page.mouse.down()
+  for (let i = 1; i <= 60; i++) {
+    const a = start + (i * 0.6 * Math.PI) / 180
+    await page.mouse.move(zone.cx + r * Math.cos(a), zone.cy + r * Math.sin(a))
+    await page.waitForTimeout(16)
+  }
+  await page.mouse.up()
+  const release = await call<Release>(page, "gates.afterRelease(10000)")
+  const frames = await call<Array<TurnFrame>>(page, "turnFrames")
+  await call(page, "gates.stage().compose = Object.getPrototypeOf(gates.stage()).compose.bind(gates.stage())")
+  const p95 = percentile(release.lags, 0.95)
+  console.log(`  ${label}: plan ${release.plan}, compose max ${release.maxCompose.toFixed(1)} ms, frames ${release.frameGaps.length}, long tasks ${release.longTasks.length}`)
+  gate(`${label} ${commits ? "committed" : "refused"}`, `revision ${before} to ${release.revision}`, commits ? release.revision > before : release.revision === before)
+  gate(`${label} release shown`, release.releaseToShown, release.releaseToShown >= 0 && release.releaseToShown <= 100)
+  gate(`${label} exact after release`, release.exactAfter, release.exactAfter >= 0 && release.exactAfter <= 1000)
+  gate(`${label} input lag p95`, p95, p95 <= 34)
+  return frames.filter((frame) => frame.moving)
+}
+
 const marqueeDrag = async (page: Page, label: string, from: { x: number; y: number }, to: { x: number; y: number }) => {
   await call(page, "gates.clearSelection()")
   await page.waitForTimeout(200)
@@ -1402,6 +1454,62 @@ const projectGates = async (page: Page) => {
   )
 }
 
+const turnTabGates = async (context: BrowserContext, page: Page, url: string) => {
+  const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
+  const settle = (tab: Page) => tab.waitForTimeout(150)
+  const angleOf = async (tab: Page): Promise<number> => {
+    await tab.locator(".stage").click({ position: { x: 20, y: 20 } })
+    await tab.keyboard.press("Control+a")
+    await settle(tab)
+    return field(tab, "Rotation")
+  }
+  await page.bringToFront()
+  const stage = (await page.locator(".stage").boundingBox())!
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Escape")
+  if ((await counts(page)).total > 0) {
+    await page.keyboard.press("Control+a")
+    await page.keyboard.press("Delete")
+  }
+  await page.keyboard.press("r")
+  await page.mouse.move(stage.x + 300, stage.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(stage.x + 420, stage.y + 260, { steps: 6 })
+  await page.mouse.up()
+  await settle(page)
+  await page.fill("[aria-label='Rotation']", "30")
+  await page.keyboard.press("Enter")
+  await settle(page)
+
+  const reader = await context.newPage()
+  reader.on("pageerror", (error) => console.log(`turn reader error: ${error.message}`))
+  await reader.goto(url)
+  await waitFor(reader, `${ready} && (document.querySelector('.top-center')?.textContent ?? '').includes('Take over')`, 30_000)
+  const opened = await angleOf(reader)
+
+  await page.bringToFront()
+  await page.fill("[aria-label='Rotation']", "60")
+  await page.keyboard.press("Enter")
+  await reader.bringToFront()
+  const followed = await waitFor(reader, "Number(document.querySelector(\"[aria-label='Rotation']\")?.value) === 60", 5000).catch(() => -1)
+
+  await reader.reload()
+  await waitFor(reader, `${ready} && (document.querySelector('.top-center')?.textContent ?? '').includes('Take over')`, 30_000)
+  const reloaded = await angleOf(reader)
+  await reader.close()
+  gate(
+    "rotation: a read-only tab follows a turn and keeps it after a reload",
+    `opened ${opened}, followed ${followed < 0 ? "no" : `${followed.toFixed(0)} ms`}, reloaded ${reloaded}`,
+    opened === 30 && followed >= 0 && reloaded === 60
+  )
+
+  await page.bringToFront()
+  await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+  await page.keyboard.press("Control+a")
+  await page.keyboard.press("Delete")
+  await settle(page)
+}
+
 const clipboardGates = async (context: BrowserContext, page: Page, url: string) => {
   const ready = "document.querySelector('.bottom .counts') !== null && document.querySelector('.loading') === null"
   const names = (tab: Page) =>
@@ -1856,6 +1964,7 @@ const appGates = async (browser: Browser, port: number) => {
   gate("canvas follows a DPR change", `${sharp.toFixed(2)}× then ${plain.toFixed(2)}×`, Math.abs(sharp - 2) < 0.01 && Math.abs(plain - 1) < 0.01)
 
   await interactionGates(page)
+  await turnTabGates(context, page, url)
   await clipboardGates(context, page, url)
   await raceGates(page)
   await releaseGates(page)
@@ -2342,6 +2451,28 @@ const pointPerfGates = async (browser: Browser, port: number) => {
     `${nearGlyphs} glyphs, "${nearNote}"`,
     nearGlyphs > 50 && !nearNote.includes("Zoom in")
   )
+  await call(page, "gates.core().exitPoints()")
+  await call(page, "gates.core().select({ kind: 'set', ids: ['big'] })")
+  const tight = await call<TurnZone | null>(page, "gates.turnZone()")
+  if (tight === null) gate("refused turn of a 2,400-knot path", "no turn zone", false)
+  else await turnDrag(page, "refused turn of a 2,400-knot path", tight, false)
+  await call(page, "gates.bigPath(2400, 12000)")
+  await call(page, "gates.core().exitPoints()")
+  await call(page, "gates.core().select({ kind: 'set', ids: ['big'] })")
+  const zone = await call<TurnZone | null>(page, "gates.turnZone()")
+  if (zone === null) gate("turn of a 2,400-knot path", "no turn zone", false)
+  else {
+    await call(page, "window.puts = gates.watchPuts('big')")
+    await turnDrag(page, "turn of a 2,400-knot path", zone)
+    await page.waitForTimeout(300)
+    const sent = await call<{ seen: Array<{ chunks: number; last: string }>; chunks: number; last: string }>(page, "puts()")
+    const final = sent.seen[sent.seen.length - 1]
+    gate(
+      "worker gets every chunk of the turned path",
+      `${final?.chunks ?? 0} of ${sent.chunks} chunks in ${sent.seen.length} puts, end ${final?.last ?? "none"} vs ${sent.last}`,
+      final !== undefined && sent.chunks > 1 && final.chunks === sent.chunks && final.last === sent.last
+    )
+  }
   await context.close()
 }
 
@@ -2446,6 +2577,44 @@ const perfGates = async (browser: Browser, port: number) => {
       `${blank.filter((gaps) => gaps > 0).length} of ${blank.length} frames with blank cells`,
       blank.length > 3 && blank.every((gaps) => gaps === 0)
     )
+
+    await call(page, "gates.zoomTo(0.5, 2000, 2000)")
+    {
+      await call(page, "gates.selectScattered(1, 21)")
+      const zone = await call<TurnZone | null>(page, "gates.turnZone()")
+      if (zone === null) gate("turn drag at 50k", "no turn zone", false)
+      else {
+        const moving = await turnDrag(page, "turn drag at 50k", zone)
+        const still = moving.filter((frame) => frame.shown !== "live" && frame.shown !== "layer")
+        gate(
+          "turn drag at 50k leaves no copy at its start",
+          `${still.length} still of ${moving.length} moving frames`,
+          moving.length > 10 && still.length === 0
+        )
+        await call(page, "gates.core().undo()")
+      }
+      await call(page, "gates.clearSelection()")
+    }
+
+    await call(page, "gates.zoomTo(0.5, 2000, 2000)")
+    {
+      const many = await call<{ count: number } | null>(page, "gates.selectScattered(500, 5)")
+      const zone = many === null ? null : await call<TurnZone | null>(page, "gates.turnZone()")
+      if (zone === null) gate("turn drag above the live caps", "no turn zone", false)
+      else {
+        const moving = await turnDrag(page, "turn drag above the live caps", zone)
+        const turned = moving.filter((frame) => frame.turned)
+        const outlined = turned.filter((frame) => frame.outline).length
+        const kinds = Array.from(new Set(turned.map((frame) => frame.shown))).join(", ")
+        gate(
+          "turn drag above the live caps shows a turned dashed outline",
+          `${outlined} of ${turned.length} turned frames, shown ${kinds}, ${many!.count} selected`,
+          turned.length > 10 && outlined >= turned.length - 1 && many!.count > 400
+        )
+        await call(page, "gates.core().undo()")
+      }
+      await call(page, "gates.clearSelection()")
+    }
 
     await call(page, "gates.zoomTo(0.5, 2000, 2000)")
     const scattered = await call<{ count: number; x: number; y: number } | null>(page, "gates.selectScattered(500, 3)")

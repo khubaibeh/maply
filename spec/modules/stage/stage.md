@@ -106,7 +106,7 @@ flowchart TD
 25. Tile and camera origins snap to whole device px.
 26. A missing tile fills from the nearest other bucket that covers the whole cell at the same revision, clipped to the cell. Greeked text draws as a light bar at x-height.
 27. Content outside the frame draws under a veil of the canvas colour at 55%.
-28. The frame loop runs on demand. Input, a publish, a scene change, a worker reply, a resize, focus and tool or edit starts wake it. It keeps running while a pointer, a gesture, a hold, a publish, a job in flight or a tile change is pending. It stops after 2 frames with nothing to do. The DPR check runs on the first frame after a wake and in `measure`. With no gesture, pointer, hold or pending tile change, a frame skips the canvas compose when the camera, size, theme, document, tile cache, layers, split and candidate path are all the same as last time. A hover then costs only the overlay.
+28. The frame loop runs on demand. Input, a publish, a scene change, a worker reply, a resize, focus and tool or edit starts wake it. It keeps running while a pointer, a gesture, a hold, a publish, a job in flight or a tile change is pending. It stops after 2 frames with nothing to do. The DPR check runs on the first frame after a wake and in `measure`. With no gesture, pointer, hold or pending tile change, a frame skips the canvas compose when the camera, size, theme, document, tile cache, layers, split and candidate path are all the same as last time. A hover then costs only the overlay. The first still frame after a gesture always composes, so a refused turn or a cancel leaves no preview on the canvas.
 
 ## Budgets
 
@@ -206,7 +206,7 @@ The runner starts Vite, opens `gates.html` at 1280 × 800 and DPR 1, and drives 
 
 ## Measured
 
-These come from headless Chromium on 2 cores with a software canvas. Since format v2, the 50k fixture holds curved and closed paths, so exact tiles take longer to draw than with the old straight-line fixture.
+These come from headless Chromium on 2 cores with a software canvas. Since format v2, the 50k fixture holds curved and closed paths, so exact tiles take longer to draw than with the old straight-line fixture. Since rotation, the fixture comes from `makeTurnedElements`: every 5th rect and every 3rd text has an angle, and every 13th rect becomes a turned image with no pixels.
 
 | Case | Gate | Measured |
 | --- | --- | --- |
@@ -214,7 +214,7 @@ These come from headless Chromium on 2 cores with a software canvas. Since forma
 | Scattered drag: exact after release | ≤ 1 s | 0.35–0.40 s |
 | Scattered drag: input lag p95 | One frame | 14–15 ms |
 | All 50k at 0.12 zoom: release shown | ≤ 100 ms | 1–13 ms |
-| All 50k: exact after release | ≤ 1 s | 0.69–0.96 s |
+| All 50k: exact after release | ≤ 1 s | 0.69–0.99 s |
 | All 50k: input lag p95 | One frame | 16–21 ms |
 | Frame gaps over 50 ms | Zero | 1–2 per drag |
 | Idle stage: frames over 2 s after 1 s idle | ≤ 4 | 0 |
@@ -234,6 +234,12 @@ These come from headless Chromium on 2 cores with a software canvas. Since forma
 | Drag on an unselected shape with lift tiles held back | No still frame, no copy at the start, the shape under it shows | 0 of 44 still, 0.0% copy |
 | Press and drag on an unselected shape at 50k, 3 tries | No still frame | 0 of 99 moving frames |
 | Text edit | No canvas ink under the editor, ink back after commit | 0.00%, then 2.66% |
+| Turn drag of one shape at 50k: release shown, exact after release | ≤ 100 ms, ≤ 1 s | 8–9 ms, 0.22–0.29 s |
+| That turn drag: moving frames drawn live or from the layer | No copy at the start | 0 of 122 still |
+| Turn drag of 500 scattered shapes, above the live caps | Dashed outline in the turned group on every turned frame but the first | 187 of 188 |
+| Refused turn of a 2,400-knot path on a 2,000-unit canvas | No commit, exact pixels after release ≤ 1 s | 21–33 ms |
+| Turn of that path on a 12,000-unit canvas: release shown, exact after release | ≤ 100 ms, ≤ 1 s | 4–10 ms, 68–74 ms |
+| That turn: the worker's last put of the path | Every chunk, same end point as the engine | 8 of 8 |
 
 `GATE_RENDER=0` skips the render rows. They read pixels from the stage canvas on the gates page. The 50k fixture uses an 11,000-unit canvas, so the all-elements drag has room inside it.
 

@@ -176,13 +176,13 @@ The code in `src/persistence` follows this spec with the changes below.
 
 ## Measured
 
-`pnpm gates` measures these in headless Chromium on 2 cores with a software canvas. The 50k project uses `makeElements(50000, 7)`, which holds open and closed curved paths.
+`pnpm gates` measures these in headless Chromium on 2 cores with a software canvas. The 50k project uses `makeTurnedElements(50000, 7)`, which holds open and closed curved paths, turned rects, texts and images.
 
 | Case | Gate | Measured |
 | --- | --- | --- |
 | Create, install and full save | ≤ 1 s for the save | 0.75–0.78 s, install included |
 | Move of 50k, header pages only | ≤ 0.6 s | 0.34–0.38 s, no long task |
-| Load to first exact paint | ≤ 1.5 s | 1.35–1.45 s |
+| Load to first exact paint | ≤ 1.5 s | 1.35–1.45 s before rotation. On the current test machine it reads 1.4–1.7 s, and the commit before rotation reads 1.53 s there |
 | Open alone: read, decode, prepare, install | — | 0.72–0.77 s, mode repair check included |
 
 In fake-indexeddb under vitest, the 50k save and the load each take about 0.9 s.

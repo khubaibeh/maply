@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { TextElement } from "../../domain/model.ts"
+import type { ImageElement, RectElement, TextElement } from "../../domain/model.ts"
 import { type Context2D, drawElement, noAssets } from "./draw.ts"
 
 const recorder = () => {
@@ -54,6 +54,67 @@ describe("turned text draw", () => {
     const { ctx, calls } = recorder()
     const { rotation: _, ...plain } = text
     drawElement(ctx, plain, noAssets, 1)
+    expect(calls.some((call) => call.name === "transform")).toBe(false)
+  })
+})
+
+const points = (calls: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<unknown> }>) =>
+  calls.filter((call) => call.name === "moveTo" || call.name === "lineTo").map((call) => (call.args as Array<number>).map((n) => Math.round(n * 100) / 100))
+
+describe("turned flat draws", () => {
+  const rect: RectElement = {
+    id: "r",
+    orderKey: "a0",
+    type: "rect",
+    name: "r",
+    locked: false,
+    visible: true,
+    x: 0,
+    y: 0,
+    width: 40,
+    height: 20,
+    fill: "#123456",
+    stroke: "#000000",
+    strokeWidth: 2,
+    bindable: true,
+    rotation: 90
+  }
+
+  it("traces a turned rect about its centre with no transform", () => {
+    const { ctx, calls } = recorder()
+    drawElement(ctx, rect, noAssets, 1)
+    expect(points(calls)).toEqual([[30, -10], [30, 30], [10, 30], [10, -10]])
+    expect(calls.some((call) => call.name === "transform")).toBe(false)
+    expect(calls.filter((call) => call.name === "fill" || call.name === "stroke").map((call) => call.name)).toEqual(["fill", "stroke"])
+  })
+
+  it("draws a far text as a turned bar about the text centre", () => {
+    const { ctx, calls } = recorder()
+    drawElement(ctx, { ...text, rotation: 90 }, noAssets, 0.1)
+    expect(points(calls)).toEqual([[167.8, 155], [167.8, 275], [154.6, 275], [154.6, 155]])
+    expect(calls.some((call) => call.name === "fillText" || call.name === "transform")).toBe(false)
+  })
+
+  it("draws a turned image with no pixels as a turned placeholder", () => {
+    const { ctx, calls } = recorder()
+    const image: ImageElement = {
+      id: "i",
+      orderKey: "a0",
+      type: "image",
+      name: "i",
+      locked: false,
+      visible: true,
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 20,
+      assetId: null,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      bindable: false,
+      rotation: 90
+    }
+    drawElement(ctx, image, noAssets, 1)
+    expect(points(calls)).toEqual([[30, -10], [30, 30], [10, 30], [10, -10], [30, -10], [10, 30], [30, 30], [10, -10]])
     expect(calls.some((call) => call.name === "transform")).toBe(false)
   })
 })

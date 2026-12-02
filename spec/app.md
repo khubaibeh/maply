@@ -328,6 +328,7 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Rotation: drag outside a corner | Turn cursor, pill `90°`, turned frame while dragging, angle 90, 0 after undo | Pass |
 | Rotation: handle drag on a 30° shape | Own width grows, height and angle stay, pill shows the own `W × H` | Pass |
 | Rotation: a turned text edits in a turned box | Textarea has `rotate(30deg)`, text kept, box grows, angle stays | Pass |
+| Rotation: a read-only tab follows a turn | Reader shows 30, follows the owner to 60, keeps 60 after a reload | 0.4 s to follow |
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
 | Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |

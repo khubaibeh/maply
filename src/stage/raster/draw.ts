@@ -148,8 +148,75 @@ export const turnContext = (ctx: Context2D, element: Element): DOMMatrix | null 
   return base
 }
 
+interface Turn {
+  readonly c: number
+  readonly s: number
+  readonly px: number
+  readonly py: number
+}
+
+const turnedMove = (ctx: Context2D, turn: Turn, x: number, y: number): void => {
+  ctx.moveTo(turn.px + turn.c * (x - turn.px) - turn.s * (y - turn.py), turn.py + turn.s * (x - turn.px) + turn.c * (y - turn.py))
+}
+
+const turnedLine = (ctx: Context2D, turn: Turn, x: number, y: number): void => {
+  ctx.lineTo(turn.px + turn.c * (x - turn.px) - turn.s * (y - turn.py), turn.py + turn.s * (x - turn.px) + turn.c * (y - turn.py))
+}
+
+const turnedBox = (ctx: Context2D, turn: Turn, x: number, y: number, width: number, height: number): void => {
+  ctx.beginPath()
+  turnedMove(ctx, turn, x, y)
+  turnedLine(ctx, turn, x + width, y)
+  turnedLine(ctx, turn, x + width, y + height)
+  turnedLine(ctx, turn, x, y + height)
+  ctx.closePath()
+}
+
+const drawTurnedFlat = (ctx: Context2D, element: Element, assets: Assets, scale: number): boolean => {
+  if (element.type === "circle" || element.type === "path" || element.rotation === undefined) return false
+  const flat = element.type === "rect" ||
+    (element.type === "text" && element.fontSize * scale < 3) ||
+    (element.type === "image" && (element.assetId === null || assets.image(element.assetId) === null || assets.size(element.assetId) === null))
+  if (!flat) return false
+  const [c, s] = cosSin(element.rotation)
+  const turn = { c, s, px: element.x + element.width / 2, py: element.y + element.height / 2 }
+  if (element.type === "rect") {
+    turnedBox(ctx, turn, element.x, element.y, element.width, element.height)
+    if (element.fill !== "none") {
+      setFill(ctx, element.fill)
+      ctx.fill()
+    }
+    if (element.stroke !== "none" && element.strokeWidth > 0) {
+      setStroke(ctx, element.stroke, element.strokeWidth, false)
+      ctx.stroke()
+    }
+    return true
+  }
+  if (element.type === "text") {
+    if (element.text === "" || element.fill === "none") return true
+    setFill(ctx, element.fill)
+    turnedBox(ctx, turn, element.x, element.y + element.fontSize * 0.3, element.width, Math.min(element.height, element.fontSize * 0.55))
+    ctx.globalAlpha = 0.18
+    ctx.fill()
+    ctx.globalAlpha = 1
+    return true
+  }
+  turnedBox(ctx, turn, element.x, element.y, element.width, element.height)
+  setFill(ctx, "#d8dbe2")
+  ctx.fill()
+  setStroke(ctx, "#9aa0ac", 1 / scale, false)
+  ctx.beginPath()
+  turnedMove(ctx, turn, element.x, element.y)
+  turnedLine(ctx, turn, element.x + element.width, element.y + element.height)
+  turnedMove(ctx, turn, element.x + element.width, element.y)
+  turnedLine(ctx, turn, element.x, element.y + element.height)
+  ctx.stroke()
+  return true
+}
+
 export const drawElement = (ctx: Context2D, element: Element, assets: Assets, scale: number): void => {
   if (!element.visible) return
+  if (drawTurnedFlat(ctx, element, assets, scale)) return
   const base = turnContext(ctx, element)
   if (base === null) {
     drawPlain(ctx, element, assets, scale)

@@ -162,6 +162,7 @@ export class Stage {
   private idleKey = ""
   private dprDue = true
   private composeParts: ReadonlyArray<unknown> = []
+  private composedStill = false
 
   constructor(host: HTMLElement, engine: EngineCore, options: StageOptions) {
     this.now = options.now
@@ -876,7 +877,8 @@ export class Stage {
       this.cropper.open
     ]
     const still = engine.session.gesture === null && this.input.pointer === null && this.hold === null && this.tiles.settled
-    if (still && this.composeParts.length === parts.length && parts.every((value, i) => value === this.composeParts[i])) return
+    if (still && this.composedStill && this.composeParts.length === parts.length && parts.every((value, i) => value === this.composeParts[i])) return
+    this.composedStill = still
     this.composeParts = parts
     this.compose()
   }
