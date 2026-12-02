@@ -1,5 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlFiles } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema, Stream } from "effect"
 import { cleanName, hasNameError, issueLevel, nameLimit, nameIssues } from "../../domain/names.ts"
@@ -22,6 +22,9 @@ import { altKey, deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 import { rowBinds } from "../../engine/indexes/indexCore.ts"
+import { EngineInstance } from "../../engine/service.ts"
+import { csvBlob, namesCsv } from "../../transfer/csvExport.ts"
+import { fileStem } from "../../transfer/projectFile.ts"
 
 export class RunListAction extends Command.Service<RunListAction>()("app/RunListAction", {
   args: { action: EngineAction }
@@ -29,6 +32,25 @@ export class RunListAction extends Command.Service<RunListAction>()("app/RunList
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const actions = yield* EngineActions
     return ({ action }) => actions.run(action)
+  }))
+}
+
+export class ExportNames extends Command.Service<ExportNames>()("app/ExportNames", {
+  args: { search: Schema.String, types: Schema.Array(ElementKind), issuesOnly: Schema.Boolean, unboundOnly: Schema.Boolean }
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return (filter) =>
+      Effect.suspend(() => {
+        const document = core.document
+        const names: Array<string> = []
+        for (const id of core.projections.order(filter)) {
+          const element = document.byId.get(id)
+          if (element !== undefined) names.push(element.name)
+        }
+        const name = `${fileStem(document.name)}-element-names.csv`
+        return HtmlFiles.download(new File([csvBlob(namesCsv(names))], name, { type: "text/csv" })).pipe(Effect.as(Component.noop))
+      })
   }))
 }
 
@@ -118,7 +140,9 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   ClickedRenameFromFix: {},
   DismissedFix: {},
   PressedFixEscape: {},
-  ClickedFixNames: {}
+  ClickedFixNames: {},
+  ClickedExportNames: {},
+  RequestedIssues: {}
 })
 
 export const LeftPanelEvents = UiSchema.TaggedEnum({
@@ -154,7 +178,7 @@ const pagesFor = (first: number, last: number): ReadonlyArray<number> => {
 
 const LeftPanelDef = Html.component({
   name: "LeftPanel",
-  props: Schema.Struct({ readOnly: Schema.Boolean, reveal: Schema.NullOr(Schema.Number) }),
+  props: Schema.Struct({ readOnly: Schema.Boolean, reveal: Schema.NullOr(Schema.Number), issues: Schema.NullOr(Schema.Number) }),
   model: Schema.Struct({
     search: Schema.String,
     types: Schema.Array(ElementKind),
@@ -386,11 +410,16 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     },
     DismissedFix: ($) => $.model.fix === null ? $.model : $.evolve({ fix: null }),
     PressedFixEscape: ($) => $.evolve({ fix: null }),
-    ClickedFixNames: ($) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.FixNames({ scope: "all" })))
+    ClickedFixNames: ($) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.FixNames({ scope: "all" }))),
+    ClickedExportNames: ($) =>
+      $.evolve({}).run(ExportNames.make({ search: $.model.search, types: $.model.types, issuesOnly: $.model.issuesOnly, unboundOnly: $.model.unboundOnly })),
+    RequestedIssues: ($) => $.evolve({ search: "", types: [], issuesOnly: true, unboundOnly: false, ...resetScroll, menu: null, renaming: null, fix: null })
   },
   subscriptions: ($) => [
     $.props.reveal !== null &&
-    Subscription.make("reveal", $.props.reveal, (id) => Stream.make(LeftPanelMessage.ChangedReveal({ id })))
+    Subscription.make("reveal", $.props.reveal, (id) => Stream.make(LeftPanelMessage.ChangedReveal({ id }))),
+    $.props.issues !== null &&
+    Subscription.make("issues", $.props.issues, () => Stream.make(LeftPanelMessage.RequestedIssues()))
   ],
   view: (h, model) => {
     const doc = h.queries.doc
@@ -619,7 +648,18 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           filtering && total !== null
             ? `${count.toLocaleString("en")} of ${allTotal.toLocaleString("en")}`
             : allTotal.toLocaleString("en")
-        )
+        ),
+        h.button
+          .class("btn small icon-only quiet")
+          .attrs({
+            type: "button",
+            "aria-label": filtering ? "Export the listed names as CSV" : "Export all names as CSV",
+            "data-tip": filtering ? "Export the listed names" : "Export names",
+            "data-tip-side": "down-end"
+          })
+          .disabled(allTotal === 0 || (filtering && count === 0))
+          .on("click", LeftPanelMessage.ClickedExportNames())
+          .children(Icon(h, "download"))
       ),
       h.div.class("search").attr("role", "search").children(
         Icon(h, "search"),
@@ -724,4 +764,4 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
   }
 })
 
-export const LeftPanel = Component.provide(LeftPanelNoDeps, [RunListAction.layer])
+export const LeftPanel = Component.provide(LeftPanelNoDeps, [RunListAction.layer, ExportNames.layer])

@@ -20,6 +20,8 @@ import { Persistence } from "./persistence/service.ts"
 import { takeoverProblems } from "./persistence/takeover.ts"
 import { adoptProject, makeWorkspace } from "./persistence/workspace.ts"
 import { readProjectFile } from "./transfer/openFile.ts"
+import { snapshotProject } from "./transfer/projectFile.ts"
+import { idProblemOrder, idProblems } from "./transfer/svgExport.ts"
 import { ExportArea, FileRequest } from "./stage/fileActions.ts"
 import { DocView, PointsView, ProjectView, SelectionView } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
@@ -28,6 +30,14 @@ const themeKey = "mappd:theme"
 
 const Theme = Schema.Literals(["light", "dark"])
 type Theme = typeof Theme.Type
+
+const IdCounts = Schema.Struct({
+  empty: Schema.Number,
+  spaces: Schema.Number,
+  reserved: Schema.Number,
+  duplicate: Schema.Number,
+  invalid: Schema.Number
+})
 
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number, notes: Schema.Array(Schema.String) },
@@ -85,6 +95,9 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedExportArea: { area: ExportArea },
   ClickedExportBackground: {},
   ClickedExportSvg: {},
+  CheckedExportNames: { counts: IdCounts },
+  ClickedExportAnyway: {},
+  ClickedShowNameIssues: {},
   ClosedExportDialog: {},
   RequestedScreen: { screen: Schema.Literals(["canvas", "names"]) },
   ToggledScreen: {},
@@ -200,6 +213,19 @@ export class CancelTakeover extends Command.Service<CancelTakeover>()("app/Cance
   }))
 }
 
+export class CheckExportNames extends Command.Service<CheckExportNames>()("app/CheckExportNames", {
+  success: AppMessage
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () =>
+      Effect.sync(() => {
+        core.settle()
+        return AppMessage.CheckedExportNames({ counts: idProblems(snapshotProject(core.document, null).shapes) })
+      })
+  }))
+}
+
 export class SaveNow extends Command.Service<SaveNow>()("app/SaveNow", {
   success: AppMessage,
   mode: "switch"
@@ -262,6 +288,14 @@ const exportAreas: ReadonlyArray<{ readonly area: ExportArea; readonly label: st
   { area: "content", label: "All content" }
 ]
 
+const idProblemText: Record<(typeof idProblemOrder)[number], string> = {
+  empty: "with no name",
+  spaces: "with spaces in the name",
+  reserved: "with a name that starts with mappd-",
+  duplicate: "that share a name",
+  invalid: "with a character SVG forbids"
+}
+
 const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && tool !== "hand"
 
 const AppDef = Html.component({
@@ -283,7 +317,8 @@ const AppDef = Html.component({
     pick: Schema.NullOr(DropRequest),
     file: Schema.NullOr(FileRequest),
     importing: Schema.NullOr(Schema.Struct({ token: Schema.Number, name: Schema.String })),
-    exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean })),
+    exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean, warn: Schema.NullOr(IdCounts) })),
+    issues: Schema.NullOr(Schema.Number),
     reveal: Schema.NullOr(Schema.Number),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
@@ -368,6 +403,7 @@ export const AppNoDeps = AppDef.make({
       file: null,
       importing: null,
       exporting: null,
+      issues: null,
       reveal: null,
       seq: 0,
       toast: null,
@@ -486,12 +522,23 @@ export const AppNoDeps = AppDef.make({
     ClickedCancelOpenFile: ($) => $.evolve({ importing: null }).run(Command.interrupt(OpenFile)),
     RequestedImportSvg: ($) => $.combine(fileRequest("import-svg", "canvas", false)),
     RequestedDownloadProject: ($) => $.combine(fileRequest("download", "canvas", false)),
-    RequestedExportSvg: ($) => $.evolve({ exporting: { area: "canvas", transparent: false }, help: false, menu: null }),
+    RequestedExportSvg: ($) => $.evolve({ exporting: { area: "canvas", transparent: false, warn: null }, help: false, menu: null }),
     ClickedExportArea: ($, { area }) => $.model.exporting === null ? $.model : $.evolve({ exporting: { ...$.model.exporting, area } }),
     ClickedExportBackground: ($) =>
       $.model.exporting === null ? $.model : $.evolve({ exporting: { ...$.model.exporting, transparent: !$.model.exporting.transparent } }),
-    ClickedExportSvg: ($) =>
+    ClickedExportSvg: ($) => $.model.exporting === null ? $.model : $.evolve({}).run(CheckExportNames.make()),
+    CheckedExportNames: ($, { counts }) => {
+      const exporting = $.model.exporting
+      if (exporting === null) return $.model
+      const total = idProblemOrder.reduce((sum, issue) => sum + counts[issue], 0)
+      return total === 0
+        ? $.combine(fileRequest("export-svg", exporting.area, exporting.transparent))
+        : $.evolve({ exporting: { ...exporting, warn: counts } })
+    },
+    ClickedExportAnyway: ($) =>
       $.model.exporting === null ? $.model : $.combine(fileRequest("export-svg", $.model.exporting.area, $.model.exporting.transparent)),
+    ClickedShowNameIssues: ($) =>
+      $.evolve({ exporting: null, screen: "canvas", issues: $.model.seq + 1, seq: (n) => n + 1 }),
     ClosedExportDialog: ($) => $.model.exporting === null ? $.model : $.evolve({ exporting: null }),
     PressedEscape: ($) =>
       $.model.menu !== null
@@ -531,6 +578,7 @@ export const AppNoDeps = AppDef.make({
     const lock = model.phase === "ready" ? status?.lock ?? "none" : "none"
     const readOnly = info === null || info.mode !== "ready"
     const tool = readOnly && model.tool !== "hand" ? "select" : model.tool
+    const exportWarn = model.exporting?.warn ?? null
     const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
     return h.div.class("root").children(
       h.div.class("shell").children(
@@ -555,7 +603,7 @@ export const AppNoDeps = AppDef.make({
           }
         }),
         LeftPanel(h, {
-          props: { readOnly, reveal: model.reveal },
+          props: { readOnly, reveal: model.reveal, issues: model.issues },
           onEmit: {
             RequestedFocusSelection: () => AppMessage.RequestedFocusSelection(),
             OpenedMenu: () => AppMessage.OpenedListMenu(),
@@ -651,7 +699,7 @@ export const AppNoDeps = AppDef.make({
             h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
               NamesView(h, {
                 props: { readOnly, locate: model.locate },
-                onEmit: { ShowedElements: () => AppMessage.ShowedElements() }
+                onEmit: { ShowedElements: () => AppMessage.ShowedElements(), Noticed: ({ text }) => AppMessage.Noticed({ text }) }
               })
             ),
           model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item }), AppMessage.PressedOutsideStageMenu()),
@@ -740,12 +788,26 @@ export const AppNoDeps = AppDef.make({
               .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
               .on("click", AppMessage.ClickedExportBackground())
               .children(h.span.children("Transparent background"), h.span.class("switch").attr("aria-hidden", "true")),
-            h.p.class("confirm-text").children("Hidden shapes stay out. mappd can read this SVG back.")
+            h.p.class("confirm-text").children("Hidden shapes stay out, except bindable ones. mappd can read this SVG back."),
+            exportWarn !== null &&
+              h.div.class("export-warn").attr("role", "alert").children(
+                h.p.children(Icon(h, "warn"), "These bindable shapes get no id, so a tool can't find them by name:"),
+                h.ul.children(
+                  idProblemOrder.filter((issue) => exportWarn[issue] > 0).map((issue) =>
+                    h.li.key(issue).children(`${exportWarn[issue].toLocaleString("en")} ${idProblemText[issue]}`)
+                  )
+                )
+              )
           ),
-          h.div.class("confirm-actions").children(
-            h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
-            h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children("Export")
-          )
+          exportWarn === null
+            ? h.div.class("confirm-actions").children(
+              h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
+              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children("Export")
+            )
+            : h.div.class("confirm-actions").children(
+              h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClickedShowNameIssues()).children("Show them"),
+              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportAnyway()).children("Export anyway")
+            )
         ),
       h.dialog
         .class("dialog help-dialog")

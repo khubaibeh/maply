@@ -1,15 +1,18 @@
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlFiles } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema, Stream } from "effect"
 import { nameLimit } from "../../domain/names.ts"
 import { EngineInstance } from "../../engine/service.ts"
+import { csvBlob, mappingCsv, mappingFileName } from "../../transfer/csvExport.ts"
 import { type GridFilter, gridFilters } from "../../engine/gridView.ts"
 import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, type GridRowInfo, GridRows, type RowsPage } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { FocusEnd, FocusGrid, FocusInput } from "../mounts.ts"
 import { GridOpArgs, planGridOp } from "./gridOps.ts"
+import { ImportNoDeps } from "./ImportDialog.ts"
+import { importLayer, ImportRead, ReadImport } from "./importCommands.ts"
 import { type Cursor, inRange, rangeOf, stepCursor, typedKey } from "./gridKeys.ts"
 
 export const NamesMessage = UiSchema.TaggedEnum({
@@ -48,12 +51,19 @@ export const NamesMessage = UiSchema.TaggedEnum({
   ClickedAddUnbound: {},
   ClickedDismissProblem: {},
   RequestedLocate: { index: Schema.Number },
-  FinishedGridOp: { row: Schema.Number }
+  FinishedGridOp: { row: Schema.Number },
+  ClickedImport: {},
+  DroppedImportFiles: { files: Schema.Array(Schema.instanceOf(File)) },
+  ReadDroppedImport: { id: Schema.Number, read: ImportRead },
+  ClosedImport: {},
+  ImportedRows: { text: Schema.String },
+  ClickedDownloadMapping: {}
 })
 export type NamesMessage = typeof NamesMessage.Type
 
 export const NamesEvents = UiSchema.TaggedEnum({
-  ShowedElements: {}
+  ShowedElements: {},
+  Noticed: { text: Schema.String }
 })
 
 export class RunNamesAction extends Command.Service<RunNamesAction>()("names/RunNamesAction", {
@@ -62,6 +72,24 @@ export class RunNamesAction extends Command.Service<RunNamesAction>()("names/Run
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const actions = yield* EngineActions
     return ({ action }) => actions.run(action)
+  }))
+}
+
+export class DownloadMapping extends Command.Service<DownloadMapping>()("names/DownloadMapping", {
+  args: {}
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () =>
+      Effect.suspend(() => {
+        const index = core.indexes.core
+        const text = mappingCsv(core.document.grid, {
+          status: (key) => index.rowStatus(key),
+          holders: (key) => index.holdersOf(key).map((id) => core.document.byId.get(id)?.name ?? key)
+        })
+        const name = mappingFileName(core.document.name)
+        return HtmlFiles.download(new File([csvBlob(text)], name, { type: "text/csv" })).pipe(Effect.as(Component.noop))
+      })
   }))
 }
 
@@ -103,7 +131,9 @@ const NamesModel = Schema.Struct({
   header: Schema.NullOr(Schema.Struct({ col: Schema.Number, draft: Schema.String })),
   unbound: Schema.Boolean,
   refocus: Schema.Number,
-  scroll: Schema.Number
+  scroll: Schema.Number,
+  importer: Schema.NullOr(Schema.Struct({ id: Schema.Number, reading: Schema.NullOr(Schema.String), read: Schema.NullOr(ImportRead) })),
+  seq: Schema.Number
 })
 
 type Model = typeof NamesModel.Type
@@ -216,7 +246,9 @@ export const NamesNoDeps = NamesDef.make({
     header: null,
     unbound: false,
     refocus: 0,
-    scroll: 0
+    scroll: 0,
+    importer: null,
+    seq: 0
   }),
   update: {
     UpdatedSearch: ($, { value }) => $.evolve({ search: value, ...resetView }),
@@ -337,7 +369,23 @@ export const NamesNoDeps = NamesDef.make({
         scroll: (n) => n + 1
       }),
     FinishedGridOp: ($, { row }) =>
-      row < 0 ? $.model : $.evolve({ active: { row, col: $.model.active.col }, anchor: { row, col: $.model.active.col }, scroll: (n) => n + 1 })
+      row < 0 ? $.model : $.evolve({ active: { row, col: $.model.active.col }, anchor: { row, col: $.model.active.col }, scroll: (n) => n + 1 }),
+    ClickedImport: ($) =>
+      $.props.readOnly ? $.model : $.evolve({ importer: { id: $.model.seq + 1, reading: null, read: null }, seq: (n) => n + 1, editing: null }),
+    DroppedImportFiles: ($, { files }) => {
+      const file = files[0]
+      if ($.props.readOnly || file === undefined) return $.model
+      const id = $.model.seq + 1
+      return $.evolve({ importer: { id, reading: file.name, read: null }, seq: (n) => n + 1, editing: null })
+        .run(ReadImport.make({ file, text: "" }).pipe(Command.map((read) => NamesMessage.ReadDroppedImport({ id, read }))))
+    },
+    ReadDroppedImport: ($, { id, read }) =>
+      $.model.importer === null || $.model.importer.id !== id ? $.model : $.evolve({ importer: { ...$.model.importer, reading: null, read } }),
+    ClosedImport: ($) => $.evolve({ importer: null, refocus: (n) => n + 1 }),
+    ImportedRows: ($, { text }) =>
+      $.evolve({ importer: null, search: "", filter: "all", sortCol: -1, sortDir: "asc", ...resetView, refocus: (n) => n + 1, scroll: (n) => n + 1 })
+        .emit(NamesEvents.Noticed({ text })),
+    ClickedDownloadMapping: ($) => $.evolve({}).run(DownloadMapping.make())
   },
   subscriptions: ($) => {
     const locate = $.props.locate
@@ -493,7 +541,20 @@ export const NamesNoDeps = NamesDef.make({
     const problem = info?.problem ?? null
     const empty = total !== null && rows === 0
     const rangeTouchesKey = range.colFrom === 0
-    return h.section.class("names").attrs({ "aria-label": "Names" }).children(
+    const importer = model.importer
+    return h.section.class("names").attrs({ "aria-label": "Names" })
+      .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
+      .on("drop", ({ files }) => NamesMessage.DroppedImportFiles({ files }))
+      .children(
+      importer !== null &&
+        ImportNoDeps(h, {
+          key: `import-${importer.id}`,
+          props: { id: importer.id, reading: importer.reading, read: importer.read, hasRows: (info?.rowCount ?? 0) > 0 },
+          onEmit: {
+            Closed: () => NamesMessage.ClosedImport(),
+            Imported: ({ text }) => NamesMessage.ImportedRows({ text })
+          }
+        }),
       h.span.key(`refocus-${model.refocus}`).class("sr-only").onMount(FocusGrid().pipe(Mount.map(() => Component.noop))),
       h.div.class("names-bar").children(
         h.div.class("search names-search").attr("role", "search").children(
@@ -545,6 +606,11 @@ export const NamesNoDeps = NamesDef.make({
             "data-tip": rangeTouchesKey ? "The name column can't be deleted" : "Delete the selected columns"
           })
             .disabled(readOnly || rangeTouchesKey).on("click", NamesMessage.ClickedDeleteColumns()).children(Icon(h, "trash"), "Columns"),
+          h.span.class("names-sep").attr("aria-hidden", "true"),
+          h.button.class("btn small").attrs({ type: "button", "data-tip": "Import rows from a CSV, TSV or Excel file" })
+            .disabled(readOnly).on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), "Import"),
+          h.button.class("btn small").attrs({ type: "button", "data-tip": "Download the rows with their status as CSV" })
+            .disabled(rows === 0 && !filtering).on("click", NamesMessage.ClickedDownloadMapping()).children(Icon(h, "download"), "Download mapping"),
           h.span.class("grow"),
           h.button
             .class("chip unbound")
@@ -647,4 +713,4 @@ export const NamesNoDeps = NamesDef.make({
   }
 })
 
-export const NamesView = Component.provide(NamesNoDeps, [RunNamesAction.layer, RunGridOp.layer])
+export const NamesView = Component.provide(NamesNoDeps, [RunNamesAction.layer, RunGridOp.layer, DownloadMapping.layer, importLayer])

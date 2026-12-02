@@ -50,7 +50,7 @@ it.layer(layer, { buildPerTest: true })("LeftPanel as a Play", (it) => {
   it.effect("right-click selects the row, and Delete in its menu removes only that element", () =>
     Effect.gen(function*() {
       const engine = yield* EngineInstance
-      const play = yield* HtmlPlay.make(LeftPanel, { readOnly: false, reveal: null })
+      const play = yield* HtmlPlay.make(LeftPanel, { readOnly: false, reveal: null, issues: null })
       yield* play.expect(wall).toExist()
       yield* play.fire(wall, "contextmenu", pointer)
       yield* flushed
@@ -67,7 +67,7 @@ it.layer(layer, { buildPerTest: true })("LeftPanel as a Play", (it) => {
   it.effect("double-click renames through the engine, and one undo restores the name", () =>
     Effect.gen(function*() {
       const engine = yield* EngineInstance
-      const play = yield* HtmlPlay.make(LeftPanel, { readOnly: false, reveal: null })
+      const play = yield* HtmlPlay.make(LeftPanel, { readOnly: false, reveal: null, issues: null })
       const field = HtmlLocator.role("textbox", { name: "New name for door_1" })
       yield* play.fire(door, "dblclick", { ...pointer, button: 0 })
       yield* flushed

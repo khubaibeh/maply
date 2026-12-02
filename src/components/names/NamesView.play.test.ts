@@ -86,4 +86,23 @@ it.layer(layer, { buildPerTest: true })("NamesView as a Play", (it) => {
       assert.deepStrictEqual(keys(engine.document.grid.rows), ["door_1", "lift", "ramp", "wall", "gate"])
       yield* play.expect(HtmlLocator.role("button", { name: "Elements without a row, 0" })).toExist()
     }))
+
+  it.effect("a pasted import merges by key in one undo step", () =>
+    Effect.gen(function*() {
+      const engine = yield* EngineInstance
+      const play = yield* HtmlPlay.make(NamesView, { readOnly: false, locate: null })
+      yield* play.expect(HtmlLocator.role("gridcell", { name: "stair" })).toExist()
+      yield* play.click(HtmlLocator.role("button", { name: "Import" }))
+      yield* play.fire(HtmlLocator.role("textbox", { name: "Paste rows" }), "paste", { text: "Floor;Code;label\n1;wall;West\n2;door_1;Main" })
+      yield* play.expect(HtmlLocator.role("button", { name: "Merge rows" })).toHaveAttribute("disabled", false)
+      yield* play.expect(HtmlLocator.role("columnheader", { name: "Code" })).toExist()
+      yield* play.click(HtmlLocator.role("button", { name: "Merge rows" }))
+      yield* flushed
+      assert.deepStrictEqual(engine.document.grid.headers, ["name", "label", "Floor"])
+      assert.deepStrictEqual(engine.document.grid.rows.map((row) => [...row]), [["door_1", "Main", "2"], ["stair", "", ""], ["wall", "West", "1"]])
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent()
+      engine.undo()
+      yield* flushed
+      assert.deepStrictEqual(engine.document.grid.rows.map((row) => [...row]), [["door_1", "Front"], ["stair", ""]])
+    }))
 })

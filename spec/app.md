@@ -149,6 +149,25 @@ The toolbar adds a row under the active cell, deletes the selected rows, moves t
 
 The "Without a row" chip opens a side list of bindable elements whose name has no row. A click on one selects it and goes back to the canvas. "Add as rows" runs `AddElementRows` for all of them. Names with errors stay out. In read-only mode, the grid still moves, sorts, searches and copies, but every edit is off.
 
+### Import and export
+
+The toolbar has Import and Download mapping. A file dropped on the view also opens the import dialog. The rules for reading and writing the files live in `spec/modules/transfer/transfer.md`, under Grid files.
+
+`ImportDialog` in `src/components/names` walks four steps:
+
+1. Choose: a file pick, a drop zone and a box for pasted rows.
+2. Reading: a busy line while the worker reads the file.
+3. Preview: the sheet pick, the header toggle, the key column, Replace or Merge by key, the stats and the first 50 rows.
+4. Apply: one undo step, then a toast says "Imported N rows." or "Merged N rows.".
+
+The file lives in the `ImportStage` service, not in the model. The model keeps only the read id, so a late read or preview drops. "Pick another" goes back to step 1. Import is off in read-only mode.
+
+The list head in the element list has an export button. It writes the names on show, in list order, as a CSV.
+
+### SVG export check
+
+The SVG export counts bindable shapes whose names cannot become ids. With any, the dialog lists the counts per issue and offers "Show them" or "Export anyway". "Show them" goes to the canvas and turns on the Issues filter. The App passes a fresh `issues` number to the left panel, and a subscription keyed on it sets the filter.
+
 ## Tooltips
 
 Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `TipLayer` in `src/components/Tips.ts` shows one tooltip at a time in the top layer, so no panel or divider covers it.
@@ -479,6 +498,8 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | A typed key makes a missing row and gives focus back | Row with the typed key and a missing status, grid has focus | Pass |
 | Copy and paste in the name grid | Copy gives the key, a two-row TSV paste grows the grid | Pass |
 | Undo walks the grid back | Three undos give the first row count | Pass |
+| Pasted rows import in one undo step | Two rows and a new header, one undo restores the row count | Pass |
+| Download mapping writes a CSV | BOM, header ends with Status and Elements | Pass |
 | The Canvas tab brings the canvas back | Names panel gone, stage not `inert` | Pass |
 | Names opens at 50k | ≤ 500 ms | 85 ms |
 | Add 50k elements as rows | ≤ 1.5 s | 339 ms for 47,556 rows |
@@ -486,4 +507,4 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.
 
-The Names view has a story, a scene and a play test in `src/components/names`. `gridOps.test.ts` runs copy, cut, paste, clear, row deletes and inserts against a real engine, in plain, sorted and filtered views. `gridKeys.test.ts` covers the cursor moves, and `src/domain/delimited.test.ts` covers the delimited text reader and writer.
+The Names view has a story, a scene and a play test in `src/components/names`. `gridOps.test.ts` runs copy, cut, paste, clear, row deletes and inserts against a real engine, in plain, sorted and filtered views. `gridKeys.test.ts` covers the cursor moves, and `src/domain/delimited.test.ts` covers the delimited text reader and writer. `src/domain/gridImport.test.ts` covers the guesses, the stats and the merge, and `gridImport.timing.test.ts` reads, guesses and merges 100k rows. `src/transfer/ingest/ingest.test.ts` covers the decode, the delimiter pick and the Excel reader.

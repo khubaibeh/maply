@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { AppMessage, AppNoDeps, OpenFile, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
+import { AppMessage, AppNoDeps, CheckExportNames, OpenFile, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { DrawStage } from "./stage/DrawStage.ts"
 import { storageText } from "./ui/text.ts"
@@ -50,6 +50,28 @@ const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =
 const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
 
 describe("App story", () => {
+  it.effect("SVG export checks names first, and asks before it drops ids", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const clean = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
+      s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg()).expectExact(CheckExportNames)
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: clean }))
+      assert.strictEqual(s.model.file?.kind, "export-svg")
+      assert.isTrue(s.model.exporting === null)
+      s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg())
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: { ...clean, duplicate: 2 } }))
+      assert.deepStrictEqual(s.model.exporting?.warn, { ...clean, duplicate: 2 })
+      s.send(AppMessage.ClickedShowNameIssues())
+      assert.isNull(s.model.exporting)
+      assert.isNotNull(s.model.issues)
+      s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg())
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: { ...clean, spaces: 1 } }))
+      const before = s.model.file?.id
+      s.send(AppMessage.ClickedExportAnyway())
+      assert.strictEqual(s.model.file?.kind, "export-svg")
+      assert.notStrictEqual(s.model.file?.id, before)
+    }))
+
   it.effect("double-click on the image tool asks the stage for a file, and the stage ends the tool", () =>
     Effect.gen(function*() {
       const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))

@@ -219,3 +219,31 @@ export const exportSvg = <E>(input: SvgInput, readImage: ReadImage<E>, measure: 
     const blob = yield* writeSvg({ ...input, shapes: shown }, images, measure)
     return { blob, missing }
   })
+
+export type IdProblem = "empty" | "spaces" | "reserved" | "duplicate" | "invalid"
+
+export const idProblemOrder: ReadonlyArray<IdProblem> = ["empty", "spaces", "reserved", "duplicate", "invalid"]
+
+export const idProblems = (shapes: ReadonlyArray<Shape>): Record<IdProblem, number> => {
+  const out: Record<IdProblem, number> = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
+  const exported = exportedShapes(shapes)
+  const counts = nameCounts(exported)
+  for (const shape of exported) {
+    if (!canBind(shape.type) || !shape.bindable) continue
+    const holders = counts.get(shape.name) ?? 0
+    if (takesId(shape, holders)) continue
+    let found = false
+    for (const issue of nameIssues(shape.name)) {
+      if (issue === "empty" || issue === "spaces" || issue === "reserved") {
+        out[issue]++
+        found = true
+      }
+    }
+    if (holders > 1 && shape.name !== "") {
+      out.duplicate++
+      found = true
+    }
+    if (!found) out.invalid++
+  }
+  return out
+}

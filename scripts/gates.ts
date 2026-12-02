@@ -1935,6 +1935,34 @@ const namesGates = async (page: Page) => {
   const undone = await rowCount(page)
   gate("undo walks the grid back", `${undone} rows, was ${before}`, undone === before)
 
+  await page.getByRole("button", { name: "Import", exact: true }).click()
+  await page.evaluate(`navigator.clipboard.writeText(${JSON.stringify("Code,Floor\nimport_a,1\nimport_b,2")})`)
+  await page.getByLabel("Paste rows").focus()
+  await page.keyboard.press("Control+v")
+  const apply = page.locator("dialog.import-dialog .confirm-actions button.solid")
+  await apply.waitFor({ state: "visible", timeout: 5000 }).catch(() => 0)
+  await apply.click()
+  await waitFor(page, "document.querySelector('dialog.import-dialog') === null", 5000).catch(() => 0)
+  await settle()
+  const imported = await rowCount(page)
+  const headers = await page.evaluate<string>("Array.from(document.querySelectorAll('.names-header .names-head-text')).map((cell) => cell.textContent).join(',')")
+  await page.keyboard.press("Control+z")
+  await settle()
+  const reverted = await rowCount(page)
+  gate(
+    "pasted rows import in one undo step",
+    `rows ${before} to ${imported} and back to ${reverted}, headers ${headers}`,
+    imported === before + 2 && headers.includes("Floor") && reverted === before
+  )
+
+  const mapping = page.waitForEvent("download", { timeout: 5000 })
+  await page.getByRole("button", { name: "Download mapping" }).click()
+  const file = await mapping.then((download) => download.path(), () => null)
+  const bytes = file === null ? new Uint8Array() : readFileSync(file)
+  const firstLine = new TextDecoder().decode(bytes).split("\r\n")[0] ?? ""
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+  gate("Download mapping writes a CSV", `BOM ${bom}, header "${firstLine.replace("﻿", "")}"`, bom && firstLine.endsWith(",Status,Elements"))
+
   await page.getByRole("tab", { name: "Canvas" }).click()
   await settle()
   const back = await page.evaluate<boolean>("document.querySelector('.names-panel') === null && document.querySelector('#canvas-panel')?.hasAttribute('inert') === false")
