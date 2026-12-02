@@ -114,11 +114,12 @@ describe("names of elements and rows", () => {
     expect([...engine.session.selection.ids]).toEqual(idsOf(engine, "a"))
   })
 
-  it("selects every holder of a key and reads one element's binding", () => {
+  it("selects the top holder of a key and reads one element's binding", () => {
     const engine = setup()
     applyAction(engine, EngineAction.SelectKey({ key: "b" }), clip)
-    expect([...engine.session.selection.ids].sort()).toEqual(idsOf(engine, "b").sort())
-    expect(readBinding(engine).status).toBe("none")
+    const top = [...idsOf(engine, "b")].sort((x, y) => (engine.document.rank.get(y) ?? 0) - (engine.document.rank.get(x) ?? 0))[0]
+    expect([...engine.session.selection.ids]).toEqual([top])
+    expect(readBinding(engine)).toMatchObject({ row: 0, name: "b" })
     applyAction(engine, EngineAction.SelectSet({ ids: [idsOf(engine, "b")[0]!] }), clip)
     expect(readBinding(engine)).toMatchObject({ status: "bound", row: 0, name: "b" })
     applyAction(engine, EngineAction.SelectSet({ ids: idsOf(engine, "a") }), clip)

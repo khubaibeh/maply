@@ -152,9 +152,15 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
     case "SelectNone":
       core.select({ kind: "none" })
       return
-    case "SelectKey":
-      core.select({ kind: "set", ids: core.indexes.core.holdersOf(action.key) })
+    case "SelectKey": {
+      const rank = core.document.rank
+      const top = core.indexes.core.holdersOf(action.key).reduce<string | null>(
+        (best, id) => best === null || (rank.get(id) ?? -1) > (rank.get(best) ?? -1) ? id : best,
+        null
+      )
+      core.select({ kind: "set", ids: top === null ? [] : [top] })
       return
+    }
     case "SelectSame":
       core.select({ kind: "same", by: action.by })
       return

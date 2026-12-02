@@ -47,6 +47,7 @@ export const NamesMessage = UiSchema.TaggedEnum({
   ClickedDeleteColumns: {},
   ClickedShowHolders: { key: Schema.String },
   ClickedShowElement: { id: Schema.String },
+  CompletedSelectForCanvas: {},
   ToggledUnbound: {},
   ClickedAddUnbound: {},
   ClickedDismissProblem: {},
@@ -176,6 +177,8 @@ const pagesFor = (first: number, last: number): ReadonlyArray<number> => {
 }
 
 const run = (action: EngineAction) => RunNamesAction.make({ action })
+
+const showOnCanvas = (action: EngineAction) => run(action).pipe(Command.map(() => NamesMessage.CompletedSelectForCanvas()))
 
 const opArgs = (model: Model, op: typeof GridOpArgs.Type["op"], range: { rowFrom: number; rowTo: number; colFrom: number; colTo: number }, text = "") =>
   RunGridOp.make({ op, search: model.search, filter: model.filter, sortCol: model.sortCol, sortDir: model.sortDir, ...range, text })
@@ -349,8 +352,9 @@ export const NamesNoDeps = NamesDef.make({
       return $.evolve({ active: anchor, anchor })
         .run(run(EngineAction.RemoveColumns({ at: range.colFrom, count: range.colTo - range.colFrom + 1 })))
     },
-    ClickedShowHolders: ($, { key }) => $.evolve({}).run(run(EngineAction.SelectKey({ key }))).emit(NamesEvents.ShowedElements()),
-    ClickedShowElement: ($, { id }) => $.evolve({}).run(run(EngineAction.SelectSet({ ids: [id] }))).emit(NamesEvents.ShowedElements()),
+    ClickedShowHolders: ($, { key }) => $.evolve({}).run(showOnCanvas(EngineAction.SelectKey({ key }))),
+    ClickedShowElement: ($, { id }) => $.evolve({}).run(showOnCanvas(EngineAction.SelectSet({ ids: [id] }))),
+    CompletedSelectForCanvas: ($) => $.evolve({}).emit(NamesEvents.ShowedElements()),
     ToggledUnbound: ($) => $.evolve({ unbound: !$.model.unbound }),
     ClickedAddUnbound: ($) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.AddElementRows({ ids: null }))),
     ClickedDismissProblem: ($) => $.evolve({}).run(run(EngineAction.ClearGridProblem())),

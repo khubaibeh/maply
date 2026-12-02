@@ -240,7 +240,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - The grid slice holds the headers, the row count, the totals and the problem. Totals count rows by status and issues, and elements as bound, unbound and off.
     - `gridOrder(query)` hands out the same cached list, or null for the plain view. The Names view maps view positions to grid rows through it.
     - A rows filter with `unboundOnly` walks only slots in `unbound`. Its cache key adds `bindRevision`. `SelectRange` and `SelectListed` take the same flag.
-    - `SelectKey` selects every holder of one key through `holdersOf`.
+    - `SelectKey` selects the top holder of one key, by document rank, through `holdersOf`.
 43. Text and image elements have `bindable: false`. `bindableByDefault` in `src/domain/model.ts` is the one source for the default of each type, and `canBind` says which types may bind. `setFields` drops a `bindable` patch for text and images.
 44. Stage surfaces take at most 128 MiB per visible tab. One surface = CSS width × CSS height × DPR² × 4.
 45. A read-only tab changes its document only through `applyRemote` or `install`. Neither writes history or calls `onCommit`, so the save queue never sees them.

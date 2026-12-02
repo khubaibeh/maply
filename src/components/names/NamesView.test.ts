@@ -121,12 +121,12 @@ describe("NamesView story", () => {
       s.send(NamesMessage.ClickedMoveRows({ by: -1, rows: 1 })).expectNone()
     }))
 
-  it.effect("the Elements count selects the holders and shows the canvas", () =>
+  it.effect("the Elements count shows the canvas only once the select ran", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(NamesNoDeps, props))
-      s.send(NamesMessage.ClickedShowHolders({ key: "wall" })).expectExact(RunNamesAction).emitted(NamesEvents.ShowedElements())
+      s.send(NamesMessage.ClickedShowHolders({ key: "wall" })).expectExact(RunNamesAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.SelectKey({ key: "wall" }) })
-      s.resolve(RunNamesAction, Component.noop)
+      s.resolve(RunNamesAction, Component.noop).expectNone().emitted(NamesEvents.ShowedElements())
     }))
 
   it.effect("a located row clears the view and becomes the active cell", () =>

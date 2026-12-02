@@ -39,7 +39,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 
 Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/input/clipboard.ts` writes the system clipboard.
 
-Grid actions (`SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns`, `RenameHeader`) run through `runGrid`. A refused grid edit leaves its problem in the grid slice. `ClearGridProblem` clears it. `SelectKey` selects every element that holds one key.
+Grid actions (`SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns`, `RenameHeader`) run through `runGrid`. A refused grid edit leaves its problem in the grid slice. `ClearGridProblem` clears it. `SelectKey` selects the top element that holds one key.
 
 ## Element list
 
@@ -154,7 +154,7 @@ The view holds one grid:
 - Column 0 holds the keys and stays first. The other columns hold the user's data.
 - Each row shows its number, a status mark, its cells and an Elements count.
 - The status is missing, bound or conflict. A conflict row matches more than one element. A warning mark joins it for a blank, repeated or broken key.
-- A click on the Elements count selects those elements and goes back to the canvas.
+- A click on the Elements count selects the top element of that name. Once the select runs, the canvas shows and zooms to it.
 - A click on a header sorts up, then down, then off. Blanks sort last, and numbers sort in number order. A double-click renames the header.
 - The search matches any cell. The filter chips are All, Missing, Bound, Conflict and Issues, each with its count.
 
