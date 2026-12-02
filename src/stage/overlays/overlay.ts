@@ -1,4 +1,4 @@
-import { isTranslation, marqueeHit, ownRect } from "../../domain/geometry.ts"
+import { isTranslation, marqueeHit, ownRect, shapeRect } from "../../domain/geometry.ts"
 import type { Affine, Element, Id, Rect, View } from "../../domain/model.ts"
 import { forEachSegment } from "../../domain/path/path.ts"
 import type { EngineCore } from "../../engine/engine.ts"
@@ -13,6 +13,7 @@ const handles: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "
 const outlineLimit = 200
 const hitSearchLimit = outlineLimit * 4
 const handleSize = 8
+const keyLabelLimit = 400
 
 export interface OverlayState {
   readonly editing: Id | null
@@ -142,6 +143,8 @@ export class Overlay {
   private readonly guides: SVGGElement
   private readonly outlines: SVGGElement
   private readonly hits: SVGGElement
+  private readonly keys: SVGGElement
+  private keysKey = ""
   private readonly points: PointOverlay
   private readonly pill: HTMLDivElement
   private outlineKey = ""
@@ -168,6 +171,7 @@ export class Overlay {
     })
     this.outlines = make("g", { class: "ov-outlines" })
     this.hits = make("g", { class: "ov-hits" })
+    this.keys = make("g", { class: "ov-keys" })
     this.hover = make("path", { class: "ov-hover", visibility: "hidden" })
     this.selection = make("rect", { class: "ov-selection", visibility: "hidden" })
     this.gestureBox = make("rect", { class: "ov-gesture", visibility: "hidden" })
@@ -198,7 +202,8 @@ export class Overlay {
       this.marquee,
       this.guides,
       this.handleTurn,
-      this.points.root
+      this.points.root,
+      this.keys
     )
     this.pill = document.createElement("div")
     this.pill.className = "stage-pill"
@@ -235,6 +240,7 @@ export class Overlay {
     const pointMarquee = gesture !== null && gesture.preview.kind === "point-marquee" ? gesture.preview : null
     place(this.marquee, marquee?.rect ?? pointMarquee?.rect ?? null, view)
     this.drawHits(engine, marquee, view)
+    this.drawKeys(engine, view, state)
     const showHandles = box !== null && !selection.locked && gesture === null && !quiet && !state.pen && engine.mode() === "ready"
     const screenW = box === null ? 0 : box.width * view.zoom
     const screenH = box === null ? 0 : box.height * view.zoom
@@ -379,6 +385,32 @@ export class Overlay {
     }
     marqueeScratch.length = 0
     if (nodes.length <= outlineLimit) this.hits.replaceChildren(...nodes)
+  }
+
+  private drawKeys(engine: EngineCore, view: View, state: OverlayState): void {
+    const plan = engine.keyPlan()
+    const key = plan === null ? "" : `${engine.keyRevision}|${engine.document.revision}|${engine.session.selection.revision}|${view.x}|${view.y}|${view.zoom}|${state.width}|${state.height}`
+    if (key === this.keysKey) return
+    this.keysKey = key
+    if (plan === null) {
+      this.keys.replaceChildren()
+      return
+    }
+    const byId = engine.document.byId
+    const nodes: Array<SVGTextElement> = []
+    for (const pair of plan.pairs) {
+      const element = byId.get(pair.id)
+      if (element === undefined) continue
+      const box = shapeRect(element)
+      const x = (box.x + box.width / 2 - view.x) * view.zoom
+      const y = (box.y + box.height / 2 - view.y) * view.zoom
+      if (x < 0 || y < 0 || x > state.width || y > state.height) continue
+      const text = make("text", { x: fmt(x), y: fmt(y) })
+      text.textContent = pair.name
+      nodes.push(text)
+      if (nodes.length >= keyLabelLimit) break
+    }
+    this.keys.replaceChildren(...nodes)
   }
 
   remove(): void {

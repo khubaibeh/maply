@@ -1195,6 +1195,17 @@ button {
   stroke-width: 1.5;
 }
 
+.stage-overlay .ov-keys text {
+  fill: var(--sel);
+  stroke: var(--stage);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font: 600 11px var(--sans);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
 .stage-overlay .ov-hover {
   fill: none;
   stroke: var(--sel);
@@ -3249,4 +3260,95 @@ button {
 .export-warn ul {
   margin: 0;
   padding-left: 24px;
+}
+
+.key-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 160px;
+  max-width: 320px;
+  list-style: none;
+  visibility: hidden;
+}
+
+.key-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.key-option .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--mute);
+  flex: none;
+}
+
+.key-option:hover,
+.key-option.active {
+  background: var(--sel-halo);
+}
+
+.assign-keys-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  width: min(380px, calc(100% - 32px));
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--stage);
+  box-shadow: var(--shade);
+  transform: translateX(-50%);
+  outline: none;
+}
+
+.assign-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.assign-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.assign-options {
+  display: grid;
+  gap: 8px;
+}
+
+.assign-summary,
+.assign-note,
+.assign-hint {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.assign-note {
+  color: var(--warn);
+}
+
+.assign-hint {
+  color: var(--mute);
+}
+
+.assign-keys {
+  margin-top: 8px;
+  width: 100%;
 }

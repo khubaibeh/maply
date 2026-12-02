@@ -18,7 +18,7 @@ export interface Versioned {
 
 export type Mixed<Value> = { readonly kind: "same"; readonly value: Value } | { readonly kind: "mixed" }
 
-export type SliceTopic = Exclude<TopicName, "rows">
+export type SliceTopic = Exclude<TopicName, "rows" | "keys">
 
 export interface Slices {
   readonly doc: Versioned & {

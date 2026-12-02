@@ -8,6 +8,7 @@ import {
   DocView,
   ElementKind,
   ElementRows,
+  KeySuggestions,
   NameSuggestion,
   type RowInfo,
   type RowsPage,
@@ -21,6 +22,7 @@ import { kindIcons, kindNames } from "./kinds.ts"
 import { altKey, deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
+import { comboAttrs, KeyOptionList, stepOption } from "./keyOptions.ts"
 import { rowBinds } from "../../engine/indexes/indexCore.ts"
 import { EngineInstance } from "../../engine/service.ts"
 import { csvBlob, namesCsv } from "../../transfer/csvExport.ts"
@@ -96,7 +98,8 @@ export const RowMenuItem = Schema.Literals([
   "hide",
   "lock",
   "bindable",
-  "fixNames"
+  "fixNames",
+  "assignKeys"
 ])
 export type RowMenuItem = typeof RowMenuItem.Type
 
@@ -142,13 +145,16 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   PressedFixEscape: {},
   ClickedFixNames: {},
   ClickedExportNames: {},
-  RequestedIssues: {}
+  RequestedIssues: {},
+  PressedRenameArrow: { key: Schema.Literals(["ArrowDown", "ArrowUp"]) },
+  PickedRenameKey: { value: Schema.String }
 })
 
 export const LeftPanelEvents = UiSchema.TaggedEnum({
   RequestedFocusSelection: {},
   OpenedMenu: {},
-  Revealed: {}
+  Revealed: {},
+  RequestedAssignKeys: {}
 })
 
 const RowMenuState = Schema.Struct({
@@ -162,7 +168,7 @@ const RowMenuState = Schema.Struct({
   bind: RowBind
 })
 
-const RenameState = Schema.Struct({ id: Schema.String, name: Schema.String, draft: Schema.String })
+const RenameState = Schema.Struct({ id: Schema.String, name: Schema.String, draft: Schema.String, active: Schema.Number })
 
 const FixState = Schema.Struct({ id: Schema.String, name: Schema.String, issues: Schema.Array(Schema.String) })
 
@@ -211,6 +217,12 @@ const LeftPanelDef = Html.component({
           page
         }))
     },
+    keyOptions: {
+      query: KeySuggestions,
+      dropPrevious: true,
+      args: ({ model }) =>
+        model.renaming !== null && model.renaming.draft !== model.renaming.name ? { id: model.renaming.id, draft: model.renaming.draft } : undefined
+    },
     suggestion: {
       query: NameSuggestion,
       dropPrevious: true,
@@ -240,7 +252,8 @@ const editsOnly: ReadonlySet<RowMenuItem> = new Set([
   "hide",
   "lock",
   "bindable",
-  "fixNames"
+  "fixNames",
+  "assignKeys"
 ])
 
 const commitRename = LeftPanelDef.update(($) => {
@@ -251,6 +264,18 @@ const commitRename = LeftPanelDef.update(($) => {
   if (name === "" || name === renaming.name) return step
   return step.run(run(EngineAction.Patch({ ids: [renaming.id], patch: { name }, label: "Rename" })))
 })
+
+const renameKeys = (
+  result: { readonly _tag: string; readonly value?: { readonly keys: ReadonlyArray<string> } },
+  renaming: { readonly draft: string; readonly name: string } | null
+): ReadonlyArray<string> =>
+  renaming === null || renaming.draft === renaming.name || result._tag !== "Success" ? [] : result.value?.keys ?? []
+
+const pickKey = (id: string, value: string) =>
+  LeftPanelDef.update(($) => {
+    const step = $.evolve({ renaming: null })
+    return $.props.readOnly ? step : step.run(run(EngineAction.RenameTo({ id, name: value })))
+  })
 
 const selectListed = (
   model: { readonly search: string; readonly types: ReadonlyArray<typeof ElementKind.Type>; readonly issuesOnly: boolean; readonly unboundOnly: boolean }
@@ -288,12 +313,14 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
 
 export const rowMenuGroups = (
   menu: { readonly visible: boolean; readonly locked: boolean; readonly bind: typeof RowBind.Type },
-  nameErrors = 0
+  nameErrors = 0,
+  selected = 1
 ): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: ReadonlyArray<string> }>> => [
   [
     { item: "focus", label: "Focus on canvas", keys: [shiftKey, "2"] },
     { item: "rename", label: "Rename", keys: [] },
     ...(nameErrors > 0 ? [{ item: "fixNames" as const, label: nameErrors === 1 ? "Fix name" : `Fix ${nameErrors.toLocaleString("en")} names`, keys: [] }] : []),
+    ...(selected > 1 && menu.bind !== "none" ? [{ item: "assignKeys" as const, label: "Assign keys…", keys: [] }] : []),
     { item: "selectAll", label: "Select all", keys: [modKey, "A"] }
   ],
   [
@@ -348,7 +375,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     DoubleClickedRow: ($, { id, name }) =>
       $.props.readOnly
         ? $.evolve({}).run(run(EngineAction.SelectSet({ ids: [id] })))
-        : $.evolve({ renaming: { id, name, draft: name }, menu: null, fix: null }).run(run(EngineAction.SelectSet({ ids: [id] }))),
+        : $.evolve({ renaming: { id, name, draft: name, active: -1 }, menu: null, fix: null }).run(run(EngineAction.SelectSet({ ids: [id] }))),
     OpenedRowMenu: ($, { id, name, selected, visible, locked, bind, x, y }) => {
       const step = $.evolve({ menu: { id, name, visible, locked, bind, x, y, fromKey: false }, renaming: null, fix: null })
       return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
@@ -363,8 +390,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       const closed = $.evolve({ menu: null })
       if ($.props.readOnly && editsOnly.has(item)) return closed
       if (item === "focus") return closed.emit(LeftPanelEvents.RequestedFocusSelection())
-      if (item === "rename") return closed.evolve({ renaming: { id: menu.id, name: menu.name, draft: menu.name } })
+      if (item === "rename") return closed.evolve({ renaming: { id: menu.id, name: menu.name, draft: menu.name, active: -1 } })
       if (item === "selectAll") return closed.run(run(selectListed($.model)))
+      if (item === "assignKeys") return closed.emit(LeftPanelEvents.RequestedAssignKeys())
       const action = menuAction(item, menu)
       return action === null ? closed : closed.run(run(action))
     },
@@ -372,8 +400,22 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     PressedMenuEscape: ($) => $.evolve({ menu: null }),
     DismissedMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
     UpdatedRenameDraft: ($, { value }) =>
-      $.model.renaming === null ? $.model : $.evolve({ renaming: { ...$.model.renaming, draft: value } }),
-    PressedRenameKey: ($, { key }) => key === "Enter" ? $.combine(commitRename) : $.evolve({ renaming: null }),
+      $.model.renaming === null ? $.model : $.evolve({ renaming: { ...$.model.renaming, draft: value, active: -1 } }),
+    PressedRenameKey: ($, { key }) => {
+      const renaming = $.model.renaming
+      const keys = renameKeys($.queries.keyOptions, renaming)
+      if (key === "Enter" && renaming !== null && renaming.active >= 0 && renaming.active < keys.length) {
+        return $.combine(pickKey(renaming.id, keys[renaming.active]!))
+      }
+      return key === "Enter" ? $.combine(commitRename) : $.evolve({ renaming: null })
+    },
+    PressedRenameArrow: ($, { key }) => {
+      const renaming = $.model.renaming
+      if (renaming === null) return $.model
+      const next = stepOption(key, renaming.active, renameKeys($.queries.keyOptions, renaming).length)
+      return next === null ? $.model : $.evolve({ renaming: { ...renaming, active: next } })
+    },
+    PickedRenameKey: ($, { value }) => $.model.renaming === null ? $.model : $.combine(pickKey($.model.renaming.id, value)),
     BlurredRename: ($) => $.model.renaming === null ? $.model : $.combine(commitRename),
     ClickedVisibility: ($, { id, visible }) =>
       $.props.readOnly
@@ -406,7 +448,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       const fix = $.model.fix
       if (fix === null) return $.model
       const closed = $.evolve({ fix: null })
-      return $.props.readOnly ? closed : closed.evolve({ renaming: { id: fix.id, name: fix.name, draft: fix.name } })
+      return $.props.readOnly ? closed : closed.evolve({ renaming: { id: fix.id, name: fix.name, draft: fix.name, active: -1 } })
     },
     DismissedFix: ($) => $.model.fix === null ? $.model : $.evolve({ fix: null }),
     PressedFixEscape: ($) => $.evolve({ fix: null }),
@@ -448,6 +490,15 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     const suggestionResult = h.queries.suggestion
     const suggested = suggestionResult._tag === "Success" ? suggestionResult.value.name : null
     const selectionErrors = selected?.errors ?? 0
+    const renameList = renameKeys(h.queries.keyOptions, model.renaming)
+    const keyList = model.renaming !== null && renameList.length > 0 &&
+      KeyOptionList(h, {
+        list: "rename-keys",
+        anchor: "rename-input",
+        keys: renameList,
+        active: model.renaming.active,
+        pick: (value) => LeftPanelMessage.PickedRenameKey({ value })
+      })
     const rowView = (index: number, row: RowInfo | undefined) => {
       if (row === undefined) {
         return h.li.key(`skeleton-${index}`).class("row-skeleton").attr("aria-hidden", "true").children(
@@ -510,6 +561,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 .class("row-input")
                 .attrs({
                   type: "text",
+                  id: "rename-input",
+                  ...comboAttrs("rename-keys", renameList.length > 0, renaming.active),
                   "aria-label": `New name for ${row.name || "Unnamed"}`,
                   "aria-invalid": draftError ? "true" : "false",
                   spellcheck: "false",
@@ -520,7 +573,13 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 .value(renaming.draft)
                 .on("input", ({ value }) => LeftPanelMessage.UpdatedRenameDraft({ value }))
                 .on("keydown", ({ key, composing }) =>
-                  !composing && (key === "Enter" || key === "Escape") ? LeftPanelMessage.PressedRenameKey({ key }) : undefined, {
+                  composing
+                    ? undefined
+                    : key === "Enter" || key === "Escape"
+                    ? LeftPanelMessage.PressedRenameKey({ key })
+                    : renameList.length > 0 && (key === "ArrowDown" || key === "ArrowUp")
+                    ? LeftPanelMessage.PressedRenameArrow({ key })
+                    : undefined, {
                   preventDefault: true
                 })
                 .on("blur", LeftPanelMessage.BlurredRename())
@@ -584,7 +643,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .onMount(RowMenu({ x: menu.x, y: menu.y, row: menu.id, fromKey: menu.fromKey }).pipe(Mount.map(() => LeftPanelMessage.DismissedMenu())))
         .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedMenuEscape() : undefined, { preventDefault: true })
         .children(
-          rowMenuGroups(menu, selectionErrors).flatMap((group, index) => [
+          rowMenuGroups(menu, selectionErrors, selected?.size ?? 1).flatMap((group, index) => [
             ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
             ...group.map((entry) =>
               h.button
@@ -759,7 +818,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           })
       ),
       rowMenu,
-      fixMenu
+      fixMenu,
+      keyList
     )
   }
 })

@@ -9,7 +9,7 @@ const holdersOf = (context: CommandContext, name: string): ReadonlyArray<Id> => 
   return holders === undefined ? [] : typeof holders === "string" ? [holders] : [...holders]
 }
 
-const takenBesides = (context: CommandContext, own: ReadonlySet<Id>): TakenNames => ({
+export const takenBesides = (context: CommandContext, own: ReadonlySet<Id>): TakenNames => ({
   has: (name) => {
     const holders = context.indexes.names.get(name)
     if (holders === undefined) return false

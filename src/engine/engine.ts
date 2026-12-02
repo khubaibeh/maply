@@ -30,8 +30,9 @@ import {
 import { type Direction, Document, type DocumentRead, type PrepareSource, type RemotePatch } from "./document.ts"
 import { History, historyLimits, type HistoryRead, measure } from "./history.ts"
 import { type BuiltIndex, type IndexInput, Indexes, type IndexesRead, type SnapIndex } from "./indexes/indexes.ts"
-import { type Binding, gridProblem } from "./gridView.ts"
-import { suggestName } from "./nameEdits.ts"
+import { type Binding, type GridQuery, gridProblem, plainGrid } from "./gridView.ts"
+import { emptyPlan, FreeKeys, freeKeysIn, type KeyPlan, planKeys, rankKeys } from "./keyAssign.ts"
+import { assignNames, suggestName } from "./nameEdits.ts"
 import { type Prepared, PreparedLoad } from "./prepare.ts"
 import {
   type GridRowsAt,
@@ -112,6 +113,11 @@ export type SelectOutcome = Selected | Rejected
 export type RemoteOutcome = Installed | Rejected
 export type EnterOutcome = { readonly kind: "entered" } | Rejected
 
+export interface KeySource {
+  readonly order: "view" | "grid"
+  readonly start: number
+}
+
 export type PointCommand = (editor: PointEditor) => PointCommandOut
 
 
@@ -129,6 +135,11 @@ export class EngineCore {
   readonly #sceneRead: SceneRead
   #snapping = true
   #turned: { readonly selection: number; readonly revision: number; readonly pivot: Point; readonly sum: number } | null = null
+  readonly #freeKeys = new FreeKeys()
+  #namesQuery: GridQuery = plainGrid
+  #keySource: KeySource | null = null
+  #keyRevision = 0
+  #keyPlan: { readonly key: string; readonly plan: KeyPlan } | null = null
   private readonly report: (error: unknown) => void
   private readonly now: () => number
   private readonly ids: () => Id
@@ -694,6 +705,60 @@ export class EngineCore {
     return suggestName(this.context(), id, draft)
   }
 
+  keySuggestions(id: Id, draft: string, limit: number): Array<string> {
+    if (this.#access.mode === "closed" || this.#document.byId.get(id)?.bindable !== true) return []
+    const names = this.#indexes.names
+    return rankKeys(this.#freeKeys.list(this.#document.grid, this.#indexes.core), draft, (key) => names.has(key), limit)
+  }
+
+  get namesQuery(): GridQuery {
+    return this.#namesQuery
+  }
+
+  get keyRevision(): number {
+    return this.#keyRevision
+  }
+
+  previewKeys(source: KeySource | null): void {
+    if (source !== null && this.#access.check("edit") !== null) return
+    if (source === null && this.#keySource === null) return
+    this.#keySource = source
+    this.#keyRevision++
+    this.#keyPlan = null
+    this.#publisher.mark(Topic.keys)
+  }
+
+  keyPlan(): KeyPlan | null {
+    const source = this.#keySource
+    if (source === null || this.#access.mode === "closed") return null
+    const query = this.#namesQuery
+    const sort = query.sort === null ? "" : `${query.sort.col}${query.sort.dir}`
+    const key = `${this.#document.generation}|${this.#document.revision}|${this.#session.selection.revision}|${this.#keyRevision}|${this.#indexes.core.bindRevision}|${
+      source.order === "view" ? `${query.filter}|${sort}|${query.search}` : ""
+    }`
+    if (this.#keyPlan !== null && this.#keyPlan.key === key) return this.#keyPlan.plan
+    const ids = this.#session.selection.ids
+    const plan = ids.length === 0 ? emptyPlan : planKeys(
+      this.context(),
+      ids,
+      freeKeysIn(
+        this.#document.grid,
+        this.#indexes.core,
+        source.order === "view" ? this.#projections.gridOrder(query) : null,
+        source.start - 1
+      )
+    )
+    this.#keyPlan = { key, plan }
+    return plan
+  }
+
+  applyKeys(): RunOutcome {
+    const plan = this.keyPlan()
+    this.previewKeys(null)
+    if (plan === null || plan.pairs.length === 0) return { kind: "unchanged" }
+    return this.run(assignNames(plan.pairs, "Assign keys"))
+  }
+
   pickAt(point: Point, tolerance: number): Id | null {
     if (this.#access.check("point") !== null) return null
     return this.#indexes.pick(point, tolerance)
@@ -725,6 +790,7 @@ export class EngineCore {
 
   gridRows(request: GridRowsAt): GridWindow | null {
     if (this.#access.mode === "closed" || request.generation !== this.#document.generation) return null
+    this.#namesQuery = { search: request.search, filter: request.filter, sort: request.sort }
     return this.#projections.gridRows(request)
   }
 

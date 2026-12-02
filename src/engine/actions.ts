@@ -75,6 +75,10 @@ export const engineActionCases = {
   Toggle: { field: Schema.Literals(["locked", "visible", "bindable"]) },
   FixNames: { scope: Schema.Literals(["all", "selection"]) },
   ApplySuggestion: { id: Schema.String, draft: Schema.NullOr(Schema.String) },
+  RenameTo: { id: Schema.String, name: Schema.String },
+  PreviewKeys: { order: Schema.Literals(["view", "grid"]), start: Schema.Int },
+  ClearKeys: {},
+  ApplyKeys: {},
   SetCells: {
     writes: Schema.Array(Schema.Struct({ row: Schema.Int, col: Schema.Int, value: Schema.String })),
     label: Schema.String
@@ -171,6 +175,18 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       return
     case "ApplySuggestion":
       core.run(applySuggestion(action.id, action.draft))
+      return
+    case "RenameTo":
+      core.run(rename(action.id, action.name))
+      return
+    case "PreviewKeys":
+      core.previewKeys({ order: action.order, start: Math.max(1, action.start) })
+      return
+    case "ClearKeys":
+      core.previewKeys(null)
+      return
+    case "ApplyKeys":
+      core.applyKeys()
       return
     case "Patch": {
       const { rotation, ...patch } = action.patch

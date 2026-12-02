@@ -8,6 +8,7 @@ import { ProjectsDialog } from "./components/projects/ProjectsDialog.ts"
 import { shortcut, type Shortcut, ViewKind } from "./components/shortcuts.ts"
 import { menuActions, StageMenu } from "./components/StageMenu.ts"
 import { comboLabel, comboParts, pressedCode, shortcutGroups } from "./ui/keys.ts"
+import { AssignKeys } from "./components/panels/AssignKeys.ts"
 import { LeftPanel } from "./components/panels/LeftPanel.ts"
 import { NamesView } from "./components/names/NamesView.ts"
 import { TipLayer } from "./components/Tips.ts"
@@ -45,6 +46,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   KeptOpenProject: { reason: Schema.String },
   FinishedTool: {},
   Noticed: { text: Schema.String },
+  RequestedAssignKeys: {},
+  ClosedAssignKeys: { text: Schema.NullOr(Schema.String) },
   PickedTool: { tool: StageTool },
   LockedTool: { tool: StageTool },
   RequestedImageFile: {},
@@ -319,6 +322,7 @@ const AppDef = Html.component({
     importing: Schema.NullOr(Schema.Struct({ token: Schema.Number, name: Schema.String })),
     exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean, warn: Schema.NullOr(IdCounts) })),
     issues: Schema.NullOr(Schema.Number),
+    assigning: Schema.Boolean,
     reveal: Schema.NullOr(Schema.Number),
     seq: Schema.Number,
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
@@ -404,6 +408,7 @@ export const AppNoDeps = AppDef.make({
       importing: null,
       exporting: null,
       issues: null,
+      assigning: false,
       reveal: null,
       seq: 0,
       toast: null,
@@ -429,6 +434,11 @@ export const AppNoDeps = AppDef.make({
         .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text }) => $.combine(showToast(text)),
+    RequestedAssignKeys: ($) =>
+      $.evolve({ assigning: true, screen: "canvas", menu: null }).run(run(EngineAction.PreviewKeys({ order: "view", start: 1 }))),
+    ClosedAssignKeys: ($, { text }) => text === null
+        ? $.evolve({ assigning: false })
+        : $.evolve({ assigning: false, toast: { id: $.model.seq + 1, text }, seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false, screen: "canvas" }).run(run(EngineAction.ExitPoints())),
     RequestedScreen: ($, { screen }) => $.model.screen === screen ? $.model : $.evolve({ screen, menu: null }),
     ToggledScreen: ($) => $.evolve({ screen: $.model.screen === "canvas" ? "names" : "canvas", menu: null }),
@@ -607,7 +617,8 @@ export const AppNoDeps = AppDef.make({
           onEmit: {
             RequestedFocusSelection: () => AppMessage.RequestedFocusSelection(),
             OpenedMenu: () => AppMessage.OpenedListMenu(),
-            Revealed: () => AppMessage.RevealedListRow()
+            Revealed: () => AppMessage.RevealedListRow(),
+            RequestedAssignKeys: () => AppMessage.RequestedAssignKeys()
           }
         }),
         h.main.class("stage-wrap").attr("aria-label", model.screen === "names" ? "Names" : "Canvas").children(
@@ -695,6 +706,8 @@ export const AppNoDeps = AppDef.make({
                 )
               )
             ),
+          model.assigning && model.screen === "canvas" && model.phase === "ready" &&
+            AssignKeys(h, { key: "assign-keys", props: { readOnly }, onEmit: { Closed: ({ text }) => AppMessage.ClosedAssignKeys({ text }) } }),
           model.screen === "names" && model.phase === "ready" &&
             h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
               NamesView(h, {
@@ -734,7 +747,8 @@ export const AppNoDeps = AppDef.make({
           props: { readOnly },
           onEmit: {
             RequestedContinue: () => AppMessage.RequestedContinue(),
-            RequestedRow: ({ index }) => AppMessage.RequestedRow({ index })
+            RequestedRow: ({ index }) => AppMessage.RequestedRow({ index }),
+            RequestedAssignKeys: () => AppMessage.RequestedAssignKeys()
           }
         }),
         BottomStrip(h, {

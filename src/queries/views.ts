@@ -298,7 +298,7 @@ export class ElementRows extends Query.StreamService<ElementRows>()("views/Eleme
   }))
 }
 
-export const SelectedRow = Schema.Struct({ revision: Schema.Number, index: Schema.Number, errors: Schema.Number })
+export const SelectedRow = Schema.Struct({ revision: Schema.Number, index: Schema.Number, errors: Schema.Number, size: Schema.Number })
 export type SelectedRow = typeof SelectedRow.Type
 
 export const FilterArgs = Schema.Struct({
@@ -310,9 +310,9 @@ export const FilterArgs = Schema.Struct({
 
 export const readSelectedRow = (core: EngineCore, args: typeof FilterArgs.Type): SelectedRow => {
   const ref = core.session.selection
-  if (ref.primary === null) return { revision: ref.revision, index: -1, errors: 0 }
+  if (ref.primary === null) return { revision: ref.revision, index: -1, errors: 0, size: ref.size }
   const order = core.projections.order({ search: args.search, types: args.types, issuesOnly: args.issuesOnly, unboundOnly: args.unboundOnly === true })
-  return { revision: ref.revision, index: order.indexOf(ref.primary), errors: countSelectionErrors(core) }
+  return { revision: ref.revision, index: order.indexOf(ref.primary), errors: countSelectionErrors(core), size: ref.size }
 }
 
 export const countSelectionErrors = (core: EngineCore): number => {
@@ -355,6 +355,79 @@ export class NameSuggestion extends Query.StreamService<NameSuggestion>()("views
     return (args) =>
       follow(core, Topic.rows | Topic.grid | Topic.doc, () => ({ name: core.suggest(args.id, args.draft) })).pipe(
         Stream.changesWith((a, b) => a.name === b.name)
+      )
+  }))
+}
+
+export const keyOptionLimit = 8
+
+export const KeyOptionArgs = Schema.Struct({ id: Schema.String, draft: Schema.String })
+
+export const KeyOptions = Schema.Struct({ keys: Schema.Array(Schema.String) })
+export type KeyOptions = typeof KeyOptions.Type
+
+export class KeySuggestions extends Query.StreamService<KeySuggestions>()("views/KeySuggestions", {
+  args: KeyOptionArgs,
+  success: KeyOptions,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return (args) =>
+      follow(core, Topic.rows | Topic.grid | Topic.doc, () => ({ keys: core.keySuggestions(args.id, args.draft, keyOptionLimit) })).pipe(
+        Stream.changesWith((a, b) => a.keys.length === b.keys.length && a.keys.every((key, i) => key === b.keys[i]))
+      )
+  }))
+}
+
+export const KeyPlanInfo = Schema.Struct({
+  active: Schema.Boolean,
+  shapes: Schema.Number,
+  assigned: Schema.Number,
+  left: Schema.Number,
+  skipped: Schema.Number,
+  keys: Schema.Number,
+  first: Schema.NullOr(Schema.String),
+  last: Schema.NullOr(Schema.String),
+  viewFilter: Schema.String,
+  viewSorted: Schema.Boolean,
+  viewSearch: Schema.String
+})
+export type KeyPlanInfo = typeof KeyPlanInfo.Type
+
+const readKeyPlan = (core: EngineCore): KeyPlanInfo => {
+  const plan = core.keyPlan()
+  const query = core.namesQuery
+  const pairs = plan?.pairs ?? []
+  return {
+    active: plan !== null,
+    shapes: plan?.shapes ?? 0,
+    assigned: pairs.length,
+    left: plan?.left ?? 0,
+    skipped: plan?.skipped ?? 0,
+    keys: plan?.keys ?? 0,
+    first: pairs[0]?.name ?? null,
+    last: pairs[pairs.length - 1]?.name ?? null,
+    viewFilter: query.filter,
+    viewSorted: query.sort !== null,
+    viewSearch: query.search
+  }
+}
+
+export class KeyPlanView extends Query.StreamService<KeyPlanView>()("views/KeyPlanView", {
+  args: Schema.Struct({}),
+  success: KeyPlanInfo,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return () =>
+      follow(core, Topic.keys | Topic.doc | Topic.selection | Topic.grid | Topic.rows, () => readKeyPlan(core)).pipe(
+        Stream.changesWith((a, b) =>
+          a.active === b.active && a.shapes === b.shapes && a.assigned === b.assigned && a.left === b.left && a.skipped === b.skipped &&
+          a.keys === b.keys && a.first === b.first && a.last === b.last && a.viewFilter === b.viewFilter && a.viewSorted === b.viewSorted &&
+          a.viewSearch === b.viewSearch
+        )
       )
   }))
 }
@@ -572,6 +645,8 @@ export const viewLayers = [
   SaveView.layer,
   ProjectView.layer,
   NameSuggestion.layer,
+  KeySuggestions.layer,
+  KeyPlanView.layer,
   GridInfoView.layer,
   GridRows.layer,
   BindingView.layer

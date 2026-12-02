@@ -86,9 +86,10 @@ The name rules in `src/domain/names.ts` sort each issue into an error or a note.
 A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
 
 - A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
-- The items come in five groups: Focus on canvas, Rename and Fix names; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show, Lock or Unlock, and Make bindable or Make not bindable. Each item shows its key, if it has one.
+- The items come in five groups: Focus on canvas, Rename, Fix names, Assign keys and Select all; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show, Lock or Unlock, and Make bindable or Make not bindable. Each item shows its key, if it has one.
 - The bindable item shows only for a rect, circle or path row. Its label reads the clicked row's `bind` state from the rows window.
 - Fix names shows only when the selection holds names with errors. It reads "Fix name" or "Fix N names" and fixes only the selected names. `SelectedRowView` counts them.
+- Assign keys… shows when two or more elements are selected and the clicked row can bind. It opens the Assign keys panel.
 - Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
 - In read-only mode, every item but Focus on canvas is disabled.
 - The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
@@ -106,14 +107,43 @@ A double-click on a row name, or Rename in the menu, turns the name into a field
 - A name with an error still saves, and the row shows its warning. While typing, the field lists the issues in its tooltip and gets a warning ring for an error. When a fix exists, the tooltip adds "Suggested: …" and a check button next to the field applies it.
 - One rename makes one undo step.
 - In read-only mode, a double-click only selects the row.
+- For a bindable element, the field lists up to 8 free keys under it while the draft differs from the name. See Key suggestions.
 
 The right panel name field renames the selection.
 
 - An empty field keeps the old name.
 - With two or more elements selected, the field shows their name, or "Mixed" when the names differ. A typed base names them `base_1` to `base_n` in reading order, as one undo step. Names the selection holds count as free, and names other elements hold get skipped.
-- `readingOrder` in `src/domain/reading.ts` sorts by centre y. A new line starts when a centre sits more than half the median line height from the line's mean. Each line sorts by centre x.
+- `readingOrder` in `src/domain/reading.ts` sorts by centre y. It reads the turned bounds of a rotated shape. A new line starts when a centre sits more than half the median line height from the line's mean. Each line sorts by centre x.
 - A selection of rects, circles or paths shows a Bindable switch with checkbox semantics. It reads "Bindable (mixed)" when the selection differs. Text and images never bind.
+- With one bindable element selected, the name field lists free keys as in the row rename field.
 - One bindable element shows a Row line under the switch. A bound element shows its row number and "Show row", which opens the Names view on that row. An unbound element shows "No row" and "Add as row". A name with an error turns that button off.
+
+### Key suggestions
+
+A free key is a grid key with status missing and no name error. `FreeKeys` in `src/engine/keyAssign.ts` lists them once each, in grid order. It keeps the list until the grid or the binding revision changes.
+
+| Topic | Rule |
+| --- | --- |
+| Rank | Exact match first, then keys that start with the draft, then keys that hold it. Case does not count. Shorter keys come first in each group, then grid order |
+| Taken | A key that any element holds stays out, so a pick never makes a repeated name |
+| Size | Up to 8 keys. An empty draft lists the first free keys |
+| Keys | Arrow Down and Arrow Up move through the list. Enter picks the active key. Without an active key, Enter saves the draft |
+| Pick | A click or Enter renames the element to the key, as one undo step |
+
+The list is an ARIA listbox in a manual popover. The field gets `role="combobox"` and `aria-activedescendant`. `PlaceUnder` in `src/components/mounts.ts` places the list under the field and flips it up near the bottom of the window.
+
+### Assign keys
+
+Assign keys gives free keys to the selected shapes. The layer menu and the right panel open it. It is a small panel at the bottom of the canvas, not a modal, so the canvas stays in view.
+
+1. The panel picks the key source: "Names view order" or "Grid order", and a start row.
+2. Names view order uses the last sort, filter and search of the Names view. The panel names them, such as "Names view: sorted, missing only".
+3. The engine plans the names at once. Shapes take keys in reading order. Text, images and shapes that do not bind keep their names.
+4. The canvas shows each planned key at the centre of its shape, for up to 400 shapes on screen.
+5. Assign renames all shapes in one undo step, "Assign keys". The toast says "Assigned N keys." and adds "M shapes got no key." when the keys ran out.
+6. Cancel, Escape and the close button drop the plan.
+
+The plan follows edits while the panel is open. A new selection, grid edit or rename plans again. `EngineAction.PreviewKeys`, `ApplyKeys` and `ClearKeys` drive it, and `KeyPlanView` reports the counts.
 
 ## Names view
 
@@ -507,4 +537,4 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.
 
-The Names view has a story, a scene and a play test in `src/components/names`. `gridOps.test.ts` runs copy, cut, paste, clear, row deletes and inserts against a real engine, in plain, sorted and filtered views. `gridKeys.test.ts` covers the cursor moves, and `src/domain/delimited.test.ts` covers the delimited text reader and writer. `src/domain/gridImport.test.ts` covers the guesses, the stats and the merge, and `gridImport.timing.test.ts` reads, guesses and merges 100k rows. `src/transfer/ingest/ingest.test.ts` covers the decode, the delimiter pick and the Excel reader.
+The Names view has a story, a scene and a play test in `src/components/names`. `gridOps.test.ts` runs copy, cut, paste, clear, row deletes and inserts against a real engine, in plain, sorted and filtered views. `gridKeys.test.ts` covers the cursor moves, and `src/domain/delimited.test.ts` covers the delimited text reader and writer. `src/domain/gridImport.test.ts` covers the guesses, the stats and the merge, and `gridImport.timing.test.ts` reads, guesses and merges 100k rows. `src/transfer/ingest/ingest.test.ts` covers the decode, the delimiter pick and the Excel reader. `src/engine/keyAssign.test.ts` covers the key rank, free keys, Assign keys with too few keys, one undo step and reading order for grids, ragged rows and rotated shapes.

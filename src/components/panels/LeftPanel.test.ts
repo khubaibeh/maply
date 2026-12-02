@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import type { DocInfo, RowInfo, RowsPage } from "../../queries/views.ts"
 import { EngineAction } from "../engineAction.ts"
 import { LeftPanelEvents, LeftPanelMessage, LeftPanelNoDeps, rowMenuGroups, RunListAction } from "./LeftPanel.ts"
-import { FocusInput, RowMenu } from "../mounts.ts"
+import { FocusInput, PlaceUnder, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
 
 const doc: DocInfo = {
@@ -35,7 +35,7 @@ const filter = { search: "", types: [], issuesOnly: false, unboundOnly: false } 
 
 const ready = <S extends { loaded: (...args: Array<any>) => S }>(s: S): S =>
   s.loaded("doc", doc)
-    .loaded("selected", { revision: 1, index: 1, errors: 0 })
+    .loaded("selected", { revision: 1, index: 1, errors: 0, size: 1 })
     .loaded("pages", { ...filter, page: 0 }, page(0))
     .loaded("pages", { ...filter, page: 1 }, page(1))
 
@@ -49,7 +49,7 @@ const door = HtmlLocator.role("button", { name: "door_1, Rectangle" })
 const wall = HtmlLocator.role("button", { name: "wall, Rectangle, hidden, locked" })
 const menuOf = (name: string) => HtmlLocator.role("menu", { name: `Actions for ${name}` })
 const item = (name: string) => HtmlLocator.role("menuitem", { name })
-const field = HtmlLocator.role("textbox", { name: "New name for door_1" })
+const field = HtmlLocator.role("combobox", { name: "New name for door_1" })
 
 describe("LeftPanel story", () => {
   it.effect("right-click on an unselected row selects it, then opens the menu", () =>
@@ -97,7 +97,7 @@ describe("LeftPanel story", () => {
   it.effect("Focus in sidebar clears a filter that hides the selection", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null }))
-      s.send(LeftPanelMessage.UpdatedSearch({ value: "zzz" })).loaded("selected", { revision: 1, index: -1, errors: 0 }).keepPending("pages")
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "zzz" })).loaded("selected", { revision: 1, index: -1, errors: 0, size: 1 }).keepPending("pages")
       s.send(LeftPanelMessage.ChangedReveal({ id: 4 })).expectNone().emitted(LeftPanelEvents.Revealed())
         .keepPending("selected").keepPending("pages")
       assert.strictEqual(s.model.search, "")
@@ -108,7 +108,7 @@ describe("LeftPanel story", () => {
   it.effect("Focus in sidebar keeps a filter that shows the selection", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null }))
-      s.send(LeftPanelMessage.UpdatedSearch({ value: "wa" })).loaded("selected", { revision: 1, index: 0, errors: 0 }).keepPending("pages")
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "wa" })).loaded("selected", { revision: 1, index: 0, errors: 0, size: 1 }).keepPending("pages")
       s.send(LeftPanelMessage.ChangedReveal({ id: 2 })).expectNone().emitted(LeftPanelEvents.Revealed())
       assert.strictEqual(s.model.search, "wa")
       assert.isTrue(s.model.focusing)
@@ -160,7 +160,7 @@ describe("LeftPanel story", () => {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null }))
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).expectExact(RunListAction).resolve(RunListAction, Component.noop)
         .loaded("suggestion", { name: null })
-      s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "   " })).send(LeftPanelMessage.BlurredRename()).expectNone()
+      s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "   " })).loaded("keyOptions", { keys: [] }).send(LeftPanelMessage.BlurredRename()).expectNone()
       assert.isNull(s.model.renaming)
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).resolve(RunListAction, Component.noop)
         .loaded("suggestion", { name: null })
@@ -168,6 +168,7 @@ describe("LeftPanel story", () => {
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).resolve(RunListAction, Component.noop)
         .loaded("suggestion", { name: null })
       s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "  door_2 " })).loaded("suggestion", { name: null })
+        .loaded("keyOptions", { keys: [] })
         .send(LeftPanelMessage.BlurredRename()).expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, {
         action: EngineAction.Patch({ ids: ["e1"], patch: { name: "door_2" }, label: "Rename" })
@@ -191,7 +192,7 @@ describe("LeftPanel scene", () => {
     Effect.gen(function*() {
       const s = yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null })
       s.loaded("doc", { ...doc, unbound: 1 })
-        .loaded("selected", { revision: 1, index: 1, errors: 0 })
+        .loaded("selected", { revision: 1, index: 1, errors: 0, size: 1 })
         .loaded("pages", { ...filter, page: 0 }, { ...page(0), rows: [{ ...rows[0]!, bind: "bound" }, rows[1]!] })
         .loaded("pages", { ...filter, page: 1 }, page(1))
         .expectMount(RowDrag({ frozen: false }))
@@ -262,13 +263,16 @@ describe("LeftPanel scene", () => {
         .expectMount(FocusInput())
         .type(field, "door 2")
         .loaded("suggestion", { name: "door-2" })
+        .loaded("keyOptions", { keys: [] })
         .expect(field).toHaveAttributes({ "aria-invalid": "true", "data-tip": "Name has spaces\nSuggested: door-2" })
         .expect(HtmlLocator.role("button", { name: "Rename to door-2" })).toExist()
         .type(field, "wall")
         .loaded("suggestion", { name: "wall_1" })
+        .loaded("keyOptions", { keys: [] })
         .expect(field).toHaveAttributes({ "aria-invalid": "true", "data-tip": "Another element has this name\nSuggested: wall_1" })
         .type(field, "door_2")
         .loaded("suggestion", { name: null })
+        .loaded("keyOptions", { keys: [] })
         .expect(field).toHaveAttributes({ "aria-invalid": "false" })
         .expect(HtmlLocator.role("button", { name: "Rename to door-2" })).toBeAbsent()
         .keydown(field, "Enter")
@@ -284,10 +288,34 @@ describe("LeftPanel scene", () => {
         .expectMount(FocusInput())
         .type(field, "gate")
         .loaded("suggestion", { name: null })
+        .loaded("keyOptions", { keys: [] })
         .keydown(field, "Escape")
         .expectNone()
         .expect(field).toBeAbsent()
         .expect(door).toExist()
+    }))
+
+  it.effect("the rename field lists free keys, and Enter on one renames to it", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null }))
+      s.fire(door, "dblclick", { ...pointer, button: 0 })
+        .expectExact(RunListAction)
+        .resolve(RunListAction, Component.noop)
+        .loaded("suggestion", { name: null })
+        .expectMount(FocusInput())
+        .type(field, "door")
+        .loaded("suggestion", { name: null })
+        .loaded("keyOptions", { keys: ["door_7", "door_8"] })
+        .expectMount(PlaceUnder({ anchor: "rename-input" }))
+        .expect(HtmlLocator.role("option", { name: "door_7" })).toExist()
+        .expect(field).toHaveAttributes({ "aria-expanded": "true" })
+        .keydown(field, "ArrowDown")
+        .keydown(field, "ArrowDown")
+        .expect(field).toHaveAttributes({ "aria-activedescendant": "rename-keys-1" })
+        .keydown(field, "Enter")
+        .expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.RenameTo({ id: "e1", name: "door_8" }) })
+      s.resolve(RunListAction, Component.noop).expect(field).toBeAbsent()
     }))
 
   it.effect("Rename in the menu opens the field, and blur commits it", () =>
@@ -303,6 +331,7 @@ describe("LeftPanel scene", () => {
         .expectMount(FocusInput())
         .type(field, "door_3")
         .loaded("suggestion", { name: null })
+        .loaded("keyOptions", { keys: [] })
         .blur(field)
         .expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, {
@@ -346,7 +375,7 @@ describe("LeftPanel scene", () => {
       ]
       const s = yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null })
       s.loaded("doc", { ...doc, issueCount: 1 })
-        .loaded("selected", { revision: 1, index: 1, errors: 0 })
+        .loaded("selected", { revision: 1, index: 1, errors: 0, size: 1 })
         .loaded("pages", { ...filter, page: 0 }, { ...page(0), rows: badRows })
         .loaded("pages", { ...filter, page: 1 }, page(1))
         .expectMount(RowDrag({ frozen: false }))
@@ -366,7 +395,7 @@ describe("LeftPanel scene", () => {
     Effect.gen(function*() {
       const s = yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null })
       s.loaded("doc", { ...doc, issueCount: 3 })
-        .loaded("selected", { revision: 1, index: 1, errors: 2 })
+        .loaded("selected", { revision: 1, index: 1, errors: 2, size: 2 })
         .loaded("pages", { ...filter, page: 0 }, page(0))
         .loaded("pages", { ...filter, page: 1 }, page(1))
       s.send(LeftPanelMessage.ClickedFixNames()).expectExact(RunListAction)
@@ -387,7 +416,7 @@ describe("LeftPanel scene", () => {
       assert.notInclude(labels("none"), "Make not bindable")
       const s = yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null })
       s.loaded("doc", doc)
-        .loaded("selected", { revision: 1, index: 1, errors: 0 })
+        .loaded("selected", { revision: 1, index: 1, errors: 0, size: 1 })
         .loaded("pages", { ...filter, page: 0 }, page(0))
         .loaded("pages", { ...filter, page: 1 }, page(1))
       s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
@@ -396,5 +425,22 @@ describe("LeftPanel scene", () => {
         action: EngineAction.Patch({ ids: null, patch: { bindable: true }, label: "Bindable" })
       })
       s.resolve(RunListAction, Component.noop)
+    }))
+
+  it.effect("a multi selection offers Assign keys in the layer menu", () =>
+    Effect.gen(function*() {
+      const labels = (selected: number, bind: RowInfo["bind"]) =>
+        rowMenuGroups({ visible: true, locked: false, bind }, 0, selected).flat().map((entry) => entry.label)
+      assert.include(labels(2, "off"), "Assign keys…")
+      assert.notInclude(labels(1, "off"), "Assign keys…")
+      assert.notInclude(labels(2, "none"), "Assign keys…")
+      const s = yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null, issues: null })
+      s.loaded("doc", doc)
+        .loaded("selected", { revision: 1, index: 1, errors: 0, size: 2 })
+        .loaded("pages", { ...filter, page: 0 }, page(0))
+        .loaded("pages", { ...filter, page: 1 }, page(1))
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "assignKeys" })).emitted(LeftPanelEvents.RequestedAssignKeys())
+      assert.isNull(s.model.menu)
     }))
 })

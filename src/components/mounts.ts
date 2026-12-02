@@ -157,3 +157,36 @@ export const RowMenu = Mount.makeStream(
       )
     )
 )
+
+export const PlaceUnder = Mount.makeStream(
+  "PlaceUnder",
+  { args: { anchor: Schema.String } },
+  (node: HTMLElement, args) =>
+    Stream.callback<never>(() =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const place = () => {
+            const anchor = document.getElementById(args.anchor)
+            if (anchor === null) return
+            const box = anchor.getBoundingClientRect()
+            const size = node.getBoundingClientRect()
+            const room = { width: window.innerWidth, height: window.innerHeight }
+            const below = box.bottom + 2
+            const top = below + size.height + menuGap <= room.height ? below : Math.max(menuGap, box.top - size.height - 2)
+            node.style.left = `${Math.max(menuGap, Math.min(box.left, room.width - size.width - menuGap))}px`
+            node.style.top = `${top}px`
+            node.style.minWidth = `${box.width}px`
+            node.style.visibility = "visible"
+          }
+          place()
+          window.addEventListener("resize", place)
+          document.addEventListener("scroll", place, true)
+          return () => {
+            window.removeEventListener("resize", place)
+            document.removeEventListener("scroll", place, true)
+          }
+        }),
+        (stop) => Effect.sync(stop)
+      )
+    )
+)
