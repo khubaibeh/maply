@@ -1,6 +1,7 @@
 import { holdsEdges } from "../../domain/bounds.ts"
 import { anchorX, anchorY, paintBounds, paintBoundsAt, placeElement, sizeOf } from "../../domain/geometry.ts"
 import { elementTypes } from "../../domain/model.ts"
+import { turnedBox } from "../../domain/rotation.ts"
 import type { Element, ElementType, Id, NameGrid, NameIssue, Rect, SlotMove } from "../../domain/model.ts"
 import { nameIssues, withDuplicate } from "../../domain/names.ts"
 import { MaxHeap } from "./heap.ts"
@@ -132,10 +133,19 @@ export class IndexCore {
       default:
         anchor[a] = element.x
         anchor[a + 1] = element.y
-        rel[r] = 0
-        rel[r + 1] = 0
-        rel[r + 2] = element.width
-        rel[r + 3] = element.height
+        if (element.rotation === undefined) {
+          rel[r] = 0
+          rel[r + 1] = 0
+          rel[r + 2] = element.width
+          rel[r + 3] = element.height
+        } else {
+          const box = this.pathBox
+          turnedBox(0, 0, element.width, element.height, element.rotation, box, 0)
+          rel[r] = box[0]!
+          rel[r + 1] = box[1]!
+          rel[r + 2] = box[2]! - box[0]!
+          rel[r + 3] = box[3]! - box[1]!
+        }
     }
     this.factBits[slot] = typeBit[element.type] | (element.locked ? flagBit.locked : flagBit.unlocked) |
       (element.visible ? flagBit.visible : flagBit.hidden)
@@ -605,7 +615,7 @@ const sizeChanged = (a: Element, b: Element): boolean => {
     case "path":
       return a.path !== (b as typeof a).path
     default:
-      return a.width !== (b as typeof a).width || a.height !== (b as typeof a).height
+      return a.width !== (b as typeof a).width || a.height !== (b as typeof a).height || a.rotation !== (b as typeof a).rotation
   }
 }
 
@@ -614,7 +624,7 @@ export const geometryChanged = (a: Element, b: Element): boolean => {
   switch (a.type) {
     case "rect": {
       const o = b as typeof a
-      return a.x !== o.x || a.y !== o.y || a.width !== o.width || a.height !== o.height ||
+      return a.x !== o.x || a.y !== o.y || a.width !== o.width || a.height !== o.height || a.rotation !== o.rotation ||
         a.strokeWidth !== o.strokeWidth || (a.stroke === "none") !== (o.stroke === "none")
     }
     case "circle": {
@@ -629,11 +639,12 @@ export const geometryChanged = (a: Element, b: Element): boolean => {
     }
     case "text": {
       const o = b as typeof a
-      return a.x !== o.x || a.y !== o.y || a.width !== o.width || a.height !== o.height || a.fontSize !== o.fontSize
+      return a.x !== o.x || a.y !== o.y || a.width !== o.width || a.height !== o.height || a.fontSize !== o.fontSize ||
+        a.rotation !== o.rotation
     }
     case "image": {
       const o = b as typeof a
-      return a.x !== o.x || a.y !== o.y || a.width !== o.width || a.height !== o.height
+      return a.x !== o.x || a.y !== o.y || a.width !== o.width || a.height !== o.height || a.rotation !== o.rotation
     }
   }
 }

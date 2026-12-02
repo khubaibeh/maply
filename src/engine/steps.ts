@@ -2,7 +2,7 @@ import { typeBit } from "./indexes/indexCore.ts"
 import {
   isIdentity,
   isTranslation,
-  rectContains,
+  marqueeHit,
   resizeMember,
   scaleProblem,
   shapeRect,
@@ -26,6 +26,7 @@ import type { RowOrder, Slices } from "./projections.ts"
 import type { PointIntent, PointMarks } from "./points.ts"
 import type { GestureIntent, GestureState, Guide, Handle, SelectIntent, SelectionRef } from "./session.ts"
 import { makeSelection, selectionOfSlots } from "./session.ts"
+import { turnPoint } from "../domain/rotation.ts"
 
 export const makeIds = (base: string): () => Id => {
   let counter = 0
@@ -313,9 +314,12 @@ export const handleReach = 6
 export const sideHandleMin = 24
 export const innerCornerMin = 10
 
-export const handleAt = (selection: Slices["selection"], zoom: number, point: Point): Handle | null => {
-  const box = selection.box
-  if (box === null || selection.locked) return null
+export const handleAt = (selection: Slices["selection"], zoom: number, at: Point): Handle | null => {
+  if (selection.locked) return null
+  const frame = selection.frame
+  const box = frame === null ? selection.box : frame.box
+  if (box === null) return null
+  const point = frame === null ? at : turnPoint(-frame.angle, box.x + box.width / 2, box.y + box.height / 2, at.x, at.y)
   const reach = handleReach / zoom
   const screenW = box.width * zoom
   const screenH = box.height * zoom
@@ -414,10 +418,7 @@ export const selectionFor = (intent: SelectIntent, context: SelectContext): Sele
       for (const id of scratch) {
         const element = document.byId.get(id)!
         if (element.locked || !element.visible) continue
-        if (intent.inside) {
-          const shape = shapeRect(element)
-          if (!rectContains(intent.rect, shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)) continue
-        }
+        if (!marqueeHit(element, intent.rect, intent.inside)) continue
         hits.push(id)
       }
       scratch.length = 0

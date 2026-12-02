@@ -1,5 +1,6 @@
 import type { Element } from "../../domain/model.ts"
 import { PathChunk, PathData } from "../../domain/path/path.ts"
+import { cosSin } from "../../domain/rotation.ts"
 
 export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -137,8 +138,31 @@ const setStroke = (ctx: Context2D, value: string, width: number, round: boolean)
   }
 }
 
+export const turnContext = (ctx: Context2D, element: Element): DOMMatrix | null => {
+  if (element.type === "circle" || element.type === "path" || element.rotation === undefined) return null
+  const base = ctx.getTransform()
+  const [c, s] = cosSin(element.rotation)
+  const cx = element.x + element.width / 2
+  const cy = element.y + element.height / 2
+  ctx.transform(c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy)
+  return base
+}
+
 export const drawElement = (ctx: Context2D, element: Element, assets: Assets, scale: number): void => {
   if (!element.visible) return
+  const base = turnContext(ctx, element)
+  if (base === null) {
+    drawPlain(ctx, element, assets, scale)
+    return
+  }
+  const smoothing = ctx.imageSmoothingQuality
+  if (element.type === "image") ctx.imageSmoothingQuality = "high"
+  drawPlain(ctx, element, assets, scale)
+  if (element.type === "image") ctx.imageSmoothingQuality = smoothing
+  ctx.setTransform(base)
+}
+
+const drawPlain = (ctx: Context2D, element: Element, assets: Assets, scale: number): void => {
   switch (element.type) {
     case "rect": {
       if (element.fill !== "none") {

@@ -31,6 +31,7 @@ export interface Slices {
     readonly size: number
     readonly primary: Id | null
     readonly box: Rect | null
+    readonly frame: TurnFrame | null
     readonly locked: boolean
     readonly types: ReadonlyArray<ElementType>
     readonly selectionRevision: number
@@ -362,6 +363,11 @@ interface CachedOrder {
   readonly list: SlotList
 }
 
+export interface TurnFrame {
+  readonly box: Rect
+  readonly angle: number
+}
+
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
 
 export class Projections implements RowOrder {
@@ -477,10 +483,18 @@ export class Projections implements RowOrder {
       size: selection.size,
       primary: selection.primary,
       box: measure.box,
+      frame: this.frameOf(selection),
       locked: (measure.bits & flagBit.locked) !== 0,
       types: typesIn(measure.bits),
       selectionRevision: selection.revision
     }
+  }
+
+  private frameOf(selection: SelectionRef): TurnFrame | null {
+    if (selection.size !== 1 || selection.primary === null) return null
+    const element = this.document.byId.get(selection.primary)
+    if (element === undefined || element.type === "circle" || element.type === "path" || element.rotation === undefined) return null
+    return { box: { x: element.x, y: element.y, width: element.width, height: element.height }, angle: element.rotation }
   }
 
   private summarySlice(base: Versioned): Slices["summary"] {
