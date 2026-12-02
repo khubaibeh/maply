@@ -763,7 +763,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .children(Icon(h, kindIcons[kind]))
         }),
         h.span.class("grow"),
-        h.button
+        ((info?.issueCount ?? 0) > 0 || model.issuesOnly) && h.button
           .class("chip issues")
           .attrs({
             type: "button",
@@ -772,10 +772,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             "data-tip": "Names with errors",
             "data-tip-side": "down-end"
           })
-          .disabled((info?.issueCount ?? 0) === 0 && !model.issuesOnly)
           .on("click", LeftPanelMessage.ToggledIssues())
           .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en"))),
-        h.button
+        ((info?.unbound ?? 0) > 0 || model.unboundOnly) && h.button
           .class("chip unbound")
           .attrs({
             type: "button",
@@ -784,7 +783,6 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             "data-tip": "Bindable, without a row",
             "data-tip-side": "down-end"
           })
-          .disabled((info?.unbound ?? 0) === 0 && !model.unboundOnly)
           .on("click", LeftPanelMessage.ToggledUnbound())
           .children(Icon(h, "unlink"), h.span.class("n").children((info?.unbound ?? 0).toLocaleString("en")))
       ),
