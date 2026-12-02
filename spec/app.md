@@ -428,7 +428,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 
 ## Measured
 
-`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. The transfer gates run last, and `GATE_TRANSFER=0` skips them. Their numbers live in `spec/modules/transfer/transfer.md`.
+`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. The transfer gates run last, and `GATE_TRANSFER=0` skips them. Their numbers live in `spec/modules/transfer/transfer.md`. Dev builds mount the Effect UI DevTools, but not when a test browser drives the page (`navigator.webdriver`), so the gates measure the app alone.
 
 These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
 

@@ -2775,10 +2775,15 @@ button {
 
 .names-tools {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.names-tools > * {
+  flex-shrink: 0;
 }
 
 .names-tools .grow {

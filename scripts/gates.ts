@@ -1720,7 +1720,7 @@ const panelGates = async (page: Page) => {
   gate("layer names use the sans font", font, sans !== "" && first(font) === first(sans))
 
   await page.mouse.move(640, 400)
-  await page.locator(".filters .chip[aria-label^='Image']").hover({ force: true })
+  await page.locator(".filters .chip[aria-label^='Rectangle']").hover({ force: true })
   await page.waitForTimeout(700)
   const chip = await tipBox(page)
   await page.locator(".rail button").last().hover()
@@ -1946,6 +1946,13 @@ const namesGates = async (page: Page) => {
   await settle()
   const imported = await rowCount(page)
   const headers = await page.evaluate<string>("Array.from(document.querySelectorAll('.names-header .names-head-text')).map((cell) => cell.textContent).join(',')")
+  const mapping = page.waitForEvent("download", { timeout: 5000 }).then((download) => download.path(), () => null)
+  await page.getByRole("button", { name: "Download mapping" }).click()
+  const file = await mapping
+  const bytes = file === null ? new Uint8Array() : readFileSync(file)
+  const firstLine = new TextDecoder().decode(bytes).split("\r\n")[0] ?? ""
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+  await page.locator(".names-grid").focus()
   await page.keyboard.press("Control+z")
   await settle()
   const reverted = await rowCount(page)
@@ -1955,12 +1962,6 @@ const namesGates = async (page: Page) => {
     imported === before + 2 && headers.includes("Floor") && reverted === before
   )
 
-  const mapping = page.waitForEvent("download", { timeout: 5000 })
-  await page.getByRole("button", { name: "Download mapping" }).click()
-  const file = await mapping.then((download) => download.path(), () => null)
-  const bytes = file === null ? new Uint8Array() : readFileSync(file)
-  const firstLine = new TextDecoder().decode(bytes).split("\r\n")[0] ?? ""
-  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
   gate("Download mapping writes a CSV", `BOM ${bom}, header "${firstLine.replace("﻿", "")}"`, bom && firstLine.endsWith(",Status,Elements"))
 
   await page.getByRole("tab", { name: "Canvas" }).click()
