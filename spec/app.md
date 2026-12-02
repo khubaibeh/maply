@@ -180,7 +180,7 @@ The mouse selects too:
 
 - A press on a cell makes it active. Shift with a press grows the range from the anchor.
 - A drag across cells grows the range to the cell under the pointer.
-- A press on a row number selects the whole row. Shift with a press, or a drag down the numbers, selects a run of rows.
+- A press on a row number selects the whole row. Shift with a press, or a drag down the numbers, selects a run of rows. The active cell stays in the first column, so the grid does not scroll sideways.
 - A one-cell range shows only the active cell ring, with no fill. The grid itself draws no focus ring.
 
 `planGridOp` in `gridOps.ts` turns each key into engine actions. It reads the view order from `projections.gridOrder`, so a sorted or filtered view writes to the right grid rows. Copy writes TSV with `toTsv` from `src/domain/delimited.ts`, and paste reads it with `fromTsv`. A paste in the plain view runs `WriteBlock`, which grows rows and columns. In a sorted or filtered view, a paste writes only to the rows on show. One copied value fills the whole range. Each op is one undo step.

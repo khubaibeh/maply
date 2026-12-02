@@ -24,7 +24,7 @@ export const NamesMessage = UiSchema.TaggedEnum({
   PressedCell: { row: Schema.Number, col: Schema.Number, shift: Schema.Boolean },
   PressedRowHeader: { row: Schema.Number, shift: Schema.Boolean, cols: Schema.Number },
   EnteredCell: { row: Schema.Number, col: Schema.Number },
-  EnteredRowHeader: { row: Schema.Number, cols: Schema.Number },
+  EnteredRowHeader: { row: Schema.Number },
   ReleasedPointer: {},
   DoubleClickedCell: { row: Schema.Number, col: Schema.Number, value: Schema.String },
   PressedGridKey: {
@@ -303,8 +303,8 @@ export const NamesNoDeps = NamesDef.make({
     },
     PressedRowHeader: ($, { row, shift, cols }) => {
       const commit = commitEdit($.model)
-      const anchor = { row: shift ? $.model.anchor.row : row, col: 0 }
-      const step = $.evolve({ active: { row, col: Math.max(0, cols - 1) }, anchor, editing: null, header: null, drag: "rows" })
+      const anchor = { row: shift ? $.model.anchor.row : row, col: Math.max(0, cols - 1) }
+      const step = $.evolve({ active: { row, col: 0 }, anchor, editing: null, header: null, drag: "rows" })
       return commit === null ? step : step.run(commit)
     },
     EnteredCell: ($, { row, col }) => {
@@ -313,8 +313,8 @@ export const NamesNoDeps = NamesDef.make({
       const active = drag === "rows" ? { row, col: $.model.active.col } : { row, col }
       return active.row === $.model.active.row && active.col === $.model.active.col ? $.model : $.evolve({ active })
     },
-    EnteredRowHeader: ($, { row, cols }) =>
-      $.model.drag !== "rows" || $.model.active.row === row ? $.model : $.evolve({ active: { row, col: Math.max(0, cols - 1) } }),
+    EnteredRowHeader: ($, { row }) =>
+      $.model.drag !== "rows" || $.model.active.row === row ? $.model : $.evolve({ active: { row, col: 0 } }),
     ReleasedPointer: ($) => $.model.drag === null ? $.model : $.evolve({ drag: null }),
     DoubleClickedCell: ($, { row, col, value }) =>
       $.props.readOnly ? $.model : $.evolve({ active: { row, col }, anchor: { row, col }, editing: { row, col, draft: value, typed: false } }),
@@ -568,7 +568,7 @@ export const NamesNoDeps = NamesDef.make({
         .children(
           h.div.key("n").class("names-num num").attrs({ role: "rowheader", "aria-colindex": "1" })
             .on("pointerdown", ({ button, shift }) => button === 0 ? NamesMessage.PressedRowHeader({ row: index, shift, cols }) : undefined)
-            .on("mouseenter", () => model.drag === "rows" ? NamesMessage.EnteredRowHeader({ row: index, cols }) : undefined)
+            .on("mouseenter", () => model.drag === "rows" ? NamesMessage.EnteredRowHeader({ row: index }) : undefined)
             .children(String(row.index + 1)),
           h.div.key("s").class("names-status").attrs({ role: "gridcell", "aria-colindex": "2", "aria-label": marks, "data-tip": marks }).children(
             issues.length > 0
