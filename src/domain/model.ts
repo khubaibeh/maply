@@ -41,6 +41,7 @@ interface Stroked {
 
 export interface RectElement extends Base, Rect, Stroked {
   readonly type: "rect"
+  readonly rotation?: number
   readonly bindable: boolean
 }
 
@@ -61,6 +62,7 @@ export interface PathElement extends Base, Point, Stroked {
 
 export interface TextElement extends Base, Rect {
   readonly type: "text"
+  readonly rotation?: number
   readonly text: string
   readonly fontSize: number
   readonly fill: string
@@ -69,6 +71,7 @@ export interface TextElement extends Base, Rect {
 
 export interface ImageElement extends Base, Rect {
   readonly type: "image"
+  readonly rotation?: number
   readonly assetId: string | null
   readonly crop: Rect
   readonly bindable: false
@@ -134,6 +137,7 @@ export interface ChangeSet {
   readonly elements: ReadonlyArray<ElementChange>
   readonly moves?: ReadonlyArray<SlotMove>
   readonly transform?: GroupTransform
+  readonly turn?: true
   readonly canvas?: { readonly before: CanvasFrame; readonly after: CanvasFrame }
   readonly name?: { readonly before: string; readonly after: string }
   readonly grid?: GridChange

@@ -591,6 +591,24 @@ export const mapPath = (path: PathData, sx: number, sy: number, ox: number, oy: 
   return new PathData(chunks)
 }
 
+export const mapPathLinear = (path: PathData, a: number, b: number, c: number, d: number): PathData => {
+  const chunks = path.chunks.map((chunk) => {
+    const coords = new Float64Array(chunk.coords.length)
+    for (let i = 0; i < chunk.count; i++) {
+      const n = pointCounts[chunk.tags[i]!]!
+      for (let p = 0; p < n; p++) {
+        const o = i * 6 + p * 2
+        const x = chunk.coords[o]!
+        const y = chunk.coords[o + 1]!
+        coords[o] = a * x + c * y
+        coords[o + 1] = b * x + d * y
+      }
+    }
+    return new PathChunk(chunk.id, freshStamp(), chunk.tags, coords, chunk.meta)
+  })
+  return new PathData(chunks)
+}
+
 export const forEachSegment = (
   path: PathData,
   visit: (code: number, coords: Float64Array, offset: number) => void

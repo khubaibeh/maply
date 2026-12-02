@@ -14,11 +14,14 @@ import {
   parseShape,
   repairShape,
   type Shape,
+  turnedShape,
   type ShapeTooBig
 } from "./shape.ts"
 import { type Bytes, openZip, readEntry, writeZip, type ZipError, type ZipLimits } from "./zip.ts"
 
-export const projectFormat = 1
+export const projectFormat = 2
+
+export const plainProjectFormat = 1
 
 const projectKind = "mappd-project"
 
@@ -115,7 +118,7 @@ export const writeProjectFile = <E>(snapshot: ProjectSnapshot, readImage: ReadIm
     const { images, missing } = yield* collectImages(snapshot.shapes, readImage)
     const manifest = {
       kind: projectKind,
-      format: projectFormat,
+      format: snapshot.shapes.some(turnedShape) ? projectFormat : plainProjectFormat,
       app: appBuild,
       name: snapshot.name,
       canvas: snapshot.canvas,

@@ -1371,7 +1371,7 @@ const clipboardGates = async (context: BrowserContext, page: Page, url: string) 
     return { shown, text, total: (await counts(other)).total }
   }
   const broken = await badPaste("value.elements[0].x = 'ten'", "could not be read")
-  const newer = await badPaste("value.version = 3", "newer version")
+  const newer = await badPaste("value.version = 4", "newer version")
   gate(
     "a clip that does not decode never pastes its names",
     `clip ${good.length > 0}, broken "${broken.text}" ${broken.total}, newer "${newer.text}" ${newer.total}`,

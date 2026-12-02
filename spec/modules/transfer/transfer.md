@@ -26,6 +26,8 @@ Paths are under `src/transfer`, except where a row says otherwise.
 - Both formats leave out ids and order keys. Import makes fresh ones.
 - Each shape lists every field of its type. Colours are `#rrggbb` or `none`.
 - The reader rejects sizes below 0, a font size of 0 or less, crop parts outside 0 to 1, and bad paths.
+- Rect, text and image may carry `rotation`, the angle in degrees about the centre of the box. A shape without an angle leaves it out. The reader rejects an angle that is not a finite number, and an angle on a circle or a path. It keeps the angle in (−180, 180], rounds it to 0.01° and drops 0.
+- The clip writes version 3 only when it holds a turned shape, else version 2. The reader takes versions 1, 2 and 3. An older build shows "newer version" for a version 3 clip.
 - The reader repairs point types that do not match their handles. The app then shows "Fixed N point types".
 - A shape over 32 MB stops the import with a notice. The notice names the shape, its size and the limit.
 
@@ -35,7 +37,7 @@ A `.mappd` file is a zip:
 
 | Entry | Holds | Stored as |
 | --- | --- | --- |
-| `mappd.json` | `kind: "mappd-project"`, `format: 1`, the app name, the project name, the canvas, the grid, the camera if known, the shape count and the image list (hash, type, bytes) | Deflated |
+| `mappd.json` | `kind: "mappd-project"`, `format: 1`, or `format: 2` when a shape has an angle, the app name, the project name, the canvas, the grid, the camera if known, the shape count and the image list (hash, type, bytes) | Deflated |
 | `elements.jsonl` | One shape per line, in stacking order | Deflated |
 | `assets/<sha256>` | The raw image bytes | Stored |
 
@@ -54,7 +56,7 @@ The file name keeps `A-Z`, `a-z`, `0-9`, `_` and `-`. Other runs become `_`. A n
 
 1. Open file and a dropped `.mappd` both run `OpenFile`. It also works in a read-only tab.
 2. The reader checks the whole file before it writes anything.
-3. It reads `mappd.json` first. A newer format stops with "This file comes from a newer version of mappd".
+3. It reads `mappd.json` first. It takes formats 1 and 2. A newer format stops with "This file comes from a newer version of mappd".
 4. It hashes each image again, checks the type from the first bytes, and checks width × height before any decode.
 5. An image that the file does not hold keeps its link only when this browser holds that hash.
 6. Then the app stores the images and calls `create`. This step cannot be cut short.
@@ -89,6 +91,8 @@ The file name keeps `A-Z`, `a-z`, `0-9`, `_` and `-`. Other runs become `_`. A n
 | Text | `<text>` with one `<tspan>` per wrapped line, clipped to the box. Lines step by 1.25 × the font size and drop by the font ascent. `data-mappd-box` and `data-mappd-text` keep the box and the raw text |
 | Image | A nested `<svg>` whose `viewBox` is the crop in pixels, around a `<use>` of the image. A crop uses at least 1 source pixel |
 | Image without data | A `<g data-mappd-role="missing-image">` with a grey box and a cross |
+
+A turned rect, its `stroke-line`, a text, an image and a missing image add `transform="rotate(a cx cy)"`: the angle and the centre of the plain box. The box attributes stay the plain box, and the text clip turns with its text. The reader takes that exact form, with the centre that the box gives, on those elements only. Any other transform stays an error. The export area uses the turned paint boxes.
 
 Data attributes escape `\` and the characters that XML forbids as `\uXXXX`. Attributes write newline, tab and return as `&#10;`, `&#9;` and `&#13;`.
 

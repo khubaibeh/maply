@@ -134,6 +134,54 @@ describe("path payload format", () => {
   })
 })
 
+describe("turned shapes in pages", () => {
+  const shapes: ReadonlyArray<Element> = [
+    { id: "r1", name: "r", orderKey: "a0", locked: false, visible: true, type: "rect", x: 1.5, y: 2, width: 30, height: 10, rotation: 33.25, fill: "#112233", stroke: "#000000", strokeWidth: 2, bindable: true },
+    { id: "t1", name: "t", orderKey: "a1", locked: true, visible: true, type: "text", x: 0, y: 0, width: 50, height: 20, rotation: -90, text: "Hi", fontSize: 12, fill: "#000000", bindable: false },
+    { id: "i1", name: "i", orderKey: "a2", locked: false, visible: false, type: "image", x: 5, y: 5, width: 8, height: 4, rotation: 180, assetId: null, crop: { x: 0, y: 0, width: 1, height: 1 }, bindable: false },
+    { id: "r2", name: "plain", orderKey: "a3", locked: false, visible: true, type: "rect", x: 0, y: 0, width: 3, height: 3, fill: "none", stroke: "none", strokeWidth: 0, bindable: false }
+  ]
+
+  it("keeps the angle through save and load and leaves plain shapes alone", () => {
+    const out = roundTrip(shapes)
+    if (out.kind !== "page") throw new Error(out.kind)
+    expect(out.elements).toEqual(shapes)
+    expect("rotation" in out.elements[3]!).toBe(false)
+  })
+
+  it("adds no bytes for a shape without an angle", () => {
+    const plain = shapes.map((shape) => shape.type === "circle" || shape.type === "path" ? shape : (({ rotation: _, ...rest }) => rest)(shape) as Element)
+    const turned = encodePage(shapes, { versionOf: () => 1 }).byteLength
+    const flat = encodePage(plain, { versionOf: () => 1 }).byteLength
+    expect(turned - flat).toBe(3 * 8)
+  })
+
+  it("sets a flag bit that an old reader rejects", () => {
+    const data = encodePage([shapes[0]!], { versionOf: () => 1 })
+    const view = new DataView(data)
+    const offset = view.getUint32(10 + tableBytes(view), true)
+    const flags = view.getUint8(offset + 1)
+    expect(flags & 16).toBe(16)
+    expect((flags & ~15) !== 0).toBe(true)
+  })
+
+  it("rejects the turn flag on a circle", () => {
+    const circle: Element = { id: "c", name: "c", orderKey: "a0", locked: false, visible: true, type: "circle", cx: 0, cy: 0, r: 1, fill: "none", stroke: "none", strokeWidth: 0, bindable: false }
+    const data = encodePage([circle], { versionOf: () => 1 })
+    const view = new DataView(data)
+    const offset = view.getUint32(10 + tableBytes(view), true)
+    view.setUint8(offset + 1, view.getUint8(offset + 1) | 16)
+    expect(decodePage(1, data, { payload: () => null })).toMatchObject({ kind: "corrupt", reason: "tag" })
+  })
+})
+
+const tableBytes = (view: DataView): number => {
+  let at = 10
+  const size = view.getUint16(8, true)
+  for (let i = 0; i < size; i++) at += 4 + view.getUint32(at, true) * 2
+  return at - 10
+}
+
 describe("database version", () => {
   it("waits on a blocked open, settles once and clears the notice", async () => {
     const factory = new IDBFactory()
@@ -159,7 +207,7 @@ describe("database version", () => {
     expect(results.length).toBe(1)
     const db = results[0] as IDBDatabase
     expect(db.version).toBe(databaseVersion)
-    expect(databaseVersion).toBe(2)
+    expect(databaseVersion).toBe(3)
     db.close()
   })
 
@@ -184,7 +232,7 @@ describe("database version", () => {
     const again = await new Promise<IDBDatabase>((resolve) => {
       openDatabase(factory, "late", (result) => resolve(result as IDBDatabase))
     })
-    expect(again.version).toBe(2)
+    expect(again.version).toBe(3)
     again.close()
   })
 })

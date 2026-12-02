@@ -93,6 +93,7 @@ flowchart TD
 18. Version ids never repeat across delete, re-add, undo and takeover.
 19. First paint means coherent content at the saved camera. A head-tagged overview may show early, but it does not count.
 20. A v1 or object-page project upgrades under the project lock, with a marker. The new format goes live only when complete.
+21. Each element starts with a type byte and a flag byte. Bits 0 to 3 hold locked, shown, bindable and closed. Bit 4 means the shape has an angle: one Float64 in degrees follows the element's last field. Only rect, text and image may set it. A shape without an angle sets no bit and adds no bytes, so old documents keep their size. The reader rejects any other bit, bit 4 on a circle or a path, and an angle that is not finite. It normalizes the angle and drops 0. The size bound adds 9 bytes for a turned shape.
 
 ## Path payloads
 
@@ -120,7 +121,7 @@ The meta byte holds the point mode and the seam alias:
 4. An alias record has no mode bits, ends on the contour start exactly, and comes just before its Z.
 5. Load, follow and paste run one mode repair. A mode that its geometry breaks drops to Smooth or Corner, with fresh chunk versions. The app shows one notice, such as "Fixed 3 point types that did not match their handles".
 6. Open never saves a repair on its own. The repaired ids wait in the dirty marks' repair set. The next real save writes their payloads and page refs together.
-7. The database is version 2. An old tab that holds version 1 gets `versionchange`. It flushes its pending work as owner, releases its lock, turns read-only and closes. The new tab shows "An older tab of this app holds the storage" while it waits, then opens once.
+7. The database is version 3. Version 3 adds no store; it fences out builds that cannot read bit 4 of the element flags. An old tab that holds an older version gets `versionchange`. It flushes its pending work as owner, releases its lock, turns read-only and closes. The new tab shows "An older tab of this app holds the storage" while it waits, then opens once.
 
 ## Costs
 

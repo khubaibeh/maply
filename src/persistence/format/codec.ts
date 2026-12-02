@@ -1,4 +1,5 @@
 import type { Element, Id } from "../../domain/model.ts"
+import { normalizeAngle } from "../../domain/rotation.ts"
 import { aliasBit, PathChunk, PathData, pathFault, pointCount, reservedMeta, seenStamp } from "../../domain/path/path.ts"
 
 export const pageLimits = {
@@ -199,8 +200,11 @@ class Reader {
   }
 }
 
+export const turnFlag = 16
+
 export const elementBound = (element: Element): number => {
   let n = 48 + (element.id.length + element.name.length + element.orderKey.length) * 2
+  if (element.type !== "circle" && element.type !== "path" && element.rotation !== undefined) n += 9
   switch (element.type) {
     case "rect":
     case "circle":
@@ -256,9 +260,10 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions,
   members.forEach((element, i) => {
     out.view.setUint32(offsets + i * 4, out.at, true)
     out.u8(typeCodes[element.type])
+    const angle = element.type === "circle" || element.type === "path" ? undefined : element.rotation
     out.u8(
       (element.locked ? 1 : 0) | (element.visible ? 2 : 0) | (element.bindable ? 4 : 0) |
-        (element.type === "path" && element.closed ? 8 : 0)
+        (element.type === "path" && element.closed ? 8 : 0) | (angle === undefined ? 0 : turnFlag)
     )
     out.str(element.id)
     out.str(element.name)
@@ -272,6 +277,7 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions,
         ref(element.fill)
         ref(element.stroke)
         out.f64(element.strokeWidth)
+        if (angle !== undefined) out.f64(angle)
         return
       case "circle":
         out.f64(at === undefined ? element.cx : at[i * 2]!)
@@ -309,6 +315,7 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions,
           out.u8(0)
           out.str(element.text)
         }
+        if (angle !== undefined) out.f64(angle)
         return
       case "image":
         out.f64(at === undefined ? element.x : at[i * 2]!)
@@ -321,6 +328,7 @@ export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions,
         out.f64(element.crop.y)
         out.f64(element.crop.width)
         out.f64(element.crop.height)
+        if (angle !== undefined) out.f64(angle)
         return
     }
   })
@@ -349,7 +357,8 @@ export const decodePage = (page: number, data: ArrayBuffer, lookup: ChunkLookup)
     r.at = offset
     const code = r.u8()
     const flags = r.u8()
-    if ((flags & ~15) !== 0) return corrupt("tag")
+    if ((flags & ~(15 | turnFlag)) !== 0) return corrupt("tag")
+    if ((flags & turnFlag) !== 0 && code !== 0 && code !== 3 && code !== 4) return corrupt("tag")
     const id = r.str()
     const name = r.str()
     const orderKey = r.str()
@@ -479,6 +488,13 @@ export const decodePage = (page: number, data: ArrayBuffer, lookup: ChunkLookup)
       }
       default:
         return corrupt("tag")
+    }
+    if ((flags & turnFlag) !== 0 && element.type !== "circle" && element.type !== "path") {
+      const angle = r.f64()
+      if (r.failed !== null) return corrupt(r.failed)
+      if (!Number.isFinite(angle)) return corrupt("number")
+      const turned = normalizeAngle(angle)
+      if (turned !== 0) element = { ...element, rotation: turned }
     }
     if (r.failed !== null) return corrupt(r.failed)
     elements.push(element)
