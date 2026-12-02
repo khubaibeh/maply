@@ -3,12 +3,14 @@ import { makeElements } from "../domain/demo.ts"
 import type { View } from "../domain/model.ts"
 import { compareOrder, defaultCanvas, emptyGrid, type LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
+import { type Demo, type DemoError, demoHref } from "../demos/starryNight.ts"
 import type { StorageError } from "./reads.ts"
-import { gridNoticeText } from "../ui/text.ts"
+import { demoNotice, gridNoticeText } from "../ui/text.ts"
 import { writeCamera } from "../stage/camera/cameraStore.ts"
 import type { PersistenceClient } from "./service.ts"
 
 const projectKey = "mappd:project"
+const demoKey = "mappd:demo:starry-night"
 const untitled = "Untitled"
 
 export const untitledName = (names: ReadonlyArray<string>): string => {
@@ -19,7 +21,7 @@ export const untitledName = (names: ReadonlyArray<string>): string => {
   return `${untitled} ${n}`
 }
 
-export type Fresh = "blank" | "demo" | "copy" | null
+export type Fresh = "blank" | "demo" | "copy" | Demo | null
 
 export interface Opened {
   readonly name: string
@@ -28,13 +30,20 @@ export interface Opened {
   readonly notes: ReadonlyArray<string>
 }
 
-const rememberProject = (id: string) => Effect.ignore(Effect.try(() => localStorage.setItem(projectKey, id)))
-
 const lastProject = Effect.try(() => localStorage.getItem(projectKey)).pipe(Effect.orElseSucceed(() => null))
+
+const savedDemo = Effect.try(() => localStorage.getItem(demoKey)).pipe(Effect.orElseSucceed(() => null))
+
+const rememberProject = (id: string) =>
+  Effect.gen(function*() {
+    yield* Effect.ignore(Effect.try(() => localStorage.setItem(projectKey, id)))
+    const demo: Demo | null = (yield* savedDemo) === id ? "starry-night" : null
+    yield* Effect.ignore(Effect.try(() => history.replaceState(history.state, "", demoHref(location.href, demo))))
+  })
 
 const clean = { repaired: 0, notes: [] as ReadonlyArray<string> }
 
-export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) => {
+export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore, loadDemo: Effect.Effect<LoadedProject, DemoError>) => {
   const copy = Effect.gen(function*() {
     const document = core.document
     const id = yield* persistence.create({
@@ -71,14 +80,33 @@ export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) 
     yield* create(0)
     return clean
   })
+  const resume = (project: string | null) =>
+    Effect.gen(function*() {
+      const target = project ?? (yield* lastProject)
+      const found = target === null ? null : yield* tryOpen(target)
+      return found ?? (yield* reopen)
+    })
+  const starryNight = Effect.gen(function*() {
+    const saved = yield* savedDemo
+    const found = saved === null ? null : yield* tryOpen(saved)
+    if (found !== null) return found
+    const loaded = yield* Effect.result(loadDemo)
+    if (loaded._tag === "Failure") {
+      const fallback = yield* resume(null)
+      return { ...fallback, notes: [...fallback.notes, demoNotice] }
+    }
+    const id = yield* persistence.create(loaded.success)
+    yield* Effect.ignore(Effect.try(() => localStorage.setItem(demoKey, id)))
+    yield* rememberProject(id)
+    return clean
+  })
   const pick = (fresh: Fresh, project: string | null) =>
     Effect.gen(function*() {
       if (fresh === "blank") return yield* Effect.as(create(0), clean)
       if (fresh === "demo") return yield* Effect.as(create(50_000), clean)
       if (fresh === "copy") return yield* Effect.as(copy, clean)
-      const target = project ?? (yield* lastProject)
-      const found = target === null ? null : yield* tryOpen(target)
-      return found ?? (yield* reopen)
+      if (fresh === "starry-night") return yield* starryNight
+      return yield* resume(project)
     })
   return (fresh: Fresh, project: string | null): Effect.Effect<Opened, StorageError> =>
     Effect.map(pick(fresh, project), (found) => ({

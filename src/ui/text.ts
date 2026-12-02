@@ -71,6 +71,8 @@ export const namedNotice = (count: number): string => `Named ${many(count, "shap
 export const loadNotes = (named: number, notices: ReadonlyArray<GridNotice>): Array<string> =>
   [...(named > 0 ? [namedNotice(named)] : []), ...notices.map(gridNoticeText)]
 
+export const demoNotice = "Could not load the Starry Night demo."
+
 export const loadNotice = (repaired: number, notes: ReadonlyArray<string>): string | null => {
   const all = [...(repaired > 0 ? [repairNotice(repaired)] : []), ...notes]
   return all.length === 0 ? null : all.join(" ")
