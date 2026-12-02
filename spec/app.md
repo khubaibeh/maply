@@ -260,6 +260,36 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.
 - `ProjectsDialog` in `src/components/projects/ProjectsDialog.ts` holds the list, the search, the rename draft and the confirm. `AllProjects` reads the list again after each rename or delete.
 
+### Starry Night demo
+
+`?starry-night-demo=true` opens a copy of The Starry Night in 200,000 shapes: 7,900 rects, about 167,000 paths and about 25,000 circles. `src/demos/starryNight.ts` owns the link, the file reader and the download.
+
+- `src/main.ts` reads the link once and passes `demo` to the App. The App sends it to `OpenWorkspace` as `fresh: "starry-night"`.
+- The first visit downloads `src/demos/starry-night.bin`, builds the shapes and creates the project `starry-night`. `mappd:demo:starry-night` in local storage keeps its id.
+- A later visit with the link opens that project again. It makes a new copy only when the old one is gone.
+- The link names the demo project. Each project open runs `rememberProject`, which adds the flag when the open project is the demo and drops it for any other project.
+- If the download or the read fails, the app opens the last project and shows "Could not load the Starry Night demo.".
+- The reader yields to the page every 2,000 marks.
+
+The file is gzip. Inside, all numbers are little-endian:
+
+| Part | Holds |
+| --- | --- |
+| Head, 17 bytes | `MPDS`, version 1, the rect cell in canvas units, the canvas colour, width and height as u16, the mark count as u32 |
+| Rects | One colour per cell, row by row, as three planes: red, green, blue |
+| Marks | A head byte (layer × 8 + point count, 1 to 7), the radius × 8, and the colour as three planes |
+| Points | The first point as u16 x and y planes, in half units. Each next point is an i8 x and y step, in half units |
+
+A mark with one point is a circle. A mark with more points is a round-capped path through them, built by `smoothCurve` in `src/domain/demo.ts`. Rects overlap their neighbours by 0.6 units, so no seam shows. Names follow the layer and the count: `base_r3_c40`, `stroke_l2_17`, `dab_l4_5`.
+
+`scripts/starry-night/paint.py` makes the file from `scripts/starry-night/source.webp`:
+
+```
+uv run --project scripts/starry-night scripts/starry-night/paint.py scripts/starry-night/source.webp src/demos/starry-night.bin
+```
+
+It runs five brush sizes from wide to fine. Each stroke follows the direction of the paint and stops when its colour stops matching. The seed is fixed, so a run gives the same file.
+
 ## Stage tools
 
 `src/stage/tools/tools.ts` drafts new elements:

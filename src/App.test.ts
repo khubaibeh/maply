@@ -52,7 +52,7 @@ const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
 describe("App story", () => {
   it.effect("SVG export checks names first, and asks before it drops ids", () =>
     Effect.gen(function*() {
-      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
       const clean = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
       s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg()).expectExact(CheckExportNames)
       s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: clean }))
@@ -74,7 +74,7 @@ describe("App story", () => {
 
   it.effect("double-click on the image tool asks the stage for a file, and the stage ends the tool", () =>
     Effect.gen(function*() {
-      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
       s.send(AppMessage.RequestedImageFile())
       assert.strictEqual(s.model.tool, "image")
       assert.isFalse(s.model.toolLock)
@@ -87,7 +87,7 @@ describe("App story", () => {
 
   it.effect("a new project that cannot save the open one keeps it open and says so", () =>
     Effect.gen(function*() {
-      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
       s.send(AppMessage.RequestedNewProject({ kind: "blank" }))
       assert.strictEqual(s.model.phase, "opening")
       s.resolve(OpenWorkspace, AppMessage.KeptOpenProject({ reason: storageText.unsaved }))
@@ -100,7 +100,7 @@ describe("App story", () => {
 
   it.effect("an opened file shows the new project, and a cancelled one drops its late result", () =>
     Effect.gen(function*() {
-      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
       const file = new File(["x"], "plan.mappd")
       s.send(AppMessage.PickedOpenFile({ files: [file] }))
       const first = s.model.importing
@@ -124,7 +124,7 @@ describe("App story", () => {
 
   it.effect("opening the list menu closes the canvas menu", () =>
     Effect.gen(function*() {
-      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
       s.send(AppMessage.OpenedStageMenu({ x: 10, y: 10, width: 800, height: 600 }))
       assert.isNotNull(s.model.menu)
       s.send(AppMessage.OpenedListMenu())
@@ -133,7 +133,7 @@ describe("App story", () => {
 
   it.effect("the screen tabs switch views, a row request opens Names and shown elements go back to the canvas", () =>
     Effect.gen(function*() {
-      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
       s.send(AppMessage.ToggledScreen())
       assert.strictEqual(s.model.screen, "names")
       s.send(AppMessage.PressedEscape())
@@ -152,7 +152,7 @@ describe("App story", () => {
 describe("App scene", () => {
   it.effect("the image tool's double-click hands the stage a pick request, and the stage's tool-done picks Select again", () =>
     Effect.gen(function*() {
-      const s = opened(yield* HtmlScene.make(AppNoDeps, { initialTheme: "light" }))
+      const s = opened(yield* HtmlScene.make(AppNoDeps, { initialTheme: "light", demo: null }))
       s.expectMount(stage("select", null))
         .fire(imageTool, "dblclick", { button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse" })
         .expect(imageTool).toHaveAttributes({ "aria-pressed": "true" })

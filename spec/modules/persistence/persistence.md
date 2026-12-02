@@ -16,7 +16,7 @@ Paths are under `src/persistence`.
 | `takeover.ts` | Takeover, handoff and the head claim |
 | `catalog.ts` | Project list, rename and delete |
 | `page.ts` | Page lifecycle events, as listeners held by the layer scope |
-| `workspace.ts` | The project to open at start, and new project names |
+| `workspace.ts` | The project to open at start, the Starry Night demo project, the demo flag in the link, and new project names |
 | `format/records.ts` | Stores, records, keys and limits |
 | `format/codec.ts` | Element pages and payload pages as bytes |
 | `format/locator.ts` | Where each element and payload lives |

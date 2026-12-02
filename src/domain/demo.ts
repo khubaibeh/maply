@@ -19,7 +19,7 @@ const polyline = (at: ReadonlyArray<Point>): PathData => {
   return builder.build()
 }
 
-const smoothCurve = (at: ReadonlyArray<Point>, closed: boolean): PathData => {
+export const smoothCurve = (at: ReadonlyArray<Point>, closed: boolean): PathData => {
   const n = at.length
   const tangent = (i: number): Point => {
     const prev = closed ? at[(i + n - 1) % n]! : at[Math.max(0, i - 1)]!

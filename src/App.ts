@@ -20,6 +20,7 @@ import { saveProblems } from "./persistence/scheduler.ts"
 import { Persistence } from "./persistence/service.ts"
 import { takeoverProblems } from "./persistence/takeover.ts"
 import { adoptProject, makeWorkspace } from "./persistence/workspace.ts"
+import { loadStarryNight } from "./demos/starryNight.ts"
 import { readProjectFile } from "./transfer/openFile.ts"
 import { snapshotProject } from "./transfer/projectFile.ts"
 import { idProblemOrder, idProblems } from "./transfer/svgExport.ts"
@@ -108,7 +109,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ShowedElements: {}
 })
 
-const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy"]))
+const Fresh = Schema.NullOr(Schema.Literals(["blank", "demo", "copy", "starry-night"]))
 type Fresh = typeof Fresh.Type
 
 export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWorkspace", {
@@ -118,7 +119,7 @@ export class OpenWorkspace extends Command.Service<OpenWorkspace>()("app/OpenWor
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
-      const open = makeWorkspace(yield* Persistence, yield* EngineInstance)
+      const open = makeWorkspace(yield* Persistence, yield* EngineInstance, loadStarryNight)
       return ({ fresh, project }) =>
         open(fresh, project).pipe(
           Effect.map((opened) => AppMessage.SucceededOpenWorkspace(opened)),
@@ -303,7 +304,7 @@ const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && 
 
 const AppDef = Html.component({
   name: "App",
-  props: Schema.Struct({ initialTheme: Theme }),
+  props: Schema.Struct({ initialTheme: Theme, demo: Schema.NullOr(Schema.Literal("starry-night")) }),
   model: Schema.Struct({
     phase: Schema.Literals(["opening", "ready", "failed"]),
     project: Schema.NullOr(Schema.String),
@@ -416,7 +417,7 @@ export const AppNoDeps = AppDef.make({
       menu: null,
       screen: "canvas",
       locate: null
-    }).run(OpenWorkspace.make({ fresh: null, project: null })),
+    }).run(OpenWorkspace.make({ fresh: $.props.demo, project: null })),
   update: {
     SucceededOpenWorkspace: ($, { repaired, notes }) =>
       loadNotice(repaired, notes) === null
