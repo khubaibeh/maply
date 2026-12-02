@@ -20,6 +20,9 @@ export class RasterCore {
   private readonly assets = new Map<string, LoadedAsset>()
   private lift: { readonly variant: number; readonly ids: ReadonlySet<Id> } = { variant: 0, ids: new Set() }
   private split: { readonly variant: number; readonly key: string; readonly id: Id } | null = null
+  private snapBuilt: { readonly build: number; readonly excluded: ReadonlySet<Id>; clean: boolean } | null = null
+  private snapStamp = 0
+  readonly counts = { snapBuilds: 0, snapReuses: 0 }
   private canvas: OffscreenCanvas | null = null
   private ctx: OffscreenCanvasRenderingContext2D | null = null
   private readonly scratch: Array<number> = []
@@ -60,6 +63,31 @@ export class RasterCore {
     return inside ? (element) => ids.has(element.id) : (element) => !ids.has(element.id)
   }
 
+  private touchSnap(message: Extract<ToWorker, { kind: "apply" }>): void {
+    const built = this.snapBuilt
+    if (built === null || !built.clean) return
+    const excluded = built.excluded
+    for (const id of message.removed) {
+      if (!excluded.has(id)) {
+        built.clean = false
+        return
+      }
+    }
+    for (const plain of message.put) {
+      if (!excluded.has(plain.id)) {
+        built.clean = false
+        return
+      }
+    }
+    if (message.transform === null) return
+    for (const id of message.transform.ids) {
+      if (!excluded.has(id)) {
+        built.clean = false
+        return
+      }
+    }
+  }
+
   handle(message: ToWorker): void {
     if (this.broken) return
     try {
@@ -75,12 +103,14 @@ export class RasterCore {
     switch (message.kind) {
       case "reset":
         scene.reset(message.generation, message.revision)
+        this.snapBuilt = null
         return
       case "apply": {
         if (message.generation !== scene.generation) {
           this.post({ kind: "resync", generation: scene.generation }, [])
           return
         }
+        this.touchSnap(message)
         for (const id of message.removed) scene.remove(id)
         for (const plain of message.put) scene.put(fromPlain(plain))
         if (message.transform !== null) scene.transform(message.transform.ids, message.transform.matrix)
@@ -187,27 +217,53 @@ export class RasterCore {
       }
       case "snap": {
         const ids = this.lift.variant === message.selectionRevision ? this.lift.ids : new Set<Id>()
-        const xs: Array<number> = []
-        const ys: Array<number> = []
+        const built = this.snapBuilt
+        if (built !== null && built.clean && built.excluded === ids && built.build === message.have) {
+          this.counts.snapReuses++
+          this.post({
+            kind: "snap",
+            job: message.job,
+            build: built.build,
+            revision: scene.revision,
+            selectionRevision: message.selectionRevision,
+            snap: null
+          }, [])
+          return
+        }
+        this.counts.snapBuilds++
+        const room = scene.size * 3
+        const xs = new Float64Array(room)
+        const ys = new Float64Array(room)
+        let n = 0
         for (const element of scene.byId.values()) {
           if (!element.visible || ids.has(element.id)) continue
           const r = shapeRect(element)
-          xs.push(r.x, r.x + r.width / 2, r.x + r.width)
-          ys.push(r.y, r.y + r.height / 2, r.y + r.height)
+          xs[n] = r.x
+          xs[n + 1] = r.x + r.width / 2
+          xs[n + 2] = r.x + r.width
+          ys[n] = r.y
+          ys[n + 1] = r.y + r.height / 2
+          ys[n + 2] = r.y + r.height
+          n += 3
         }
-        const sx = Float64Array.from(xs).sort()
-        const sy = Float64Array.from(ys).sort()
+        const sx = xs.subarray(0, n).sort()
+        const sy = ys.subarray(0, n).sort()
+        const build = ++this.snapStamp
+        this.snapBuilt = { build, excluded: ids, clean: true }
         this.post({
           kind: "snap",
           job: message.job,
+          build,
+          revision: scene.revision,
+          selectionRevision: message.selectionRevision,
           snap: {
             revision: scene.revision,
             selectionRevision: message.selectionRevision,
             xs: sx,
             ys: sy,
-            owners: new Int32Array(Math.max(sx.length, sy.length))
+            owners: new Int32Array(n)
           }
-        }, [sx.buffer, sy.buffer])
+        }, [xs.buffer, ys.buffer])
         return
       }
       case "asset": {

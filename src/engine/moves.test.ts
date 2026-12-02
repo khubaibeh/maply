@@ -298,3 +298,85 @@ describe("large replaces", () => {
     for (const element of gone.slice(0, 100)) expect(findable(engine, element)).toBe(false)
   })
 })
+
+const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod: false })
+
+const drag = (engine: EngineCore, dx: number, dy: number) => {
+  engine.setSnap(false)
+  const started = engine.startGesture({ kind: "move", at: { x: 0, y: 0 } })
+  if (started.kind !== "started") throw new Error("not started")
+  engine.moveGesture(started.id, sample(dx, dy))
+  return engine.commitGesture(started.id, sample(dx, dy))
+}
+
+const lastChange = (engine: EngineCore) => engine.history.undo[engine.history.undo.length - 1]!.changeSet
+
+describe("large drags", () => {
+  it("records a slot move that undoes to the same objects and redoes to equal values", () => {
+    const base = makeElements(size, 21).map((element, i): Element =>
+      i % 3 === 0 && element.type === "rect" ? { ...element, x: 0.1 + i, y: 0.7 + i } : element
+    )
+    const engine = loadedEngine(base)
+    const start = snapshot(engine)
+    allSelected(engine)
+    const box = unionBox(start.values())
+    expect(drag(engine, 40.3, 25.6).kind).toBe("applied")
+    const dx = Math.round(box.x + 40.3) - box.x
+    const dy = Math.round(box.y + 25.6) - box.y
+    const change = lastChange(engine)
+    expect(change.elements).toHaveLength(0)
+    expect(change.moves).toHaveLength(1)
+    expect(change.moves![0]!.dx).toBe(dx)
+    expect(change.moves![0]!.dy).toBe(dy)
+    expect(change.transform?.certified).toBe(true)
+    const moved = shifted(start, [[dx, dy]])
+    expect(snapshot(engine)).toEqual(moved)
+    engine.undo()
+    expect(snapshot(engine)).toEqual(start)
+    engine.redo()
+    expect(snapshot(engine)).toEqual(moved)
+    engine.undo()
+    expect(snapshot(engine)).toEqual(start)
+  })
+
+  it("undoes an unread drag to the same element objects", () => {
+    const engine = loadedEngine(makeElements(size, 24))
+    const start = snapshot(engine)
+    allSelected(engine)
+    expect(drag(engine, 40, 25).kind).toBe("applied")
+    engine.undo()
+    for (const [id, element] of engine.document.byId) expect(element).toBe(start.get(id))
+  })
+
+  it("clamps at the canvas edge like the per-element path", () => {
+    const engine = loadedEngine(makeElements(size, 22))
+    const start = snapshot(engine)
+    allSelected(engine)
+    const box = unionBox(start.values())
+    const frame = engine.document.canvas
+    expect(drag(engine, 50_000, -50_000).kind).toBe("applied")
+    const dx = frame.x + frame.width - (box.x + box.width)
+    const dy = frame.y - box.y
+    const change = lastChange(engine)
+    expect(change.elements).toHaveLength(0)
+    expect(change.moves![0]!.dx).toBeCloseTo(dx, 9)
+    expect(change.moves![0]!.dy).toBeCloseTo(dy, 9)
+    expect(snapshot(engine)).toEqual(shifted(start, [[change.moves![0]!.dx, change.moves![0]!.dy]]))
+    for (const element of engine.document.byId.values()) {
+      const r = shapeRect(element)
+      expect(r.x + r.width).toBeLessThanOrEqual(frame.x + frame.width + 1e-6)
+      expect(r.y).toBeGreaterThanOrEqual(frame.y - 1e-6)
+    }
+    engine.undo()
+    expect(snapshot(engine)).toEqual(start)
+  })
+
+  it("keeps one change per element below the floor", () => {
+    const engine = loadedEngine(makeElements(size, 23))
+    engine.select({ kind: "set", ids: engine.document.order.slice(0, 100) })
+    expect(drag(engine, 30, 20).kind).toBe("applied")
+    const change = lastChange(engine)
+    expect(change.moves).toBeUndefined()
+    expect(change.elements).toHaveLength(100)
+  })
+})

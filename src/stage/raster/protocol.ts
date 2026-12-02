@@ -30,7 +30,7 @@ export type ToWorker =
   }
   | { readonly kind: "overview"; readonly job: number; readonly px: number }
   | { readonly kind: "index"; readonly job: number; readonly input: IndexInput }
-  | { readonly kind: "snap"; readonly job: number; readonly selectionRevision: number }
+  | { readonly kind: "snap"; readonly job: number; readonly selectionRevision: number; readonly have: number }
   | { readonly kind: "asset"; readonly id: string; readonly bytes: ArrayBuffer; readonly type: string }
 
 export interface TileResult {
@@ -69,7 +69,14 @@ export type FromWorker =
     readonly bitmap: ImageBitmap | null
   }
   | { readonly kind: "index"; readonly job: number; readonly built: BuiltIndex }
-  | { readonly kind: "snap"; readonly job: number; readonly snap: SnapIndex }
+  | {
+    readonly kind: "snap"
+    readonly job: number
+    readonly build: number
+    readonly revision: number
+    readonly selectionRevision: number
+    readonly snap: SnapIndex | null
+  }
   | { readonly kind: "resync"; readonly generation: number }
   | { readonly kind: "asset"; readonly id: string }
   | { readonly kind: "failed"; readonly reason: string }

@@ -24,8 +24,11 @@ const tinyColor = (element: Element): string | null => {
 
 export const tileWorld = (scale: number): number => tilePx / scale
 
+const cellKey = (r: number, c: number): number => (r + 32768) * 65536 + (c + 32768)
+
 export class RasterScene {
   readonly byId = new Map<Id, Element>()
+  readonly counts = { rebuilds: 0, patches: 0 }
   generation = 0
   revision = 0
   private sorted: Array<Element> = []
@@ -33,32 +36,39 @@ export class RasterScene {
   private cells = new Map<number, Array<number>>()
   private big: Array<number> = []
   private seen = new Uint32Array(0)
+  private marks = new Uint8Array(0)
   private stamp = 0
-  private dirty = true
+  private structural = true
+  private readonly patched = new Set<Id>()
   readonly bounds = new Float64Array(4)
 
   reset(generation: number, revision: number): void {
     this.byId.clear()
     this.generation = generation
     this.revision = revision
-    this.dirty = true
+    this.structural = true
+    this.patched.clear()
   }
 
   put(element: Element): void {
+    const before = this.byId.get(element.id)
     this.byId.set(element.id, element)
-    this.dirty = true
+    if (this.structural) return
+    if (before !== undefined && before.orderKey === element.orderKey) this.patched.add(element.id)
+    else this.structural = true
   }
 
   remove(id: Id): void {
-    if (this.byId.delete(id)) this.dirty = true
+    if (this.byId.delete(id)) this.structural = true
   }
 
   transform(ids: ReadonlyArray<Id>, matrix: Affine): void {
     for (const id of ids) {
       const element = this.byId.get(id)
-      if (element !== undefined) this.byId.set(id, transformElement(element, matrix))
+      if (element === undefined) continue
+      this.byId.set(id, transformElement(element, matrix))
+      if (!this.structural) this.patched.add(id)
     }
-    this.dirty = true
   }
 
   get size(): number {
@@ -66,8 +76,14 @@ export class RasterScene {
   }
 
   private settle(): void {
-    if (!this.dirty) return
-    this.dirty = false
+    if (this.structural || this.patched.size * 2 > this.sorted.length) this.rebuild()
+    else if (this.patched.size > 0) this.patch()
+    this.structural = false
+    this.patched.clear()
+  }
+
+  private rebuild(): void {
+    this.counts.rebuilds++
     const sorted = Array.from(this.byId.values())
     sorted.sort((a, b) =>
       a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
@@ -75,52 +91,134 @@ export class RasterScene {
     this.sorted = sorted
     const n = sorted.length
     const boxes = new Float64Array(n * 4)
-    const cells = new Map<number, Array<number>>()
-    const big: Array<number> = []
+    this.boxes = boxes
+    this.cells = new Map<number, Array<number>>()
+    this.big = []
+    for (let i = 0; i < n; i++) {
+      paintBounds(sorted[i]!, boxes, i * 4)
+      this.enter(i)
+    }
+    if (this.seen.length < n) this.seen = new Uint32Array(n)
+    if (this.marks.length < n) this.marks = new Uint8Array(n)
+    this.stamp = 0
+    this.seen.fill(0)
+    this.scanBounds()
+  }
+
+  private enter(i: number): void {
+    const boxes = this.boxes
+    const c0 = Math.floor(boxes[i * 4]! / cellSize)
+    const c1 = Math.floor(boxes[i * 4 + 2]! / cellSize)
+    const r0 = Math.floor(boxes[i * 4 + 1]! / cellSize)
+    const r1 = Math.floor(boxes[i * 4 + 3]! / cellSize)
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > bigCells) {
+      this.big.push(i)
+      return
+    }
+    const cells = this.cells
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const key = cellKey(r, c)
+        const list = cells.get(key)
+        if (list === undefined) cells.set(key, [i])
+        else list.push(i)
+      }
+    }
+  }
+
+  private scanBounds(): void {
     let minX = Infinity
     let minY = Infinity
     let maxX = -Infinity
     let maxY = -Infinity
-    for (let i = 0; i < n; i++) {
-      const element = sorted[i]!
-      paintBounds(element, boxes, i * 4)
+    const boxes = this.boxes
+    const sorted = this.sorted
+    for (let i = 0; i < sorted.length; i++) {
+      if (!sorted[i]!.visible) continue
+      if (boxes[i * 4]! < minX) minX = boxes[i * 4]!
+      if (boxes[i * 4 + 1]! < minY) minY = boxes[i * 4 + 1]!
+      if (boxes[i * 4 + 2]! > maxX) maxX = boxes[i * 4 + 2]!
+      if (boxes[i * 4 + 3]! > maxY) maxY = boxes[i * 4 + 3]!
+    }
+    this.bounds[0] = minX
+    this.bounds[1] = minY
+    this.bounds[2] = maxX
+    this.bounds[3] = maxY
+  }
+
+  private indexOf(element: Element): number {
+    const sorted = this.sorted
+    const key = element.orderKey
+    const id = element.id
+    let lo = 0
+    let hi = sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      const at = sorted[mid]!
+      if (at.orderKey < key || (at.orderKey === key && at.id < id)) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
+  private patch(): void {
+    this.counts.patches++
+    const sorted = this.sorted
+    const boxes = this.boxes
+    const bounds = this.bounds
+    const marks = this.marks
+    const touched = new Set<number>()
+    const changed = new Int32Array(this.patched.size)
+    let n = 0
+    let bigTouched = false
+    let edge = false
+    for (const id of this.patched) {
+      const i = this.indexOf(this.byId.get(id)!)
+      changed[n++] = i
+      marks[i] = 1
       const x0 = boxes[i * 4]!
       const y0 = boxes[i * 4 + 1]!
       const x1 = boxes[i * 4 + 2]!
       const y1 = boxes[i * 4 + 3]!
-      if (element.visible) {
-        if (x0 < minX) minX = x0
-        if (y0 < minY) minY = y0
-        if (x1 > maxX) maxX = x1
-        if (y1 > maxY) maxY = y1
-      }
+      if (sorted[i]!.visible && (x0 <= bounds[0]! || y0 <= bounds[1]! || x1 >= bounds[2]! || y1 >= bounds[3]!)) edge = true
       const c0 = Math.floor(x0 / cellSize)
       const c1 = Math.floor(x1 / cellSize)
       const r0 = Math.floor(y0 / cellSize)
       const r1 = Math.floor(y1 / cellSize)
       if ((c1 - c0 + 1) * (r1 - r0 + 1) > bigCells) {
-        big.push(i)
+        bigTouched = true
         continue
       }
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          const key = (r + 32768) * 65536 + (c + 32768)
-          const list = cells.get(key)
-          if (list === undefined) cells.set(key, [i])
-          else list.push(i)
-        }
-      }
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) touched.add(cellKey(r, c))
     }
-    this.boxes = boxes
-    this.cells = cells
-    this.big = big
-    if (this.seen.length < n) this.seen = new Uint32Array(n)
-    this.stamp = 0
-    this.seen.fill(0)
-    this.bounds[0] = minX
-    this.bounds[1] = minY
-    this.bounds[2] = maxX
-    this.bounds[3] = maxY
+    const cells = this.cells
+    for (const key of touched) {
+      const list = cells.get(key)!
+      let k = 0
+      for (let j = 0; j < list.length; j++) if (marks[list[j]!] !== 1) list[k++] = list[j]!
+      if (k === 0) cells.delete(key)
+      else list.length = k
+    }
+    if (bigTouched) {
+      const big = this.big
+      let k = 0
+      for (let j = 0; j < big.length; j++) if (marks[big[j]!] !== 1) big[k++] = big[j]!
+      big.length = k
+    }
+    for (let j = 0; j < n; j++) {
+      const i = changed[j]!
+      marks[i] = 0
+      const element = this.byId.get(sorted[i]!.id)!
+      sorted[i] = element
+      paintBounds(element, boxes, i * 4)
+      this.enter(i)
+      if (edge || !element.visible) continue
+      if (boxes[i * 4]! < bounds[0]!) bounds[0] = boxes[i * 4]!
+      if (boxes[i * 4 + 1]! < bounds[1]!) bounds[1] = boxes[i * 4 + 1]!
+      if (boxes[i * 4 + 2]! > bounds[2]!) bounds[2] = boxes[i * 4 + 2]!
+      if (boxes[i * 4 + 3]! > bounds[3]!) bounds[3] = boxes[i * 4 + 3]!
+    }
+    if (edge) this.scanBounds()
   }
 
   query(minX: number, minY: number, maxX: number, maxY: number, out: Array<number>): Array<number> {
@@ -147,7 +245,7 @@ export class RasterScene {
     }
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const list = this.cells.get((r + 32768) * 65536 + (c + 32768))
+        const list = this.cells.get(cellKey(r, c))
         if (list !== undefined) for (let k = 0; k < list.length; k++) test(list[k]!)
       }
     }

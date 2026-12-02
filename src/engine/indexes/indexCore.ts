@@ -1,5 +1,5 @@
 import { holdsEdges } from "../../domain/bounds.ts"
-import { anchorX, anchorY, paintBounds, paintBoundsAt, placeElement, sizeOf } from "../../domain/geometry.ts"
+import { anchorX, anchorY, paintBounds, paintBoundsAt, paintPad, placeElement, sizeOf } from "../../domain/geometry.ts"
 import { elementTypes } from "../../domain/model.ts"
 import { turnedBox } from "../../domain/rotation.ts"
 import type { Element, ElementType, Id, NameGrid, NameIssue, Rect, SlotMove } from "../../domain/model.ts"
@@ -12,6 +12,7 @@ export const rowFields = (a: Element, b: Element): boolean =>
 export interface SlotMeasure {
   readonly box: Rect | null
   readonly bits: number
+  readonly pad: number
 }
 
 export const typeBit: Record<ElementType, number> = { rect: 1, circle: 2, path: 4, text: 8, image: 16 }
@@ -343,6 +344,7 @@ export class IndexCore {
     let maxX = -Infinity
     let maxY = -Infinity
     let bits = 0
+    let pad = 0
     const anchor = this.factAnchor
     const rel = this.factRel
     for (let i = 0; i < slots.length; i++) {
@@ -352,6 +354,8 @@ export class IndexCore {
       if (element === null || element === undefined) continue
       if (this.factBits[slot] === 0) this.fact(slot, element)
       bits |= this.factBits[slot]!
+      const p = paintPad(element)
+      if (p > pad) pad = p
       const a = slot * 2
       const r = slot * 4
       const x0 = anchor[a]! + rel[r]!
@@ -363,7 +367,7 @@ export class IndexCore {
       if (x1 > maxX) maxX = x1
       if (y1 > maxY) maxY = y1
     }
-    return { box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY }, bits }
+    return { box: minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY }, bits, pad }
   }
 
   lowerName(slot: number): string {

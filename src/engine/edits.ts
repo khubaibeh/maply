@@ -7,7 +7,7 @@ import { closedOf } from "../domain/path/pathEdit.ts"
 import { clampShift, fitGroup, frameAround, limitsFor, slanted, tidy } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
-import { copiesOf, keepsRatio, lockedIn, planTurn, topKey } from "./steps.ts"
+import { copiesOf, keepsRatio, lockedIn, planTurn, shiftFloor, topKey } from "./steps.ts"
 
 type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
@@ -154,7 +154,7 @@ export const setRotation = (ids: ReadonlyArray<Id> | "selection", degrees: numbe
   return planTurn(context, befores, afters, coalesce)
 }
 
-export const shiftFloor = 2048
+export { shiftFloor }
 
 export const moveBy = (wantX: number, wantY: number, coalesce?: string): Command => (context) => {
   const selection = context.selection

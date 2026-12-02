@@ -22,7 +22,7 @@ import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
 import { chooseComposition, type Cover, type Hold, type Layer, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
-import { bucketFor, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
+import { bucketFor, shiftBoxes, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
 
 export interface StageTheme {
   readonly background: string
@@ -280,7 +280,7 @@ export class Stage {
     this.cleanups.push(engine.attachStage(() => this.wake(), () => this.input.settle()))
     this.cleanups.push(engine.onScene((change) => {
       this.sync.mirror.enqueue(change)
-      this.tiles.invalidate(change)
+      this.tiles.invalidate(change, shiftBoxes(change, (slots) => engine.indexes.core.measure(slots)))
       if (change.kind === "load") this.resetLift()
       else this.holdLive(change)
       this.splitChanged(change)
