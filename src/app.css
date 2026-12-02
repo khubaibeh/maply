@@ -2843,6 +2843,10 @@ button {
   outline: none;
 }
 
+.names-viewport::-webkit-scrollbar-track:vertical {
+  margin-top: 30px;
+}
+
 .names-empty {
   position: absolute;
   inset: 0;
@@ -3050,10 +3054,15 @@ button {
   flex-direction: column;
   gap: 8px;
   width: 260px;
+  min-height: 0;
   padding: 12px;
-  overflow-y: auto;
+  overflow: hidden;
   border-left: 1px solid var(--rule);
   background: var(--band);
+}
+
+.names-side > :not(.names-side-list) {
+  flex: none;
 }
 
 .names-side-head {
@@ -3076,8 +3085,13 @@ button {
 
 .names-side-list {
   display: grid;
-  margin: 0;
-  padding: 0;
+  flex: 1;
+  align-content: start;
+  min-height: 0;
+  margin: 0 -12px 0 0;
+  padding: 0 2px 0 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   list-style: none;
 }
 
