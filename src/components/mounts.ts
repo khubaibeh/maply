@@ -112,7 +112,7 @@ export const RowMenu = Mount.makeStream(
       Effect.acquireRelease(
         Effect.sync(() => {
           const place = () => {
-            const box = node.getBoundingClientRect()
+            const box = { width: node.offsetWidth, height: node.offsetHeight }
             const row = args.fromKey ? rowOf(args.row)?.getBoundingClientRect() : undefined
             const at = row === undefined ? { x: args.x, y: args.y } : { x: row.left + 24, y: row.bottom }
             const spot = placeMenu(at, box, { width: window.innerWidth, height: window.innerHeight }, row?.top ?? at.y)
@@ -169,7 +169,7 @@ export const PlaceUnder = Mount.makeStream(
             const anchor = document.getElementById(args.anchor)
             if (anchor === null) return
             const box = anchor.getBoundingClientRect()
-            const size = node.getBoundingClientRect()
+            const size = { width: node.offsetWidth, height: node.offsetHeight }
             const room = { width: window.innerWidth, height: window.innerHeight }
             const below = box.bottom + 2
             const top = below + size.height + menuGap <= room.height ? below : Math.max(menuGap, box.top - size.height - 2)
