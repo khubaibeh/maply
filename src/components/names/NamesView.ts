@@ -10,7 +10,7 @@ import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, 
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { FocusEnd, FocusGrid, FocusInput, RowMenu } from "../mounts.ts"
-import { GridOpArgs, planGridOp } from "./gridOps.ts"
+import { followedRow, GridOpArgs, planGridOp } from "./gridOps.ts"
 import { ImportNoDeps } from "./ImportDialog.ts"
 import { importLayer, ImportRead, ReadImport } from "./importCommands.ts"
 import { type Cursor, inRange, rangeOf, stepCursor, typedKey } from "./gridKeys.ts"
@@ -128,7 +128,7 @@ export class RunGridOp extends Command.Service<RunGridOp>()("names/RunGridOp", {
         const plan = planGridOp(core, args)
         if (plan.copied !== null) yield* writeClipboard(plan.copied)
         for (const action of plan.actions) yield* actions.run(action)
-        return NamesMessage.FinishedGridOp({ row: plan.row })
+        return NamesMessage.FinishedGridOp({ row: followedRow(core, args, plan) })
       })
   }))
 }
@@ -219,10 +219,10 @@ const origin = { row: 0, col: 0 }
 
 const resetView = { first: 0, last: 40, active: origin, anchor: origin, editing: null, fix: null }
 
-const commitEdit = (model: Model) => {
+const commitEdit = (model: Model, follow = false) => {
   const editing = model.editing
   if (editing === null) return null
-  return opArgs(model, "write", { rowFrom: editing.row, rowTo: editing.row, colFrom: editing.col, colTo: editing.col }, editing.draft)
+  return opArgs(model, follow ? "edit" : "write", { rowFrom: editing.row, rowTo: editing.row, colFrom: editing.col, colTo: editing.col }, editing.draft)
 }
 
 export const filterLabels: Record<GridFilter, string> = {
@@ -348,7 +348,7 @@ export const NamesNoDeps = NamesDef.make({
       const model = $.model
       if (model.editing === null) return model
       if (key === "Escape") return $.evolve({ editing: null, refocus: (n) => n + 1 })
-      const commit = commitEdit(model)!
+      const commit = commitEdit(model, true)!
       const at = { row: model.editing.row, col: model.editing.col }
       const next = key === "Tab"
         ? stepCursor("Tab", shift, false, { active: at, anchor: at }, { rows, cols })?.active ?? at
@@ -356,7 +356,7 @@ export const NamesNoDeps = NamesDef.make({
       return $.evolve({ editing: null, active: next, anchor: next, refocus: (n) => n + 1, scroll: (n) => n + 1 }).run(commit)
     },
     BlurredDraft: ($) => {
-      const commit = commitEdit($.model)
+      const commit = commitEdit($.model, true)
       return commit === null ? $.model : $.evolve({ editing: null }).run(commit)
     },
     DoubleClickedHeader: ($, { col, name }) => $.props.readOnly ? $.model : $.evolve({ header: { col, draft: name }, editing: null }),

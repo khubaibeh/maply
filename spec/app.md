@@ -157,6 +157,7 @@ The view holds one grid:
 - A row with a blank, repeated or broken key shows only a warning mark. A click on it opens a fix menu. The menu lists the issues and offers "Rename to" the suggestion, "Edit name…" and "Delete row".
 - A click on the Elements count selects the top element of that name. Once the select runs, the canvas shows and zooms to it.
 - A click on a header sorts up, then down, then off. Blanks sort last, and numbers sort in number order. A double-click renames the header.
+- In a sorted or filtered view, an edit can move its row. When the edit ends with Enter, Tab or a blur, the active cell follows the row. A click on another cell keeps the click's cell.
 - The search matches any cell. The filter chips are All, Missing, Bound, Conflict and Issues, each with its count.
 
 The grid is an ARIA grid with one tab stop and `aria-activedescendant`. `VirtualList` draws the rows, 30 px each, and `GridRows` loads pages of 64. Keys work as in a spreadsheet:

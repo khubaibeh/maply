@@ -5,7 +5,7 @@ import type { EngineCore } from "../../engine/engine.ts"
 import { gridFilters } from "../../engine/gridView.ts"
 import { gridQueryOf } from "../../queries/views.ts"
 
-export const GridOpKind = Schema.Literals(["clear", "copy", "cut", "paste", "write", "deleteRows", "insertRow"])
+export const GridOpKind = Schema.Literals(["clear", "copy", "cut", "paste", "write", "edit", "deleteRows", "insertRow"])
 export type GridOpKind = typeof GridOpKind.Type
 
 export const GridOpArgs = Schema.Struct({
@@ -26,6 +26,7 @@ export interface GridOpPlan {
   readonly actions: ReadonlyArray<EngineAction>
   readonly copied: string | null
   readonly row: number
+  readonly follow?: number
 }
 
 const none: GridOpPlan = { actions: [], copied: null, row: -1 }
@@ -63,9 +64,12 @@ export const planGridOp = (core: EngineCore, args: GridOpArgs): GridOpPlan => {
       const action = args.op === "cut" ? blank("Cut cells") : null
       return { actions: action === null ? [] : [action], copied: toTsv(block), row: -1 }
     }
-    case "write": {
+    case "write":
+    case "edit": {
       if (rowFrom > rowTo || colFrom > colTo) return none
-      return { actions: [EngineAction.SetCells({ writes: [{ row: indexAt(rowFrom), col: colFrom, value: args.text }], label: "Edit cell" })], copied: null, row: -1 }
+      const row = indexAt(rowFrom)
+      const actions = [EngineAction.SetCells({ writes: [{ row, col: colFrom, value: args.text }], label: "Edit cell" })]
+      return args.op === "edit" && order !== null ? { actions, copied: null, row: -1, follow: row } : { actions, copied: null, row: -1 }
     }
     case "paste": {
       const block = fromTsv(args.text)
@@ -98,4 +102,11 @@ export const planGridOp = (core: EngineCore, args: GridOpArgs): GridOpPlan => {
       return { actions: [EngineAction.InsertRows({ at, count: 1 })], copied: null, row: order === null ? at : -1 }
     }
   }
+}
+
+export const followedRow = (core: EngineCore, args: GridOpArgs, plan: GridOpPlan): number => {
+  if (plan.follow === undefined) return plan.row
+  const order = core.projections.gridOrder(gridQueryOf(args))
+  const at = order === null ? plan.follow : order.indexOf(plan.follow)
+  return at >= 0 && at !== Math.min(args.rowFrom, args.rowTo) ? at : plan.row
 }

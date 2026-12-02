@@ -6,7 +6,7 @@ import type { EngineCore } from "../../engine/engine.ts"
 import { replaceGrid } from "../../engine/gridEdits.ts"
 import { loadedEngine } from "../../engine/testing.ts"
 import { EngineAction } from "../engineAction.ts"
-import { type GridOpArgs, planGridOp } from "./gridOps.ts"
+import { followedRow, type GridOpArgs, planGridOp } from "./gridOps.ts"
 
 const clip: ClipPort = { copy: () => undefined, cut: () => undefined }
 
@@ -71,6 +71,18 @@ describe("grid ops", () => {
     const engine = setup()
     apply(engine, { op: "write", sortCol: 0, rowFrom: 0, rowTo: 0, colFrom: 1, colTo: 1, text: "one" })
     expect(rows(engine)[1]).toEqual(["a", "one"])
+  })
+
+  it("an edit in a sorted view reports where the row moved", () => {
+    const engine = setup()
+    const args = { ...base, op: "edit" as const, sortCol: 0, rowFrom: 0, rowTo: 0, colFrom: 0, colTo: 0, text: "z" }
+    const plan = apply(engine, args)
+    expect(rows(engine)[1]).toEqual(["z", "1"])
+    expect(followedRow(engine, args, plan)).toBe(2)
+    const still = { ...base, op: "edit" as const, sortCol: 0, rowFrom: 2, rowTo: 2, colFrom: 1, colTo: 1, text: "9" }
+    expect(followedRow(engine, still, apply(engine, still))).toBe(-1)
+    const plain = { ...base, op: "edit" as const, rowFrom: 0, rowTo: 0, colFrom: 0, colTo: 0, text: "a" }
+    expect(apply(engine, plain).follow).toBeUndefined()
   })
 
   it("pastes a block at the active cell and grows the grid in a plain view", () => {
