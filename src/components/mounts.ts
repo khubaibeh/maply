@@ -19,6 +19,25 @@ export const FocusElement = Mount.make(
     Effect.sync(() => node.focus({ preventScroll: true })).pipe(Effect.as(Component.noop))
 )
 
+export const FocusEnd = Mount.make(
+  "FocusEnd",
+  {},
+  (node: HTMLInputElement) =>
+    Effect.sync(() => {
+      node.focus({ preventScroll: true })
+      node.setSelectionRange(node.value.length, node.value.length)
+    }).pipe(Effect.as(Component.noop))
+)
+
+export const FocusGrid = Mount.make(
+  "FocusGrid",
+  {},
+  (node: HTMLElement) =>
+    Effect.sync(() => node.closest(".names")?.querySelector<HTMLElement>(".names-grid")?.focus({ preventScroll: true })).pipe(
+      Effect.as(Component.noop)
+    )
+)
+
 export const menuItems = (node: HTMLElement): Array<HTMLButtonElement> =>
   Array.from(node.querySelectorAll<HTMLButtonElement>(".menu-item")).filter((item) => !item.disabled)
 
@@ -93,7 +112,7 @@ export const RowMenu = Mount.makeStream(
       Effect.acquireRelease(
         Effect.sync(() => {
           const place = () => {
-            const box = node.getBoundingClientRect()
+            const box = { width: node.offsetWidth, height: node.offsetHeight }
             const row = args.fromKey ? rowOf(args.row)?.getBoundingClientRect() : undefined
             const at = row === undefined ? { x: args.x, y: args.y } : { x: row.left + 24, y: row.bottom }
             const spot = placeMenu(at, box, { width: window.innerWidth, height: window.innerHeight }, row?.top ?? at.y)
@@ -135,6 +154,88 @@ export const RowMenu = Mount.makeStream(
             if (args.fromKey) main.focus({ preventScroll: true })
             else focusQuietly(main)
           })
+      )
+    )
+)
+
+export const PlaceUnder = Mount.makeStream(
+  "PlaceUnder",
+  { args: { anchor: Schema.String } },
+  (node: HTMLElement, args) =>
+    Stream.callback<never>(() =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const place = () => {
+            const anchor = document.getElementById(args.anchor)
+            if (anchor === null) return
+            const box = anchor.getBoundingClientRect()
+            const size = { width: node.offsetWidth, height: node.offsetHeight }
+            const room = { width: window.innerWidth, height: window.innerHeight }
+            const below = box.bottom + 2
+            const top = below + size.height + menuGap <= room.height ? below : Math.max(menuGap, box.top - size.height - 2)
+            node.style.left = `${Math.max(menuGap, Math.min(box.left, room.width - size.width - menuGap))}px`
+            node.style.top = `${top}px`
+            node.style.minWidth = `${box.width}px`
+            node.style.visibility = "visible"
+          }
+          place()
+          window.addEventListener("resize", place)
+          document.addEventListener("scroll", place, true)
+          return () => {
+            window.removeEventListener("resize", place)
+            document.removeEventListener("scroll", place, true)
+          }
+        }),
+        (stop) => Effect.sync(stop)
+      )
+    )
+)
+
+export const ResizeColumn = Mount.makeStream(
+  "ResizeColumn",
+  { args: { col: Schema.Number, min: Schema.Number } },
+  (node: HTMLElement, args) =>
+    Stream.callback<number>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          let start: { x: number; width: number; id: number } | null = null
+          let frame = 0
+          let next = 0
+          const onDown = (event: PointerEvent) => {
+            if (event.button !== 0) return
+            const cell = node.parentElement
+            if (cell === null) return
+            event.preventDefault()
+            event.stopPropagation()
+            node.setPointerCapture(event.pointerId)
+            start = { x: event.clientX, width: cell.getBoundingClientRect().width, id: event.pointerId }
+          }
+          const onMove = (event: PointerEvent) => {
+            if (start === null || event.pointerId !== start.id) return
+            next = Math.max(args.min, Math.round(start.width + event.clientX - start.x))
+            if (frame !== 0) return
+            frame = requestAnimationFrame(() => {
+              frame = 0
+              Queue.offerUnsafe(queue, next)
+            })
+          }
+          const onEnd = (event: PointerEvent) => {
+            if (start === null || event.pointerId !== start.id) return
+            start = null
+          }
+          node.addEventListener("pointerdown", onDown)
+          node.addEventListener("pointermove", onMove)
+          node.addEventListener("pointerup", onEnd)
+          node.addEventListener("pointercancel", onEnd)
+          return () => {
+            if (frame !== 0) cancelAnimationFrame(frame)
+            node.removeEventListener("pointerdown", onDown)
+            node.removeEventListener("pointermove", onMove)
+            node.removeEventListener("pointerup", onEnd)
+            node.removeEventListener("pointercancel", onEnd)
+          }
+        }),
+        (stop) => Effect.sync(stop)
       )
     )
 )

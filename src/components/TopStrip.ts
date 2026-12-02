@@ -5,7 +5,7 @@ import { Effect, Schedule, Schema, Stream } from "effect"
 import { Persistence } from "../persistence/service.ts"
 import { DocView, LockState } from "../queries/views.ts"
 import { EngineAction, EngineActions } from "./engineAction.ts"
-import { Icon } from "./Icon.ts"
+import { Icon, type IconName } from "./Icon.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
 import { FocusInput } from "./mounts.ts"
 import { ago } from "./projects/projects.ts"
@@ -40,11 +40,20 @@ export class RunTopStripAction extends Command.Service<RunTopStripAction>()("app
   }))
 }
 
+export const Screen = Schema.Literals(["canvas", "names"])
+export type Screen = typeof Screen.Type
+
+const screens: ReadonlyArray<{ readonly screen: Screen; readonly label: string; readonly icon: IconName }> = [
+  { screen: "canvas", label: "Canvas", icon: "rect" },
+  { screen: "names", label: "Names", icon: "grid" }
+]
+
 export const TopStripProps = Schema.Struct({
   theme: Schema.Literals(["light", "dark"]),
   opening: Schema.Boolean,
   project: Schema.NullOr(Schema.String),
-  lock: LockState
+  lock: LockState,
+  screen: Screen
 })
 
 export const TopStripMessage = UiSchema.TaggedEnum({
@@ -62,10 +71,13 @@ export const TopStripMessage = UiSchema.TaggedEnum({
   ClickedTakeOver: {},
   ClickedCancelTakeover: {},
   ClickedSaveCopy: {},
-  ClickedReload: {}
+  ClickedReload: {},
+  ClickedScreenTab: { screen: Screen },
+  PressedScreenTabArrow: {}
 })
 
 export const TopStripEvents = UiSchema.TaggedEnum({
+  RequestedScreen: { screen: Screen },
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
   RequestedOpenProject: { project: Schema.String },
   RequestedAllProjects: {},
@@ -143,7 +155,10 @@ export const TopStripNoDeps = TopStripDef.make({
     ClickedTakeOver: ($) => $.evolve({}).emit(TopStripEvents.RequestedTakeOver()),
     ClickedCancelTakeover: ($) => $.evolve({}).emit(TopStripEvents.RequestedCancelTakeover()),
     ClickedSaveCopy: ($) => $.evolve({}).emit(TopStripEvents.RequestedSaveCopy()),
-    ClickedReload: ($) => $.evolve({}).emit(TopStripEvents.RequestedReload())
+    ClickedReload: ($) => $.evolve({}).emit(TopStripEvents.RequestedReload()),
+    ClickedScreenTab: ($, { screen }) => $.evolve({}).emit(TopStripEvents.RequestedScreen({ screen })),
+    PressedScreenTabArrow: ($) =>
+      $.evolve({}).emit(TopStripEvents.RequestedScreen({ screen: $.props.screen === "canvas" ? "names" : "canvas" }))
   },
   view: (h, model) => {
     const props = h.props
@@ -263,6 +278,28 @@ export const TopStripNoDeps = TopStripDef.make({
               )
             )
         })
+      ),
+      h.span.class("sep").attr("aria-hidden", "true"),
+      h.div.class("screen-tabs").attrs({ role: "tablist", "aria-label": "Screen" }).children(
+        screens.map((entry) =>
+          h.button
+            .key(entry.screen)
+            .class("screen-tab")
+            .attrs({
+              type: "button",
+              role: "tab",
+              id: `tab-${entry.screen}`,
+              "aria-selected": props.screen === entry.screen ? "true" : "false",
+              "aria-controls": entry.screen === "names" ? "names-panel" : "canvas-panel",
+              tabindex: props.screen === entry.screen ? "0" : "-1",
+              "data-tip": `${entry.label}  N`
+            })
+            .on("click", TopStripMessage.ClickedScreenTab({ screen: entry.screen }))
+            .on("keydown", ({ key }) => key === "ArrowLeft" || key === "ArrowRight" ? TopStripMessage.PressedScreenTabArrow() : undefined, {
+              preventDefault: true
+            })
+            .children(Icon(h, entry.icon), entry.label)
+        )
       ),
       h.div.class("top-gap"),
       h.div.class("top-center").attr("aria-live", "polite").children(

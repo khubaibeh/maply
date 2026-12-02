@@ -3,11 +3,11 @@ import { anchorX, anchorY, paintBounds, paintBoundsAt, paintPad, placeElement, s
 import { elementTypes } from "../../domain/model.ts"
 import { turnedBox } from "../../domain/rotation.ts"
 import type { Element, ElementType, Id, NameGrid, NameIssue, Rect, SlotMove } from "../../domain/model.ts"
-import { nameIssues, withDuplicate } from "../../domain/names.ts"
+import { hasNameError, nameIssues, withDuplicate } from "../../domain/names.ts"
 import { MaxHeap } from "./heap.ts"
 
 export const rowFields = (a: Element, b: Element): boolean =>
-  a.name !== b.name || a.visible !== b.visible || a.locked !== b.locked || a.orderKey !== b.orderKey
+  a.name !== b.name || a.visible !== b.visible || a.locked !== b.locked || a.orderKey !== b.orderKey || a.bindable !== b.bindable
 
 export interface SlotMeasure {
   readonly box: Rect | null
@@ -20,12 +20,53 @@ export const flagBit = { locked: 32, unlocked: 64, visible: 128, hidden: 256 } a
 
 export const typesIn = (bits: number): ReadonlyArray<ElementType> => elementTypes.filter((type) => (bits & typeBit[type]) !== 0)
 
+export type RowStatus = "missing" | "bound" | "conflict"
+
+export type RowIssue = "blank-key" | "duplicate-key" | "key-error" | "key-note"
+
+export type BindStatus = "bound" | "unbound" | "off"
+
+export type RowBind = BindStatus | "none"
+
+export const rowBinds: ReadonlyArray<RowBind> = ["bound", "unbound", "off", "none"]
+
+export interface RowTotals {
+  missing: number
+  bound: number
+  conflict: number
+  issues: number
+}
+
+export const statusOf = (holders: number): RowStatus => holders === 0 ? "missing" : holders === 1 ? "bound" : "conflict"
+
+const noRowIssues: ReadonlyArray<RowIssue> = []
+const blankIssues: ReadonlyArray<RowIssue> = ["blank-key"]
+
+export const keyIssues = (key: string, rows: number): ReadonlyArray<RowIssue> => {
+  if (key === "") return blankIssues
+  const own = nameIssues(key)
+  if (rows < 2 && own.length === 0) return noRowIssues
+  const out: Array<RowIssue> = []
+  if (rows >= 2) out.push("duplicate-key")
+  if (own.length > 0) out.push(hasNameError(own) ? "key-error" : "key-note")
+  return out
+}
+
+export const rowHasError = (issues: ReadonlyArray<RowIssue>): boolean => issues.length > 0 && (issues.length > 1 || issues[0] !== "key-note")
+
+const rowsWithIssues = (key: string, rows: number): number => rows === 0 ? 0 : rowHasError(keyIssues(key, rows)) ? rows : 0
+
 export class IndexCore {
   readonly slotOf = new Map<Id, number>()
   readonly idOf: Array<Id> = []
   private readonly items: Array<Element | null> = []
   readonly names = new Map<string, Id | Set<Id>>()
-  readonly nameRows = new Map<string, Array<number>>()
+  readonly keyRows = new Map<string, number>()
+  readonly bindCount = new Map<string, number>()
+  readonly unbound = new Set<Id>()
+  readonly rowTotals: RowTotals = { missing: 0, bound: 0, conflict: 0, issues: 0 }
+  bindRevision = 0
+  bindableCount = 0
   readonly withIssues = new Set<Id>()
   readonly locked = new Set<Id>()
   readonly docAssetRefs = new Map<string, number>()
@@ -463,8 +504,80 @@ export class IndexCore {
   }
 
   private refreshIssue(id: Id, name: string): void {
-    if (nameIssues(name).length > 0 || this.isDuplicate(name)) this.withIssues.add(id)
+    if (hasNameError(nameIssues(name)) || this.isDuplicate(name)) this.withIssues.add(id)
     else this.withIssues.delete(id)
+  }
+
+  holdersOf(key: string): Array<Id> {
+    const out: Array<Id> = []
+    if (key === "") return out
+    const holders = this.names.get(key)
+    if (holders === undefined) return out
+    if (typeof holders === "string") {
+      if (this.bindableId(holders)) out.push(holders)
+      return out
+    }
+    for (const id of holders) if (this.bindableId(id)) out.push(id)
+    return out
+  }
+
+  private bindableId(id: Id): boolean {
+    const slot = this.slotOf.get(id)
+    const element = slot === undefined ? null : this.items[slot]
+    return element !== null && element !== undefined && element.bindable
+  }
+
+  rowStatus(key: string): RowStatus {
+    return key === "" ? "missing" : statusOf(this.bindCount.get(key) ?? 0)
+  }
+
+  rowIssues(key: string): ReadonlyArray<RowIssue> {
+    return keyIssues(key, this.keyRows.get(key) ?? 0)
+  }
+
+  bindStatus(element: Element): BindStatus {
+    if (!element.bindable) return "off"
+    return element.name !== "" && (this.keyRows.get(element.name) ?? 0) > 0 ? "bound" : "unbound"
+  }
+
+  private bind(id: Id, name: string, delta: 1 | -1): void {
+    this.bindRevision++
+    this.bindableCount += delta
+    if (name === "") {
+      if (delta > 0) this.unbound.add(id)
+      else this.unbound.delete(id)
+      return
+    }
+    const before = this.bindCount.get(name) ?? 0
+    const after = before + delta
+    if (after === 0) this.bindCount.delete(name)
+    else this.bindCount.set(name, after)
+    const rows = this.keyRows.get(name) ?? 0
+    if (rows > 0) {
+      const totals = this.rowTotals
+      totals[statusOf(before)] -= rows
+      totals[statusOf(after)] += rows
+    }
+    if (delta < 0) this.unbound.delete(id)
+    else if (rows === 0) this.unbound.add(id)
+  }
+
+  shiftKey(key: string, delta: number): void {
+    if (delta === 0) return
+    this.bindRevision++
+    const before = this.keyRows.get(key) ?? 0
+    const after = before + delta
+    if (after <= 0) this.keyRows.delete(key)
+    else this.keyRows.set(key, after)
+    const totals = this.rowTotals
+    totals.issues += rowsWithIssues(key, after) - rowsWithIssues(key, before)
+    const status = this.rowStatus(key)
+    totals[status] += after - before
+    if (key === "" || (before > 0) === (after > 0)) return
+    for (const id of this.holdersOf(key)) {
+      if (after > 0) this.unbound.delete(id)
+      else this.unbound.add(id)
+    }
   }
 
   private addName(id: Id, name: string): void {
@@ -517,6 +630,7 @@ export class IndexCore {
     this.liveCount++
     this.types[element.type]++
     this.addName(element.id, element.name)
+    if (element.bindable) this.bind(element.id, element.name, 1)
     if (element.locked) this.locked.add(element.id)
     this.asset(element, 1)
     if (slot < this.lowerAt.length) this.lowerAt[slot] = undefined
@@ -541,6 +655,7 @@ export class IndexCore {
     this.items[slot] = null
     this.liveCount--
     this.types[current.type]--
+    if (current.bindable) this.bind(current.id, current.name, -1)
     this.removeName(current.id, current.name)
     this.locked.delete(current.id)
     this.asset(current, -1)
@@ -570,10 +685,13 @@ export class IndexCore {
       this.types[after.type]++
     }
     if (current.name !== after.name && slot < this.lowerAt.length) this.lowerAt[slot] = undefined
+    const rebind = before.name !== after.name || before.bindable !== after.bindable
+    if (rebind && before.bindable) this.bind(before.id, before.name, -1)
     if (before.name !== after.name) {
       this.removeName(before.id, before.name)
       this.addName(after.id, after.name)
     }
+    if (rebind && after.bindable) this.bind(after.id, after.name, 1)
     if (before.locked !== after.locked) {
       if (after.locked) this.locked.add(after.id)
       else this.locked.delete(after.id)
@@ -592,22 +710,9 @@ export class IndexCore {
   }
 
   setGrid(grid: NameGrid): void {
-    this.nameRows.clear()
-    for (let row = 0; row < grid.rows.length; row++) this.addRow(grid.rows[row]![0] ?? "", row)
-  }
-
-  addRow(name: string, row: number): void {
-    const rows = this.nameRows.get(name)
-    if (rows === undefined) this.nameRows.set(name, [row])
-    else rows.push(row)
-  }
-
-  removeRow(name: string, row: number): void {
-    const rows = this.nameRows.get(name)
-    if (rows === undefined) return
-    const at = rows.indexOf(row)
-    if (at >= 0) rows.splice(at, 1)
-    if (rows.length === 0) this.nameRows.delete(name)
+    for (const [key, rows] of [...this.keyRows]) this.shiftKey(key, -rows)
+    const rows = grid.rows
+    for (let row = 0; row < rows.length; row++) this.shiftKey(rows[row]![0] ?? "", 1)
   }
 }
 

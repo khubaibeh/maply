@@ -3,7 +3,7 @@ import type { EngineCore } from "../../engine/engine.ts"
 import { pointBlock } from "../../engine/points.ts"
 import type { GestureId, GestureSample } from "../../engine/session.ts"
 import { frameAround } from "../../domain/bounds.ts"
-import type { CanvasFrame, Id, Point, Rect, Tool, View } from "../../domain/model.ts"
+import { bindableByDefault, type CanvasFrame, type Id, type Point, type Rect, type Tool, type View } from "../../domain/model.ts"
 import { focusQuietly } from "../../ui/focus.ts"
 import { editProblemText } from "../../ui/text.ts"
 import { doublePress, edgePan, type PressMark, wheelPixels, wheelZoomFactor } from "../camera/camera.ts"
@@ -236,6 +236,7 @@ export class StageInput {
       return
     }
     if (event.code !== "Space") return
+    if (down && this.host.inert) return
     if (!down) {
       if (this.spaceHeld) {
         event.preventDefault()
@@ -491,7 +492,7 @@ export class StageInput {
       text: clean,
       fontSize: newTextSize,
       fill: contentStyle.text,
-      bindable: false
+      bindable: bindableByDefault.text
     }], "Paste text"))
     this.stage.wake()
     return true
@@ -583,7 +584,7 @@ export class StageInput {
         text: result.text,
         fontSize: target.fontSize,
         fill: target.fill,
-        bindable: false
+        bindable: bindableByDefault.text
       }], "Add text"))
       return
     }
@@ -919,7 +920,7 @@ export class StageInput {
   }
 
   routeKey(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || event.target === this.host) return
+    if (event.defaultPrevented || event.isComposing || event.target === this.host || this.host.inert) return
     if (!this.engine.session.points.active) return
     const key = keyOf(event)
     if (!routedKey(key) || !routable(event.target)) return

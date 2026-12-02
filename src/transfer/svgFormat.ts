@@ -14,9 +14,7 @@ export const imageId = (hash: string): string => `mappd-img-${hash}`
 
 export const clipId = (index: number): string => `mappd-clip-${index}`
 
-export const shapeId = (index: number): string => `mappd-shape-${index}`
-
-export const isSafeId = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name) && !name.startsWith("mappd-")
+export const isOldShapeId = (id: string): boolean => /^mappd-shape-[0-9]+$/.test(id)
 
 const forbidden = /[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 

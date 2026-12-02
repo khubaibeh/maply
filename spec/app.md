@@ -10,7 +10,7 @@ The shell is one CSS grid with five areas:
 | --- | --- | --- |
 | Top | 40 px | `TopStrip` |
 | Left | 280 px | `LeftPanel` |
-| Middle | Rest | Stage, image toolbar, hints and toasts |
+| Middle | Rest | Stage or Names view, image toolbar, hints and toasts |
 | Right | 40 px rail and 264 px panel | Tool rail and `RightPanel` |
 | Bottom | 32 px | `BottomStrip` |
 
@@ -24,16 +24,22 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 
 | View | Topics | Used by |
 | --- | --- | --- |
-| `DocView` | doc, access, grid | Top strip, left panel head, right panel canvas, bottom strip |
+| `DocView` | doc, access, grid, selection | Top strip, left panel head and Unbound count, right panel canvas, bottom strip |
 | `SelectionView` | selection, summary, doc, access | Right panel, bottom strip |
 | `ZoomView` | camera | Bottom strip zoom; emits only when zoom changes |
-| `ElementRows` | rows for one filter and page | Left panel list |
+| `ElementRows` | rows, selection, doc, grid for one filter and page | Left panel list, Names side list |
 | `SaveView` | persistence status | Bottom strip |
 | `PointsView` | points, doc, access | Right panel, stage menu |
+| `NameSuggestion` | rows, grid, doc | Left panel rename field and fix menu |
+| `GridInfoView` | grid, doc, access | Names view headers, row count, filter counts and problem |
+| `GridRows` | grid, doc for one query and page | Names view rows |
+| `BindingView` | grid, rows, doc, selection | Right panel Row line |
 
-`ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
+`ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start. `GridRows` pages the name grid the same way. Its args hold the search, the filter, the sort column and the sort direction.
 
 Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/input/clipboard.ts` writes the system clipboard.
+
+Grid actions (`SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns`, `RenameHeader`) run through `runGrid`. A refused grid edit leaves its problem in the grid slice. `ClearGridProblem` clears it. `SelectKey` selects the top element that holds one key.
 
 ## Element list
 
@@ -53,12 +59,37 @@ A drag on a row moves it in the stack:
 
 Row names use the sans font, like the rest of the panel.
 
+A row bound to a grid row shows a link mark after its name, and its label ends with ", bound". A rect, circle or path row set as not bindable shows an unlinked mark in the same place, and its label ends with ", not bindable". Text and image rows show no mark. The link mark and the issue mark each keep a fixed place in the row. The unlinked chip after the issues chip filters the list to bindable elements without a row. Each of the two chips hides while its count is 0, unless it is on. Its count is `DocView.unbound`, the size of the engine's `unbound` set. With the chip on, `SelectRange` and `SelectListed` carry `unboundOnly`, so Shift click and select all keep to the listed rows.
+
+### Name marks
+
+The name rules in `src/domain/names.ts` sort each issue into an error or a note.
+
+- Errors: an empty name, a name with spaces, a name another element holds, and a name that starts with `mappd-`. The app keeps that prefix for its own ids.
+- Notes: a name that starts with a digit or a hyphen, and a name with symbols other than letters, digits, `_` and `-`. Notes are hints. Some tools skip such ids, but mappd takes them.
+- A row with an error shows a warning button. Its tooltip lists the issues. A click opens a fix menu under the row. The menu lists the issues, then "Rename to …" with a suggested name, then "Rename…".
+- A row with only notes shows a quiet hint mark. Its tooltip starts each line with "Tip:".
+- The issues filter chip and its count take errors only.
+- With the issues filter on, a bar above the list counts the names with errors and holds a "Fix names" button.
+
+`suggestName` in `src/engine/nameEdits.ts` builds the suggestion on demand. A name with an error goes through `sanitizeName`: it drops accents, turns runs of other symbols into one `-` and puts `_` before a leading digit or `mappd-`. A name with no error but a second holder keeps its text. Then `nextFreeName` adds the lowest free `_N`. A name with no error and no other holder gets no suggestion.
+
+"Fix names" runs `fixNames`. It fixes every name with an error in one pass, as one undo step:
+
+- One shared set of taken names, so two fixes never land on one name.
+- For a name many elements hold, the lowest element in the stack keeps it. The others get the next free `_N`.
+- A name that equals a key in the name grid stays, so a fix never breaks a binding.
+- Notes stay as they are.
+
 ### Layer menu
 
 A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
 
 - A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
-- The items come in five groups: Focus on canvas and Rename; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- The items come in six groups: Focus on canvas, Rename, Fix names, Assign keys and Select all; Make bindable or Make not bindable; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show, and Lock or Unlock. Each item shows its key, if it has one.
+- The bindable item shows only for a rect, circle or path row. Its label reads the clicked row's `bind` state from the rows window.
+- Fix names shows only when the selection holds names with errors. It reads "Fix name" or "Fix N names" and fixes only the selected names. `SelectedRowView` counts them.
+- Assign keys… shows when two or more elements are selected and the clicked row can bind. It opens the Assign keys panel.
 - Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
 - In read-only mode, every item but Focus on canvas is disabled.
 - The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
@@ -72,10 +103,118 @@ A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 o
 A double-click on a row name, or Rename in the menu, turns the name into a field.
 
 - Enter or a click away saves the name. Escape cancels.
-- The name is trimmed. An empty or unchanged name keeps the old one.
-- A name that breaks the name rules still saves, and the row shows its warning. While typing, the field shows the problem in a tooltip and gets a warning ring.
+- `cleanName` drops control characters, trims the name and cuts it to 256 characters. Every name field takes at most 256 characters. An empty or unchanged name keeps the old one.
+- A name with an error still saves, and the row shows its warning. While typing, the field lists the issues in its tooltip and gets a warning ring for an error. When a fix exists, the tooltip adds "Suggested: …" and a check button next to the field applies it.
 - One rename makes one undo step.
 - In read-only mode, a double-click only selects the row.
+- For a bindable element, the field lists up to 8 free keys under it while the draft differs from the name. See Key suggestions.
+
+The right panel name field renames the selection.
+
+- An empty field keeps the old name.
+- With two or more elements selected, the field shows their name, or "Mixed" when the names differ. A typed base names them `base_1` to `base_n` in reading order, as one undo step. Names the selection holds count as free, and names other elements hold get skipped.
+- `readingOrder` in `src/domain/reading.ts` sorts by centre y. It reads the turned bounds of a rotated shape. A new line starts when a centre sits more than half the median line height from the line's mean. Each line sorts by centre x.
+- A selection of rects, circles or paths shows a Bindable switch with checkbox semantics. It reads "Bindable (mixed)" when the selection differs. Text and images never bind.
+- With one bindable element selected, the name field lists free keys as in the row rename field.
+- One bindable element shows a Row line under the switch. A bound element shows its row number and "Show row", which opens the Names view on that row. An unbound element shows "No row" and "Add as row". A name with an error turns that button off.
+
+### Key suggestions
+
+A free key is a grid key with status missing and no name error. `FreeKeys` in `src/engine/keyAssign.ts` lists them once each, in grid order. It keeps the list until the grid or the binding revision changes.
+
+| Topic | Rule |
+| --- | --- |
+| Rank | Exact match first, then keys that start with the draft, then keys that hold it. Case does not count. Shorter keys come first in each group, then grid order |
+| Taken | A key that any element holds stays out, so a pick never makes a repeated name |
+| Size | Up to 8 keys. An empty draft lists the first free keys |
+| Keys | Arrow Down and Arrow Up move through the list. Enter picks the active key. Without an active key, Enter saves the draft |
+| Pick | A click or Enter renames the element to the key, as one undo step |
+
+The list is an ARIA listbox in a manual popover. The field gets `role="combobox"` and `aria-activedescendant`. `PlaceUnder` in `src/components/mounts.ts` places the list under the field and flips it up near the bottom of the window.
+
+### Assign keys
+
+Assign keys gives free keys to the selected shapes. The layer menu and the right panel open it. It is a small panel at the bottom of the canvas, not a modal, so the canvas stays in view.
+
+1. The panel picks the key source: "Names view order" or "Grid order", and a start row.
+2. Names view order uses the last sort, filter and search of the Names view. The panel names them, such as "Names view: sorted, missing only".
+3. The engine plans the names at once. Shapes take keys in reading order. Text, images and shapes that do not bind keep their names.
+4. The canvas shows each planned key at the centre of its shape, for up to 400 shapes on screen.
+5. Assign renames all shapes in one undo step, "Assign keys". The toast says "Assigned N keys." and adds "M shapes got no key." when the keys ran out.
+6. Cancel, Escape and the close button drop the plan.
+
+The plan follows edits while the panel is open. A new selection, grid edit or rename plans again. `EngineAction.PreviewKeys`, `ApplyKeys` and `ClearKeys` drive it, and `KeyPlanView` reports the counts.
+
+## Names view
+
+Two tabs in the top strip, after the project name, switch between Canvas and Names. N switches too. The Names view covers the stage, and the stage gets `inert` while it shows. A tool pick, the Escape key and the other canvas keys do nothing there, but N, `?`, undo and redo still work. The code lives in `src/components/names`.
+
+The view holds one grid:
+
+- Column 0 holds the keys and stays first. The other columns hold the user's data.
+- Each row shows its number, a status mark, its cells and an Elements count.
+- The status is missing, bound or conflict. A conflict row matches more than one element.
+- A row with a blank, repeated or broken key shows only a warning mark. A click on it opens a fix menu. The menu lists the issues and offers "Rename to" the suggestion, "Edit name…" and "Delete row".
+- A click on the Elements count selects the top element of that name. Once the select runs, the canvas shows and zooms to it.
+- A click on a header sorts up, then down, then off. Blanks sort last, and numbers sort in number order. A double-click renames the header.
+- In a sorted or filtered view, an edit can move its row. When the edit ends with Enter, Tab or a blur, the active cell follows the row. A click on another cell keeps the click's cell.
+- The search matches any cell. The filter chips are All, Missing, Bound, Conflict and Issues, each with its count.
+
+The grid is an ARIA grid with one tab stop and `aria-activedescendant`. `VirtualList` draws the rows, 30 px each, and `GridRows` loads pages of 64. Keys work as in a spreadsheet:
+
+| Keys | Action |
+| --- | --- |
+| Arrows, Home, End, Page Up, Page Down | Move the active cell. Ctrl or ⌘ jumps to the edge |
+| Shift with a move | Grow the range from the anchor |
+| Shift Space, Ctrl or ⌘ A | Select the row or the whole grid |
+| Tab, Shift Tab | Move right or left, and wrap to the next or last row |
+| A typed character | Start an edit with that character |
+| Enter, F2, double-click | Edit the cell |
+| Enter, Shift Enter, Tab in an edit | Save and move down, up or right |
+| Arrows in an edit started by typing | Save and move that way. After Enter, F2 or a double-click, arrows move the caret |
+| Escape | Drop the edit, or shrink the range to the active cell |
+| Delete, Backspace | Clear the range |
+| Ctrl or ⌘ C, X, V | Copy, cut and paste TSV |
+
+The mouse selects too:
+
+- A press on a cell makes it active. Shift with a press grows the range from the anchor.
+- A drag across cells grows the range to the cell under the pointer.
+- A press on a row number selects the whole row. Shift with a press, or a drag down the numbers, selects a run of rows. The active cell stays in the first column, so the grid does not scroll sideways.
+- A press on the empty space under the rows drops the range. Only the active cell stays.
+- A one-cell range shows only the active cell ring, with no fill. The grid itself draws no focus ring.
+
+Column widths:
+
+- The row number, status and Elements columns keep a fixed width.
+- The key column takes the rest of the width, with 180 px at least. Other columns start at 160 px.
+- A drag on a header's right edge sets that column's width, down to 60 px. For the key column, the drag sets its least width.
+- A double-click on the edge drops the set width. Widths live in the view only and follow the column index.
+
+`planGridOp` in `gridOps.ts` turns each key into engine actions. It reads the view order from `projections.gridOrder`, so a sorted or filtered view writes to the right grid rows. Copy writes TSV with `toTsv` from `src/domain/delimited.ts`, and paste reads it with `fromTsv`. A paste in the plain view runs `WriteBlock`, which grows rows and columns. In a sorted or filtered view, a paste writes only to the rows on show. One copied value fills the whole range. Each op is one undo step.
+
+The toolbar adds a row under the active cell, deletes the selected rows, moves them up or down, adds a column and deletes the selected columns. Moves need the plain view. The key column can't go. A grid limit shows an alert with a Dismiss button.
+
+The "Without a row" chip opens a side list of bindable elements whose name has no row. A click on one selects it and goes back to the canvas. "Add as rows" runs `AddElementRows` for all of them. Names with errors stay out. In read-only mode, the grid still moves, sorts, searches and copies, but every edit is off.
+
+### Import and export
+
+The toolbar has Import and Download mapping. A file dropped on the view also opens the import dialog. The rules for reading and writing the files live in `spec/modules/transfer/transfer.md`, under Grid files.
+
+`ImportDialog` in `src/components/names` walks four steps:
+
+1. Choose: a file pick, a drop zone and a box for pasted rows.
+2. Reading: a busy line while the worker reads the file.
+3. Preview: the sheet pick, the header toggle, the key column, Replace or Merge by key, the stats and the first 50 rows.
+4. Apply: one undo step, then a toast says "Imported N rows." or "Merged N rows.".
+
+The file lives in the `ImportStage` service, not in the model. The model keeps only the read id, so a late read or preview drops. "Pick another" goes back to step 1. Import is off in read-only mode.
+
+The list head in the element list has an export button. It writes the names on show, in list order, as a CSV.
+
+### SVG export check
+
+The SVG export counts bindable shapes whose names cannot become ids. With any, the dialog lists the counts per issue and offers "Show them" or "Export anyway". "Show them" goes to the canvas and turns on the Issues filter. The App passes a fresh `issues` number to the left panel, and a subscription keyed on it sets the filter.
 
 ## Tooltips
 
@@ -247,10 +386,11 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
   - `text/html` holds the same JSON in a `data-mappd-clip` attribute, so the async clipboard can read it back.
   - `text/plain` holds the text of the text shapes, or else the shape names.
 - The menu Copy and Cut run `execCommand("copy")` to reach the same copy handler. If that fails, they write plain text only.
+- While the Names view shows, the stage is `inert`. Its document copy, cut and paste handlers, Space and point keys then do nothing, so a paste in the grid never lands on the canvas.
 - A paste reads the custom type first, then the HTML copy. A clip from the same tab pastes from memory. A clip from another tab stores its image bytes first and points the copies at the stored hashes.
 - A clip that is present but does not decode stops the paste, so its plain text never pastes as names. A clip from a newer build shows "This clip comes from a newer version of mappd. Reload to paste it." Any other bad clip shows "This clip could not be read." `readClipData` and `readClipHtml` in `src/stage/input/clipboard.ts` tell the cases apart. The canvas menu Paste does the same for the HTML clip.
 - Image bytes come from a 48 MB cache that fills as the stage loads or adds images. One clip carries at most 12 MB. An image outside the cache keeps its hash, and other tabs on the same origin read it from the shared blob store.
-- Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
+- Every paste gives new ids and unlocked copies, and selects them. A pasted name stays when it is free in this project; otherwise it takes the next free `_N`. It lands in place when the copy is on screen, else at the view centre.
 - An image file pastes as an image at the pointer, or at the view centre.
 - Plain text from outside pastes as one text shape at the pointer, or at the view centre. It keeps its line breaks and wraps at 640 px. The new shape gets the selection. Text equal to this tab's own copy pastes the clip instead.
 - A text paste keeps the first 50,000 characters and shows a toast when it cuts. A text taller than the view puts its top-left at the pointer. With no pointer it starts 24 px below the top of the view.
@@ -258,7 +398,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - An engine action in the same tick as a mouse release still lands. The engine commits the released gesture before it checks for `busy`. Lock and hide read the selection inside the engine, after that commit.
 - The camera saves per project to `localStorage` under `mappd:camera:<project>`. It saves at most once per 500 ms while it moves, and again on `pagehide`. On open it comes back through the pan clamp. A project with no saved camera fits.
 
-New names come from `uniqueName`. It takes the type prefix from `namePrefix` (`rect`, `circle`, `path`, `txt` or `img`) and adds `_N` until the name is free. The 50k demo names its elements the same way.
+New names come from `nextFreeName`. A drawn shape starts from `defaultName`, the type prefix from `namePrefix` (`rect`, `circle`, `path`, `txt` or `img`) plus `_1`. A name that is free stays. Otherwise the name drops a trailing `_N` and takes the lowest free `_N`. `NamePass` holds the names one edit hands out, so one paste or duplicate never gives two elements one name. The 50k demo names its elements the same way.
 
 ## Keymap
 
@@ -272,7 +412,8 @@ The App keymap listens on the document. It skips keys typed in a field, keys dur
 | Edit | Undo, redo, select all, duplicate, delete, nudge by 1 or 10, lock, hide, clear selection. Shift R turns the selection 90° right and Alt Shift R turns it 90° left; both read `event.code` |
 | Order | `]` and `[` move one step. With Ctrl or ⌘ they move to the front or back |
 | Clipboard | Ctrl or ⌘ X, C and V. Copy works in read-only mode |
-| View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
+| View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection. N switches between Canvas and Names |
+| Names | The grid keys in the Names view section |
 | Drawing | Shift, Alt and Ctrl or ⌘ while drawing. Pen keys: click, drag, Alt drag, Shift click, Enter or double click, Escape, Backspace, draft undo and redo, Ctrl or ⌘ click to skip rings |
 | Points | Enter or double click, Escape, Shift click, select all, Tab, Shift Enter, arrows, Delete, Shift Delete, and the held keys for segments, handles, pulls, axis lock and snap |
 | List | Double-click a row to rename it. Right-click or Shift F10 opens the layer menu |
@@ -293,6 +434,7 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 - The shell uses `header`, `nav`, `main`, `aside` and `footer` landmarks, each with a label.
 - Every icon button has an `aria-label`. Every icon has `aria-hidden`.
 - The stage is focusable, and a hidden note describes how to use it with keys.
+- The screen tabs form a tablist. Left and Right switch tabs. The name grid uses `role="grid"` with row and column counts, `aria-sort` on headers and `aria-selected` on cells. A live line reads the active row, column and status.
 - Toasts use `role="alert"`. Lock notices, save state and counts are live regions.
 - The help dialog is a native modal. It keeps focus inside and gives it back on close.
 - Muted text meets 4.5:1 contrast on both panel colours in both themes.
@@ -304,7 +446,7 @@ Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--r
 
 ## Measured
 
-`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. The transfer gates run last, and `GATE_TRANSFER=0` skips them. Their numbers live in `spec/modules/transfer/transfer.md`.
+`pnpm gates` runs app gates after the stage gates. Set `GATE_APP=0` to skip the app gates, or `GATE_PERF=0` to skip the stage gates. The transfer gates run last, and `GATE_TRANSFER=0` skips them. Their numbers live in `spec/modules/transfer/transfer.md`. Dev builds mount the Effect UI DevTools, but not when a test browser drives the page (`navigator.webdriver`), so the gates measure the app alone.
 
 These numbers come from headless Chromium on 2 cores with a software canvas, at 1280 × 800:
 
@@ -400,5 +542,17 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Tab focus is spoken | "Point 1 of 3, Corner", "Segment 1", then Shift+Enter gives "Segment 1, selected" | Pass |
 | Enter on a locked or hidden path | Notice "Unlock the path to edit points" or "Show the path to edit points", point mode stays off | Pass |
 | Point entry gates clean up | No new shapes | Pass |
+| N opens Names with the grid focused | Names tab selected, grid has focus, stage `inert` | Pass |
+| A typed key makes a missing row and gives focus back | Row with the typed key and a missing status, grid has focus | Pass |
+| Copy and paste in the name grid | Copy gives the key, a two-row TSV paste grows the grid | Pass |
+| Undo walks the grid back | Three undos give the first row count | Pass |
+| Pasted rows import in one undo step | Two rows and a new header, one undo restores the row count | Pass |
+| Download mapping writes a CSV | BOM, header ends with Status and Elements | Pass |
+| The Canvas tab brings the canvas back | Names panel gone, stage not `inert` | Pass |
+| Names opens at 50k | ≤ 500 ms | 85 ms |
+| Add 50k elements as rows | ≤ 1.5 s | 339 ms for 47,556 rows |
+| Sort the name grid at 50k | ≤ 500 ms | 270 ms |
 
 `src/queries/views.test.ts` checks every panel view on a 50k document: counts, row pages, filters, select all, a fill edit, align and the read-only rules.
+
+The Names view has a story, a scene and a play test in `src/components/names`. `gridOps.test.ts` runs copy, cut, paste, clear, row deletes and inserts against a real engine, in plain, sorted and filtered views. `gridKeys.test.ts` covers the cursor moves, and `src/domain/delimited.test.ts` covers the delimited text reader and writer. `src/domain/gridImport.test.ts` covers the guesses, the stats and the merge, and `gridImport.timing.test.ts` reads, guesses and merges 100k rows. `src/transfer/ingest/ingest.test.ts` covers the decode, the delimiter pick and the Excel reader. `src/engine/keyAssign.test.ts` covers the key rank, free keys, Assign keys with too few keys, one undo step and reading order for grids, ragged rows and rotated shapes.

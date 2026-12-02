@@ -1,14 +1,15 @@
 import { mapBox } from "../domain/geometry.ts"
 import { outerBox } from "../domain/rotation.ts"
-import { elementTypes } from "../domain/model.ts"
+import { canBind, elementTypes } from "../domain/model.ts"
 import type { CanvasFrame, Element, ElementType, Id, NameIssue, Rect, View } from "../domain/model.ts"
 import type { Access, EngineMode } from "./access.ts"
 import type { Document, DocumentRead } from "./document.ts"
-import { flagBit, type IndexCore, type SlotMeasure, typeBit, typesIn } from "./indexes/indexCore.ts"
+import { flagBit, type IndexCore, type RowBind, type SlotMeasure, typeBit, typesIn } from "./indexes/indexCore.ts"
 import type { Indexes, IndexesRead } from "./indexes/indexes.ts"
 import { type PointsInfo, pointsInfo } from "./points.ts"
 import type { Camera, Guide, SelectionRef, Session, SessionRead } from "./session.ts"
 import { Topic, type TopicMask, type TopicName } from "./topics.ts"
+import { type Binding, type GridProblem, type GridQuery, type GridRowWindow, type GridRowsRequest, type GridTotals, gridTotals, GridView } from "./gridView.ts"
 
 export interface Versioned {
   readonly generation: number
@@ -17,7 +18,7 @@ export interface Versioned {
 
 export type Mixed<Value> = { readonly kind: "same"; readonly value: Value } | { readonly kind: "mixed" }
 
-export type SliceTopic = Exclude<TopicName, "rows">
+export type SliceTopic = Exclude<TopicName, "rows" | "keys">
 
 export interface Slices {
   readonly doc: Versioned & {
@@ -54,6 +55,8 @@ export interface Slices {
   readonly grid: Versioned & {
     readonly headers: ReadonlyArray<string>
     readonly rowCount: number
+    readonly totals: GridTotals
+    readonly problem: GridProblem | null
   }
   readonly resources: Versioned & {
     readonly fontsReady: boolean
@@ -72,6 +75,7 @@ export interface RowFilter {
   readonly search: string
   readonly types: ReadonlyArray<ElementType>
   readonly issuesOnly: boolean
+  readonly unboundOnly?: boolean
 }
 
 export const noFilter: RowFilter = { search: "", types: [], issuesOnly: false }
@@ -91,6 +95,7 @@ export interface Row {
   readonly visible: boolean
   readonly locked: boolean
   readonly selected: boolean
+  readonly bind: RowBind
 }
 
 export interface RowWindow extends Versioned {
@@ -99,19 +104,15 @@ export interface RowWindow extends Versioned {
   readonly rows: ReadonlyArray<Row>
 }
 
-export interface CellsRequest {
-  readonly generation: number
-  readonly rowStart: number
-  readonly rowCount: number
-  readonly colStart: number
-  readonly colCount: number
+export interface GridState {
+  problem: GridProblem | null
 }
 
-export interface CellWindow extends Versioned {
-  readonly rowStart: number
-  readonly colStart: number
-  readonly cells: ReadonlyArray<ReadonlyArray<string>>
+export interface GridRowsAt extends GridRowsRequest {
+  readonly generation: number
 }
+
+export interface GridWindow extends Versioned, GridRowWindow {}
 
 export interface RowList extends Iterable<Id> {
   readonly length: number
@@ -325,6 +326,7 @@ const summaryFields: ReadonlyArray<SummaryField> = [
   held("height", { rect: true, text: true, image: true }),
   { kind: "flag", key: "locked", on: flagBit.locked, off: flagBit.unlocked },
   { kind: "flag", key: "visible", on: flagBit.visible, off: flagBit.hidden },
+  { kind: "field", key: "bindable", bits: typeBit.rect | typeBit.circle | typeBit.path },
   held("fontSize", { text: true }),
   held("text", { text: true })
 ]
@@ -357,7 +359,7 @@ const sliceTopics: ReadonlyArray<SliceTopic> = [
 
 const sliceIndex = Object.fromEntries(sliceTopics.map((topic, i) => [topic, i])) as Record<SliceTopic, number>
 
-const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}|${filter.types.join(",")}`
+const baseKey = (filter: RowFilter): string => `${filter.issuesOnly ? 1 : 0}${filter.unboundOnly === true ? 1 : 0}|${filter.types.join(",")}`
 
 interface CachedOrder {
   readonly revision: string
@@ -371,10 +373,11 @@ export interface TurnFrame {
   readonly angle: number
 }
 
-export type ProjectionsRead = Pick<Projections, "get" | "rows" | "cells" | "order" | "view">
+export type ProjectionsRead = Pick<Projections, "get" | "rows" | "gridRows" | "gridOrder" | "binding" | "firstRow" | "order" | "view">
 
 export class Projections implements RowOrder {
   readonly limits = { rows: 500, cells: 20_000 }
+  private readonly gridView = new GridView()
   private cache: Array<unknown> = new Array(sliceTopics.length).fill(undefined)
   private orders: Array<CachedOrder> = []
   private box = new Float64Array(4)
@@ -394,9 +397,18 @@ export class Projections implements RowOrder {
   private readonly camera: Camera
   private readonly access: Access
   private readonly resources: Resources
+  private readonly gridState: GridState
   private readonly stack: StackList
 
-  constructor(document: Document, indexes: Indexes, session: Session, camera: Camera, access: Access, resources: Resources) {
+  constructor(
+    document: Document,
+    indexes: Indexes,
+    session: Session,
+    camera: Camera,
+    access: Access,
+    resources: Resources,
+    gridState: GridState = { problem: null }
+  ) {
     this.document = document
     this.stack = new StackList(document)
     this.indexes = indexes
@@ -404,6 +416,7 @@ export class Projections implements RowOrder {
     this.camera = camera
     this.access = access
     this.resources = resources
+    this.gridState = gridState
   }
 
   invalidate(topics: TopicMask): void {
@@ -456,7 +469,9 @@ export class Projections implements RowOrder {
         return {
           ...base,
           headers: this.document.grid.headers,
-          rowCount: this.document.grid.rows.length
+          rowCount: this.document.grid.rows.length,
+          totals: gridTotals(this.indexes.core),
+          problem: this.gridState.problem
         } as Slices[T]
       case "resources":
         return { ...base, ...this.resources } as Slices[T]
@@ -593,8 +608,9 @@ export class Projections implements RowOrder {
   }
 
   order(filter: RowFilter): RowList {
-    if (filter.search === "" && filter.types.length === 0 && !filter.issuesOnly) return this.stack
-    const revision = `${this.document.generation}|${this.indexes.rowsRevision}`
+    const unbound = filter.unboundOnly === true
+    if (filter.search === "" && filter.types.length === 0 && !filter.issuesOnly && !unbound) return this.stack
+    const revision = `${this.document.generation}|${this.indexes.rowsRevision}|${unbound ? this.indexes.core.bindRevision : ""}`
     const base = baseKey(filter)
     const search = filter.search.toLowerCase()
     let from: CachedOrder | null = null
@@ -628,6 +644,7 @@ export class Projections implements RowOrder {
         const slot = stack[i]!
         if (types !== null && !types.has(core.raw(slot)!.type)) continue
         if (filter.issuesOnly && !issues.has(idOf[slot]!)) continue
+        if (unbound && !core.unbound.has(idOf[slot]!)) continue
         if (search !== "" && !core.lowerName(slot).includes(search)) continue
         out[n++] = slot
       }
@@ -658,6 +675,7 @@ export class Projections implements RowOrder {
     const end = Math.min(ids.length, start + Math.min(request.count, this.limits.rows))
     const byId = this.document.byId
     const membership = this.session.selection.membership
+    const core = this.indexes.core
     const rows: Array<Row> = []
     for (let i = start; i < end; i++) {
       const id = ids.idAt(i)
@@ -669,26 +687,28 @@ export class Projections implements RowOrder {
         issues: this.indexes.issuesOf(id),
         visible: element.visible,
         locked: element.locked,
-        selected: membership.has(id)
+        selected: membership.has(id),
+        bind: canBind(element.type) ? core.bindStatus(element) : "none"
       })
     }
     return { ...this.versioned(), total: ids.length, start, rows }
   }
 
-  cells(request: CellsRequest): CellWindow {
-    const grid = this.document.grid
-    const rowStart = Math.max(0, Math.min(request.rowStart, grid.rows.length))
-    const columns = Math.max(0, Math.min(request.colCount, this.limits.cells))
-    const rowLimit = columns === 0 ? 0 : Math.floor(this.limits.cells / columns)
-    const rowEnd = Math.min(grid.rows.length, rowStart + Math.min(request.rowCount, rowLimit))
-    const cells: Array<ReadonlyArray<string>> = []
-    for (let r = rowStart; r < rowEnd; r++) {
-      const row = grid.rows[r]!
-      const out: Array<string> = []
-      for (let c = request.colStart; c < request.colStart + columns; c++) out.push(row[c] ?? "")
-      cells.push(out)
-    }
-    return { ...this.versioned(), rowStart, colStart: request.colStart, cells }
+  gridRows(request: GridRowsAt): GridWindow {
+    return { ...this.versioned(), ...this.gridView.rows(this.document.grid, this.indexes.core, request, this.limits.cells) }
+  }
+
+  gridOrder(query: GridQuery): Int32Array | null {
+    return this.gridView.order(this.document.grid, this.indexes.core, query)
+  }
+
+  binding(id: Id): Binding | null {
+    const element = this.document.byId.get(id)
+    return element === undefined ? null : this.gridView.binding(this.document.grid, this.indexes.core, element)
+  }
+
+  firstRow(key: string): number {
+    return this.gridView.firstRow(this.document.grid, key)
   }
 }
 

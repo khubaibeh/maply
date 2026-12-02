@@ -1,8 +1,9 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
+import { cleanName, hasNameError, nameIssues, nameLimit } from "../../domain/names.ts"
 import { pointBlock } from "../../engine/points.ts"
-import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../../queries/views.ts"
+import { BindingView, DocView, type FieldValue, KeySuggestions, type PointsInfo, PointsView, SelectionView } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { focusQuietly } from "../../ui/focus.ts"
 import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
@@ -113,11 +114,19 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedApplyFit: {},
   ClickedCancelFit: {},
   ClickedContinue: {},
-  ClickedResetRotation: {}
+  ClickedResetRotation: {},
+  ClickedBindable: { bindable: Schema.Boolean },
+  ClickedShowRow: { index: Schema.Number },
+  ClickedAddRow: { id: Schema.String },
+  DraftedField: { target: Schema.String, value: Schema.String },
+  PickedField: { target: Schema.String, value: Schema.String },
+  ClickedAssignKeys: {}
 })
 
 export const RightPanelEvents = UiSchema.TaggedEnum({
-  RequestedContinue: {}
+  RequestedContinue: {},
+  RequestedRow: { index: Schema.Number },
+  RequestedAssignKeys: {}
 })
 
 const run = (action: EngineAction) => RunPanelAction.make({ action })
@@ -151,8 +160,8 @@ const fieldColor = (field: FieldValue | undefined): string | null =>
 const commit = (target: Target, raw: string, coalesce?: string): EngineAction | null => {
   switch (target) {
     case "name": {
-      const name = raw.trim()
-      return EngineAction.Patch({ ids: null, patch: { name }, label: "Rename" })
+      const name = cleanName(raw)
+      return name === "" ? null : EngineAction.Patch({ ids: null, patch: { name }, label: "Rename" })
     }
     case "text":
       return EngineAction.Patch({ ids: null, patch: { text: raw }, label: "Edit text" })
@@ -285,22 +294,29 @@ const alignments: ReadonlyArray<{ readonly to: typeof Alignment.Type; readonly i
 const RightPanelDef = Html.component({
   name: "RightPanel",
   props: Schema.Struct({ readOnly: Schema.Boolean }),
-  model: Schema.Struct({}),
+  model: Schema.Struct({ draft: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })) }),
   message: RightPanelMessage,
   events: RightPanelEvents,
   queries: {
     doc: { query: DocView, args: () => ({}) },
     selection: { query: SelectionView, args: () => ({}) },
-    points: { query: PointsView, args: () => ({}) }
+    points: { query: PointsView, args: () => ({}) },
+    binding: { query: BindingView, args: () => ({}) },
+    keyOptions: {
+      query: KeySuggestions,
+      dropPrevious: true,
+      args: ({ model }) => model.draft === null ? undefined : { id: model.draft.id, draft: model.draft.value }
+    }
   }
 })
 
 export const RightPanelNoDeps = RightPanelDef.make({
-  init: () => ({}),
+  init: () => ({ draft: null }),
   update: {
     CommittedField: ($, { target, value }) => {
       const action = commit(target, value)
-      return action === null || $.props.readOnly ? $.model : $.set($.model).run(run(action))
+      const step = target === "name" ? $.evolve({ draft: null }) : $.set($.model)
+      return action === null || $.props.readOnly ? step : step.run(run(action))
     },
     RequestedUndoField: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Undo())),
     RequestedRedoField: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Redo())),
@@ -347,9 +363,26 @@ export const RightPanelNoDeps = RightPanelDef.make({
     ClickedApplyFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.ApplyFit())),
     ClickedCancelFit: ($) => $.set($.model).run(run(EngineAction.CancelFit())),
     ClickedResetRotation: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Rotate({ by: null, to: 0, coalesce: null }))),
-    ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue())
+    ClickedBindable: ($, { bindable }) =>
+      $.props.readOnly
+        ? $.model
+        : $.set($.model).run(run(EngineAction.Patch({ ids: null, patch: { bindable }, label: bindable ? "Bindable" : "Not bindable" }))),
+    ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue()),
+    ClickedShowRow: ($, { index }) => $.set($.model).emit(RightPanelEvents.RequestedRow({ index })),
+    ClickedAddRow: ($, { id }) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.AddElementRows({ ids: [id] }))),
+    DraftedField: ($, { target, value }) => {
+      const selection = $.queries.selection
+      const id = selection._tag === "Success" && selection.value.size === 1 ? selection.value.primary : null
+      return target !== "name" || id === null ? $.model : $.evolve({ draft: { id, value } })
+    },
+    PickedField: ($, { target, value }) => {
+      const draft = $.model.draft
+      const step = $.evolve({ draft: null })
+      return target !== "name" || draft === null || $.props.readOnly ? step : step.run(run(EngineAction.RenameTo({ id: draft.id, name: value })))
+    },
+    ClickedAssignKeys: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedAssignKeys())
   },
-  view: (h) => {
+  view: (h, model) => {
     const readOnly = h.props.readOnly
     const doc = h.queries.doc
     const selectionResult = h.queries.selection
@@ -357,6 +390,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const selection = selectionResult._tag === "Success" ? selectionResult.value : null
     const pointsResult = h.queries.points
     const points = pointsResult._tag === "Success" && pointsResult.value.active ? pointsResult.value : null
+    const bindingResult = h.queries.binding
+    const binding = bindingResult._tag === "Success" ? bindingResult.value : null
+    const keyResult = h.queries.keyOptions
+    const keyOptions = model.draft !== null && keyResult._tag === "Success" ? keyResult.value.keys : []
     const field = (key: string, target: Target, props: Partial<FieldProps>) =>
       Field(h, {
         key,
@@ -366,7 +403,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
           Scrubbed: ({ value, session }) => RightPanelMessage.ScrubbedField({ target, value, session }),
           RequestedUndo: () => RightPanelMessage.RequestedUndoField(),
           RequestedRedo: () => RightPanelMessage.RequestedRedoField(),
-          RequestedLeave: () => RightPanelMessage.RequestedLeaveField()
+          RequestedLeave: () => RightPanelMessage.RequestedLeaveField(),
+          Drafted: ({ value }) => RightPanelMessage.DraftedField({ target, value }),
+          Picked: ({ value }) => RightPanelMessage.PickedField({ target, value })
         }
       })
     const colorRow = (key: string, target: "fill" | "stroke" | "canvasColor", label: string, value: string | null, mixed: boolean, disabled: boolean) =>
@@ -462,6 +501,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const frozen = readOnly || locked || lockMixed
     const box = selection.box
     const name = fieldText(fields["name"])
+    const nameMixed = fields["name"]?.kind === "mixed"
+    const bindable = fields["bindable"]
+    const bindOn = bindable !== undefined && bindable.kind === "same" && bindable.value === true
+    const bindMixed = bindable !== undefined && bindable.kind === "mixed"
     const fill = fields["fill"]
     const stroke = fields["stroke"]
     const strokeWidth = fields["strokeWidth"]
@@ -630,16 +673,56 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .on("click", RightPanelMessage.ClickedVisibilitySelection({ visible: hidden }))
             .children(Icon(h, hidden ? "eyeOff" : "eye"))
         ),
-        single &&
-          h.div.attr("style", "margin-top:10px").children(
-            field(`name-${primaryKey}`, "name", {
-              value: name,
-              tag: "Name",
-              wideTag: true,
-              label: "Element name",
-              placeholder: "Unnamed",
-              disabled: readOnly
+        h.div.attr("style", "margin-top:10px").children(
+          field(single ? `name-${primaryKey}` : `names-${selection.revision}`, "name", {
+            value: name,
+            tag: "Name",
+            wideTag: true,
+            label: single ? "Element name" : "Name for the selected elements",
+            tip: single ? "" : "Type a base name to rename them base_1, base_2 and so on, in reading order",
+            placeholder: nameMixed ? "Mixed" : "Unnamed",
+            maxLength: nameLimit,
+            disabled: readOnly,
+            ...(single ? { listId: "name-keys", options: model.draft !== null && model.draft.id === selection.primary ? keyOptions : [] } : {})
+          })
+        ),
+        bindable !== undefined &&
+          h.button
+            .class("pt-toggle bind-toggle")
+            .attrs({
+              type: "button",
+              role: "checkbox",
+              "aria-checked": bindMixed ? "mixed" : bindOn ? "true" : "false",
+              "aria-disabled": readOnly ? "true" : "false",
+              "data-tip": "Bindable elements take the grid row whose key equals their name",
+              "data-tip-side": "left"
             })
+            .on("click", () => readOnly ? undefined : RightPanelMessage.ClickedBindable({ bindable: !bindOn }))
+            .children(h.span.children(bindMixed ? "Bindable (mixed)" : "Bindable"), h.span.class("switch").attr("aria-hidden", "true")),
+        !single && (bindOn || bindMixed) &&
+          h.button
+            .class("btn small outline assign-keys")
+            .attrs({ type: "button", "data-tip": "Give the selected shapes free keys from the grid, in reading order" })
+            .disabled(readOnly)
+            .on("click", RightPanelMessage.ClickedAssignKeys())
+            .children(Icon(h, "link"), "Assign keys…"),
+        binding !== null && (binding.status === "bound" || binding.status === "unbound") &&
+          h.div.class("bind-row").attrs({ role: "group", "aria-label": "Row" }).children(
+            h.span.class("label").children("Row"),
+            binding.status === "bound"
+              ? h.span.class("bind-row-text").children(Icon(h, "link"), h.span.class("num").children(String(binding.row + 1)))
+              : h.span.class("bind-row-text muted").children("No row"),
+            binding.status === "bound"
+              ? h.button.class("btn small").attrs({ type: "button", "data-tip": "Open this row in Names" })
+                .on("click", RightPanelMessage.ClickedShowRow({ index: binding.row }))
+                .children("Show row")
+              : h.button.class("btn small").attrs({
+                type: "button",
+                "data-tip": hasNameError(nameIssues(binding.name)) ? "Fix the name first" : "Add a row with this name"
+              })
+                .disabled(readOnly || hasNameError(nameIssues(binding.name)))
+                .on("click", RightPanelMessage.ClickedAddRow({ id: binding.id }))
+                .children(Icon(h, "plus"), "Add as row")
           ),
         h.div.class("row-line").attr("style", "margin-top:8px").children(
           h.button

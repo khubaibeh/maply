@@ -83,6 +83,10 @@ export type ElementType = Element["type"]
 
 export const elementTypes = ["rect", "circle", "path", "text", "image"] as const satisfies ReadonlyArray<ElementType>
 
+export const bindableByDefault = { rect: true, circle: true, path: true, text: false, image: false } as const satisfies Record<ElementType, boolean>
+
+export const canBind = (type: ElementType): boolean => type === "rect" || type === "circle" || type === "path"
+
 export type Tool = "select" | "hand" | "rect" | "circle" | "path" | "text" | "image"
 
 export type NameIssue =
@@ -92,6 +96,7 @@ export type NameIssue =
   | "starts-with-hyphen"
   | "invalid-symbols"
   | "duplicate"
+  | "reserved"
 
 export interface CanvasFrame extends Rect {
   readonly color: string
@@ -114,9 +119,24 @@ export interface CellChange {
   readonly after: string
 }
 
+export interface ColumnSlice {
+  readonly headers: ReadonlyArray<string>
+  readonly cells: ReadonlyArray<ReadonlyArray<string>>
+}
+
 export type GridChange =
   | { readonly kind: "cells"; readonly cells: ReadonlyArray<CellChange> }
   | { readonly kind: "replace"; readonly before: NameGrid; readonly after: NameGrid }
+  | {
+    readonly kind: "rows"
+    readonly at: number
+    readonly removed: ReadonlyArray<ReadonlyArray<string>>
+    readonly inserted: ReadonlyArray<ReadonlyArray<string>>
+  }
+  | { readonly kind: "moveRows"; readonly from: number; readonly count: number; readonly to: number }
+  | { readonly kind: "columns"; readonly at: number; readonly removed: ColumnSlice; readonly inserted: ColumnSlice }
+  | { readonly kind: "header"; readonly col: number; readonly before: string; readonly after: string }
+  | { readonly kind: "batch"; readonly changes: ReadonlyArray<GridChange> }
 
 export interface GroupTransform {
   readonly matrix: Affine

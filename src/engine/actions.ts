@@ -2,6 +2,19 @@ import { Schema } from "effect"
 import { elementTypes } from "../domain/model.ts"
 import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, rotateBy, setCanvas, setFields, setProjectName, setRotation } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
+import {
+  addElementRows,
+  addKeyRows,
+  insertBlankRows,
+  insertColumns,
+  moveRows,
+  removeColumns,
+  removeRows,
+  renameHeader,
+  setCells,
+  writeBlock
+} from "./gridEdits.ts"
+import { applySuggestion, fixNames, rename, renameEach } from "./nameEdits.ts"
 import { pointEditNames } from "./points.ts"
 
 const Patch = Schema.Struct({
@@ -13,7 +26,8 @@ const Patch = Schema.Struct({
   visible: Schema.optionalKey(Schema.Boolean),
   text: Schema.optionalKey(Schema.String),
   fontSize: Schema.optionalKey(Schema.Number),
-  rotation: Schema.optionalKey(Schema.Finite)
+  rotation: Schema.optionalKey(Schema.Finite),
+  bindable: Schema.optionalKey(Schema.Boolean)
 })
 
 export const engineActionCases = {
@@ -25,15 +39,18 @@ export const engineActionCases = {
     to: Schema.String,
     search: Schema.String,
     types: Schema.Array(Schema.Literals(elementTypes)),
-    issuesOnly: Schema.Boolean
+    issuesOnly: Schema.Boolean,
+    unboundOnly: Schema.optionalKey(Schema.Boolean)
   },
   SelectAll: {},
   SelectListed: {
     search: Schema.String,
     types: Schema.Array(Schema.Literals(elementTypes)),
-    issuesOnly: Schema.Boolean
+    issuesOnly: Schema.Boolean,
+    unboundOnly: Schema.optionalKey(Schema.Boolean)
   },
   SelectNone: {},
+  SelectKey: { key: Schema.String },
   SelectSame: { by: Schema.Literals(["type", "fill"]) },
   Patch: {
     ids: Schema.NullOr(Schema.Array(Schema.String)),
@@ -55,7 +72,27 @@ export const engineActionCases = {
   Snap: { on: Schema.Boolean },
   Copy: {},
   Cut: {},
-  Toggle: { field: Schema.Literals(["locked", "visible"]) },
+  Toggle: { field: Schema.Literals(["locked", "visible", "bindable"]) },
+  FixNames: { scope: Schema.Literals(["all", "selection"]) },
+  ApplySuggestion: { id: Schema.String, draft: Schema.NullOr(Schema.String) },
+  RenameTo: { id: Schema.String, name: Schema.String },
+  PreviewKeys: { order: Schema.Literals(["view", "grid"]), start: Schema.Int },
+  ClearKeys: {},
+  ApplyKeys: {},
+  SetCells: {
+    writes: Schema.Array(Schema.Struct({ row: Schema.Int, col: Schema.Int, value: Schema.String })),
+    label: Schema.String
+  },
+  WriteBlock: { row: Schema.Int, col: Schema.Int, block: Schema.Array(Schema.Array(Schema.String)) },
+  InsertRows: { at: Schema.Int, count: Schema.Int },
+  AddKeyRows: { keys: Schema.Array(Schema.String) },
+  AddElementRows: { ids: Schema.NullOr(Schema.Array(Schema.String)) },
+  RemoveRows: { indexes: Schema.Array(Schema.Int) },
+  MoveRows: { from: Schema.Int, count: Schema.Int, to: Schema.Int },
+  InsertColumns: { at: Schema.Int, headers: Schema.Array(Schema.String) },
+  RemoveColumns: { at: Schema.Int, count: Schema.Int },
+  RenameHeader: { col: Schema.Int, name: Schema.String },
+  ClearGridProblem: {},
   EnterPoints: { id: Schema.NullOr(Schema.String) },
   ExitPoints: {},
   PointEdit: { name: Schema.Literals(pointEditNames) },
@@ -100,18 +137,30 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       core.select({
         kind: "range",
         to: action.to,
-        filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly }
+        filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly, unboundOnly: action.unboundOnly === true }
       })
       return
     case "SelectAll":
       core.select({ kind: "all" })
       return
     case "SelectListed":
-      core.select({ kind: "listed", filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly } })
+      core.select({
+        kind: "listed",
+        filter: { search: action.search, types: action.types, issuesOnly: action.issuesOnly, unboundOnly: action.unboundOnly === true }
+      })
       return
     case "SelectNone":
       core.select({ kind: "none" })
       return
+    case "SelectKey": {
+      const rank = core.document.rank
+      const top = core.indexes.core.holdersOf(action.key).reduce<string | null>(
+        (best, id) => best === null || (rank.get(id) ?? -1) > (rank.get(best) ?? -1) ? id : best,
+        null
+      )
+      core.select({ kind: "set", ids: top === null ? [] : [top] })
+      return
+    }
     case "SelectSame":
       core.select({ kind: "same", by: action.by })
       return
@@ -119,15 +168,40 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       if (core.session.selection.size === 0) return
       const current = core.projections.get("summary").fields[action.field]
       const on = current !== undefined && current.kind === "same" && current.value === true
-      const label = action.field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
-      core.run(setFields("selection", action.field === "locked" ? { locked: !on } : { visible: !on }, { label }))
+      const label = action.field === "locked"
+        ? (on ? "Unlock" : "Lock")
+        : action.field === "visible"
+        ? (on ? "Show" : "Hide")
+        : (on ? "Not bindable" : "Bindable")
+      core.run(setFields("selection", { [action.field]: !on }, { label }))
       return
     }
+    case "FixNames":
+      core.run(fixNames(action.scope === "all" ? null : core.session.selection.ids))
+      return
+    case "ApplySuggestion":
+      core.run(applySuggestion(action.id, action.draft))
+      return
+    case "RenameTo":
+      core.run(rename(action.id, action.name))
+      return
+    case "PreviewKeys":
+      core.previewKeys({ order: action.order, start: Math.max(1, action.start) })
+      return
+    case "ClearKeys":
+      core.previewKeys(null)
+      return
+    case "ApplyKeys":
+      core.applyKeys()
+      return
     case "Patch": {
       const { rotation, ...patch } = action.patch
       const coalesce = action.coalesce === undefined ? {} : { coalesce: action.coalesce }
       if (rotation !== undefined) core.run(setRotation(action.ids ?? "selection", rotation, action.coalesce))
-      if (Object.keys(patch).length > 0) core.run(setFields(action.ids ?? "selection", patch, { label: action.label, ...coalesce }))
+      const { name, ...fields } = patch
+      const ids = action.ids ?? core.session.selection.ids
+      if (name !== undefined) core.run(ids.length > 1 ? renameEach(ids, name) : ids.length === 1 ? rename(ids[0]!, name) : renameEach([], name))
+      if (Object.keys(fields).length > 0) core.run(setFields(action.ids ?? "selection", fields, { label: action.label, ...coalesce }))
       return
     }
     case "Rotate":
@@ -193,6 +267,39 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       return
     case "Cut":
       clip.cut()
+      return
+    case "SetCells":
+      core.runGrid(setCells(action.writes, action.label))
+      return
+    case "WriteBlock":
+      core.runGrid(writeBlock(action.row, action.col, action.block))
+      return
+    case "InsertRows":
+      core.runGrid(insertBlankRows(action.at, action.count))
+      return
+    case "AddKeyRows":
+      core.runGrid(addKeyRows(action.keys))
+      return
+    case "AddElementRows":
+      core.runGrid(addElementRows(action.ids))
+      return
+    case "RemoveRows":
+      core.runGrid(removeRows(action.indexes))
+      return
+    case "MoveRows":
+      core.runGrid(moveRows(action.from, action.count, action.to))
+      return
+    case "InsertColumns":
+      core.runGrid(insertColumns(action.at, action.headers))
+      return
+    case "RemoveColumns":
+      core.runGrid(removeColumns(action.at, action.count))
+      return
+    case "RenameHeader":
+      core.runGrid(renameHeader(action.col, action.name))
+      return
+    case "ClearGridProblem":
+      core.clearGridProblem()
       return
     case "EnterPoints": {
       const selection = core.session.selection

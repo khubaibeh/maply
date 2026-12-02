@@ -12,7 +12,7 @@ const Main = Layer.mergeAll(
   Layer.effectDiscard(Effect.forkScoped(recordVisit)),
   BrowserHost.mount(App, { initialTheme: initialTheme() }, document.getElementById("app")!).pipe(
     Layer.provide(
-      import.meta.env.DEV
+      import.meta.env.DEV && !navigator.webdriver
         ? DevTools.layer({ position: "BottomRight" })
         : Layer.empty
     )

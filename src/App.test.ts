@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { AppMessage, AppNoDeps, OpenFile, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
+import { AppMessage, AppNoDeps, CheckExportNames, OpenFile, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { DrawStage } from "./stage/DrawStage.ts"
 import { storageText } from "./ui/text.ts"
@@ -13,6 +13,7 @@ const doc: DocInfo = {
   total: 0,
   types: { rect: 0, circle: 0, path: 0, text: 0, image: 0 },
   issueCount: 0,
+  unbound: 0,
   canvas: { x: 0, y: 0, width: 1000, height: 800, color: "#ffffff" },
   minWidth: 0,
   minHeight: 0,
@@ -41,7 +42,7 @@ const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...arg
     .loaded("selection", selection)
     .loaded("project", { lock: "owner", updating: false, id: "p1" })
     .keepPending("points")
-    .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0 }))
+    .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0, notes: [] }))
 
 const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =>
   DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick, file: null })
@@ -49,6 +50,28 @@ const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =
 const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
 
 describe("App story", () => {
+  it.effect("SVG export checks names first, and asks before it drops ids", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      const clean = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
+      s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg()).expectExact(CheckExportNames)
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: clean }))
+      assert.strictEqual(s.model.file?.kind, "export-svg")
+      assert.isTrue(s.model.exporting === null)
+      s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg())
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: { ...clean, duplicate: 2 } }))
+      assert.deepStrictEqual(s.model.exporting?.warn, { ...clean, duplicate: 2 })
+      s.send(AppMessage.ClickedShowNameIssues())
+      assert.isNull(s.model.exporting)
+      assert.isNotNull(s.model.issues)
+      s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg())
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: { ...clean, spaces: 1 } }))
+      const before = s.model.file?.id
+      s.send(AppMessage.ClickedExportAnyway())
+      assert.strictEqual(s.model.file?.kind, "export-svg")
+      assert.notStrictEqual(s.model.file?.id, before)
+    }))
+
   it.effect("double-click on the image tool asks the stage for a file, and the stage ends the tool", () =>
     Effect.gen(function*() {
       const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
@@ -82,7 +105,7 @@ describe("App story", () => {
       s.send(AppMessage.PickedOpenFile({ files: [file] }))
       const first = s.model.importing
       assert.strictEqual(first?.name, "plan.mappd")
-      s.resolve(OpenFile, AppMessage.SucceededOpenFile({ token: first!.token, name: "Plan", total: 3, repaired: 2 }))
+      s.resolve(OpenFile, AppMessage.SucceededOpenFile({ token: first!.token, name: "Plan", total: 3, repaired: 2, notes: [] }))
       assert.isNull(s.model.importing)
       assert.strictEqual(s.model.view?.kind, "open")
       assert.strictEqual(s.model.toast?.text, "Fixed 2 point types that did not match their handles")
@@ -91,7 +114,7 @@ describe("App story", () => {
       s.send(AppMessage.ClickedCancelOpenFile())
       assert.isNull(s.model.importing)
       const view = s.model.view
-      s.send(AppMessage.SucceededOpenFile({ token: second, name: "Plan", total: 3, repaired: 0 }))
+      s.send(AppMessage.SucceededOpenFile({ token: second, name: "Plan", total: 3, repaired: 0, notes: [] }))
       s.send(AppMessage.FailedOpenFile({ token: second, reason: "late" }))
       assert.deepStrictEqual(s.model.view, view)
       assert.notStrictEqual(s.model.toast?.text, "late")
@@ -106,6 +129,23 @@ describe("App story", () => {
       assert.isNotNull(s.model.menu)
       s.send(AppMessage.OpenedListMenu())
       assert.isNull(s.model.menu)
+    }))
+
+  it.effect("the screen tabs switch views, a row request opens Names and shown elements go back to the canvas", () =>
+    Effect.gen(function*() {
+      const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light" }))
+      s.send(AppMessage.ToggledScreen())
+      assert.strictEqual(s.model.screen, "names")
+      s.send(AppMessage.PressedEscape())
+      assert.strictEqual(s.model.screen, "names")
+      s.send(AppMessage.RequestedScreen({ screen: "canvas" }))
+      assert.strictEqual(s.model.screen, "canvas")
+      s.send(AppMessage.RequestedRow({ index: 7 }))
+      assert.strictEqual(s.model.screen, "names")
+      assert.strictEqual(s.model.locate?.index, 7)
+      s.send(AppMessage.ShowedElements())
+      assert.strictEqual(s.model.screen, "canvas")
+      assert.strictEqual(s.model.view?.kind, "selection")
     }))
 })
 

@@ -1,7 +1,8 @@
 import { Effect } from "effect"
 import { unionOf } from "../domain/bounds.ts"
 import { paintBounds } from "../domain/geometry.ts"
-import type { CanvasFrame, Element, Rect } from "../domain/model.ts"
+import { canBind, type CanvasFrame, type Element, type Rect } from "../domain/model.ts"
+import { hasNameError, nameIssues } from "../domain/names.ts"
 import { nextTask } from "../persistence/install.ts"
 import { readImageHeader } from "./imageHeader.ts"
 import { collectImages, type ReadImage, type StoredImage } from "./projectFile.ts"
@@ -13,12 +14,11 @@ import {
   encodeMeta,
   escapeData,
   fontFamily,
+  hasForbidden,
   imageId,
-  isSafeId,
   lineStep,
   missingFill,
   missingStroke,
-  shapeId,
   svgFormat,
   svgNamespace
 } from "./svgFormat.ts"
@@ -65,7 +65,20 @@ const paint = (shape: { readonly fill: string; readonly stroke: string; readonly
   ` fill="${shape.fill}" stroke="${shape.stroke}" stroke-width="${n(shape.strokeWidth)}"`
 
 const flags = (shape: Shape): string =>
-  ` data-mappd-locked="${shape.locked}"${shape.type === "rect" || shape.type === "circle" || shape.type === "path" ? ` data-mappd-bindable="${shape.bindable}"` : ""}`
+  ` data-mappd-locked="${shape.locked}"${canBind(shape.type) ? ` data-mappd-bindable="${shape.bindable}"` : ""}${shape.visible ? "" : ` display="none"`}`
+
+export const isExported = (shape: Shape): boolean => shape.visible || (canBind(shape.type) && shape.bindable)
+
+export const exportedShapes = <S extends Shape>(shapes: ReadonlyArray<S>): Array<S> => shapes.filter(isExported)
+
+const nameCounts = (shapes: ReadonlyArray<Shape>): Map<string, number> => {
+  const counts = new Map<string, number>()
+  for (const shape of shapes) counts.set(shape.name, (counts.get(shape.name) ?? 0) + 1)
+  return counts
+}
+
+export const takesId = (shape: Shape, holders: number): boolean =>
+  canBind(shape.type) && shape.bindable && holders === 1 && !hasNameError(nameIssues(shape.name)) && !hasForbidden(shape.name)
 
 const pathData = (tags: ReadonlyArray<number>, coords: ReadonlyArray<number>): string => {
   const out: Array<string> = []
@@ -95,17 +108,14 @@ const pathData = (tags: ReadonlyArray<number>, coords: ReadonlyArray<number>): s
 interface Writer {
   readonly measure: TextMeasure
   readonly images: ReadonlyMap<string, StoredImage>
-  readonly used: Set<string>
+  readonly counts: ReadonlyMap<string, number>
   texts: number
 }
 
-const identity = (writer: Writer, shape: Shape, index: number): string => {
-  if (isSafeId(shape.name) && !writer.used.has(shape.name)) {
-    writer.used.add(shape.name)
-    return ` id="${shape.name}"`
-  }
-  return ` id="${shapeId(index)}" data-name="${attribute(escapeData(shape.name))}"`
-}
+const identity = (writer: Writer, shape: Shape): string =>
+  takesId(shape, writer.counts.get(shape.name) ?? 0)
+    ? ` id="${attribute(shape.name)}"`
+    : ` data-name="${attribute(escapeData(shape.name))}"`
 
 const textBody = (writer: Writer, shape: Extract<Shape, { type: "text" }>): string => {
   if (shape.text === "") return ""
@@ -124,8 +134,8 @@ const textBody = (writer: Writer, shape: Extract<Shape, { type: "text" }>): stri
 export const turnText = (shape: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly rotation?: number }): string =>
   shape.rotation === undefined ? "" : ` transform="rotate(${n(shape.rotation)} ${n(shape.x + shape.width / 2)} ${n(shape.y + shape.height / 2)})"`
 
-const shapeSvg = (writer: Writer, shape: Shape, index: number): string => {
-  const id = identity(writer, shape, index)
+const shapeSvg = (writer: Writer, shape: Shape): string => {
+  const id = identity(writer, shape)
   switch (shape.type) {
     case "rect": {
       const turn = turnText(shape)
@@ -182,7 +192,7 @@ const area = (rect: Rect): Rect => ({ x: rect.x, y: rect.y, width: Math.max(1, r
 
 export const writeSvg = (input: SvgInput, images: ReadonlyArray<StoredImage>, measure: TextMeasure): Effect.Effect<Blob> =>
   Effect.gen(function*() {
-    const shapes = input.shapes.filter((shape) => shape.visible)
+    const shapes = exportedShapes(input.shapes)
     const view = area(input.area)
     const parts: Array<string> = [
       `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="${svgNamespace}" viewBox="${box(view)}" width="${n(view.width)}" height="${n(view.height)}" data-mappd-format="${svgFormat}" data-mappd-name="${attribute(escapeData(input.name))}" data-mappd-canvas="${box(input.canvas)} ${input.canvas.color}">`,
@@ -191,11 +201,11 @@ export const writeSvg = (input: SvgInput, images: ReadonlyArray<StoredImage>, me
     if (input.background === "canvas" && input.canvas.color !== "none") {
       parts.push(`<rect data-mappd-role="background" x="${n(input.canvas.x)}" y="${n(input.canvas.y)}" width="${n(input.canvas.width)}" height="${n(input.canvas.height)}" fill="${input.canvas.color}"/>`)
     }
-    const writer: Writer = { measure, images: new Map(images.map((image) => [image.hash, image])), used: new Set(), texts: 0 }
+    const writer: Writer = { measure, images: new Map(images.map((image) => [image.hash, image])), counts: nameCounts(shapes), texts: 0 }
     for (let start = 0; start < shapes.length; start += sliceSize) {
       if (start > 0) yield* nextTask
       let chunk = ""
-      for (let i = start; i < Math.min(shapes.length, start + sliceSize); i++) chunk += shapeSvg(writer, shapes[i]!, i)
+      for (let i = start; i < Math.min(shapes.length, start + sliceSize); i++) chunk += shapeSvg(writer, shapes[i]!)
       parts.push(chunk)
     }
     parts.push("</svg>\n")
@@ -204,8 +214,36 @@ export const writeSvg = (input: SvgInput, images: ReadonlyArray<StoredImage>, me
 
 export const exportSvg = <E>(input: SvgInput, readImage: ReadImage<E>, measure: TextMeasure) =>
   Effect.gen(function*() {
-    const visible = input.shapes.filter((shape) => shape.visible)
-    const { images, missing } = yield* collectImages(visible, readImage)
-    const blob = yield* writeSvg({ ...input, shapes: visible }, images, measure)
+    const shown = exportedShapes(input.shapes)
+    const { images, missing } = yield* collectImages(shown, readImage)
+    const blob = yield* writeSvg({ ...input, shapes: shown }, images, measure)
     return { blob, missing }
   })
+
+export type IdProblem = "empty" | "spaces" | "reserved" | "duplicate" | "invalid"
+
+export const idProblemOrder: ReadonlyArray<IdProblem> = ["empty", "spaces", "reserved", "duplicate", "invalid"]
+
+export const idProblems = (shapes: ReadonlyArray<Shape>): Record<IdProblem, number> => {
+  const out: Record<IdProblem, number> = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
+  const exported = exportedShapes(shapes)
+  const counts = nameCounts(exported)
+  for (const shape of exported) {
+    if (!canBind(shape.type) || !shape.bindable) continue
+    const holders = counts.get(shape.name) ?? 0
+    if (takesId(shape, holders)) continue
+    let found = false
+    for (const issue of nameIssues(shape.name)) {
+      if (issue === "empty" || issue === "spaces" || issue === "reserved") {
+        out[issue]++
+        found = true
+      }
+    }
+    if (holders > 1 && shape.name !== "") {
+      out.duplicate++
+      found = true
+    }
+    if (!found) out.invalid++
+  }
+  return out
+}

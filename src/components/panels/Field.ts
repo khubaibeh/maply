@@ -1,6 +1,7 @@
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
+import { comboAttrs, KeyOptionList, stepOption } from "./keyOptions.ts"
 
 export const FieldProps = Schema.Struct({
   value: Schema.String,
@@ -11,7 +12,11 @@ export const FieldProps = Schema.Struct({
   disabled: Schema.Boolean,
   label: Schema.String,
   step: Schema.Number,
-  wideTag: Schema.Boolean
+  wideTag: Schema.Boolean,
+  maxLength: Schema.Number,
+  tip: Schema.String,
+  options: Schema.Array(Schema.String),
+  listId: Schema.String
 })
 export type FieldProps = typeof FieldProps.Type
 
@@ -23,7 +28,8 @@ export const FieldMessage = UiSchema.TaggedEnum({
   PressedTag: { x: Schema.Number },
   MovedTag: { x: Schema.Number, shift: Schema.Boolean },
   ReleasedTag: {},
-  ClickedTag: {}
+  ClickedTag: {},
+  PickedOption: { value: Schema.String }
 })
 
 export const FieldEvents = UiSchema.TaggedEnum({
@@ -31,7 +37,9 @@ export const FieldEvents = UiSchema.TaggedEnum({
   Scrubbed: { value: Schema.String, session: Schema.Number },
   RequestedUndo: {},
   RequestedRedo: {},
-  RequestedLeave: {}
+  RequestedLeave: {},
+  Drafted: { value: Schema.String },
+  Picked: { value: Schema.String }
 })
 
 const round = (value: number): string => String(Math.round(value * 100) / 100)
@@ -95,8 +103,15 @@ export const fieldDefaults: FieldProps = {
   disabled: false,
   label: "",
   step: 1,
-  wideTag: false
+  wideTag: false,
+  maxLength: 0,
+  tip: "",
+  options: [],
+  listId: ""
 }
+
+const listOpen = (props: FieldProps, draft: string | null): boolean =>
+  props.listId !== "" && props.options.length > 0 && draft !== null && draft !== props.value
 
 const settle = (kind: FieldProps["kind"], draft: string): string | null => {
   if (kind !== "number") return draft
@@ -110,15 +125,21 @@ export const Field = Html.component({
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.String),
     scrub: Schema.NullOr(Schema.Struct({ x: Schema.Number, base: Schema.Number, last: Schema.String })),
-    scrubs: Schema.Number
+    scrubs: Schema.Number,
+    active: Schema.Number
   }),
   message: FieldMessage,
   events: FieldEvents
 }).make({
-  init: () => ({ draft: null, scrub: null, scrubs: 0 }),
+  init: () => ({ draft: null, scrub: null, scrubs: 0, active: -1 }),
   update: {
     FocusedInput: ($) => $.model.draft === null ? $.evolve({ draft: $.props.value }) : $.model,
-    UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
+    UpdatedDraft: ($, { value }) => {
+      const step = $.evolve({ draft: value, active: -1 })
+      return $.props.listId === "" ? step : step.emit(FieldEvents.Drafted({ value }))
+    },
+    PickedOption: ($, { value }) =>
+      $.props.disabled ? $.evolve({ draft: null, active: -1 }) : $.evolve({ draft: null, active: -1 }).emit(FieldEvents.Picked({ value })),
     BlurredInput: ($) => {
       const draft = $.model.draft
       if (draft === null || draft === $.props.value) return $.evolve({ draft: null })
@@ -155,6 +176,14 @@ export const Field = Html.component({
         return $.evolve({ draft: null }).emit(key === "y" || shift ? FieldEvents.RequestedRedo() : FieldEvents.RequestedUndo())
       }
       if ($.props.disabled) return $.model
+      const listed = listOpen($.props, $.model.draft)
+      if (listed && (key === "ArrowDown" || key === "ArrowUp")) {
+        const next = stepOption(key, $.model.active, $.props.options.length)
+        return next === null ? $.model : $.evolve({ active: next })
+      }
+      if (listed && key === "Enter" && $.model.active >= 0 && $.model.active < $.props.options.length) {
+        return $.evolve({ draft: null, active: -1 }).emit(FieldEvents.Picked({ value: $.props.options[$.model.active]! }))
+      }
       if (key === "Enter" && ($.props.kind !== "area" || mod)) {
         if (draft === $.props.value) return $.evolve({ draft: null })
         const value = settle($.props.kind, draft)
@@ -175,6 +204,7 @@ export const Field = Html.component({
     const props = h.props
     const shown = model.draft ?? props.value
     const clean = model.draft === null || model.draft === props.value
+    const listed = listOpen(props, model.draft)
     const keys = (payload: { readonly key: string; readonly shift: boolean; readonly ctrl: boolean; readonly meta: boolean; readonly alt: boolean }) => {
       const mod = payload.ctrl || payload.meta
       const letter = payload.key.toLowerCase()
@@ -182,7 +212,7 @@ export const Field = Html.component({
         return FieldMessage.PressedKey({ key: letter, shift: payload.shift, mod })
       }
       return payload.key === "Enter" || payload.key === "Escape" ||
-          (props.kind === "number" && (payload.key === "ArrowUp" || payload.key === "ArrowDown"))
+          ((props.kind === "number" || listed) && (payload.key === "ArrowUp" || payload.key === "ArrowDown"))
         ? FieldMessage.PressedKey({ key: payload.key, shift: payload.shift, mod })
         : undefined
     }
@@ -202,7 +232,9 @@ export const Field = Html.component({
           placeholder: props.placeholder,
           spellcheck: "false",
           autocomplete: "off",
-          inputmode: props.kind === "number" ? "decimal" : "text"
+          inputmode: props.kind === "number" ? "decimal" : "text",
+          ...(props.listId === "" ? {} : { id: `${props.listId}-input`, ...comboAttrs(props.listId, listed, model.active) }),
+          ...(props.maxLength > 0 ? { maxlength: String(props.maxLength) } : {})
         })
         .value(shown)
         .attr("readonly", props.disabled ? "" : undefined)
@@ -212,7 +244,7 @@ export const Field = Html.component({
         .on("keydown", keys, { preventDefault: true })
     return h.label
       .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag")
-      .attr("data-tip", props.label)
+      .attr("data-tip", props.tip === "" ? props.label : props.tip)
       .children(
         props.tag !== "" && (props.kind === "number" && !props.disabled
           ? h.span
@@ -229,7 +261,15 @@ export const Field = Html.component({
             .children(props.tag)
           : h.span.class("field-tag").attr("aria-hidden", "true").children(props.tag)),
         input,
-        props.unit !== "" && h.span.class("unit").attr("aria-hidden", "true").children(props.unit)
+        props.unit !== "" && h.span.class("unit").attr("aria-hidden", "true").children(props.unit),
+        listed &&
+          KeyOptionList(h, {
+            list: props.listId,
+            anchor: `${props.listId}-input`,
+            keys: props.options,
+            active: model.active,
+            pick: (value) => FieldMessage.PickedOption({ value })
+          })
       )
   }
 })

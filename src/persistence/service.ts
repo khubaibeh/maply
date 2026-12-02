@@ -1,3 +1,4 @@
+import type { GridNotice } from "../domain/grid.ts"
 import { Cause, Clock, Context, Effect, FiberSet, Layer, Schedule, Scope, Semaphore } from "effect"
 import type { LoadedProject } from "../engine/document.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -55,7 +56,7 @@ export interface PersistenceOptions {
 }
 
 export type OpenOutcome =
-  | { readonly kind: "opened"; readonly state: OwnerState; readonly repaired: number }
+  | { readonly kind: "opened"; readonly state: OwnerState; readonly repaired: number; readonly gridNotices: ReadonlyArray<GridNotice> }
   | { readonly kind: "removed" }
   | Corrupt
 
@@ -232,7 +233,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
           else opened.dirty.markRepairs(snapshot.repairs)
           state.current = opened
           core.setMode(lease.state === "owner" ? "ready" : "read-only")
-          return { kind: "opened", state: lease.state, repaired: snapshot.repaired } as const
+          return { kind: "opened", state: lease.state, repaired: snapshot.repaired, gridNotices: snapshot.gridNotices } as const
         }).pipe(Effect.onError(() => endLease(lease)))
       })
 

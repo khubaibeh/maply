@@ -18,6 +18,14 @@ Paths are under `src/transfer`, except where a row says otherwise.
 | `svgImport.ts` | The SVG reader |
 | `measure.ts` | Text wrap and ascent from the browser, for the SVG writer |
 | `openFile.ts` | Picks the reader for a picked or dropped file |
+| `csvExport.ts` | The mapping CSV and the names CSV |
+| `ingest/decode.ts` | Text decode with the BOM check and the windows-1252 fallback |
+| `ingest/workbook.ts` | The Excel reader, loaded on first use |
+| `ingest/ingest.ts` | Picks the reader for a grid file and keeps the caps |
+| `ingest/ingest.worker.ts` | Runs the grid file reader off the main thread |
+| `ingest/port.ts` | Sends a file to the worker, or reads it on the main thread without one |
+| `src/domain/delimited.ts` | The delimiter pick, the CSV and TSV reader and the CSV writer |
+| `src/domain/gridImport.ts` | Header and key guesses, import stats and the merge by key |
 | `src/stage/fileActions.ts` | Download project, export SVG and import SVG on the stage |
 | `src/persistence/workspace.ts` | `adoptProject` stores the images and creates the project |
 
@@ -30,6 +38,8 @@ Paths are under `src/transfer`, except where a row says otherwise.
 - The clip writes version 3 only when it holds a turned shape, else version 2. The reader takes versions 1, 2 and 3. An older build shows "newer version" for a version 3 clip.
 - The reader repairs point types that do not match their handles. The app then shows "Fixed N point types".
 - A shape over 32 MB stops the import with a notice. The notice names the shape, its size and the limit.
+- The reader passes the grid through `coerceGrid` and `normalizeGrid` in `src/domain/grid.ts`. A grid that is not an object of arrays resets to the empty grid. Cells that are not text become text. The grid then keeps the limits: 50 columns, 100,000 rows and 1,000,000 cells. Rows pad or cut to the header count, keys go through `cleanName`, and a blank first header reads `name`. Each change adds a note to the open toast.
+- The reader runs every name through `cleanName`. A shape with no name, or a name that is not text, still loads. `nameMissing` gives it the next free default name, such as `rect_1`, and the app shows "Named N shapes that had no name.".
 
 ## Project file
 
@@ -79,8 +89,10 @@ The file name keeps `A-Z`, `a-z`, `0-9`, `_` and `-`. Other runs become `_`. A n
 - The root `<svg>` has `viewBox` and the size of the export area. It also has `data-mappd-format="1"`, `data-mappd-name` and `data-mappd-canvas="x y w h colour"`.
 - `<defs>` holds one `<image>` per image hash at its pixel size, as a `data:` URL. It also holds one `<clipPath>` per text box.
 - A `<rect data-mappd-role="background">` paints the canvas colour. It is left out when the user asks for a transparent background or the canvas has no colour.
-- Shapes follow in stacking order. Hidden shapes stay out.
-- A shape's `id` is its name when the name is a safe id. Otherwise the id is `mappd-shape-N` and `data-name` holds the name.
+- Shapes follow in stacking order. Hidden shapes stay out, except hidden bindable shapes. Those go out with `display="none"`, so a tool that binds data by id still finds them.
+- A bindable rect, circle or path whose name has no error gets `id="<name>"`. `takesId` in `svgExport.ts` checks it: the name is not empty, has no spaces, does not start with `mappd-`, has no character XML forbids, and no other exported shape holds it. A name with only notes, such as `1st` or `a.b`, still becomes the id.
+- Every other shape gets `data-name` and no `id`. The app's own ids, for images and text clips, start with `mappd-`, so they never meet a name.
+- The name grid does not go into the SVG.
 - Every paint field is written. Numbers use `String(n)`.
 
 | Shape | Element |
@@ -103,6 +115,11 @@ Export SVG opens a dialog:
 - Area: the canvas frame (default), the selection, or all content.
 - A switch for a transparent background.
 
+The Export button first runs `idProblems` from `svgExport.ts`. It counts the exported bindable shapes that `takesId` turns down, per issue: empty, spaces, reserved, repeated and invalid. With a count above 0, the dialog lists the counts and shows two buttons:
+
+- "Export anyway" writes the file. Those shapes go out with `data-name` and no `id`.
+- "Show them" closes the dialog, goes to the canvas and turns on the Issues filter in the element list.
+
 The download follows the project download steps.
 
 ### Import
@@ -111,6 +128,7 @@ The download follows the project download steps.
 - Open file with an SVG makes a new project from it.
 - The reader never puts the parsed tree in the page and never fetches. Only `data:` images in `<defs>` count.
 - The XML reader rejects a doctype, CDATA, processing instructions and unknown entities.
+- A shape needs exactly one of `id` and `data-name`. An `id` must be a name with no error. `display="none"` on a rect, circle or path loads the shape hidden. An older export with `id="mappd-shape-N"` next to `data-name` still reads.
 - The reader rejects any element or attribute that the writer does not write. It also rejects numbers that `String(n)` would not write. There is no partial import.
 - Caps: 256 MB per file and 2,000,000 elements.
 
@@ -119,6 +137,56 @@ The download follows the project download steps.
 | No mappd header | "This SVG was not exported from mappd." |
 | Header found, body differs | "This SVG changed after export, so mappd can't read it." |
 | Newer format | "This SVG comes from a newer version of mappd. Update mappd to open it." |
+
+## Grid files
+
+The name grid comes in from a CSV, TSV, text or Excel file, or from pasted rows. It goes out as CSV.
+
+### Read
+
+1. Drop a file on the Names view, pick one in the import dialog, or paste rows into it.
+2. The app takes `.csv`, `.tsv`, `.txt`, `.xlsx` and `.xls`, and names with no extension. Other names show "Pick a .csv, .tsv, .txt, .xlsx or .xls file.".
+3. A file over 20 MB stops with "That file is over 20 MB.". The app checks the size before it reads the bytes.
+4. `ingestFile` in `ingest/port.ts` reads the file in a Web Worker. Without workers, or when the worker fails, it reads on the main thread.
+5. `ingestBytes` looks at the first bytes, not the name. Zip or OLE bytes go to the Excel reader. Anything else goes to the text reader.
+6. A `.xlsx` name without zip bytes, or an Excel file the reader can't open, shows "That file could not be read.".
+7. A file with no rows shows "That file has no rows.".
+
+| Topic | Rule |
+| --- | --- |
+| Text decode | A UTF-8, UTF-16 LE or UTF-16 BE BOM picks the decoder. Without one, strict UTF-8 runs first. If it fails, windows-1252 reads the file, and the dialog shows a note |
+| Delimiter | `detectDelimiter` tries `,`, tab and `;` over the first 10 records with data. It counts each delimiter outside quotes in each record and takes the most common count. The delimiter whose common count shows up most wins, then the one with the higher count. A common count of 0 never wins. The default is `,` |
+| Quotes | RFC 4180 with slack. A quote that never closes reads as text from that point. CRLF, LF and CR all end a row |
+| Trim | Cells keep their spaces. Only keys go through `cleanName`. Blank rows and blank columns at the end drop |
+| Excel | `xlsx` (SheetJS) loads through `import()` on the first Excel file. Each cell gives its shown text, so `1.5` with two decimals reads `1.50`. Formulas, styles and macros stay unread |
+| Used cells | The reader walks the cells that hold data. It ignores the `!ref` box, so a sheet that claims a huge range still reads fast |
+| Sheets | Empty sheets drop. With more than one sheet left, the dialog shows a sheet pick |
+| Caps | 100,001 rows with the header and 50 columns. Cells past the caps drop, and the dialog counts the filled ones as cut |
+
+### Preview
+
+The import dialog shows the first 50 rows of the incoming grid, after the header and key picks.
+
+| Topic | Rule |
+| --- | --- |
+| Header | `guessHeader` turns the toggle on when row 1 holds `name`, `id`, `key`, `code` or `label` in any case. It also turns it on when row 1 has text over a column whose next 50 values are all numbers |
+| Key column | With a header, the first of those words in that order wins. Else the column with the most cells that match an element name wins. Else column 1 |
+| Incoming grid | The key column moves first. Keys go through `cleanName`. A blank header becomes `name` for the key column and `column_N` for the rest. With the toggle off, every header is generated |
+| Stats | Rows, keys that match an element, repeated keys, blank keys, keys with an error, cut cells and cells the grid limits drop. Merge also shows rows updated, rows added and new columns |
+| Replace | The incoming grid takes the place of the old one |
+| Merge by key | Headers match by trimmed lower-case text. New headers go at the end. The first incoming row with a key updates the first old row with that key, in the incoming columns only. New keys, blank keys and repeated keys go at the end |
+| Apply | The result runs through `normalizeGrid` and makes one undo step, "Import names" or "Merge names" |
+
+Merge is the default when the grid has rows. A file read or a preview that comes back late drops. An apply after a newer read shows "The import is out of date. Pick the file again.".
+
+### Write
+
+| Button | File | Columns |
+| --- | --- | --- |
+| Download mapping, Names view | `<project>-names.csv` | The grid headers, then Status (Missing, Bound or Conflict), then Elements: the names that match the key, joined by `;` |
+| Export names, element list | `<project>-element-names.csv` | `name`, one row per listed element, in list order. A search or filter limits the rows |
+
+`csvFile` in `src/domain/delimited.ts` writes both. It starts with a UTF-8 BOM, ends rows with CRLF and quotes cells that need it. A cell that starts with `=`, `+`, `-`, `@`, tab or return gets a leading `'`, so a spreadsheet does not run it. The project part of the name follows the project file name rule.
 
 ## Measured
 

@@ -1,5 +1,5 @@
 import { anchorX, anchorY, compose, placeElement } from "../domain/geometry.ts"
-import type { ChangeSet, Element, ElementChange, NameGrid, SlotMove } from "../domain/model.ts"
+import type { ChangeSet, Element, ElementChange, GridChange, NameGrid, SlotMove } from "../domain/model.ts"
 import { PathData } from "../domain/path/path.ts"
 import type { PointKeep } from "./points.ts"
 import type { SelectionRef } from "./session.ts"
@@ -88,6 +88,61 @@ const gridBytes = (grid: NameGrid): number => {
   return n
 }
 
+const rowsBytes = (rows: ReadonlyArray<ReadonlyArray<string>>): number => {
+  let n = 0
+  for (const row of rows) {
+    n += objectCost
+    for (const cell of row) n += valueBytes(cell)
+  }
+  return n
+}
+
+export interface GridCost {
+  readonly before: number
+  readonly after: number
+  readonly structural: number
+}
+
+export const gridChangeBytes = (change: GridChange): GridCost => {
+  switch (change.kind) {
+    case "replace":
+      return { before: gridBytes(change.before), after: gridBytes(change.after), structural: objectCost }
+    case "cells": {
+      let before = 0
+      let after = 0
+      for (const cell of change.cells) {
+        before += valueBytes(cell.before)
+        after += valueBytes(cell.after)
+      }
+      return { before, after, structural: objectCost + change.cells.length * cellCost }
+    }
+    case "rows":
+      return { before: rowsBytes(change.removed), after: rowsBytes(change.inserted), structural: objectCost + 16 }
+    case "moveRows":
+      return { before: 0, after: 0, structural: objectCost + 24 }
+    case "columns":
+      return {
+        before: rowsBytes([change.removed.headers]) + rowsBytes(change.removed.cells),
+        after: rowsBytes([change.inserted.headers]) + rowsBytes(change.inserted.cells),
+        structural: objectCost + 16
+      }
+    case "header":
+      return { before: valueBytes(change.before), after: valueBytes(change.after), structural: objectCost + 8 }
+    case "batch": {
+      let before = 0
+      let after = 0
+      let structural = objectCost
+      for (const part of change.changes) {
+        const cost = gridChangeBytes(part)
+        before += cost.before
+        after += cost.after
+        structural += cost.structural
+      }
+      return { before, after, structural }
+    }
+  }
+}
+
 export const selectionBytes = (selection: SelectionRef): number =>
   objectCost * 2 + selection.ids.length * 40 + selection.slots.byteLength
 
@@ -171,16 +226,10 @@ export const measure = (changeSet: ChangeSet, held: Held = holdsNothing): Measur
     after += valueBytes(changeSet.name.after)
   }
   if (changeSet.grid !== undefined) {
-    if (changeSet.grid.kind === "replace") {
-      before += gridBytes(changeSet.grid.before)
-      after += gridBytes(changeSet.grid.after)
-    } else {
-      for (const cell of changeSet.grid.cells) {
-        structural += cellCost
-        before += valueBytes(cell.before)
-        after += valueBytes(cell.after)
-      }
-    }
+    const cost = gridChangeBytes(changeSet.grid)
+    before += cost.before
+    after += cost.after
+    structural += cost.structural
   }
   return { beforeBytes: before, afterBytes: after, structuralBytes: structural, largestPayload: largest }
 }
@@ -354,7 +403,9 @@ const mergeChanges = (first: ChangeSet, second: ChangeSet): ChangeSet | null => 
       ? {
         grid: first.grid !== undefined && second.grid !== undefined && first.grid.kind === "cells" &&
             second.grid.kind === "cells"
-          ? { kind: "cells" as const, cells: [...first.grid.cells, ...second.grid.cells] }
+          ? { kind: "cells" as const, cells: first.grid.cells.concat(second.grid.cells) }
+          : first.grid !== undefined && second.grid !== undefined
+          ? { kind: "batch" as const, changes: [first.grid, second.grid] }
           : (second.grid ?? first.grid)!
       }
       : {})

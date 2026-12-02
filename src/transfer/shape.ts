@@ -4,6 +4,7 @@ import { normalizeAngle } from "../domain/rotation.ts"
 import { contourEnds, normalizePath, type PathData, pathFault, pathFromArrays, stampPath } from "../domain/path/path.ts"
 import { repairModes } from "../domain/path/pathRepair.ts"
 import { historyLimits } from "../engine/history.ts"
+import { cleanName, defaultName, NamePass } from "../domain/names.ts"
 
 export type Shape = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
@@ -135,9 +136,25 @@ const parseWith = (value: unknown, meta: "meta" | "no-meta"): Shape | null => {
   return rotation === 0 ? shape : { ...shape, rotation }
 }
 
+export const nameless = "\u0000"
+
+export const loadName = (name: string, type: Shape["type"]): string => name === nameless ? defaultName(type) : cleanName(name)
+
+export const nameMissing = <S extends Shape>(shapes: ReadonlyArray<S>): { readonly shapes: ReadonlyArray<S>; readonly named: number } => {
+  let missing = 0
+  const taken = new Set<string>()
+  for (const shape of shapes) {
+    if (shape.name === nameless) missing++
+    else taken.add(shape.name)
+  }
+  if (missing === 0) return { shapes, named: 0 }
+  const pass = new NamePass(taken)
+  return { shapes: shapes.map((shape) => shape.name === nameless ? { ...shape, name: pass.take(defaultName(shape.type)) } : shape), named: missing }
+}
+
 const parseFields = (value: unknown, meta: "meta" | "no-meta"): Shape | null => {
-  if (!isRecord(value) || typeof value.name !== "string" || typeof value.locked !== "boolean" || typeof value.visible !== "boolean") return null
-  const base = { name: value.name, locked: value.locked, visible: value.visible }
+  if (!isRecord(value) || typeof value.locked !== "boolean" || typeof value.visible !== "boolean") return null
+  const base = { name: typeof value.name === "string" ? cleanName(value.name) : nameless, locked: value.locked, visible: value.visible }
   const { x, y, width, height, fill, stroke, strokeWidth, bindable } = value
   const paint = isPaint(fill) && isPaint(stroke) && isSize(strokeWidth) && typeof bindable === "boolean"
   const box = isNumber(x) && isNumber(y) && isSize(width) && isSize(height)

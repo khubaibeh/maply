@@ -15,7 +15,7 @@ import { DeniedLocks, FakeLocks, type Fault, pair, pause, positions, scramblePag
 describe("project tabs", () => {
   it("opens a second tab read-only and follows the owner's saves", async () => {
     const { owner, reader, opened } = await pair()
-    expect(opened).toEqual({ kind: "opened", state: "follower", repaired: 0 })
+    expect(opened).toEqual({ kind: "opened", state: "follower", repaired: 0, gridNotices: [] })
     expect(reader.core.mode()).toBe("read-only")
     expect(reader.persistence.status().tab.kind).toBe("follower")
 

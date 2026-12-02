@@ -823,7 +823,7 @@ export class Stage {
       engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
     }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
-    }|${engine.mode()}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
+    }|${engine.mode()}|${engine.keyRevision}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
       this.input.framePreview === null ? "" : `${this.input.framePreview.x},${this.input.framePreview.y},${this.input.framePreview.width},${this.input.framePreview.height}`
     }`
     if (key === this.overlayKey) return
