@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { GridInfo, GridPage } from "../../queries/views.ts"
 import { EngineAction } from "../engineAction.ts"
-import { FocusEnd, FocusGrid } from "../mounts.ts"
+import { FocusEnd, FocusGrid, ResizeColumn } from "../mounts.ts"
 import { NamesEvents, NamesMessage, NamesNoDeps, problemText, RunGridOp, RunNamesAction } from "./NamesView.ts"
 
 const info: GridInfo = {
@@ -189,6 +189,16 @@ describe("NamesView story", () => {
       assert.deepStrictEqual(s.model.active, { row: 0, col: 0 })
     }))
 
+  it.effect("a column edge drag sets a width, and a double-click drops it", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(NamesNoDeps, props))
+      s.send(NamesMessage.DraggedColumnEdge({ col: 1, width: 240 })).expectNone()
+      s.send(NamesMessage.DraggedColumnEdge({ col: 0, width: 300 })).expectNone()
+      assert.deepStrictEqual(s.model.widths, { 0: 300, 1: 240 })
+      s.send(NamesMessage.DoubleClickedColumnEdge({ col: 1 })).expectNone()
+      assert.deepStrictEqual(s.model.widths, { 0: 300 })
+    }))
+
   it.effect("a located row clears the view and becomes the active cell", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(NamesNoDeps, props))
@@ -204,7 +214,7 @@ const cell = (text: string) => HtmlLocator.role("gridcell", { name: text })
 const editor = HtmlLocator.role("textbox", { name: "Edit name on row 1" })
 
 const shown = <S extends { expectMount: (mount: any) => S; loaded: (...args: Array<any>) => S }>(s: S, grid: GridInfo = info): S =>
-  ready(s, grid).expectMount(FocusGrid())
+  ready(s, grid).expectMount(FocusGrid()).expectMount(ResizeColumn({ col: 0, min: 60 })).expectMount(ResizeColumn({ col: 1, min: 60 }))
 
 describe("NamesView scene", () => {
   it.effect("shows rows with status, counts per filter and the active cell", () =>
@@ -244,7 +254,7 @@ describe("NamesView scene", () => {
 
   it.effect("a grid limit shows an alert that can be dismissed", () =>
     Effect.gen(function*() {
-      const s = shown(yield* HtmlScene.make(NamesNoDeps, props), { ...info, problem: "rows" })
+      const s = shown((yield* HtmlScene.make(NamesNoDeps, props)).expectMount(ResizeColumn({ col: 0, min: 60 })), { ...info, problem: "rows" })
       s.expect(HtmlLocator.role("alert")).toHaveText(problemText.rows)
         .click(HtmlLocator.role("button", { name: "Dismiss" }))
         .expectExact(RunNamesAction)

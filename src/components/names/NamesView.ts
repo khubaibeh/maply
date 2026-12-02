@@ -9,7 +9,7 @@ import { type GridFilter, gridFilters } from "../../engine/gridView.ts"
 import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, type GridRowInfo, GridRows, type RowsPage } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
-import { FocusEnd, FocusGrid, FocusInput, RowMenu } from "../mounts.ts"
+import { FocusEnd, FocusGrid, FocusInput, ResizeColumn, RowMenu } from "../mounts.ts"
 import { followedRow, GridOpArgs, planGridOp } from "./gridOps.ts"
 import { ImportNoDeps } from "./ImportDialog.ts"
 import { importLayer, ImportRead, ReadImport } from "./importCommands.ts"
@@ -27,6 +27,8 @@ export const NamesMessage = UiSchema.TaggedEnum({
   EnteredRowHeader: { row: Schema.Number },
   ReleasedPointer: {},
   PressedGridSpace: {},
+  DraggedColumnEdge: { col: Schema.Number, width: Schema.Number },
+  DoubleClickedColumnEdge: { col: Schema.Number },
   DoubleClickedCell: { row: Schema.Number, col: Schema.Number, value: Schema.String },
   PressedGridKey: {
     key: Schema.String,
@@ -151,6 +153,7 @@ const NamesModel = Schema.Struct({
   header: Schema.NullOr(Schema.Struct({ col: Schema.Number, draft: Schema.String })),
   unbound: Schema.Boolean,
   drag: Schema.NullOr(Schema.Literals(["cells", "rows"])),
+  widths: Schema.Record(Schema.String, Schema.Number),
   refocus: Schema.Number,
   scroll: Schema.Number,
   fix: Schema.NullOr(Schema.Struct({
@@ -220,6 +223,9 @@ const plain = (model: Model): boolean => model.search === "" && model.filter ===
 
 const origin = { row: 0, col: 0 }
 
+const keyWidth = 180
+const colWidth = 160
+const minWidth = 60
 const resetView = { first: 0, last: 40, active: origin, anchor: origin, editing: null, fix: null }
 
 const commitEdit = (model: Model, follow = false) => {
@@ -280,6 +286,7 @@ export const NamesNoDeps = NamesDef.make({
     header: null,
     unbound: false,
     drag: null,
+    widths: {},
     refocus: 0,
     scroll: 0,
     importer: null,
@@ -317,6 +324,9 @@ export const NamesNoDeps = NamesDef.make({
     EnteredRowHeader: ($, { row }) =>
       $.model.drag !== "rows" || $.model.active.row === row ? $.model : $.evolve({ active: { row, col: 0 } }),
     ReleasedPointer: ($) => $.model.drag === null ? $.model : $.evolve({ drag: null }),
+    DraggedColumnEdge: ($, { col, width }) => $.evolve({ widths: (widths) => ({ ...widths, [col]: width }) }),
+    DoubleClickedColumnEdge: ($, { col }) =>
+      $.model.widths[col] === undefined ? $.model : $.evolve({ widths: (widths) => Object.fromEntries(Object.entries(widths).filter(([key]) => key !== String(col))) }),
     PressedGridSpace: ($) => {
       const commit = commitEdit($.model)
       const step = $.evolve({ anchor: $.model.active, editing: null, header: null })
@@ -511,8 +521,10 @@ export const NamesNoDeps = NamesDef.make({
     const unboundPage: RowsPage | null = unboundResult !== undefined && unboundResult._tag === "Success" ? unboundResult.value : null
     const unboundCount = info?.totals.elements.unbound ?? 0
     const filtering = model.search !== "" || model.filter !== "all"
-    const template = `56px 32px minmax(180px, 2fr) ${headers.slice(1).map(() => "minmax(140px, 1fr) ").join("")}96px`
-    const width = 56 + 32 + 180 + 140 * (cols - 1) + 96
+    const widthOf = (col: number) => model.widths[col] ?? (col === 0 ? keyWidth : colWidth)
+    const dataCols = headers.map((_, col) => widthOf(col))
+    const template = `56px 32px ${dataCols.map((w, col) => col === 0 ? `minmax(${w}px, 1fr)` : `${w}px`).join(" ")} 96px`
+    const width = 56 + 32 + dataCols.reduce((sum, w) => sum + w, 0) + 96
     const cellId = (row: number, col: number) => `nc-${row}-${col}`
     const sortState = (col: number) => model.sortCol !== col ? "none" : model.sortDir === "asc" ? "ascending" : "descending"
     const headerCell = (col: number) => {
@@ -547,7 +559,12 @@ export const NamesNoDeps = NamesDef.make({
               .children(
                 h.span.class("names-head-text").children(name),
                 model.sortCol === col && h.span.class("names-sort-mark").attr("aria-hidden", "true").children(model.sortDir === "asc" ? "↑" : "↓")
-              )
+              ),
+          h.span
+            .class("names-edge")
+            .attrs({ "aria-hidden": "true", "data-tip": "Drag to resize. Double-click to reset" })
+            .on("dblclick", NamesMessage.DoubleClickedColumnEdge({ col }))
+            .onMount(ResizeColumn({ col, min: minWidth }).pipe(Mount.map((width) => NamesMessage.DraggedColumnEdge({ col, width }))))
         )
     }
     const header = h.div

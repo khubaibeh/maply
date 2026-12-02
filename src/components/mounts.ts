@@ -190,3 +190,52 @@ export const PlaceUnder = Mount.makeStream(
       )
     )
 )
+
+export const ResizeColumn = Mount.makeStream(
+  "ResizeColumn",
+  { args: { col: Schema.Number, min: Schema.Number } },
+  (node: HTMLElement, args) =>
+    Stream.callback<number>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          let start: { x: number; width: number; id: number } | null = null
+          let frame = 0
+          let next = 0
+          const onDown = (event: PointerEvent) => {
+            if (event.button !== 0) return
+            const cell = node.parentElement
+            if (cell === null) return
+            event.preventDefault()
+            event.stopPropagation()
+            node.setPointerCapture(event.pointerId)
+            start = { x: event.clientX, width: cell.getBoundingClientRect().width, id: event.pointerId }
+          }
+          const onMove = (event: PointerEvent) => {
+            if (start === null || event.pointerId !== start.id) return
+            next = Math.max(args.min, Math.round(start.width + event.clientX - start.x))
+            if (frame !== 0) return
+            frame = requestAnimationFrame(() => {
+              frame = 0
+              Queue.offerUnsafe(queue, next)
+            })
+          }
+          const onEnd = (event: PointerEvent) => {
+            if (start === null || event.pointerId !== start.id) return
+            start = null
+          }
+          node.addEventListener("pointerdown", onDown)
+          node.addEventListener("pointermove", onMove)
+          node.addEventListener("pointerup", onEnd)
+          node.addEventListener("pointercancel", onEnd)
+          return () => {
+            if (frame !== 0) cancelAnimationFrame(frame)
+            node.removeEventListener("pointerdown", onDown)
+            node.removeEventListener("pointermove", onMove)
+            node.removeEventListener("pointerup", onEnd)
+            node.removeEventListener("pointercancel", onEnd)
+          }
+        }),
+        (stop) => Effect.sync(stop)
+      )
+    )
+)

@@ -2892,12 +2892,40 @@ button {
 }
 
 .names-head-cell {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
   padding: 0 8px;
   border-right: 1px solid var(--rule);
+}
+
+.names-edge {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 1;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.names-edge::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.names-edge:hover::after,
+.names-edge:active::after {
+  background: var(--sel);
 }
 
 .names-head-cell .names-input {

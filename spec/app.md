@@ -184,6 +184,13 @@ The mouse selects too:
 - A press on the empty space under the rows drops the range. Only the active cell stays.
 - A one-cell range shows only the active cell ring, with no fill. The grid itself draws no focus ring.
 
+Column widths:
+
+- The row number, status and Elements columns keep a fixed width.
+- The key column takes the rest of the width, with 180 px at least. Other columns start at 160 px.
+- A drag on a header's right edge sets that column's width, down to 60 px. For the key column, the drag sets its least width.
+- A double-click on the edge drops the set width. Widths live in the view only and follow the column index.
+
 `planGridOp` in `gridOps.ts` turns each key into engine actions. It reads the view order from `projections.gridOrder`, so a sorted or filtered view writes to the right grid rows. Copy writes TSV with `toTsv` from `src/domain/delimited.ts`, and paste reads it with `fromTsv`. A paste in the plain view runs `WriteBlock`, which grows rows and columns. In a sorted or filtered view, a paste writes only to the rows on show. One copied value fills the whole range. Each op is one undo step.
 
 The toolbar adds a row under the active cell, deletes the selected rows, moves them up or down, adds a column and deletes the selected columns. Moves need the plain view. The key column can't go. A grid limit shows an alert with a Dismiss button.
