@@ -2852,6 +2852,23 @@ button {
   outline: none;
 }
 
+.names-grid::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  width: 10px;
+  height: 30px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--band);
+  pointer-events: none;
+}
+
+.names-header > :last-child {
+  border-right: 0;
+}
+
 .names-viewport {
   position: absolute;
   inset: 0;
