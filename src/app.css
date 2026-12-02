@@ -2923,6 +2923,8 @@ button {
 
 .names-num {
   display: flex;
+  cursor: pointer;
+  user-select: none;
   align-items: center;
   justify-content: flex-end;
   padding: 0 8px;
@@ -2990,6 +2992,7 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: cell;
+  user-select: none;
 }
 
 .names-cell.key {

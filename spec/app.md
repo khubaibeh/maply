@@ -174,6 +174,13 @@ The grid is an ARIA grid with one tab stop and `aria-activedescendant`. `Virtual
 | Delete, Backspace | Clear the range |
 | Ctrl or ⌘ C, X, V | Copy, cut and paste TSV |
 
+The mouse selects too:
+
+- A press on a cell makes it active. Shift with a press grows the range from the anchor.
+- A drag across cells grows the range to the cell under the pointer.
+- A press on a row number selects the whole row. Shift with a press, or a drag down the numbers, selects a run of rows.
+- A one-cell range shows only the active cell ring, with no fill. The grid itself draws no focus ring.
+
 `planGridOp` in `gridOps.ts` turns each key into engine actions. It reads the view order from `projections.gridOrder`, so a sorted or filtered view writes to the right grid rows. Copy writes TSV with `toTsv` from `src/domain/delimited.ts`, and paste reads it with `fromTsv`. A paste in the plain view runs `WriteBlock`, which grows rows and columns. In a sorted or filtered view, a paste writes only to the rows on show. One copied value fills the whole range. Each op is one undo step.
 
 The toolbar adds a row under the active cell, deletes the selected rows, moves them up or down, adds a column and deletes the selected columns. Moves need the plain view. The key column can't go. A grid limit shows an alert with a Dismiss button.

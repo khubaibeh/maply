@@ -151,6 +151,29 @@ describe("NamesView story", () => {
       s.resolve(RunNamesAction, Component.noop)
     }))
 
+  it.effect("a mouse drag selects a range of cells, and the row number picks whole rows", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(NamesNoDeps, props))
+      s.send(NamesMessage.EnteredCell({ row: 2, col: 1 })).expectNone()
+      assert.deepStrictEqual(s.model.active, { row: 0, col: 0 })
+      s.send(NamesMessage.PressedCell({ row: 0, col: 0, shift: false })).expectNone()
+      s.send(NamesMessage.EnteredCell({ row: 2, col: 1 })).expectNone()
+      assert.deepStrictEqual(s.model.anchor, { row: 0, col: 0 })
+      assert.deepStrictEqual(s.model.active, { row: 2, col: 1 })
+      s.send(NamesMessage.ReleasedPointer()).expectNone()
+      s.send(NamesMessage.EnteredCell({ row: 1, col: 0 })).expectNone()
+      assert.deepStrictEqual(s.model.active, { row: 2, col: 1 })
+      s.send(NamesMessage.PressedRowHeader({ row: 1, shift: false, cols: 2 })).expectNone()
+      assert.deepStrictEqual(s.model.anchor, { row: 1, col: 0 })
+      assert.deepStrictEqual(s.model.active, { row: 1, col: 1 })
+      s.send(NamesMessage.EnteredRowHeader({ row: 2, cols: 2 })).expectNone()
+      assert.deepStrictEqual(s.model.active, { row: 2, col: 1 })
+      s.send(NamesMessage.ReleasedPointer()).expectNone()
+      s.send(NamesMessage.PressedRowHeader({ row: 0, shift: true, cols: 2 })).expectNone()
+      assert.deepStrictEqual(s.model.anchor, { row: 1, col: 0 })
+      assert.deepStrictEqual(s.model.active, { row: 0, col: 1 })
+    }))
+
   it.effect("a located row clears the view and becomes the active cell", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(NamesNoDeps, props))

@@ -1,5 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlFiles } from "@effect/ui/html"
+import { Html, HtmlFiles, HtmlSubscription } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema, Stream } from "effect"
 import { nameLimit } from "../../domain/names.ts"
@@ -22,6 +22,10 @@ export const NamesMessage = UiSchema.TaggedEnum({
   ClickedSort: { col: Schema.Number },
   ScrolledGrid: { first: Schema.Number, last: Schema.Number },
   PressedCell: { row: Schema.Number, col: Schema.Number, shift: Schema.Boolean },
+  PressedRowHeader: { row: Schema.Number, shift: Schema.Boolean, cols: Schema.Number },
+  EnteredCell: { row: Schema.Number, col: Schema.Number },
+  EnteredRowHeader: { row: Schema.Number, cols: Schema.Number },
+  ReleasedPointer: {},
   DoubleClickedCell: { row: Schema.Number, col: Schema.Number, value: Schema.String },
   PressedGridKey: {
     key: Schema.String,
@@ -145,6 +149,7 @@ const NamesModel = Schema.Struct({
   editing: Schema.NullOr(Schema.Struct({ row: Schema.Number, col: Schema.Number, draft: Schema.String, typed: Schema.Boolean })),
   header: Schema.NullOr(Schema.Struct({ col: Schema.Number, draft: Schema.String })),
   unbound: Schema.Boolean,
+  drag: Schema.NullOr(Schema.Literals(["cells", "rows"])),
   refocus: Schema.Number,
   scroll: Schema.Number,
   fix: Schema.NullOr(Schema.Struct({
@@ -271,6 +276,7 @@ export const NamesNoDeps = NamesDef.make({
     ...resetView,
     header: null,
     unbound: false,
+    drag: null,
     refocus: 0,
     scroll: 0,
     importer: null,
@@ -290,9 +296,24 @@ export const NamesNoDeps = NamesDef.make({
     PressedCell: ($, { row, col, shift }) => {
       const commit = commitEdit($.model)
       const spot = { row, col }
-      const step = $.evolve({ active: spot, anchor: shift ? $.model.anchor : spot, editing: null, header: null })
+      const step = $.evolve({ active: spot, anchor: shift ? $.model.anchor : spot, editing: null, header: null, drag: "cells" })
       return commit === null ? step : step.run(commit)
     },
+    PressedRowHeader: ($, { row, shift, cols }) => {
+      const commit = commitEdit($.model)
+      const anchor = { row: shift ? $.model.anchor.row : row, col: 0 }
+      const step = $.evolve({ active: { row, col: Math.max(0, cols - 1) }, anchor, editing: null, header: null, drag: "rows" })
+      return commit === null ? step : step.run(commit)
+    },
+    EnteredCell: ($, { row, col }) => {
+      const drag = $.model.drag
+      if (drag === null) return $.model
+      const active = drag === "rows" ? { row, col: $.model.active.col } : { row, col }
+      return active.row === $.model.active.row && active.col === $.model.active.col ? $.model : $.evolve({ active })
+    },
+    EnteredRowHeader: ($, { row, cols }) =>
+      $.model.drag !== "rows" || $.model.active.row === row ? $.model : $.evolve({ active: { row, col: Math.max(0, cols - 1) } }),
+    ReleasedPointer: ($) => $.model.drag === null ? $.model : $.evolve({ drag: null }),
     DoubleClickedCell: ($, { row, col, value }) =>
       $.props.readOnly ? $.model : $.evolve({ active: { row, col }, anchor: { row, col }, editing: { row, col, draft: value, typed: false } }),
     PressedGridKey: ($, { key, shift, mod, alt, rows, cols, value }) => {
@@ -447,6 +468,8 @@ export const NamesNoDeps = NamesDef.make({
   subscriptions: ($) => {
     const locate = $.props.locate
     return [
+      $.model.drag !== null && HtmlSubscription.onDocument("pointerup", () => NamesMessage.ReleasedPointer()),
+      $.model.drag !== null && HtmlSubscription.onDocument("pointercancel", () => NamesMessage.ReleasedPointer()),
       locate !== null &&
       Subscription.make("locate", locate.id, () => Stream.make(NamesMessage.RequestedLocate({ index: locate.index })))
     ]
@@ -541,7 +564,10 @@ export const NamesNoDeps = NamesDef.make({
         .class("names-row", row.status, issues.length > 0 && "has-issue")
         .attrs({ role: "row", "aria-rowindex": String(index + 2) })
         .children(
-          h.div.key("n").class("names-num num").attrs({ role: "rowheader", "aria-colindex": "1" }).children(String(row.index + 1)),
+          h.div.key("n").class("names-num num").attrs({ role: "rowheader", "aria-colindex": "1" })
+            .on("pointerdown", ({ button, shift }) => button === 0 ? NamesMessage.PressedRowHeader({ row: index, shift, cols }) : undefined)
+            .on("mouseenter", () => model.drag === "rows" ? NamesMessage.EnteredRowHeader({ row: index, cols }) : undefined)
+            .children(String(row.index + 1)),
           h.div.key("s").class("names-status").attrs({ role: "gridcell", "aria-colindex": "2", "aria-label": marks, "data-tip": marks }).children(
             issues.length > 0
               ? h.button
@@ -575,7 +601,8 @@ export const NamesNoDeps = NamesDef.make({
                 "aria-colindex": String(col + 3),
                 "aria-selected": selected ? "true" : "false"
               })
-              .on("click", ({ shift }) => NamesMessage.PressedCell({ row: index, col, shift }))
+              .on("pointerdown", ({ button, shift }) => button === 0 && !editing ? NamesMessage.PressedCell({ row: index, col, shift }) : undefined)
+              .on("mouseenter", () => model.drag === null ? undefined : NamesMessage.EnteredCell({ row: index, col }))
               .on("dblclick", NamesMessage.DoubleClickedCell({ row: index, col, value }))
               .children(
                 editing
