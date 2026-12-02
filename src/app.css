@@ -2852,7 +2852,7 @@ button {
   display: grid;
   grid-template-columns: var(--names-cols);
   align-items: stretch;
-  min-width: max-content;
+  min-width: var(--names-width);
   height: 30px;
   border-bottom: 1px solid var(--rule);
   font-size: 12px;

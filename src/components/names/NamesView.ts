@@ -424,6 +424,7 @@ export const NamesNoDeps = NamesDef.make({
     const unboundCount = info?.totals.elements.unbound ?? 0
     const filtering = model.search !== "" || model.filter !== "all"
     const template = `56px 32px minmax(180px, 2fr) ${headers.slice(1).map(() => "minmax(140px, 1fr) ").join("")}96px`
+    const width = 56 + 32 + 180 + 140 * (cols - 1) + 96
     const cellId = (row: number, col: number) => `nc-${row}-${col}`
     const sortState = (col: number) => model.sortCol !== col ? "none" : model.sortDir === "asc" ? "ascending" : "descending"
     const headerCell = (col: number) => {
@@ -644,7 +645,7 @@ export const NamesNoDeps = NamesDef.make({
             "aria-multiselectable": "true",
             "aria-readonly": readOnly ? "true" : "false",
             ...(activeRow === undefined ? {} : { "aria-activedescendant": cellId(model.active.row, model.active.col) }),
-            style: `--names-cols: ${template}`
+            style: `--names-cols: ${template}; --names-width: ${width}px`
           })
           .on("keydown", ({ key, shift, ctrl, meta, alt, editable, composing }) => {
             if (editable || composing) return undefined
