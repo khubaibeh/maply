@@ -53,7 +53,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   LockedTool: { tool: StageTool },
   RequestedImageFile: {},
   RequestedContinue: {},
-  RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
+  RequestedNewProject: { kind: Schema.Literals(["blank", "demo", "starry-night"]) },
   RequestedOpenProject: { project: Schema.String },
   RequestedTheme: { theme: Theme },
   RequestedHelp: {},

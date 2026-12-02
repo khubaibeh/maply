@@ -78,7 +78,7 @@ export const TopStripMessage = UiSchema.TaggedEnum({
 
 export const TopStripEvents = UiSchema.TaggedEnum({
   RequestedScreen: { screen: Screen },
-  RequestedNewProject: { kind: Schema.Literals(["blank", "demo"]) },
+  RequestedNewProject: { kind: Schema.Literals(["blank", "demo", "starry-night"]) },
   RequestedOpenProject: { project: Schema.String },
   RequestedAllProjects: {},
   RequestedDeleteProject: {},
@@ -131,6 +131,7 @@ export const TopStripNoDeps = TopStripDef.make({
       const closed = $.evolve({ menu: false })
       if (value === "new") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "blank" }))
       if (value === "demo") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "demo" }))
+      if (value === "starry-night") return closed.emit(TopStripEvents.RequestedNewProject({ kind: "starry-night" }))
       if (value === "rename") return $.combine(startEditing)
       if (value === "all") return closed.emit(TopStripEvents.RequestedAllProjects())
       if (value === "delete") return closed.emit(TopStripEvents.RequestedDeleteProject())
@@ -171,8 +172,9 @@ export const TopStripNoDeps = TopStripDef.make({
     const recent = projects._tag === "Success" ? projects.value.filter((entry) => entry.project !== props.project).slice(0, recentLimit) : []
     const items = [
       { value: "new", label: "New project" },
-      { value: "demo", label: "New 50k demo" },
       { value: "rename", label: "Rename", disabled: !editable },
+      { value: "demo", label: "New 50k demo" },
+      { value: "starry-night", label: "Starry Night demo" },
       { value: "all", label: "All projects" },
       { value: "open-file", label: "Open file", disabled: props.opening },
       { value: "import-svg", label: "Import SVG", disabled: !editable || readOnly },
@@ -227,14 +229,19 @@ export const TopStripNoDeps = TopStripDef.make({
                     Icon(h, "file"),
                     "New project"
                   ),
+                  projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
+                    Icon(h, "pencil"),
+                    "Rename"
+                  ),
                   projectMenu.item({ element: h.div, value: "demo" }).class("menu-item").children(
                     Icon(h, "grid"),
                     "New 50k demo",
                     h.span.class("hint").children("50,000")
                   ),
-                  projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
-                    Icon(h, "pencil"),
-                    "Rename"
+                  projectMenu.item({ element: h.div, value: "starry-night" }).class("menu-item").children(
+                    Icon(h, "path"),
+                    "Starry Night demo",
+                    h.span.class("hint").children("200,000")
                   ),
                   projectMenu.item({ element: h.div, value: "all" }).class("menu-item").children(
                     Icon(h, "grid"),

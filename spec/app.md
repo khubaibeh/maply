@@ -244,7 +244,7 @@ While a reader catches up, the stage shows "Updating from the other tab". It app
 
 ## Projects
 
-The project menu holds New project, New 50k demo, Rename, All projects, Open file, Import SVG, Download project, Export SVG, Delete project and the 8 newest other projects under Recent. Recent leaves out the open project.
+The project menu holds New project, Rename, New 50k demo, Starry Night demo, All projects, Open file, Import SVG, Download project, Export SVG, Delete project and the 8 newest other projects under Recent. Recent leaves out the open project.
 
 - Open file, Import SVG, Download project and Export SVG follow `spec/modules/transfer/transfer.md`. Import SVG needs edit mode.
 - A dropped `.mappd` opens as a new project. A dropped SVG from mappd adds its shapes. Any other SVG shows "This SVG was not exported from mappd."
@@ -265,6 +265,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 `?starry-night-demo=true` opens a copy of The Starry Night in 200,000 shapes: 7,900 rects, about 167,000 paths and about 25,000 circles. `src/demos/starryNight.ts` owns the link, the file reader and the download.
 
 - `src/main.ts` reads the link once and passes `demo` to the App. The App sends it to `OpenWorkspace` as `fresh: "starry-night"`.
+- Starry Night demo in the project menu sends the same `fresh: "starry-night"`, so it acts as the link does.
 - The first visit downloads `src/demos/starry-night.bin`, builds the shapes and creates the project `starry-night`. `mappd:demo:starry-night` in local storage keeps its id.
 - A later visit with the link opens that project again. It makes a new copy only when the old one is gone.
 - The link names the demo project. Each project open runs `rememberProject`, which adds the flag when the open project is the demo and drops it for any other project.
