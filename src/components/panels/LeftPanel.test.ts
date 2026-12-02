@@ -46,7 +46,7 @@ const state = (row: RowInfo) => ({ id: row.id, name: row.name, selected: row.sel
 
 const pointer = { button: 2, x: 40, y: 120, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse" }
 const door = HtmlLocator.role("button", { name: "door_1, Rectangle" })
-const wall = HtmlLocator.role("button", { name: "wall, Rectangle, hidden, locked" })
+const wall = HtmlLocator.role("button", { name: "wall, Rectangle, hidden, locked, not bindable" })
 const menuOf = (name: string) => HtmlLocator.role("menu", { name: `Actions for ${name}` })
 const item = (name: string) => HtmlLocator.role("menuitem", { name })
 const field = HtmlLocator.role("combobox", { name: "New name for door_1" })

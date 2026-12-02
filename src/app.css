@@ -777,6 +777,11 @@ button {
   color: var(--ok);
 }
 
+.row-bound.off {
+  color: var(--mute);
+  opacity: 0.7;
+}
+
 .row-bound .icon {
   width: 13px;
   height: 13px;

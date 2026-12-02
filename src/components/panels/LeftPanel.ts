@@ -526,7 +526,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .attrs({
           type: "button",
           "aria-pressed": row.selected ? "true" : "false",
-          "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${row.bind === "bound" ? ", bound" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
+          "aria-label": `${row.name || "Unnamed"}, ${kindNames[row.type]}${row.visible ? "" : ", hidden"}${row.locked ? ", locked" : ""}${row.bind === "bound" ? ", bound" : row.bind === "off" ? ", not bindable" : ""}${issues ? `, ${describeIssues(row.issues)}` : ""}`
         })
         .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
         .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
@@ -543,6 +543,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           h.span.class("row-name").children(row.name === "" ? "—" : row.name),
           row.bind === "bound"
             ? h.span.class("row-bound").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link"))
+            : row.bind === "off"
+            ? h.span.class("row-bound", "off").attrs({ "aria-hidden": "true", "data-tip": "Not bindable", "data-tip-side": "left" }).children(Icon(h, "unlink"))
             : h.span.class("row-bound").attr("aria-hidden", "true")
         )
       const quietMark = h.span
