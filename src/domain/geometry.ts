@@ -90,15 +90,22 @@ export const anchorX = (element: Element): number => element.type === "circle" ?
 
 export const anchorY = (element: Element): number => element.type === "circle" ? element.cy : element.y
 
+const turnedPad = (pad: number, degrees: number | undefined): number => {
+  if (degrees === undefined || pad === 0) return pad
+  const [c, s] = cosSin(degrees)
+  return pad * (Math.abs(c) + Math.abs(s))
+}
+
 export const paintPad = (element: Element): number => {
   switch (element.type) {
     case "rect":
+      return turnedPad(element.stroke === "none" ? 0 : element.strokeWidth / 2, element.rotation)
     case "circle":
       return element.stroke === "none" ? 0 : element.strokeWidth / 2
     case "path":
       return (element.stroke === "none" ? 0 : element.strokeWidth / 2) + rasterPad
     case "text":
-      return textOverhang(element.fontSize)
+      return turnedPad(textOverhang(element.fontSize), element.rotation)
     case "image":
       return 0
   }

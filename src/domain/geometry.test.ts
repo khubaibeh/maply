@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { hitElement, pickPath, resizeMember, roundElement, scaleProblem, shapeRect, transformElement } from "./geometry.ts"
+import { makeElements } from "./demo.ts"
+import { hitElement, paintBounds, paintPad, pickPath, resizeMember, roundElement, scaleProblem, shapeRect, transformElement } from "./geometry.ts"
 import type { Affine, Element, PathElement } from "./model.ts"
 import { chunkSegments, PathBuilder, PathData } from "./path/path.ts"
 
@@ -189,5 +190,27 @@ describe("transform", () => {
     expect(after.x).toBeCloseTo(before.x, 12)
     expect(after.y).toBeCloseTo(before.y, 12)
     expect(after.width).toBeCloseTo(before.width * 1.7, 9)
+  })
+})
+
+describe("paint pad", () => {
+  it("covers each paint box from the shape box, turned or not", () => {
+    const angles = [undefined, 30, 45, 90, 137.5, 200, 315]
+    const elements = makeElements(600, 41).map((element, i): Element => {
+      const rotation = angles[i % angles.length]
+      if (rotation === undefined || element.type === "circle" || element.type === "path") return element
+      return { ...element, rotation }
+    })
+    const thick: Element = { ...rect, stroke: "#000000", strokeWidth: 9, rotation: 45 } as Element
+    const box = new Float64Array(4)
+    for (const element of [...elements, thick]) {
+      paintBounds(element, box, 0)
+      const r = shapeRect(element)
+      const pad = paintPad(element) + 1e-9
+      expect(box[0]).toBeGreaterThanOrEqual(r.x - pad)
+      expect(box[1]).toBeGreaterThanOrEqual(r.y - pad)
+      expect(box[2]).toBeLessThanOrEqual(r.x + r.width + pad)
+      expect(box[3]).toBeLessThanOrEqual(r.y + r.height + pad)
+    }
   })
 })
