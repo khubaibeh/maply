@@ -3013,6 +3013,20 @@ button {
   color: var(--mute);
 }
 
+.names-show {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sel);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.names-show:hover {
+  text-decoration: underline;
+}
+
 .names-side {
   display: flex;
   flex: none;

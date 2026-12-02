@@ -527,7 +527,7 @@ export const NamesNoDeps = NamesDef.make({
           h.div.key("e").class("names-elements num").attrs({ role: "gridcell", "aria-colindex": String(cols + 3) }).children(
             row.holders > 0
               ? h.button
-                .class("btn small quiet")
+                .class("names-show")
                 .attrs({
                   type: "button",
                   tabindex: "-1",
