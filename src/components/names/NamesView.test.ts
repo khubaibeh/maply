@@ -73,6 +73,17 @@ describe("NamesView story", () => {
       assert.deepStrictEqual(s.model.active, { row: 1, col: 0 })
     }))
 
+  it.effect("an arrow in a typed edit writes it and moves that way", () =>
+    Effect.gen(function*() {
+      const s = ready(yield* Story.make(NamesNoDeps, props))
+      s.send(key("g"))
+      s.send(NamesMessage.PressedDraftKey({ key: "ArrowRight", shift: false, rows: 3, cols: 2 })).expectExact(RunGridOp)
+      assert.deepStrictEqual(s.pending[0]!.command.args, op("edit", range(0, 0, 0, 0), "g"))
+      s.resolve(RunGridOp, NamesMessage.FinishedGridOp({ row: -1 }))
+      assert.isNull(s.model.editing)
+      assert.deepStrictEqual(s.model.active, { row: 0, col: 1 })
+    }))
+
   it.effect("Escape drops a draft, and Delete and paste act on the range", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(NamesNoDeps, props))

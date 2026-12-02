@@ -211,6 +211,8 @@ const showOnCanvas = (action: EngineAction) => run(action).pipe(Command.map(() =
 const opArgs = (model: Model, op: typeof GridOpArgs.Type["op"], range: { rowFrom: number; rowTo: number; colFrom: number; colTo: number }, text = "") =>
   RunGridOp.make({ op, search: model.search, filter: model.filter, sortCol: model.sortCol, sortDir: model.sortDir, ...range, text })
 
+const arrowKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"])
+
 const cursorOf = (model: Model): Cursor => ({ active: model.active, anchor: model.anchor })
 
 const plain = (model: Model): boolean => model.search === "" && model.filter === "all" && model.sortCol < 0
@@ -350,9 +352,9 @@ export const NamesNoDeps = NamesDef.make({
       if (key === "Escape") return $.evolve({ editing: null, refocus: (n) => n + 1 })
       const commit = commitEdit(model, true)!
       const at = { row: model.editing.row, col: model.editing.col }
-      const next = key === "Tab"
-        ? stepCursor("Tab", shift, false, { active: at, anchor: at }, { rows, cols })?.active ?? at
-        : { row: Math.max(0, Math.min(rows - 1, at.row + (shift ? -1 : 1))), col: at.col }
+      const next = key === "Enter"
+        ? { row: Math.max(0, Math.min(rows - 1, at.row + (shift ? -1 : 1))), col: at.col }
+        : stepCursor(key, key === "Tab" && shift, false, { active: at, anchor: at }, { rows, cols })?.active ?? at
       return $.evolve({ editing: null, active: next, anchor: next, refocus: (n) => n + 1, scroll: (n) => n + 1 }).run(commit)
     },
     BlurredDraft: ($) => {
@@ -616,7 +618,7 @@ export const NamesNoDeps = NamesDef.make({
                     .value(model.editing!.draft)
                     .on("input", ({ value }) => NamesMessage.UpdatedDraft({ value }))
                     .on("keydown", ({ key, shift, composing }) =>
-                      !composing && (key === "Enter" || key === "Escape" || key === "Tab")
+                      !composing && (key === "Enter" || key === "Escape" || key === "Tab" || (model.editing!.typed && !shift && arrowKeys.has(key)))
                         ? NamesMessage.PressedDraftKey({ key, shift, rows, cols })
                         : undefined, { preventDefault: true })
                     .on("blur", NamesMessage.BlurredDraft())

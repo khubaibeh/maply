@@ -171,6 +171,7 @@ The grid is an ARIA grid with one tab stop and `aria-activedescendant`. `Virtual
 | A typed character | Start an edit with that character |
 | Enter, F2, double-click | Edit the cell |
 | Enter, Shift Enter, Tab in an edit | Save and move down, up or right |
+| Arrows in an edit started by typing | Save and move that way. After Enter, F2 or a double-click, arrows move the caret |
 | Escape | Drop the edit, or shrink the range to the active cell |
 | Delete, Backspace | Clear the range |
 | Ctrl or ⌘ C, X, V | Copy, cut and paste TSV |
