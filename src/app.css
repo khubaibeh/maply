@@ -2883,13 +2883,10 @@ button {
 .names-head-cell {
   display: flex;
   align-items: center;
+  justify-content: center;
   min-width: 0;
   padding: 0 8px;
   border-right: 1px solid var(--rule);
-}
-
-.names-head-cell.num {
-  justify-content: flex-end;
 }
 
 .names-head-cell .names-input {
@@ -2908,7 +2905,8 @@ button {
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  justify-content: center;
+  text-align: center;
 }
 
 .names-sort:hover {
