@@ -13,7 +13,7 @@ import { hoverPoints } from "./points/pointInput.ts"
 import { newTextSize, TextEditor } from "./tools/textEditor.ts"
 import { contentStyle, Tools } from "./tools/tools.ts"
 import { Cropper } from "./tools/cropper.ts"
-import { canvasCursor, installCursors, resizeCursor } from "./cursors/cursors.ts"
+import { installCursors, resizeCursor, turnCursor } from "./cursors/cursors.ts"
 import { turnHandle } from "../engine/steps.ts"
 import type { AssetSource } from "./assets.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
@@ -734,6 +734,8 @@ export class Stage {
         this.finishRelease(pointer)
       } else if (sample !== null) {
         engine.moveGesture(pointer.gesture, sample)
+        const turn = engine.session.gesture?.turn ?? null
+        if (turn !== null) this.host.style.cursor = turnCursor(sample.x - turn.pivot.x, sample.y - turn.pivot.y)
         pointer.sample = null
         this.stats.lastInputFrameAt = this.now()
       }
@@ -756,9 +758,13 @@ export class Stage {
           const handle = selecting ? engine.pickHandle(point) : null
           const turn = selecting && handle === null ? engine.pickTurn(point) : null
           const edge = handle === null && turn === null ? this.input.canvasEdgeAt(point) : null
+          const selection = engine.view().selection
+          const box = selection.frame?.box ?? selection.box
           this.host.style.cursor = handle !== null
-            ? resizeCursor(turnHandle(handle, engine.view().selection.frame?.angle ?? 0))
-            : turn !== null ? canvasCursor.turn : edge !== null ? resizeCursor(edge) : ""
+            ? resizeCursor(turnHandle(handle, selection.frame?.angle ?? 0))
+            : turn !== null && box !== null
+            ? turnCursor(point.x - box.x - box.width / 2, point.y - box.y - box.height / 2)
+            : edge !== null ? resizeCursor(edge) : ""
           engine.hover(handle === null && turn === null && edge === null && !this.input.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
         }
       }

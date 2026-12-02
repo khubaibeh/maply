@@ -7,7 +7,7 @@ import type { CanvasFrame, Id, Point, Rect, Tool, View } from "../../domain/mode
 import { focusQuietly } from "../../ui/focus.ts"
 import { editProblemText } from "../../ui/text.ts"
 import { doublePress, edgePan, type PressMark, wheelPixels, wheelZoomFactor } from "../camera/camera.ts"
-import { canvasCursor, resizeCursor, type Side } from "../cursors/cursors.ts"
+import { canvasCursor, resizeCursor, type Side, turnCursor } from "../cursors/cursors.ts"
 import type { FrameLabel } from "../overlays/frameLabel.ts"
 import type { Overlay } from "../overlays/overlay.ts"
 import type { PointChip } from "../points/pointChip.ts"
@@ -428,7 +428,8 @@ export class StageInput {
     pointer.gesture = started.id
     pointer.viewKey = viewKeyOf(engine.camera)
     if (engine.session.gesture?.intent.kind === "move") this.host.style.cursor = canvasCursor.allScroll
-    if (engine.session.gesture?.intent.kind === "rotate") this.host.style.cursor = canvasCursor.turn
+    const turning = engine.session.gesture?.turn ?? null
+    if (turning !== null) this.host.style.cursor = turnCursor(at.x - turning.pivot.x, at.y - turning.pivot.y)
     this.pointer = pointer
   }
 

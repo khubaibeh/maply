@@ -24,6 +24,9 @@ const url = (svg: string, hotspotX: number, hotspotY: number, fallback = "auto")
 
 const badged = (svg: string, badge: string): string => svg.replace(/<\/svg>\s*$/, `${badge}</svg>`)
 
+const flipped = (svg: string, transform: string): string =>
+  svg.replace(/(<svg\b[^>]*>)([\s\S]*)(<\/svg>\s*)$/, (_, open: string, body: string, close: string) => `${open}<g transform="${transform}">${body}</g>${close}`)
+
 const ring = `<circle cx="206" cy="206" r="34" fill="white" stroke="black" stroke-width="16"/>`
 const slash = `<path d="M166 246L246 166" stroke="white" stroke-width="40" stroke-linecap="round"/><path d="M166 246L246 166" stroke="black" stroke-width="18" stroke-linecap="round"/>`
 const caret = `<path d="M166 236L206 186L246 236" fill="none" stroke="white" stroke-width="40" stroke-linejoin="round"/><path d="M166 236L206 186L246 236" fill="none" stroke="black" stroke-width="18" stroke-linejoin="round"/>`
@@ -43,7 +46,10 @@ export const canvasCursor = {
   resizeVertical: url(arrowVertSvg, 10, 10, "ns-resize"),
   resizeDiagonalDown: url(arrowOut1Svg, 10, 10, "nwse-resize"),
   resizeDiagonalUp: url(arrowOut2Svg, 10, 10, "nesw-resize"),
-  turn: url(turnSvg, 10, 10, "alias")
+  turnNw: url(turnSvg, 10, 10, "alias"),
+  turnNe: url(flipped(turnSvg, "matrix(-1 0 0 1 200 0)"), 10, 10, "alias"),
+  turnSw: url(flipped(turnSvg, "matrix(1 0 0 -1 0 200)"), 10, 10, "alias"),
+  turnSe: url(flipped(turnSvg, "matrix(-1 0 0 -1 200 200)"), 10, 10, "alias")
 } as const
 
 export type Side = "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se"
@@ -54,6 +60,9 @@ export const resizeCursor = (side: Side): string => {
   if (side === "nw" || side === "se") return canvasCursor.resizeDiagonalDown
   return canvasCursor.resizeDiagonalUp
 }
+
+export const turnCursor = (dx: number, dy: number): string =>
+  dy < 0 ? (dx < 0 ? canvasCursor.turnNw : canvasCursor.turnNe) : dx < 0 ? canvasCursor.turnSw : canvasCursor.turnSe
 
 const cssNames: Record<keyof typeof canvasCursor, string> = {
   default: "--cursor-default",
@@ -70,7 +79,10 @@ const cssNames: Record<keyof typeof canvasCursor, string> = {
   resizeVertical: "--cursor-ns",
   resizeDiagonalDown: "--cursor-nwse",
   resizeDiagonalUp: "--cursor-nesw",
-  turn: "--cursor-turn"
+  turnNw: "--cursor-turn-nw",
+  turnNe: "--cursor-turn-ne",
+  turnSw: "--cursor-turn-sw",
+  turnSe: "--cursor-turn-se"
 }
 
 export const installCursors = (root: HTMLElement): void => {

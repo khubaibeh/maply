@@ -687,11 +687,21 @@ const interactionGates = async (page: Page) => {
     await settle()
     await page.mouse.move(at(431, 271).x, at(431, 271).y)
     await settle()
-    const hoverCursor = String(await page.evaluate("[...document.querySelectorAll('.stage, .stage *')].map((e) => e.style.cursor).find((c) => c.includes('alias')) ?? ''"))
+    const turnCorner = async () => String(await page.evaluate(`(() => {
+      const cursor = [...document.querySelectorAll('.stage, .stage *')].map((e) => e.style.cursor).find((c) => c.includes('alias')) ?? ''
+      const svg = decodeURIComponent(cursor)
+      if (cursor === '') return ''
+      if (svg.includes('matrix(-1 0 0 -1 200 200)')) return 'se'
+      if (svg.includes('matrix(-1 0 0 1 200 0)')) return 'ne'
+      if (svg.includes('matrix(1 0 0 -1 0 200)')) return 'sw'
+      return 'nw'
+    })()`))
+    const hoverCursor = await turnCorner()
     await page.mouse.down()
     await page.mouse.move(at(400, 300).x, at(400, 300).y, { steps: 4 })
     await page.mouse.move(at(322, 300).x, at(322, 300).y, { steps: 4 })
     await settle()
+    const dragCursor = await turnCorner()
     const turnPill = String(await page.evaluate("(() => { const p = document.querySelector('.stage-pill'); return p && !p.hidden ? p.textContent : '' })()"))
     const dragFrame = String(await page.evaluate("document.querySelector('.stage-overlay g.ov-turn')?.getAttribute('transform') ?? ''"))
     await page.mouse.up()
@@ -705,8 +715,8 @@ const interactionGates = async (page: Page) => {
     const back = await field(page, "Rotation")
     gate(
       "rotation: drag outside a corner, pill, pull to 90 and undo",
-      `cursor ${hoverCursor === "" ? "missing" : "turn"}, pill "${turnPill}", frame "${dragFrame}", angle ${turned}, undo ${back}`,
-      hoverCursor !== "" && turnPill === "90°" && dragFrame.startsWith("rotate(90 ") && turned === 90 && back === 0
+      `cursor ${hoverCursor || "missing"} then ${dragCursor || "missing"}, pill "${turnPill}", frame "${dragFrame}", angle ${turned}, undo ${back}`,
+      hoverCursor === "se" && dragCursor === "sw" && turnPill === "90°" && dragFrame.startsWith("rotate(90 ") && turned === 90 && back === 0
     )
     await page.keyboard.press("Delete")
     await settle()
