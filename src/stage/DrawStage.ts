@@ -1,6 +1,6 @@
 import { Mount } from "@effect/ui"
 import { Cause, Clock, Data, Effect, FiberSet, Option, Queue, Schema, Stream } from "effect"
-import type { Point, Rect } from "../domain/model.ts"
+import { bindableByDefault, type Point, type Rect } from "../domain/model.ts"
 import { repairNotice } from "../ui/text.ts"
 import { addElements, setFields } from "../engine/edits.ts"
 import { EngineInstance } from "../engine/service.ts"
@@ -192,7 +192,7 @@ export const DrawStage = Mount.makeStream(
               ...boxes[i]!,
               assetId: asset.id,
               crop: { x: 0, y: 0, width: 1, height: 1 },
-              bindable: false
+              bindable: bindableByDefault.image
             })), stored.length > 1 ? "Add images" : "Add image"))
           }
         }))

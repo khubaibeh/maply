@@ -86,7 +86,7 @@ flowchart TD
 11. A save acks only the frozen dirty generation. A later edit stays dirty. When a split moves an element, its newer dirty mark moves to the new page.
 12. Compaction runs as its own maintenance save, only in owner quiet with no pending flush. It takes at most 2 payload pages under 50% live and copies their live entries into one new page, if they fit with framing. Then it deletes the old pages.
 13. A maintenance save moves seq and writes a slot that lists the new and deleted payload pages. Its writes stay out of edit write counts.
-14. A load reads head, meta, camera and grid in one transaction. Then it reads pages by key range, at most 256 KiB and 1000 records per transaction.
+14. A load reads head, meta, camera and grid in one transaction. The grid passes through `normalizeGrid`, and its notes join the open toast. Then it reads pages by key range, at most 256 KiB and 1000 records per transaction.
 15. The decoder checks every field. A corrupt page rejects the whole snapshot. Nothing gets dropped without a notice.
 16. A read ends with a bridge. It overlays every key listed since its start, or returns a gap. A gap waits for 300 ms of owner quiet, then starts again.
 17. A payload page that vanished during a read is a location mismatch, not a delete. The reader stages the bridge pages, rebuilds its locator, and resolves every ref before install.

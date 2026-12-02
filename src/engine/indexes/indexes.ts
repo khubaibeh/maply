@@ -1,5 +1,5 @@
 import { hitElement } from "../../domain/geometry.ts"
-import { type ChangeSet, type Element, type ElementChange, type ElementType, type Id, type NameIssue, type Point, type Rect, type SlotMove, touchCount } from "../../domain/model.ts"
+import { type ChangeSet, type Element, type ElementChange, type GridChange, type ElementType, type Id, type NameIssue, type Point, type Rect, type SlotMove, touchCount } from "../../domain/model.ts"
 import type { Direction, Document } from "../document.ts"
 import { buildTree, entryPositions, type FlatTree } from "./flatTree.ts"
 import { geometryChanged, IndexCore, type SlotMeasure } from "./indexCore.ts"
@@ -47,7 +47,8 @@ export interface IndexRead {
   readonly idOf: ReadonlyArray<Id>
   element(slot: number): Element | null
   readonly names: ReadonlyMap<string, Id | ReadonlySet<Id>>
-  readonly nameRows: ReadonlyMap<string, ReadonlyArray<number>>
+  readonly keyRows: ReadonlyMap<string, number>
+  readonly withIssues: ReadonlySet<Id>
   readonly issueCount: number
   readonly locked: ReadonlySet<Id>
   readonly docAssetRefs: ReadonlyMap<string, number>
@@ -181,8 +182,11 @@ export class Indexes implements IndexRead {
   get names() {
     return this.core.names
   }
-  get nameRows() {
-    return this.core.nameRows
+  get keyRows() {
+    return this.core.keyRows
+  }
+  get withIssues() {
+    return this.core.withIssues
   }
   get issueCount() {
     return this.core.issueCount
@@ -297,6 +301,7 @@ export class Indexes implements IndexRead {
     const forward = direction === "forward"
     const core = this.core
     const rowsBefore = core.rowsRevision
+    const bindBefore = core.bindRevision
     const batch = this.batch
     const added = this.added
     const removed = this.removed
@@ -346,11 +351,12 @@ export class Indexes implements IndexRead {
       }
     } else if (moves !== undefined) this.queueMoves(moves, batch)
     spatial.putForest(batch, batch.length, this.boxOf)
-    if (changeSet.grid !== undefined) this.applyGrid(changeSet, forward)
+    if (changeSet.grid !== undefined) this.applyGrid(changeSet.grid, forward)
     this.record(changeSet, direction)
     let mask = 0
     if (changes.length > 0 || moves !== undefined) mask |= Topic.doc | Topic.selection | Topic.summary
     if (core.rowsRevision !== rowsBefore) mask |= Topic.rows
+    if (core.bindRevision !== bindBefore) mask |= Topic.grid
     if (changeSet.grid !== undefined) mask |= Topic.grid | Topic.doc
     if (changeSet.name !== undefined || changeSet.canvas !== undefined) mask |= Topic.doc
     return mask
@@ -388,16 +394,33 @@ export class Indexes implements IndexRead {
     return true
   }
 
-  private applyGrid(changeSet: ChangeSet, forward: boolean): void {
-    const grid = changeSet.grid!
-    if (grid.kind === "replace") {
-      this.core.setGrid(this.document.grid)
-      return
-    }
-    for (const cell of grid.cells) {
-      if (cell.col !== 0) continue
-      this.core.removeRow(forward ? cell.before : cell.after, cell.row)
-      this.core.addRow(forward ? cell.after : cell.before, cell.row)
+  private applyGrid(change: GridChange, forward: boolean): void {
+    const core = this.core
+    switch (change.kind) {
+      case "replace":
+        core.setGrid(forward ? change.after : change.before)
+        return
+      case "cells":
+        for (const cell of change.cells) {
+          if (cell.col !== 0) continue
+          core.shiftKey(forward ? cell.before : cell.after, -1)
+          core.shiftKey(forward ? cell.after : cell.before, 1)
+        }
+        return
+      case "rows": {
+        const gone = forward ? change.removed : change.inserted
+        const out = forward ? change.inserted : change.removed
+        for (const row of gone) core.shiftKey(row[0] ?? "", -1)
+        for (const row of out) core.shiftKey(row[0] ?? "", 1)
+        return
+      }
+      case "batch": {
+        const changes = change.changes
+        for (let i = 0; i < changes.length; i++) this.applyGrid(changes[forward ? i : changes.length - 1 - i]!, forward)
+        return
+      }
+      default:
+        return
     }
   }
 

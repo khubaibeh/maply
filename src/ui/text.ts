@@ -1,3 +1,4 @@
+import type { GridNotice } from "../domain/grid.ts"
 import type { EditProblem } from "../domain/path/pathEdit.ts"
 import type { StorageProblem } from "../persistence/reads.ts"
 import type { SaveProblem } from "../persistence/scheduler.ts"
@@ -46,6 +47,34 @@ export const repairNotice = (count: number): string =>
   count === 1
     ? "Fixed 1 point type that did not match its handles"
     : `Fixed ${count.toLocaleString("en")} point types that did not match their handles`
+
+const many = (count: number, one: string, more: string): string =>
+  count === 1 ? `1 ${one}` : `${count.toLocaleString("en")} ${more}`
+
+export const gridNoticeText = (notice: GridNotice): string => {
+  switch (notice.kind) {
+    case "unreadable":
+      return "The name grid could not be read, so it was reset."
+    case "rows-cut":
+      return `Cut ${many(notice.count, "row", "rows")} past the grid limit.`
+    case "columns-cut":
+      return `Cut ${many(notice.count, "column", "columns")} past the grid limit.`
+    case "cells-cut":
+      return `Dropped ${many(notice.count, "cell", "cells")} outside the grid columns.`
+    case "keys-cleaned":
+      return `Trimmed ${many(notice.count, "key", "keys")} in the name grid.`
+  }
+}
+
+export const namedNotice = (count: number): string => `Named ${many(count, "shape that had no name", "shapes that had no name")}.`
+
+export const loadNotes = (named: number, notices: ReadonlyArray<GridNotice>): Array<string> =>
+  [...(named > 0 ? [namedNotice(named)] : []), ...notices.map(gridNoticeText)]
+
+export const loadNotice = (repaired: number, notes: ReadonlyArray<string>): string | null => {
+  const all = [...(repaired > 0 ? [repairNotice(repaired)] : []), ...notes]
+  return all.length === 0 ? null : all.join(" ")
+}
 
 export const storageText: Readonly<Record<StorageProblem, string>> = {
   io: "Storage failed. Reload the page to try again.",

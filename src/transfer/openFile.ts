@@ -27,7 +27,9 @@ export const readProjectFile = <E>(file: File, hasImage: HasImage<E>) =>
       project: { name: parsed.name, canvas: parsed.canvas, grid: emptyGrid, elements: withIds(parsed.shapes) },
       camera: null,
       images: parsed.images,
-      repaired: parsed.repaired
+      repaired: parsed.repaired,
+      named: 0,
+      gridNotices: []
     }
     return project
   })

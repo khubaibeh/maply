@@ -1,6 +1,7 @@
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
+import { cleanName, nameLimit } from "../../domain/names.ts"
 import { pointBlock } from "../../engine/points.ts"
 import { DocView, type FieldValue, type PointsInfo, PointsView, SelectionView } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
@@ -113,7 +114,8 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedApplyFit: {},
   ClickedCancelFit: {},
   ClickedContinue: {},
-  ClickedResetRotation: {}
+  ClickedResetRotation: {},
+  ClickedBindable: { bindable: Schema.Boolean }
 })
 
 export const RightPanelEvents = UiSchema.TaggedEnum({
@@ -151,8 +153,8 @@ const fieldColor = (field: FieldValue | undefined): string | null =>
 const commit = (target: Target, raw: string, coalesce?: string): EngineAction | null => {
   switch (target) {
     case "name": {
-      const name = raw.trim()
-      return EngineAction.Patch({ ids: null, patch: { name }, label: "Rename" })
+      const name = cleanName(raw)
+      return name === "" ? null : EngineAction.Patch({ ids: null, patch: { name }, label: "Rename" })
     }
     case "text":
       return EngineAction.Patch({ ids: null, patch: { text: raw }, label: "Edit text" })
@@ -347,6 +349,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
     ClickedApplyFit: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.ApplyFit())),
     ClickedCancelFit: ($) => $.set($.model).run(run(EngineAction.CancelFit())),
     ClickedResetRotation: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Rotate({ by: null, to: 0, coalesce: null }))),
+    ClickedBindable: ($, { bindable }) =>
+      $.props.readOnly
+        ? $.model
+        : $.set($.model).run(run(EngineAction.Patch({ ids: null, patch: { bindable }, label: bindable ? "Bindable" : "Not bindable" }))),
     ClickedContinue: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedContinue())
   },
   view: (h) => {
@@ -462,6 +468,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const frozen = readOnly || locked || lockMixed
     const box = selection.box
     const name = fieldText(fields["name"])
+    const nameMixed = fields["name"]?.kind === "mixed"
+    const bindable = fields["bindable"]
+    const bindOn = bindable !== undefined && bindable.kind === "same" && bindable.value === true
+    const bindMixed = bindable !== undefined && bindable.kind === "mixed"
     const fill = fields["fill"]
     const stroke = fields["stroke"]
     const strokeWidth = fields["strokeWidth"]
@@ -630,17 +640,31 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .on("click", RightPanelMessage.ClickedVisibilitySelection({ visible: hidden }))
             .children(Icon(h, hidden ? "eyeOff" : "eye"))
         ),
-        single &&
-          h.div.attr("style", "margin-top:10px").children(
-            field(`name-${primaryKey}`, "name", {
-              value: name,
-              tag: "Name",
-              wideTag: true,
-              label: "Element name",
-              placeholder: "Unnamed",
-              disabled: readOnly
+        h.div.attr("style", "margin-top:10px").children(
+          field(single ? `name-${primaryKey}` : `names-${selection.revision}`, "name", {
+            value: name,
+            tag: "Name",
+            wideTag: true,
+            label: single ? "Element name" : "Name for the selected elements",
+            tip: single ? "" : "Type a base name to rename them base_1, base_2 and so on, in reading order",
+            placeholder: nameMixed ? "Mixed" : "Unnamed",
+            maxLength: nameLimit,
+            disabled: readOnly
+          })
+        ),
+        bindable !== undefined &&
+          h.button
+            .class("pt-toggle bind-toggle")
+            .attrs({
+              type: "button",
+              role: "checkbox",
+              "aria-checked": bindMixed ? "mixed" : bindOn ? "true" : "false",
+              "aria-disabled": readOnly ? "true" : "false",
+              "data-tip": "Bindable elements take the grid row whose key equals their name",
+              "data-tip-side": "left"
             })
-          ),
+            .on("click", () => readOnly ? undefined : RightPanelMessage.ClickedBindable({ bindable: !bindOn }))
+            .children(h.span.children(bindMixed ? "Bindable (mixed)" : "Bindable"), h.span.class("switch").attr("aria-hidden", "true")),
         h.div.class("row-line").attr("style", "margin-top:8px").children(
           h.button
             .class("btn small outline")

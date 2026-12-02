@@ -1,4 +1,4 @@
-import type { Element, ElementType, Point } from "./model.ts"
+import { bindableByDefault, type Element, type ElementType, type Point } from "./model.ts"
 import { namePrefix } from "./names.ts"
 import { sequentialKeys } from "./order.ts"
 import { PathBuilder, type PathData } from "./path/path.ts"
@@ -52,7 +52,7 @@ const turnOf = (i: number): number => {
 const turnDemo = (element: Element, i: number): Element => {
   if (element.type === "rect" && i % 13 === 0) {
     const { fill: _, stroke: __, strokeWidth: ___, ...rest } = element
-    return { ...rest, name: `${namePrefix.image}_${i}`, type: "image", assetId: null, crop: { x: 0, y: 0, width: 1, height: 1 }, bindable: false, rotation: turnOf(i) }
+    return { ...rest, name: `${namePrefix.image}_${i}`, type: "image", assetId: null, crop: { x: 0, y: 0, width: 1, height: 1 }, bindable: bindableByDefault.image, rotation: turnOf(i) }
   }
   if ((element.type === "rect" && i % 5 === 0) || (element.type === "text" && i % 3 === 0)) return { ...element, rotation: turnOf(i) }
   return element
@@ -84,7 +84,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
         fill: "#88aaff",
         stroke: rand() < 0.5 ? "none" : "#223344",
         strokeWidth: 1 + Math.floor(rand() * 4),
-        bindable: true
+        bindable: bindableByDefault.rect
       })
     } else if (kind < 0.8) {
       out.push({
@@ -97,7 +97,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
         fill: "#ffaa88",
         stroke: "#000000",
         strokeWidth: 2,
-        bindable: true
+        bindable: bindableByDefault.circle
       })
     } else if (kind < 0.95) {
       const segments = 2 + Math.floor(rand() * 6)
@@ -115,7 +115,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
         fill: shape === 2 ? "#c8e6c9" : "none",
         stroke: "#111111",
         strokeWidth: 2,
-        bindable: true
+        bindable: bindableByDefault.path
       })
     } else {
       out.push({
@@ -129,7 +129,7 @@ export const makeElements = (count: number, seed = 1, span = 10_000): Array<Elem
         text: "label",
         fontSize: 14,
         fill: "#000000",
-        bindable: false
+        bindable: bindableByDefault.text
       })
     }
   }

@@ -3,7 +3,8 @@ import type { Element, Rect } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
 import { duplicate } from "./edits.ts"
 import { resizeBox, snapPoint } from "./session.ts"
-import { freshName, handleAt, nameBase } from "./steps.ts"
+import { handleAt } from "./steps.ts"
+import { NamePass, nameStem } from "../domain/names.ts"
 import { loadedEngine } from "./testing.ts"
 
 const keys = sequentialKeys(10)
@@ -176,16 +177,15 @@ describe("locked shapes", () => {
 
 describe("copy names", () => {
   it("strips a trailing number to find the base", () => {
-    expect(nameBase("rect_12")).toBe("rect")
-    expect(nameBase("rect")).toBe("rect")
-    expect(nameBase("_3")).toBe("_3")
+    expect(nameStem("rect_12")).toBe("rect")
+    expect(nameStem("rect")).toBe("rect")
+    expect(nameStem("_3")).toBe("_3")
   })
 
   it("picks the next free number", () => {
-    const taken = new Set(["rect_1", "rect_2", "rect_4"])
-    const counters = new Map<string, number>()
-    expect(freshName(taken, counters, "rect_1")).toBe("rect_3")
-    expect(freshName(taken, counters, "rect_2")).toBe("rect_5")
+    const pass = new NamePass(new Set(["rect_1", "rect_2", "rect_4"]))
+    expect(pass.take("rect_1")).toBe("rect_3")
+    expect(pass.take("rect_2")).toBe("rect_5")
   })
 
   it("gives every duplicate its own name", () => {

@@ -1,3 +1,4 @@
+import { NamePass } from "../domain/names.ts"
 import { typeBit, typesIn } from "./indexes/indexCore.ts"
 import {
   isIdentity,
@@ -157,20 +158,6 @@ export const topKey = (context: CommandContext): string | null => {
   return top === undefined ? null : context.document.byId.get(top)!.orderKey
 }
 
-export const nameBase = (name: string): string => {
-  const match = /^(.*?)_\d+$/.exec(name)
-  const base = match === null ? name : match[1]!
-  return base === "" ? name : base
-}
-
-export const freshName = (taken: { has(name: string): boolean }, counters: Map<string, number>, name: string): string => {
-  const base = nameBase(name)
-  let n = counters.get(base) ?? 1
-  while (taken.has(`${base}_${n}`)) n++
-  counters.set(base, n + 1)
-  return `${base}_${n}`
-}
-
 export const copiesOf = (
   context: CommandContext,
   ids: ReadonlyArray<Id>,
@@ -179,11 +166,10 @@ export const copiesOf = (
   const rank = context.document.rank
   const sorted = ids.slice().sort((a, b) => rank.get(a)! - rank.get(b)!)
   const keys = keysBetween(topKey(context), null, sorted.length)
-  const taken = context.indexes.names
-  const counters = new Map<string, number>()
+  const pass = new NamePass(context.indexes.names)
   return sorted.map((id, i) => {
     const source = map(context.document.byId.get(id)!)
-    return { ...source, name: freshName(taken, counters, source.name), id: context.newId(), orderKey: keys[i]! }
+    return { ...source, name: pass.take(source.name), id: context.newId(), orderKey: keys[i]! }
   })
 }
 

@@ -13,7 +13,7 @@ import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/panels/RightPanel.ts"
 import { TopStrip } from "./components/TopStrip.ts"
 import { EngineInstance } from "./engine/service.ts"
-import { repairNotice, saveText, storageText, takeoverText, transferText } from "./ui/text.ts"
+import { loadNotes, loadNotice, saveText, storageText, takeoverText, transferText } from "./ui/text.ts"
 import { saveProblems } from "./persistence/scheduler.ts"
 import { Persistence } from "./persistence/service.ts"
 import { takeoverProblems } from "./persistence/takeover.ts"
@@ -29,7 +29,7 @@ const Theme = Schema.Literals(["light", "dark"])
 type Theme = typeof Theme.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
-  SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number },
+  SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number, notes: Schema.Array(Schema.String) },
   FailedOpenWorkspace: { reason: Schema.String },
   KeptOpenProject: { reason: Schema.String },
   FinishedTool: {},
@@ -74,7 +74,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedOpenFile: {},
   PickedOpenFile: { files: Schema.Array(Schema.instanceOf(File)) },
   DroppedProjectFile: { file: Schema.instanceOf(File) },
-  SucceededOpenFile: { token: Schema.Number, name: Schema.String, total: Schema.Number, repaired: Schema.Number },
+  SucceededOpenFile: { token: Schema.Number, name: Schema.String, total: Schema.Number, repaired: Schema.Number, notes: Schema.Array(Schema.String) },
   FailedOpenFile: { token: Schema.Number, reason: Schema.String },
   LostOpenProject: { token: Schema.Number, reason: Schema.String },
   ClickedCancelOpenFile: {},
@@ -127,7 +127,7 @@ export class OpenFile extends Command.Service<OpenFile>()("app/OpenFile", {
         readProjectFile(file, hasImage).pipe(
           Effect.flatMap((parsed) =>
             Effect.uninterruptible(adopt(parsed)).pipe(
-              Effect.map((opened) => AppMessage.SucceededOpenFile({ token, ...opened, repaired: parsed.repaired })),
+              Effect.map((opened) => AppMessage.SucceededOpenFile({ token, ...opened, repaired: parsed.repaired, notes: loadNotes(parsed.named, parsed.gridNotices) })),
               Effect.catch((error) =>
                 Effect.succeed(
                   error.reason === "not-created"
@@ -362,14 +362,14 @@ export const AppNoDeps = AppDef.make({
       menu: null
     }).run(OpenWorkspace.make({ fresh: null, project: null })),
   update: {
-    SucceededOpenWorkspace: ($, { repaired }) =>
-      repaired === 0
+    SucceededOpenWorkspace: ($, { repaired, notes }) =>
+      loadNotice(repaired, notes) === null
         ? $.evolve({ phase: "ready", error: null, view: { kind: "open", id: $.model.seq + 1 }, seq: (n) => n + 1 })
         : $.evolve({
           phase: "ready",
           error: null,
           view: { kind: "open", id: $.model.seq + 1 },
-          toast: { id: $.model.seq + 2, text: repairNotice(repaired) },
+          toast: { id: $.model.seq + 2, text: loadNotice(repaired, notes) ?? "" },
           seq: (n) => n + 2
         }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 })),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
@@ -438,7 +438,7 @@ export const AppNoDeps = AppDef.make({
       $.evolve({}).run(HtmlFiles.pick((picked) => AppMessage.PickedOpenFile({ files: picked.files }), { accept: [".mappd", ".svg", "image/svg+xml"] })),
     PickedOpenFile: ($, { files }) => files[0] === undefined ? $.model : $.combine(startOpenFile(files[0])),
     DroppedProjectFile: ($, { file }) => $.combine(startOpenFile(file)),
-    SucceededOpenFile: ($, { token, repaired }) => {
+    SucceededOpenFile: ($, { token, repaired, notes }) => {
       if ($.model.importing?.token !== token) return $.model
       const fields = {
         importing: null,
@@ -449,9 +449,10 @@ export const AppNoDeps = AppDef.make({
         view: { kind: "open", id: $.model.seq + 1 },
         drop: { id: $.model.seq + 1 }
       } as const
-      return repaired === 0
+      const notice = loadNotice(repaired, notes)
+      return notice === null
         ? $.evolve({ ...fields, seq: (n) => n + 1 })
-        : $.evolve({ ...fields, toast: { id: $.model.seq + 2, text: repairNotice(repaired) }, seq: (n) => n + 2 })
+        : $.evolve({ ...fields, toast: { id: $.model.seq + 2, text: notice }, seq: (n) => n + 2 })
           .run(WaitBeforeDismissal.make({ id: $.model.seq + 2 }))
     },
     FailedOpenFile: ($, { token, reason }) =>

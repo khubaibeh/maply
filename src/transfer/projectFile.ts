@@ -1,6 +1,7 @@
 import { Data, Effect } from "effect"
 import type { CanvasFrame, Element, NameGrid, View } from "../domain/model.ts"
 import { sequentialKeys } from "../domain/order.ts"
+import { coerceGrid, type GridNotice, type NormalGrid } from "../domain/grid.ts"
 import type { DocumentRead, LoadedProject } from "../engine/document.ts"
 import { nextTask } from "../persistence/install.ts"
 import { type ImageType, imagePixelLimit, isImageType, readImageHeader } from "./imageHeader.ts"
@@ -10,6 +11,7 @@ import {
   isPaint,
   isRecord,
   isRect,
+  nameMissing,
   oversized,
   parseShape,
   repairShape,
@@ -144,17 +146,13 @@ interface Manifest {
   readonly name: string
   readonly canvas: CanvasFrame
   readonly grid: NameGrid
+  readonly gridNotices: ReadonlyArray<GridNotice>
   readonly camera: View | null
   readonly shapes: number
   readonly images: ReadonlyArray<{ readonly hash: string; readonly type: ImageType; readonly bytes: number }>
 }
 
 const broken = (detail: string) => new ProjectFileError({ reason: "broken", detail })
-
-const isStringArray = (value: unknown): value is Array<string> => Array.isArray(value) && value.every((item) => typeof item === "string")
-
-const isGrid = (value: unknown): value is NameGrid =>
-  isRecord(value) && isStringArray(value.headers) && value.headers.length > 0 && Array.isArray(value.rows) && value.rows.every(isStringArray)
 
 const isCanvas = (value: unknown): value is CanvasFrame => isRect(value) && isRecord(value) && isPaint(value.color)
 
@@ -165,12 +163,14 @@ export const isHash = (value: unknown): value is string => typeof value === "str
 const isImageEntry = (value: unknown): value is Manifest["images"][number] =>
   isRecord(value) && isHash(value.hash) && isImageType(value.type) && Number.isSafeInteger(value.bytes) && (value.bytes as number) >= 0
 
+const gridOf = (normal: NormalGrid) => ({ grid: normal.grid, gridNotices: normal.notices })
+
 const parseManifest = (value: unknown): Effect.Effect<Manifest, ProjectFileError> => {
   if (!isRecord(value) || value.kind !== projectKind) return Effect.fail(new ProjectFileError({ reason: "not-project", detail: "no mappd header" }))
   if (!Number.isSafeInteger(value.format) || (value.format as number) < 1) return Effect.fail(broken("bad format"))
   if ((value.format as number) > projectFormat) return Effect.fail(new ProjectFileError({ reason: "newer", detail: `format ${value.format}` }))
   const { name, canvas, grid, camera, shapes, images } = value
-  if (typeof name !== "string" || !isCanvas(canvas) || !isGrid(grid)) return Effect.fail(broken("bad header"))
+  if (typeof name !== "string" || !isCanvas(canvas)) return Effect.fail(broken("bad header"))
   if (camera !== undefined && !isView(camera)) return Effect.fail(broken("bad camera"))
   if (!Number.isSafeInteger(shapes) || (shapes as number) < 0 || !Array.isArray(images) || !images.every(isImageEntry)) {
     return Effect.fail(broken("bad header"))
@@ -178,7 +178,7 @@ const parseManifest = (value: unknown): Effect.Effect<Manifest, ProjectFileError
   return Effect.succeed({
     name,
     canvas: { x: canvas.x, y: canvas.y, width: canvas.width, height: canvas.height, color: canvas.color },
-    grid: { headers: [...grid.headers], rows: grid.rows.map((row) => [...row]) },
+    ...gridOf(coerceGrid(grid)),
     camera: camera === undefined ? null : { x: camera.x, y: camera.y, zoom: camera.zoom },
     shapes: shapes as number,
     images
@@ -234,7 +234,8 @@ const parseLines = (bytes: Bytes, count: number) =>
       repaired += fixed.repaired
       shapes.push(fixed.shape)
     }
-    return { shapes, repaired }
+    const named = nameMissing(shapes)
+    return { shapes: named.shapes, repaired, named: named.named }
   })
 
 export interface ParsedProject {
@@ -242,6 +243,8 @@ export interface ParsedProject {
   readonly camera: View | null
   readonly images: ReadonlyArray<StoredImage>
   readonly repaired: number
+  readonly named: number
+  readonly gridNotices: ReadonlyArray<GridNotice>
 }
 
 export type HasImage<E> = (hash: string) => Effect.Effect<boolean, E>
@@ -282,12 +285,14 @@ export const parseProjectFile = <E>(
       if (problem !== null) return yield* broken(`${image.hash} ${problem}`)
       images.push({ hash: image.hash, type: image.type, bytes: data })
     }
-    const { shapes, repaired } = yield* parseLines(yield* read(elementsName), manifest.shapes)
+    const { shapes, repaired, named } = yield* parseLines(yield* read(elementsName), manifest.shapes)
     const linked = yield* relink(shapes, new Set(images.map((image) => image.hash)), hasImage)
     return {
       project: { name: manifest.name, canvas: manifest.canvas, grid: manifest.grid, elements: withIds(linked) },
       camera: manifest.camera,
       images,
-      repaired
+      repaired,
+      named,
+      gridNotices: manifest.gridNotices
     }
   })

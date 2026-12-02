@@ -30,6 +30,8 @@ Paths are under `src/transfer`, except where a row says otherwise.
 - The clip writes version 3 only when it holds a turned shape, else version 2. The reader takes versions 1, 2 and 3. An older build shows "newer version" for a version 3 clip.
 - The reader repairs point types that do not match their handles. The app then shows "Fixed N point types".
 - A shape over 32 MB stops the import with a notice. The notice names the shape, its size and the limit.
+- The reader passes the grid through `coerceGrid` and `normalizeGrid` in `src/domain/grid.ts`. A grid that is not an object of arrays resets to the empty grid. Cells that are not text become text. The grid then keeps the limits: 50 columns, 100,000 rows and 1,000,000 cells. Rows pad or cut to the header count, keys go through `cleanName`, and a blank first header reads `name`. Each change adds a note to the open toast.
+- The reader runs every name through `cleanName`. A shape with no name, or a name that is not text, still loads. `nameMissing` gives it the next free default name, such as `rect_1`, and the app shows "Named N shapes that had no name.".
 
 ## Project file
 
@@ -79,8 +81,10 @@ The file name keeps `A-Z`, `a-z`, `0-9`, `_` and `-`. Other runs become `_`. A n
 - The root `<svg>` has `viewBox` and the size of the export area. It also has `data-mappd-format="1"`, `data-mappd-name` and `data-mappd-canvas="x y w h colour"`.
 - `<defs>` holds one `<image>` per image hash at its pixel size, as a `data:` URL. It also holds one `<clipPath>` per text box.
 - A `<rect data-mappd-role="background">` paints the canvas colour. It is left out when the user asks for a transparent background or the canvas has no colour.
-- Shapes follow in stacking order. Hidden shapes stay out.
-- A shape's `id` is its name when the name is a safe id. Otherwise the id is `mappd-shape-N` and `data-name` holds the name.
+- Shapes follow in stacking order. Hidden shapes stay out, except hidden bindable shapes. Those go out with `display="none"`, so a tool that binds data by id still finds them.
+- A bindable rect, circle or path whose name has no error gets `id="<name>"`. `takesId` in `svgExport.ts` checks it: the name is not empty, has no spaces, does not start with `mappd-`, has no character XML forbids, and no other exported shape holds it. A name with only notes, such as `1st` or `a.b`, still becomes the id.
+- Every other shape gets `data-name` and no `id`. The app's own ids, for images and text clips, start with `mappd-`, so they never meet a name.
+- The name grid does not go into the SVG.
 - Every paint field is written. Numbers use `String(n)`.
 
 | Shape | Element |
@@ -111,6 +115,7 @@ The download follows the project download steps.
 - Open file with an SVG makes a new project from it.
 - The reader never puts the parsed tree in the page and never fetches. Only `data:` images in `<defs>` count.
 - The XML reader rejects a doctype, CDATA, processing instructions and unknown entities.
+- A shape needs exactly one of `id` and `data-name`. An `id` must be a name with no error. `display="none"` on a rect, circle or path loads the shape hidden. An older export with `id="mappd-shape-N"` next to `data-name` still reads.
 - The reader rejects any element or attribute that the writer does not write. It also rejects numbers that `String(n)` would not write. There is no partial import.
 - Caps: 256 MB per file and 2,000,000 elements.
 

@@ -34,7 +34,7 @@ const filter = { search: "", types: [], issuesOnly: false } as const
 
 const ready = <S extends { loaded: (...args: Array<any>) => S }>(s: S): S =>
   s.loaded("doc", doc)
-    .loaded("selected", { revision: 1, index: 1 })
+    .loaded("selected", { revision: 1, index: 1, errors: 0 })
     .loaded("pages", { ...filter, page: 0 }, page(0))
     .loaded("pages", { ...filter, page: 1 }, page(1))
 
@@ -96,7 +96,7 @@ describe("LeftPanel story", () => {
   it.effect("Focus in sidebar clears a filter that hides the selection", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
-      s.send(LeftPanelMessage.UpdatedSearch({ value: "zzz" })).loaded("selected", { revision: 1, index: -1 }).keepPending("pages")
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "zzz" })).loaded("selected", { revision: 1, index: -1, errors: 0 }).keepPending("pages")
       s.send(LeftPanelMessage.ChangedReveal({ id: 4 })).expectNone().emitted(LeftPanelEvents.Revealed())
         .keepPending("selected").keepPending("pages")
       assert.strictEqual(s.model.search, "")
@@ -107,7 +107,7 @@ describe("LeftPanel story", () => {
   it.effect("Focus in sidebar keeps a filter that shows the selection", () =>
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
-      s.send(LeftPanelMessage.UpdatedSearch({ value: "wa" })).loaded("selected", { revision: 1, index: 0 }).keepPending("pages")
+      s.send(LeftPanelMessage.UpdatedSearch({ value: "wa" })).loaded("selected", { revision: 1, index: 0, errors: 0 }).keepPending("pages")
       s.send(LeftPanelMessage.ChangedReveal({ id: 2 })).expectNone().emitted(LeftPanelEvents.Revealed())
       assert.strictEqual(s.model.search, "wa")
       assert.isTrue(s.model.focusing)
@@ -143,12 +143,16 @@ describe("LeftPanel story", () => {
     Effect.gen(function*() {
       const s = ready(yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).expectExact(RunListAction).resolve(RunListAction, Component.noop)
+        .loaded("suggestion", { name: null })
       s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "   " })).send(LeftPanelMessage.BlurredRename()).expectNone()
       assert.isNull(s.model.renaming)
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).resolve(RunListAction, Component.noop)
+        .loaded("suggestion", { name: null })
       s.send(LeftPanelMessage.PressedRenameKey({ key: "Enter" })).expectNone()
       s.send(LeftPanelMessage.DoubleClickedRow({ id: "e1", name: "door_1" })).resolve(RunListAction, Component.noop)
-      s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "  door_2 " })).send(LeftPanelMessage.BlurredRename()).expectExact(RunListAction)
+        .loaded("suggestion", { name: null })
+      s.send(LeftPanelMessage.UpdatedRenameDraft({ value: "  door_2 " })).loaded("suggestion", { name: null })
+        .send(LeftPanelMessage.BlurredRename()).expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, {
         action: EngineAction.Patch({ ids: ["e1"], patch: { name: "door_2" }, label: "Rename" })
       })
@@ -225,12 +229,20 @@ describe("LeftPanel scene", () => {
       s.fire(door, "dblclick", { ...pointer, button: 0 })
         .expectExact(RunListAction)
         .resolve(RunListAction, Component.noop)
+        .loaded("suggestion", { name: null })
         .expect(field).toHaveValue("door_1")
         .expectMount(FocusInput())
         .type(field, "door 2")
-        .expect(field).toHaveAttributes({ "aria-invalid": "true", "data-tip": "Name has spaces" })
+        .loaded("suggestion", { name: "door-2" })
+        .expect(field).toHaveAttributes({ "aria-invalid": "true", "data-tip": "Name has spaces\nSuggested: door-2" })
+        .expect(HtmlLocator.role("button", { name: "Rename to door-2" })).toExist()
+        .type(field, "wall")
+        .loaded("suggestion", { name: "wall_1" })
+        .expect(field).toHaveAttributes({ "aria-invalid": "true", "data-tip": "Another element has this name\nSuggested: wall_1" })
         .type(field, "door_2")
+        .loaded("suggestion", { name: null })
         .expect(field).toHaveAttributes({ "aria-invalid": "false" })
+        .expect(HtmlLocator.role("button", { name: "Rename to door-2" })).toBeAbsent()
         .keydown(field, "Enter")
         .expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, {
@@ -240,8 +252,10 @@ describe("LeftPanel scene", () => {
         .expect(field).toBeAbsent()
         .fire(door, "dblclick", { ...pointer, button: 0 })
         .resolve(RunListAction, Component.noop)
+        .loaded("suggestion", { name: null })
         .expectMount(FocusInput())
         .type(field, "gate")
+        .loaded("suggestion", { name: null })
         .keydown(field, "Escape")
         .expectNone()
         .expect(field).toBeAbsent()
@@ -256,9 +270,11 @@ describe("LeftPanel scene", () => {
         .resolve(RunListAction, Component.noop)
         .expectMount(RowMenu({ x: 40, y: 120, row: "e1", fromKey: false }))
         .click(item("Rename"))
+        .loaded("suggestion", { name: null })
         .expect(menuOf("door_1")).toBeAbsent()
         .expectMount(FocusInput())
         .type(field, "door_3")
+        .loaded("suggestion", { name: null })
         .blur(field)
         .expectExact(RunListAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, {
@@ -292,5 +308,45 @@ describe("LeftPanel scene", () => {
       const s = shown(yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null }))
       s.expect(HtmlLocator.role("button", { name: "Hide door_1" })).toHaveAttributes({ "data-tip": "Hide", title: false })
         .expect(HtmlLocator.role("button", { name: "Unlock wall" })).toHaveAttributes({ "data-tip": "Unlock", title: false })
+    }))
+
+  it.effect("an error mark opens a fix menu whose suggestion renames the element", () =>
+    Effect.gen(function*() {
+      const badRows: ReadonlyArray<RowInfo> = [
+        { ...rows[0]!, name: "door 1", issues: ["spaces"] },
+        { ...rows[1]!, name: "1wall", issues: ["starts-with-number"] }
+      ]
+      const s = yield* HtmlScene.make(LeftPanelNoDeps, { readOnly: false, reveal: null })
+      s.loaded("doc", { ...doc, issueCount: 1 })
+        .loaded("selected", { revision: 1, index: 1, errors: 0 })
+        .loaded("pages", { ...filter, page: 0 }, { ...page(0), rows: badRows })
+        .loaded("pages", { ...filter, page: 1 }, page(1))
+        .expectMount(RowDrag({ frozen: false }))
+        .expect(HtmlLocator.role("button", { name: "Fix name of 1wall" })).toBeAbsent()
+        .click(HtmlLocator.role("button", { name: "Fix name of door 1" }))
+        .emitted(LeftPanelEvents.OpenedMenu())
+        .loaded("suggestion", { name: "door-1" })
+        .expectMount(RowMenu({ x: 0, y: 0, row: "e1", fromKey: true }))
+        .expect(HtmlLocator.role("menu", { name: "Name issues for door 1" })).toExist()
+        .click(item("Rename to door-1"))
+        .expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.ApplySuggestion({ id: "e1", draft: null }) })
+      s.resolve(RunListAction, Component.noop).expect(HtmlLocator.role("menu", { name: "Name issues for door 1" })).toBeAbsent()
+    }))
+
+  it.effect("Issues only shows a Fix names button, and the menu offers Fix names for a selection with errors", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(LeftPanelNoDeps, { readOnly: false, reveal: null })
+      s.loaded("doc", { ...doc, issueCount: 3 })
+        .loaded("selected", { revision: 1, index: 1, errors: 2 })
+        .loaded("pages", { ...filter, page: 0 }, page(0))
+        .loaded("pages", { ...filter, page: 1 }, page(1))
+      s.send(LeftPanelMessage.ClickedFixNames()).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.FixNames({ scope: "all" }) })
+      s.resolve(RunListAction, Component.noop)
+      s.send(LeftPanelMessage.PressedRowMenuKey(state(rows[1]!))).emitted(LeftPanelEvents.OpenedMenu())
+      s.send(LeftPanelMessage.ClickedMenuItem({ item: "fixNames" })).expectExact(RunListAction)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.FixNames({ scope: "selection" }) })
+      s.resolve(RunListAction, Component.noop)
     }))
 })

@@ -6,8 +6,9 @@ import { keysBetween } from "../../domain/order.ts"
 import { type Command, planned, UNCHANGED } from "../../engine/commands.ts"
 import type { ClipPort } from "../../engine/actions.ts"
 import type { EngineCore } from "../../engine/engine.ts"
-import { freshName, topKey } from "../../engine/steps.ts"
-import { encodeShape, isRecord, isRect, parseLegacyShape, parseShape, repairShape, turnedShape } from "../../transfer/shape.ts"
+import { topKey } from "../../engine/steps.ts"
+import { NamePass } from "../../domain/names.ts"
+import { encodeShape, isRecord, isRect, loadName, parseLegacyShape, parseShape, repairShape, turnedShape } from "../../transfer/shape.ts"
 
 export const clipType = "application/x-mappd+json"
 
@@ -265,11 +266,11 @@ export const pasteOffset = (box: Rect, view: { x: number; y: number; zoom: numbe
 const pasteCommand = (elements: ReadonlyArray<Element>, dx: number, dy: number, label: string): Command => (context) => {
   if (elements.length === 0) return UNCHANGED
   const keys = keysBetween(topKey(context), null, elements.length)
-  const counters = new Map<string, number>()
+  const pass = new NamePass(context.indexes.names)
   const placed = fitGroup(elements.map((element) => translateElement(element, dx, dy)), context.document.canvas)
   const added = placed.map((element, i) => ({
     ...element,
-    name: freshName(context.indexes.names, counters, element.name),
+    name: pass.take(loadName(element.name, element.type)),
     id: context.newId(),
     orderKey: keys[i]!,
     locked: false

@@ -14,6 +14,7 @@ Paths are under `src/engine`.
 | `steps.ts` | Shared steps: the id source (`makeIds`), needs, snaps, gesture checks, names |
 | `commands.ts` | Commands, plans, outcomes, `InvalidReason` |
 | `edits.ts` | Edit builders: add, remove, set fields, move, duplicate |
+| `nameEdits.ts` | Rename, rename in reading order, Fix names, name suggestions |
 | `document.ts` | The document and its read view |
 | `prepare.ts` | The sliced load that builds a document and its index |
 | `indexes/indexes.ts` | `Indexes`: names, locks, issues, size heaps, snap targets |
@@ -196,7 +197,12 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - It scans again only when an element on its edge moves or goes, a group move runs, or the canvas changes. That scan reads the per-slot boxes.
     - `setCanvas`, the canvas drag and the panel hint all read this one box.
 31. The name grid stores cell changes. A name-to-row index serves renames.
-    - A name of only ASCII letters, digits, `_` and `-` that does not start with a digit or `-` has no issues. `nameIssues` returns at once for it, with no cache lookup.
+    - A name of only ASCII letters, digits, `_` and `-` that does not start with a digit, `-` or `mappd-` has no issues. `nameIssues` returns at once for it, with no cache lookup.
+    - `issueLevel` sorts issues. `empty`, `spaces`, `duplicate` and `reserved` are errors. `starts-with-number`, `starts-with-hyphen` and `invalid-symbols` are notes.
+    - `withIssues` and `issueCount` hold only elements with an error. `issuesOf(id)` still lists notes, so the list can show its hint mark.
+    - Names and grid keys hold at most 256 characters. `cleanName` in `src/domain/names.ts` drops control characters, trims and cuts at a whole character. Every rename, paste and load runs it.
+    - `fixNames` sorts its targets by stack rank and runs one `NamePass` for all of them. It reads the grid keys from `keyRows` and skips any name that equals one. The change set is one entry labelled "Fix names".
+    - `renameEach` names a multi selection `base_1` to `base_n`. Its `NamePass` counts a name as taken only when an element outside the selection holds it.
 32. History bytes = undo `before` bytes + redo `after` bytes + change-set structure + fixed entry cost. A field counts only when its identity changes. Each entry charges its `selectionBefore` in full, and its `selectionAfter` only when it differs. All sizes are upper bounds.
     - Two coalesced group moves over the same members merge change by change, with no id map. The merged entry keeps one group transform: the two matrices composed and the margins added. So it keeps the group move byte count.
     - Two coalesced slot moves join their step lists. They keep the composed transform only over the same members. A slot move counts its members, ids and steps as structure.
@@ -210,7 +216,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
 37. Path and text caches key on shape and layout inputs, never on the whole element.
 38. `PathData` holds sealed, immutable chunks of up to 16 KiB, split at segment ends. An edit copies at most 2 chunks. Code reads a chunk through tag iterators.
 39. The overlay is imperative SVG inside the stage Mount. The engine Layer lives at project scope, so a switch to the grid keeps history.
-40. Text and image elements have `bindable: false`.
+40. Text and image elements have `bindable: false`. `bindableByDefault` in `src/domain/model.ts` is the one source for the default of each type, and `canBind` says which types may bind. `setFields` drops a `bindable` patch for text and images.
 41. Stage surfaces take at most 128 MiB per visible tab. One surface = CSS width × CSS height × DPR² × 4.
 42. A read-only tab changes its document only through `applyRemote` or `install`. Neither writes history or calls `onCommit`, so the save queue never sees them.
 43. `applyRemote` builds `before` from the document itself. It returns `busy` during a gesture and `stale` when the generation moved.
@@ -321,7 +327,7 @@ The code in `src/engine` follows this spec with the changes below.
 | Path edits | `src/domain/path/pathEdit.ts` holds the topology, the patch and the result types. `pathNodes.ts` moves knots and handles and bends segments. `pathShape.ts` deletes, opens, joins, closes and continues contours. `pathRepair.ts` repairs node modes on load |
 | Point editor | `PointEditor` keeps its fields private. One nullable state holds the target, element and topology, so they are set or clear together. Session calls `setHover`, `setFlags`, `openFit`, `clearFit` and `bumpLineage`. Readers get `PointsRead`. The overlay owns handle density and passes it to each pick |
 | Reasons | `EditError` `invalid` carries an `InvalidReason` union, never text. Path and point edits fail with an `EditProblem` literal. `pointsInfo().disabled` holds `EditProblem | null`. `src/ui/text.ts` holds the text for each problem, and the views map it once |
-| Copy names | Duplicate, Alt-drag and paste give each copy the next free `base_N` (`freshName`) |
+| Copy names | Duplicate and Alt-drag give each copy the next free `base_N` through one `NamePass`. Paste keeps a free name and gives a taken one the next free `base_N` |
 | Align | One element aligns to the canvas frame. Centres round to whole units |
 
 The tree build sorts packed keys with the native typed array sort. Each key holds a quantized centre and the slot, so ties keep slot order.

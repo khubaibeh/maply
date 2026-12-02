@@ -292,7 +292,7 @@ export class ElementRows extends Query.StreamService<ElementRows>()("views/Eleme
   }))
 }
 
-export const SelectedRow = Schema.Struct({ revision: Schema.Number, index: Schema.Number })
+export const SelectedRow = Schema.Struct({ revision: Schema.Number, index: Schema.Number, errors: Schema.Number })
 export type SelectedRow = typeof SelectedRow.Type
 
 export const FilterArgs = Schema.Struct({
@@ -303,9 +303,20 @@ export const FilterArgs = Schema.Struct({
 
 export const readSelectedRow = (core: EngineCore, args: typeof FilterArgs.Type): SelectedRow => {
   const ref = core.session.selection
-  if (ref.primary === null) return { revision: ref.revision, index: -1 }
+  if (ref.primary === null) return { revision: ref.revision, index: -1, errors: 0 }
   const order = core.projections.order({ search: args.search, types: args.types, issuesOnly: args.issuesOnly })
-  return { revision: ref.revision, index: order.indexOf(ref.primary) }
+  return { revision: ref.revision, index: order.indexOf(ref.primary), errors: countSelectionErrors(core) }
+}
+
+export const countSelectionErrors = (core: EngineCore): number => {
+  const issues = core.indexes.core.withIssues
+  const selection = core.session.selection
+  if (issues.size === 0 || selection.size === 0) return 0
+  let count = 0
+  if (issues.size < selection.size) {
+    for (const id of issues) if (selection.membership.has(id)) count++
+  } else for (const id of selection.ids) if (issues.has(id)) count++
+  return count
 }
 
 export class SelectedRowView extends Query.StreamService<SelectedRowView>()("views/SelectedRowView", {
@@ -317,7 +328,26 @@ export class SelectedRowView extends Query.StreamService<SelectedRowView>()("vie
     const core = yield* EngineInstance
     return (args) =>
       follow(core, Topic.selection | Topic.rows, () => readSelectedRow(core, args)).pipe(
-        Stream.changesWith((a, b) => a.revision === b.revision && a.index === b.index)
+        Stream.changesWith((a, b) => a.revision === b.revision && a.index === b.index && a.errors === b.errors)
+      )
+  }))
+}
+
+export const SuggestArgs = Schema.Struct({ id: Schema.String, draft: Schema.NullOr(Schema.String) })
+
+export const Suggestion = Schema.Struct({ name: Schema.NullOr(Schema.String) })
+export type Suggestion = typeof Suggestion.Type
+
+export class NameSuggestion extends Query.StreamService<NameSuggestion>()("views/NameSuggestion", {
+  args: SuggestArgs,
+  success: Suggestion,
+  idleTimeToLive: "3 seconds"
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const core = yield* EngineInstance
+    return (args) =>
+      follow(core, Topic.rows | Topic.grid | Topic.doc, () => ({ name: core.suggest(args.id, args.draft) })).pipe(
+        Stream.changesWith((a, b) => a.name === b.name)
       )
   }))
 }
@@ -403,5 +433,6 @@ export const viewLayers = [
   ElementRows.layer,
   SelectedRowView.layer,
   SaveView.layer,
-  ProjectView.layer
+  ProjectView.layer,
+  NameSuggestion.layer
 ] as const

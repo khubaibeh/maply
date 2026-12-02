@@ -2,8 +2,18 @@ import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema, Stream } from "effect"
-import { nameIssues } from "../../domain/names.ts"
-import { DocView, ElementKind, ElementRows, type RowInfo, type RowsPage, rowsPageSize, SelectedRowView } from "../../queries/views.ts"
+import { cleanName, hasNameError, issueLevel, nameLimit, nameIssues } from "../../domain/names.ts"
+import type { NameIssue } from "../../domain/model.ts"
+import {
+  DocView,
+  ElementKind,
+  ElementRows,
+  NameSuggestion,
+  type RowInfo,
+  type RowsPage,
+  rowsPageSize,
+  SelectedRowView
+} from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { KeyChips } from "../KeyChips.ts"
@@ -21,17 +31,29 @@ export class RunListAction extends Command.Service<RunListAction>()("app/RunList
   }))
 }
 
-const issueText: Record<string, string> = {
+const issueText: Record<NameIssue, string> = {
   empty: "Name is empty",
   spaces: "Name has spaces",
-  "starts-with-number": "Name starts with a number",
-  "starts-with-hyphen": "Name starts with a hyphen",
-  "invalid-symbols": "Name has symbols other than letters, digits, _ and -",
-  duplicate: "Another element has this name"
+  reserved: "Names that start with mappd- are kept for the app",
+  duplicate: "Another element has this name",
+  "starts-with-number": "Tip: some tools skip ids that start with a number",
+  "starts-with-hyphen": "Tip: some tools skip ids that start with a hyphen",
+  "invalid-symbols": "Tip: symbols other than letters, digits, _ and - can trip up some tools"
 }
 
+const isNameIssue = (issue: string): issue is NameIssue => issue in issueText
+
 export const describeIssues = (issues: ReadonlyArray<string>): string =>
-  issues.map((issue) => issueText[issue] ?? issue).join("\n")
+  issues.map((issue) => isNameIssue(issue) ? issueText[issue] : issue).join("\n")
+
+export const splitIssues = (
+  issues: ReadonlyArray<string>
+): { readonly errors: ReadonlyArray<string>; readonly notes: ReadonlyArray<string> } => {
+  const errors: Array<string> = []
+  const notes: Array<string> = []
+  for (const issue of issues) (isNameIssue(issue) && issueLevel(issue) === "note" ? notes : errors).push(issue)
+  return { errors, notes }
+}
 
 const kinds = ElementKind.literals
 
@@ -49,7 +71,8 @@ export const RowMenuItem = Schema.Literals([
   "rotateLeft",
   "resetRotation",
   "hide",
-  "lock"
+  "lock",
+  "fixNames"
 ])
 export type RowMenuItem = typeof RowMenuItem.Type
 
@@ -77,7 +100,13 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   ScrolledList: { first: Schema.Number, last: Schema.Number },
   DroppedRows: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) },
   ChangedReveal: { id: Schema.Number },
-  FocusedRevealedRow: {}
+  FocusedRevealedRow: {},
+  ClickedIssueMark: { id: Schema.String, name: Schema.String, issues: Schema.Array(Schema.String) },
+  ClickedApplySuggestion: { id: Schema.String, draft: Schema.NullOr(Schema.String) },
+  ClickedRenameFromFix: {},
+  DismissedFix: {},
+  PressedFixEscape: {},
+  ClickedFixNames: {}
 })
 
 export const LeftPanelEvents = UiSchema.TaggedEnum({
@@ -97,6 +126,8 @@ const RowMenuState = Schema.Struct({
 })
 
 const RenameState = Schema.Struct({ id: Schema.String, name: Schema.String, draft: Schema.String })
+
+const FixState = Schema.Struct({ id: Schema.String, name: Schema.String, issues: Schema.Array(Schema.String) })
 
 const run = (action: EngineAction) => RunListAction.make({ action })
 
@@ -119,6 +150,7 @@ const LeftPanelDef = Html.component({
     last: Schema.Number,
     menu: Schema.NullOr(RowMenuState),
     renaming: Schema.NullOr(RenameState),
+    fix: Schema.NullOr(FixState),
     revealed: Schema.Number,
     focusing: Schema.Boolean
   }),
@@ -139,6 +171,16 @@ const LeftPanelDef = Html.component({
           issuesOnly: model.issuesOnly,
           page
         }))
+    },
+    suggestion: {
+      query: NameSuggestion,
+      dropPrevious: true,
+      args: ({ model }) =>
+        model.renaming !== null
+          ? cleanName(model.renaming.draft) === "" ? undefined : { id: model.renaming.id, draft: model.renaming.draft }
+          : model.fix !== null
+          ? { id: model.fix.id, draft: null }
+          : undefined
     }
   }
 })
@@ -157,14 +199,15 @@ const editsOnly: ReadonlySet<RowMenuItem> = new Set([
   "rotateLeft",
   "resetRotation",
   "hide",
-  "lock"
+  "lock",
+  "fixNames"
 ])
 
 const commitRename = LeftPanelDef.update(($) => {
   const renaming = $.model.renaming
   const step = $.evolve({ renaming: null })
   if (renaming === null || $.props.readOnly) return step
-  const name = renaming.draft.trim()
+  const name = cleanName(renaming.draft)
   if (name === "" || name === renaming.name) return step
   return step.run(run(EngineAction.Patch({ ids: [renaming.id], patch: { name }, label: "Rename" })))
 })
@@ -193,17 +236,21 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
       return EngineAction.Patch({ ids: null, patch: { visible: !menu.visible }, label: menu.visible ? "Hide" : "Show" })
     case "lock":
       return EngineAction.Patch({ ids: null, patch: { locked: !menu.locked }, label: menu.locked ? "Unlock" : "Lock" })
+    case "fixNames":
+      return EngineAction.FixNames({ scope: "selection" })
     default:
       return null
   }
 }
 
 export const rowMenuGroups = (
-  menu: { readonly visible: boolean; readonly locked: boolean }
+  menu: { readonly visible: boolean; readonly locked: boolean },
+  nameErrors = 0
 ): ReadonlyArray<ReadonlyArray<{ readonly item: RowMenuItem; readonly label: string; readonly keys: ReadonlyArray<string> }>> => [
   [
     { item: "focus", label: "Focus on canvas", keys: [shiftKey, "2"] },
     { item: "rename", label: "Rename", keys: [] },
+    ...(nameErrors > 0 ? [{ item: "fixNames" as const, label: nameErrors === 1 ? "Fix name" : `Fix ${nameErrors.toLocaleString("en")} names`, keys: [] }] : []),
     { item: "selectAll", label: "Select all", keys: [modKey, "A"] }
   ],
   [
@@ -228,7 +275,7 @@ export const rowMenuGroups = (
 ]
 
 export const LeftPanelNoDeps = LeftPanelDef.make({
-  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll, menu: null, renaming: null, revealed: 0, focusing: false }),
+  init: () => ({ search: "", types: [], issuesOnly: false, ...resetScroll, menu: null, renaming: null, fix: null, revealed: 0, focusing: false }),
   update: {
     UpdatedSearch: ($, { value }) => $.evolve({ search: value, ...resetScroll }),
     ClickedClearSearch: ($) => $.evolve({ search: "", ...resetScroll }),
@@ -255,13 +302,13 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     DoubleClickedRow: ($, { id, name }) =>
       $.props.readOnly
         ? $.evolve({}).run(run(EngineAction.SelectSet({ ids: [id] })))
-        : $.evolve({ renaming: { id, name, draft: name }, menu: null }).run(run(EngineAction.SelectSet({ ids: [id] }))),
+        : $.evolve({ renaming: { id, name, draft: name }, menu: null, fix: null }).run(run(EngineAction.SelectSet({ ids: [id] }))),
     OpenedRowMenu: ($, { id, name, selected, visible, locked, x, y }) => {
-      const step = $.evolve({ menu: { id, name, visible, locked, x, y, fromKey: false }, renaming: null })
+      const step = $.evolve({ menu: { id, name, visible, locked, x, y, fromKey: false }, renaming: null, fix: null })
       return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
     },
     PressedRowMenuKey: ($, { id, name, selected, visible, locked }) => {
-      const step = $.evolve({ menu: { id, name, visible, locked, x: 0, y: 0, fromKey: true }, renaming: null })
+      const step = $.evolve({ menu: { id, name, visible, locked, x: 0, y: 0, fromKey: true }, renaming: null, fix: null })
       return (selected ? step : step.run(run(EngineAction.SelectSet({ ids: [id] })))).emit(LeftPanelEvents.OpenedMenu())
     },
     ClickedMenuItem: ($, { item }) => {
@@ -297,10 +344,27 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     ChangedReveal: ($, { id }) => {
       const selected = $.queries.selected
       const hidden = selected._tag === "Success" && selected.value.index < 0
-      const step = $.evolve({ revealed: id, focusing: true, menu: null, renaming: null })
+      const step = $.evolve({ revealed: id, focusing: true, menu: null, renaming: null, fix: null })
       return (hidden ? step.evolve({ search: "", types: [], issuesOnly: false, ...resetScroll }) : step).emit(LeftPanelEvents.Revealed())
     },
-    FocusedRevealedRow: ($) => $.model.focusing ? $.evolve({ focusing: false }) : $.model
+    FocusedRevealedRow: ($) => $.model.focusing ? $.evolve({ focusing: false }) : $.model,
+    ClickedIssueMark: ($, { id, name, issues }) =>
+      $.model.fix !== null && $.model.fix.id === id
+        ? $.evolve({ fix: null })
+        : $.evolve({ fix: { id, name, issues }, menu: null, renaming: null }).emit(LeftPanelEvents.OpenedMenu()),
+    ClickedApplySuggestion: ($, { id, draft }) =>
+      $.props.readOnly
+        ? $.evolve({ fix: null, renaming: null })
+        : $.evolve({ fix: null, renaming: null }).run(run(EngineAction.ApplySuggestion({ id, draft }))),
+    ClickedRenameFromFix: ($) => {
+      const fix = $.model.fix
+      if (fix === null) return $.model
+      const closed = $.evolve({ fix: null })
+      return $.props.readOnly ? closed : closed.evolve({ renaming: { id: fix.id, name: fix.name, draft: fix.name } })
+    },
+    DismissedFix: ($) => $.model.fix === null ? $.model : $.evolve({ fix: null }),
+    PressedFixEscape: ($) => $.evolve({ fix: null }),
+    ClickedFixNames: ($) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.FixNames({ scope: "all" })))
   },
   subscriptions: ($) => [
     $.props.reveal !== null &&
@@ -330,6 +394,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     const filtering = model.search !== "" || model.types.length > 0 || model.issuesOnly
     const allTotal = info?.total ?? 0
     const readOnly = h.props.readOnly
+    const suggestionResult = h.queries.suggestion
+    const suggested = suggestionResult._tag === "Success" ? suggestionResult.value.name : null
+    const selectionErrors = selected?.errors ?? 0
     const rowView = (index: number, row: RowInfo | undefined) => {
       if (row === undefined) {
         return h.li.key(`skeleton-${index}`).class("row-skeleton").attr("aria-hidden", "true").children(
@@ -338,9 +405,20 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         )
       }
       const issues = row.issues.length > 0
+      const { errors, notes } = splitIssues(row.issues)
+      const hasError = errors.length > 0
       const state = { id: row.id, name: row.name, selected: row.selected, visible: row.visible, locked: row.locked }
       const renaming = model.renaming !== null && model.renaming.id === row.id ? model.renaming : null
-      const draftIssues = renaming === null ? [] : nameIssues(renaming.draft.trim())
+      const draft = renaming === null ? "" : cleanName(renaming.draft)
+      const draftOwn = draft === "" ? [] : nameIssues(draft)
+      const draftSuggestion = renaming === null || draft === "" ? null : suggested
+      const draftError = hasNameError(draftOwn) || draftSuggestion !== null
+      const draftIssues: ReadonlyArray<string> = draftSuggestion !== null && !hasNameError(draftOwn) ? [...draftOwn, "duplicate"] : draftOwn
+      const draftTip = draftIssues.length === 0
+        ? null
+        : draftSuggestion === null
+        ? describeIssues(draftIssues)
+        : `${describeIssues(draftIssues)}\nSuggested: ${draftSuggestion}`
       const main = h.button
         .class("row-main")
         .attrs({
@@ -361,9 +439,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .children(
           h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
           h.span.class("row-name").children(row.name === "" ? "—" : row.name),
-          issues &&
-            h.span.class("row-issue").attrs({ "aria-hidden": "true", "data-tip": describeIssues(row.issues), "data-tip-side": "left" }).children(
-              Icon(h, "warn")
+          !hasError && notes.length > 0 &&
+            h.span.class("row-hint").attrs({ "aria-hidden": "true", "data-tip": describeIssues(notes), "data-tip-side": "left" }).children(
+              Icon(h, "info")
             )
         )
       return h.li
@@ -380,11 +458,11 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 .attrs({
                   type: "text",
                   "aria-label": `New name for ${row.name || "Unnamed"}`,
-                  "aria-invalid": draftIssues.length > 0 ? "true" : "false",
+                  "aria-invalid": draftError ? "true" : "false",
                   spellcheck: "false",
                   autocomplete: "off",
-                  maxlength: "200",
-                  ...(draftIssues.length > 0 ? { "data-tip": describeIssues(draftIssues), "data-tip-side": "down-start" } : {})
+                  maxlength: String(nameLimit),
+                  ...(draftTip !== null ? { "data-tip": draftTip, "data-tip-side": "down-start" } : {})
                 })
                 .value(renaming.draft)
                 .on("input", ({ value }) => LeftPanelMessage.UpdatedRenameDraft({ value }))
@@ -393,11 +471,31 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                   preventDefault: true
                 })
                 .on("blur", LeftPanelMessage.BlurredRename())
-                .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
+                .onMount(FocusInput().pipe(Mount.map(() => Component.noop))),
+              draftSuggestion !== null &&
+                h.button
+                  .class("row-apply")
+                  .attrs({ type: "button", tabindex: "-1", "aria-label": `Rename to ${draftSuggestion}`, "data-tip": `Rename to ${draftSuggestion}` })
+                  .on("mousedown", LeftPanelMessage.ClickedApplySuggestion({ id: row.id, draft: renaming.draft }), { preventDefault: true })
+                  .children(Icon(h, "check"))
             )
             : model.focusing && index === selected?.index
             ? main.onMount(FocusElement().pipe(Mount.map(() => LeftPanelMessage.FocusedRevealedRow())))
             : main,
+          renaming === null && hasError &&
+            h.button
+              .class("row-issue")
+              .attrs({
+                type: "button",
+                tabindex: "-1",
+                "aria-label": `Fix name of ${row.name || "Unnamed"}`,
+                "aria-haspopup": "menu",
+                "aria-expanded": model.fix !== null && model.fix.id === row.id ? "true" : "false",
+                "data-tip": describeIssues(row.issues),
+                "data-tip-side": "left"
+              })
+              .on("click", LeftPanelMessage.ClickedIssueMark({ id: row.id, name: row.name, issues: row.issues }))
+              .children(Icon(h, "warn")),
           h.button
             .class("row-tool", !row.visible && "kept")
             .attrs({
@@ -433,7 +531,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .onMount(RowMenu({ x: menu.x, y: menu.y, row: menu.id, fromKey: menu.fromKey }).pipe(Mount.map(() => LeftPanelMessage.DismissedMenu())))
         .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedMenuEscape() : undefined, { preventDefault: true })
         .children(
-          rowMenuGroups(menu).flatMap((group, index) => [
+          rowMenuGroups(menu, selectionErrors).flatMap((group, index) => [
             ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
             ...group.map((entry) =>
               h.button
@@ -446,6 +544,50 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             )
           ])
         )
+    const fix = model.fix
+    const fixSplit = fix === null ? null : splitIssues(fix.issues)
+    const fixMenu = fix !== null && fixSplit !== null &&
+      h.div
+        .key("fix-menu")
+        .class("menu-popup row-menu fix-menu")
+        .attrs({ role: "menu", "aria-label": `Name issues for ${fix.name || "Unnamed"}` })
+        .popover("manual", true)
+        .onMount(RowMenu({ x: 0, y: 0, row: fix.id, fromKey: true }).pipe(Mount.map(() => LeftPanelMessage.DismissedFix())))
+        .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedFixEscape() : undefined, { preventDefault: true })
+        .children(
+          h.div.class("fix-issues").children(
+            ...fixSplit.errors.map((issue) => h.p.key(issue).class("fix-error").children(describeIssues([issue]))),
+            ...fixSplit.notes.map((issue) => h.p.key(issue).class("fix-note").children(describeIssues([issue])))
+          ),
+          h.div.class("menu-sep").attr("role", "separator"),
+          h.button
+            .key("apply")
+            .class("menu-item")
+            .attrs({ type: "button", role: "menuitem" })
+            .disabled(readOnly || suggested === null)
+            .on("click", LeftPanelMessage.ClickedApplySuggestion({ id: fix.id, draft: null }))
+            .children(Icon(h, "check"), h.span.class("fix-apply").children(suggested === null ? "No suggestion" : `Rename to ${suggested}`)),
+          h.button
+            .key("rename")
+            .class("menu-item")
+            .attrs({ type: "button", role: "menuitem" })
+            .disabled(readOnly)
+            .on("click", LeftPanelMessage.ClickedRenameFromFix())
+            .children(Icon(h, "pencil"), h.span("Rename…"))
+        )
+    const errorCount = info?.issueCount ?? 0
+    const issuesBar = model.issuesOnly &&
+      h.div.class("issues-bar").children(
+        h.span.class("issues-note").attr("aria-live", "polite").children(
+          errorCount === 0 ? "No names need a fix" : `${errorCount.toLocaleString("en")} ${errorCount === 1 ? "name needs" : "names need"} a fix`
+        ),
+        h.button
+          .class("btn small")
+          .attrs({ type: "button", "data-tip": "Fix every name with an error in one step" })
+          .disabled(readOnly || errorCount === 0)
+          .on("click", LeftPanelMessage.ClickedFixNames())
+          .children("Fix names")
+      )
     return h.aside.class("panel panel-left").attr("aria-label", "Elements").children(
       h.div.class("panel-head").children(
         h.h2.class("panel-title").attr("style", "margin:0;font-size:13px").children("Elements"),
@@ -497,14 +639,15 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .attrs({
             type: "button",
             "aria-pressed": model.issuesOnly ? "true" : "false",
-            "aria-label": `Only names with issues, ${info?.issueCount ?? 0}`,
-            "data-tip": "Names with issues",
+            "aria-label": `Only names with errors, ${info?.issueCount ?? 0}`,
+            "data-tip": "Names with errors",
             "data-tip-side": "down-end"
           })
           .disabled((info?.issueCount ?? 0) === 0 && !model.issuesOnly)
           .on("click", LeftPanelMessage.ToggledIssues())
           .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en")))
       ),
+      issuesBar,
       h.div.class("list-wrap").onMount(
         RowDrag({ frozen: readOnly || model.search !== "" }).pipe(Mount.map((drop) => LeftPanelMessage.DroppedRows(drop)))
       ).children(
@@ -539,7 +682,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               )
           })
       ),
-      rowMenu
+      rowMenu,
+      fixMenu
     )
   }
 })

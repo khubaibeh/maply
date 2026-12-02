@@ -325,6 +325,7 @@ const summaryFields: ReadonlyArray<SummaryField> = [
   held("height", { rect: true, text: true, image: true }),
   { kind: "flag", key: "locked", on: flagBit.locked, off: flagBit.unlocked },
   { kind: "flag", key: "visible", on: flagBit.visible, off: flagBit.hidden },
+  { kind: "field", key: "bindable", bits: typeBit.rect | typeBit.circle | typeBit.path },
   held("fontSize", { text: true }),
   held("text", { text: true })
 ]

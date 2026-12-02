@@ -1,11 +1,12 @@
 import { scaleProblem, scaling, shapeRect, transformElement, translateElement, turnElement } from "../domain/geometry.ts"
 import { cosSin, normalizeAngle, type Turnable, turnable, toWorld, withRotation } from "../domain/rotation.ts"
 import { typeBit } from "./indexes/indexCore.ts"
-import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
+import { type CanvasFrame, canBind, type CellChange, type Element, type ElementChange, type Id, type NameGrid, type PathElement, type Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path/path.ts"
 import { closedOf } from "../domain/path/pathEdit.ts"
 import { clampShift, fitGroup, frameAround, limitsFor, slanted, tidy } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
+import { cleanName } from "../domain/names.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
 import { copiesOf, keepsRatio, lockedIn, planTurn, shiftFloor, topKey } from "./steps.ts"
 
@@ -27,6 +28,7 @@ export type FieldPatch = Partial<{
   r: number
   assetId: string | null
   crop: Rect
+  bindable: boolean
 }>
 
 const missing = (ids: ReadonlyArray<Id>, context: CommandContext) =>
@@ -84,6 +86,11 @@ export const setFields = (
   const gone = missing(targets, context)
   if (gone !== undefined) return invalid({ kind: "missing", id: gone })
   const elements: Array<ElementChange> = []
+  if (patch.name !== undefined) {
+    const { name, ...rest } = patch
+    const clean = cleanName(name)
+    patch = clean === "" ? rest : { ...rest, name: clean }
+  }
   const keys = Object.keys(patch) as Array<keyof FieldPatch>
   for (const id of targets) {
     const before = context.document.byId.get(id)!
@@ -96,6 +103,7 @@ export const setFields = (
       if (key === "x" || key === "y") {
         if (before.type === "circle") continue
       }
+      if (key === "bindable" && !canBind(before.type)) continue
       next[key] = patch[key]
       changed = true
     }
@@ -108,7 +116,7 @@ export const setFields = (
   })
 }
 
-export const rename = (id: Id, name: string): Command => setFields([id], { name }, { label: "Rename" })
+export { rename } from "./nameEdits.ts"
 
 const typeMask = typeBit.rect | typeBit.circle | typeBit.path | typeBit.text | typeBit.image
 

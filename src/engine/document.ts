@@ -1,5 +1,5 @@
 import { anchorX, anchorY } from "../domain/geometry.ts"
-import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, NameGrid } from "../domain/model.ts"
+import type { CanvasFrame, ChangeSet, Element, ElementChange, GridChange, Id, NameGrid } from "../domain/model.ts"
 
 export type Direction = "forward" | "backward"
 
@@ -289,19 +289,57 @@ export class Document implements DocumentRead {
   }
 }
 
-export const applyGrid = (
-  grid: NameGrid,
-  change: NonNullable<ChangeSet["grid"]>,
-  forward: boolean
-): NameGrid => {
-  if (change.kind === "replace") return forward ? change.after : change.before
-  const rows = grid.rows.slice()
-  for (const cell of change.cells) {
-    const row = (rows[cell.row] ?? []).slice()
-    while (row.length <= cell.col) row.push("")
-    row[cell.col] = forward ? cell.after : cell.before
-    while (rows.length <= cell.row) rows.push([])
-    rows[cell.row] = row
+export const spliced = <A>(items: ReadonlyArray<A>, at: number, count: number, inserted: ReadonlyArray<A>): Array<A> =>
+  items.slice(0, at).concat(inserted, items.slice(at + count))
+
+export const applyGrid = (grid: NameGrid, change: GridChange, forward: boolean): NameGrid => {
+  switch (change.kind) {
+    case "replace":
+      return forward ? change.after : change.before
+    case "cells": {
+      const rows = grid.rows.slice()
+      const copied = new Set<number>()
+      for (const cell of change.cells) {
+        let row = rows[cell.row]
+        if (row === undefined) continue
+        if (!copied.has(cell.row)) {
+          row = row.slice()
+          copied.add(cell.row)
+          rows[cell.row] = row
+        }
+        ;(row as Array<string>)[cell.col] = forward ? cell.after : cell.before
+      }
+      return { headers: grid.headers, rows }
+    }
+    case "rows": {
+      const out = forward ? change.inserted : change.removed
+      const gone = forward ? change.removed : change.inserted
+      return { headers: grid.headers, rows: spliced(grid.rows, change.at, gone.length, out) }
+    }
+    case "moveRows": {
+      const from = forward ? change.from : change.to
+      const to = forward ? change.to : change.from
+      const moved = grid.rows.slice(from, from + change.count)
+      return { headers: grid.headers, rows: spliced(spliced(grid.rows, from, change.count, []), to, 0, moved) }
+    }
+    case "columns": {
+      const out = forward ? change.inserted : change.removed
+      const gone = forward ? change.removed : change.inserted
+      const blank = out.headers.map(() => "")
+      const headers = spliced(grid.headers, change.at, gone.headers.length, out.headers)
+      const rows = grid.rows.map((row, r) => spliced(row, change.at, gone.headers.length, out.cells[r] ?? blank))
+      return { headers, rows }
+    }
+    case "header": {
+      const headers = grid.headers.slice()
+      headers[change.col] = forward ? change.after : change.before
+      return { headers, rows: grid.rows }
+    }
+    case "batch": {
+      let next = grid
+      const changes = change.changes
+      for (let i = 0; i < changes.length; i++) next = applyGrid(next, changes[forward ? i : changes.length - 1 - i]!, forward)
+      return next
+    }
   }
-  return { headers: grid.headers, rows }
 }

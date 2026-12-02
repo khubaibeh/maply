@@ -4,6 +4,7 @@ import type { View } from "../domain/model.ts"
 import { compareOrder, defaultCanvas, emptyGrid, type LoadedProject } from "../engine/document.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { StorageError } from "./reads.ts"
+import { gridNoticeText } from "../ui/text.ts"
 import { writeCamera } from "../stage/camera/cameraStore.ts"
 import type { PersistenceClient } from "./service.ts"
 
@@ -24,11 +25,14 @@ export interface Opened {
   readonly name: string
   readonly total: number
   readonly repaired: number
+  readonly notes: ReadonlyArray<string>
 }
 
 const rememberProject = (id: string) => Effect.ignore(Effect.try(() => localStorage.setItem(projectKey, id)))
 
 const lastProject = Effect.try(() => localStorage.getItem(projectKey)).pipe(Effect.orElseSucceed(() => null))
+
+const clean = { repaired: 0, notes: [] as ReadonlyArray<string> }
 
 export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) => {
   const copy = Effect.gen(function*() {
@@ -57,30 +61,30 @@ export const makeWorkspace = (persistence: PersistenceClient, core: EngineCore) 
       const opened = yield* persistence.open(project)
       if (opened.kind !== "opened") return null
       yield* rememberProject(project)
-      return opened.repaired
+      return { repaired: opened.repaired, notes: opened.gridNotices.map(gridNoticeText) }
     })
   const reopen = Effect.gen(function*() {
     const list = yield* persistence.list
     const newest = list.slice().sort((a, b) => b.savedAt - a.savedAt)[0]
-    const repaired = newest === undefined ? null : yield* tryOpen(newest.project)
-    if (repaired !== null) return repaired
+    const found = newest === undefined ? null : yield* tryOpen(newest.project)
+    if (found !== null) return found
     yield* create(0)
-    return 0
+    return clean
   })
   const pick = (fresh: Fresh, project: string | null) =>
     Effect.gen(function*() {
-      if (fresh === "blank") return yield* Effect.as(create(0), 0)
-      if (fresh === "demo") return yield* Effect.as(create(50_000), 0)
-      if (fresh === "copy") return yield* Effect.as(copy, 0)
+      if (fresh === "blank") return yield* Effect.as(create(0), clean)
+      if (fresh === "demo") return yield* Effect.as(create(50_000), clean)
+      if (fresh === "copy") return yield* Effect.as(copy, clean)
       const target = project ?? (yield* lastProject)
-      const repaired = target === null ? null : yield* tryOpen(target)
-      return repaired ?? (yield* reopen)
+      const found = target === null ? null : yield* tryOpen(target)
+      return found ?? (yield* reopen)
     })
   return (fresh: Fresh, project: string | null): Effect.Effect<Opened, StorageError> =>
-    Effect.map(pick(fresh, project), (repaired) => ({
+    Effect.map(pick(fresh, project), (found) => ({
       name: core.document.name,
       total: core.document.byId.size,
-      repaired
+      ...found
     }))
 }
 
@@ -97,5 +101,5 @@ export const adoptProject = (persistence: PersistenceClient, core: EngineCore) =
     yield* rememberProject(id)
     const camera = adopted.camera
     if (camera !== null) yield* Effect.sync(() => writeCamera(id, camera))
-    return { name: core.document.name, total: core.document.byId.size, repaired: 0 }
+    return { name: core.document.name, total: core.document.byId.size, ...clean }
   })

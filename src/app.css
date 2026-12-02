@@ -953,12 +953,85 @@ button {
 
 .row-issue {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
   color: var(--warn);
 }
 
-.row-issue .icon {
+.row-issue:hover {
+  background: var(--bar2);
+}
+
+.row-issue .icon,
+.row-hint .icon,
+.row-apply .icon {
   width: 14px;
   height: 14px;
+}
+
+.row-hint {
+  display: inline-flex;
+  color: var(--mute);
+  opacity: 0.7;
+}
+
+.row-apply {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--acc);
+}
+
+.row-apply:hover {
+  background: var(--bar2);
+}
+
+.fix-issues {
+  padding: 6px 8px 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.fix-issues p {
+  margin: 0 0 4px;
+}
+
+.fix-error {
+  color: var(--ink);
+}
+
+.fix-note {
+  color: var(--mute);
+}
+
+.fix-apply {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.issues-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 6px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.issues-note {
+  flex: 1;
+  min-width: 0;
 }
 
 .row-tool {
@@ -2086,6 +2159,28 @@ button {
 .pt-toggle[aria-pressed="true"] .switch::after {
   background: var(--on);
   transform: translateX(10px);
+}
+
+.bind-toggle {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.bind-toggle:hover:not([aria-disabled="true"]) .switch {
+  background: var(--fr);
+}
+
+.bind-toggle[aria-checked="true"] .switch {
+  background: var(--acc);
+}
+
+.bind-toggle[aria-checked="true"] .switch::after {
+  background: var(--on);
+  transform: translateX(10px);
+}
+
+.bind-toggle[aria-checked="mixed"] .switch::after {
+  transform: translateX(5px);
 }
 
 .pt-handle,

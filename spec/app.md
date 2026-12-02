@@ -30,6 +30,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 | `ElementRows` | rows for one filter and page | Left panel list |
 | `SaveView` | persistence status | Bottom strip |
 | `PointsView` | points, doc, access | Right panel, stage menu |
+| `NameSuggestion` | rows, grid, doc | Left panel rename field and fix menu |
 
 `ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start.
 
@@ -53,12 +54,33 @@ A drag on a row moves it in the stack:
 
 Row names use the sans font, like the rest of the panel.
 
+### Name marks
+
+The name rules in `src/domain/names.ts` sort each issue into an error or a note.
+
+- Errors: an empty name, a name with spaces, a name another element holds, and a name that starts with `mappd-`. The app keeps that prefix for its own ids.
+- Notes: a name that starts with a digit or a hyphen, and a name with symbols other than letters, digits, `_` and `-`. Notes are hints. Some tools skip such ids, but mappd takes them.
+- A row with an error shows a warning button. Its tooltip lists the issues. A click opens a fix menu under the row. The menu lists the issues, then "Rename to …" with a suggested name, then "Rename…".
+- A row with only notes shows a quiet hint mark. Its tooltip starts each line with "Tip:".
+- The issues filter chip and its count take errors only.
+- With the issues filter on, a bar above the list counts the names with errors and holds a "Fix names" button.
+
+`suggestName` in `src/engine/nameEdits.ts` builds the suggestion on demand. A name with an error goes through `sanitizeName`: it drops accents, turns runs of other symbols into one `-` and puts `_` before a leading digit or `mappd-`. A name with no error but a second holder keeps its text. Then `nextFreeName` adds the lowest free `_N`. A name with no error and no other holder gets no suggestion.
+
+"Fix names" runs `fixNames`. It fixes every name with an error in one pass, as one undo step:
+
+- One shared set of taken names, so two fixes never land on one name.
+- For a name many elements hold, the lowest element in the stack keeps it. The others get the next free `_N`.
+- A name that equals a key in the name grid stays, so a fix never breaks a binding.
+- Notes stay as they are.
+
 ### Layer menu
 
 A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
 
 - A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
-- The items come in five groups: Focus on canvas and Rename; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- The items come in five groups: Focus on canvas, Rename and Fix names; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- Fix names shows only when the selection holds names with errors. It reads "Fix name" or "Fix N names" and fixes only the selected names. `SelectedRowView` counts them.
 - Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
 - In read-only mode, every item but Focus on canvas is disabled.
 - The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
@@ -72,10 +94,17 @@ A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 o
 A double-click on a row name, or Rename in the menu, turns the name into a field.
 
 - Enter or a click away saves the name. Escape cancels.
-- The name is trimmed. An empty or unchanged name keeps the old one.
-- A name that breaks the name rules still saves, and the row shows its warning. While typing, the field shows the problem in a tooltip and gets a warning ring.
+- `cleanName` drops control characters, trims the name and cuts it to 256 characters. Every name field takes at most 256 characters. An empty or unchanged name keeps the old one.
+- A name with an error still saves, and the row shows its warning. While typing, the field lists the issues in its tooltip and gets a warning ring for an error. When a fix exists, the tooltip adds "Suggested: …" and a check button next to the field applies it.
 - One rename makes one undo step.
 - In read-only mode, a double-click only selects the row.
+
+The right panel name field renames the selection.
+
+- An empty field keeps the old name.
+- With two or more elements selected, the field shows their name, or "Mixed" when the names differ. A typed base names them `base_1` to `base_n` in reading order, as one undo step. Names the selection holds count as free, and names other elements hold get skipped.
+- `readingOrder` in `src/domain/reading.ts` sorts by centre y. A new line starts when a centre sits more than half the median line height from the line's mean. Each line sorts by centre x.
+- A selection of rects, circles or paths shows a Bindable switch with checkbox semantics. It reads "Bindable (mixed)" when the selection differs. Text and images never bind.
 
 ## Tooltips
 
@@ -250,7 +279,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - A paste reads the custom type first, then the HTML copy. A clip from the same tab pastes from memory. A clip from another tab stores its image bytes first and points the copies at the stored hashes.
 - A clip that is present but does not decode stops the paste, so its plain text never pastes as names. A clip from a newer build shows "This clip comes from a newer version of mappd. Reload to paste it." Any other bad clip shows "This clip could not be read." `readClipData` and `readClipHtml` in `src/stage/input/clipboard.ts` tell the cases apart. The canvas menu Paste does the same for the HTML clip.
 - Image bytes come from a 48 MB cache that fills as the stage loads or adds images. One clip carries at most 12 MB. An image outside the cache keeps its hash, and other tabs on the same origin read it from the shared blob store.
-- Every paste gives new ids, fresh names and unlocked copies, and selects them. It lands in place when the copy is on screen, else at the view centre.
+- Every paste gives new ids and unlocked copies, and selects them. A pasted name stays when it is free in this project; otherwise it takes the next free `_N`. It lands in place when the copy is on screen, else at the view centre.
 - An image file pastes as an image at the pointer, or at the view centre.
 - Plain text from outside pastes as one text shape at the pointer, or at the view centre. It keeps its line breaks and wraps at 640 px. The new shape gets the selection. Text equal to this tab's own copy pastes the clip instead.
 - A text paste keeps the first 50,000 characters and shows a toast when it cuts. A text taller than the view puts its top-left at the pointer. With no pointer it starts 24 px below the top of the view.
@@ -258,7 +287,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - An engine action in the same tick as a mouse release still lands. The engine commits the released gesture before it checks for `busy`. Lock and hide read the selection inside the engine, after that commit.
 - The camera saves per project to `localStorage` under `mappd:camera:<project>`. It saves at most once per 500 ms while it moves, and again on `pagehide`. On open it comes back through the pan clamp. A project with no saved camera fits.
 
-New names come from `uniqueName`. It takes the type prefix from `namePrefix` (`rect`, `circle`, `path`, `txt` or `img`) and adds `_N` until the name is free. The 50k demo names its elements the same way.
+New names come from `nextFreeName`. A drawn shape starts from `defaultName`, the type prefix from `namePrefix` (`rect`, `circle`, `path`, `txt` or `img`) plus `_1`. A name that is free stays. Otherwise the name drops a trailing `_N` and takes the lowest free `_N`. `NamePass` holds the names one edit hands out, so one paste or duplicate never gives two elements one name. The 50k demo names its elements the same way.
 
 ## Keymap
 

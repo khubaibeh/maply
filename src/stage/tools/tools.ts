@@ -1,8 +1,8 @@
 import { editProblemText } from "../../ui/text.ts"
 import { scaleInto } from "../../domain/bounds.ts"
 import { shapeRect } from "../../domain/geometry.ts"
-import type { Element, ElementType, Id, PathElement, Point, Rect, Tool } from "../../domain/model.ts"
-import { namePrefix } from "../../domain/names.ts"
+import { bindableByDefault, type Element, type ElementType, type Id, type PathElement, type Point, type Rect, type Tool } from "../../domain/model.ts"
+import { defaultName, NamePass } from "../../domain/names.ts"
 import { pathFromArrays } from "../../domain/path/path.ts"
 import { Topology } from "../../domain/path/pathEdit.ts"
 import { continueBase, draftRecords, type DraftShape, replaceContour } from "../../domain/path/pathShape.ts"
@@ -47,14 +47,9 @@ const defaults = {
 } as const
 
 export const uniqueNames = (core: EngineCore, type: ElementType, count: number): Array<string> => {
-  const names = core.indexes.core.names
-  const base = namePrefix[type]
+  const pass = new NamePass(core.indexes.core.names)
   const out: Array<string> = []
-  let n = 1
-  while (out.length < count) {
-    if (!names.has(`${base}_${n}`)) out.push(`${base}_${n}`)
-    n++
-  }
+  for (let i = 0; i < count; i++) out.push(pass.take(defaultName(type)))
   return out
 }
 
@@ -119,7 +114,7 @@ export const penElement = (shape: DraftShape): Omit<PathElement, "id" | "orderKe
     fill: "none",
     stroke: "none",
     strokeWidth: 0,
-    bindable: true
+    bindable: bindableByDefault.path
   })
   const x = Math.round(box.x)
   const y = Math.round(box.y)
@@ -135,7 +130,7 @@ export const penElement = (shape: DraftShape): Omit<PathElement, "id" | "orderKe
     fill: shape.closed ? contentStyle.fill : "none",
     stroke: contentStyle.stroke,
     strokeWidth: 2,
-    bindable: true
+    bindable: bindableByDefault.path
   }
 }
 
@@ -676,7 +671,7 @@ export class Tools {
           fill: contentStyle.fill,
           stroke: contentStyle.stroke,
           strokeWidth: contentStyle.strokeWidth,
-          bindable: true
+          bindable: bindableByDefault.rect
         }
       case "circle": {
         const r = Math.max(1, Math.min(box.width, box.height) / 2)
@@ -689,7 +684,7 @@ export class Tools {
           fill: contentStyle.fill,
           stroke: contentStyle.stroke,
           strokeWidth: contentStyle.strokeWidth,
-          bindable: true
+          bindable: bindableByDefault.circle
         }
       }
     }

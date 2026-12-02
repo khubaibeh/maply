@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { elementTypes } from "../domain/model.ts"
 import { align, duplicate, moveBy, removeElements, reorder, resizeSelection, restack, rotateBy, setCanvas, setFields, setProjectName, setRotation } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
+import { applySuggestion, fixNames, rename, renameEach } from "./nameEdits.ts"
 import { pointEditNames } from "./points.ts"
 
 const Patch = Schema.Struct({
@@ -13,7 +14,8 @@ const Patch = Schema.Struct({
   visible: Schema.optionalKey(Schema.Boolean),
   text: Schema.optionalKey(Schema.String),
   fontSize: Schema.optionalKey(Schema.Number),
-  rotation: Schema.optionalKey(Schema.Finite)
+  rotation: Schema.optionalKey(Schema.Finite),
+  bindable: Schema.optionalKey(Schema.Boolean)
 })
 
 export const engineActionCases = {
@@ -55,7 +57,9 @@ export const engineActionCases = {
   Snap: { on: Schema.Boolean },
   Copy: {},
   Cut: {},
-  Toggle: { field: Schema.Literals(["locked", "visible"]) },
+  Toggle: { field: Schema.Literals(["locked", "visible", "bindable"]) },
+  FixNames: { scope: Schema.Literals(["all", "selection"]) },
+  ApplySuggestion: { id: Schema.String, draft: Schema.NullOr(Schema.String) },
   EnterPoints: { id: Schema.NullOr(Schema.String) },
   ExitPoints: {},
   PointEdit: { name: Schema.Literals(pointEditNames) },
@@ -119,15 +123,28 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       if (core.session.selection.size === 0) return
       const current = core.projections.get("summary").fields[action.field]
       const on = current !== undefined && current.kind === "same" && current.value === true
-      const label = action.field === "locked" ? (on ? "Unlock" : "Lock") : (on ? "Show" : "Hide")
-      core.run(setFields("selection", action.field === "locked" ? { locked: !on } : { visible: !on }, { label }))
+      const label = action.field === "locked"
+        ? (on ? "Unlock" : "Lock")
+        : action.field === "visible"
+        ? (on ? "Show" : "Hide")
+        : (on ? "Not bindable" : "Bindable")
+      core.run(setFields("selection", { [action.field]: !on }, { label }))
       return
     }
+    case "FixNames":
+      core.run(fixNames(action.scope === "all" ? null : core.session.selection.ids))
+      return
+    case "ApplySuggestion":
+      core.run(applySuggestion(action.id, action.draft))
+      return
     case "Patch": {
       const { rotation, ...patch } = action.patch
       const coalesce = action.coalesce === undefined ? {} : { coalesce: action.coalesce }
       if (rotation !== undefined) core.run(setRotation(action.ids ?? "selection", rotation, action.coalesce))
-      if (Object.keys(patch).length > 0) core.run(setFields(action.ids ?? "selection", patch, { label: action.label, ...coalesce }))
+      const { name, ...fields } = patch
+      const ids = action.ids ?? core.session.selection.ids
+      if (name !== undefined) core.run(ids.length > 1 ? renameEach(ids, name) : ids.length === 1 ? rename(ids[0]!, name) : renameEach([], name))
+      if (Object.keys(fields).length > 0) core.run(setFields(action.ids ?? "selection", fields, { label: action.label, ...coalesce }))
       return
     }
     case "Rotate":

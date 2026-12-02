@@ -11,7 +11,9 @@ export const FieldProps = Schema.Struct({
   disabled: Schema.Boolean,
   label: Schema.String,
   step: Schema.Number,
-  wideTag: Schema.Boolean
+  wideTag: Schema.Boolean,
+  maxLength: Schema.Number,
+  tip: Schema.String
 })
 export type FieldProps = typeof FieldProps.Type
 
@@ -95,7 +97,9 @@ export const fieldDefaults: FieldProps = {
   disabled: false,
   label: "",
   step: 1,
-  wideTag: false
+  wideTag: false,
+  maxLength: 0,
+  tip: ""
 }
 
 const settle = (kind: FieldProps["kind"], draft: string): string | null => {
@@ -202,7 +206,8 @@ export const Field = Html.component({
           placeholder: props.placeholder,
           spellcheck: "false",
           autocomplete: "off",
-          inputmode: props.kind === "number" ? "decimal" : "text"
+          inputmode: props.kind === "number" ? "decimal" : "text",
+          ...(props.maxLength > 0 ? { maxlength: String(props.maxLength) } : {})
         })
         .value(shown)
         .attr("readonly", props.disabled ? "" : undefined)
@@ -212,7 +217,7 @@ export const Field = Html.component({
         .on("keydown", keys, { preventDefault: true })
     return h.label
       .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag")
-      .attr("data-tip", props.label)
+      .attr("data-tip", props.tip === "" ? props.label : props.tip)
       .children(
         props.tag !== "" && (props.kind === "number" && !props.disabled
           ? h.span

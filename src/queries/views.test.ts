@@ -5,7 +5,7 @@ import { loadedEngine } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import { holds } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
-import type { Element } from "../domain/model.ts"
+import { canBind, type Element } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { moveBy, removeElements, setCanvas, setFields } from "../engine/edits.ts"
 import { makeDocReader, readRows, readSelection, rowsPageSize } from "./views.ts"
@@ -97,7 +97,7 @@ describe("panel views at 50k", () => {
   })
 })
 
-const summaryKeys = ["name", "fill", "stroke", "strokeWidth", "x", "y", "width", "height", "locked", "visible", "fontSize", "text"]
+const summaryKeys = ["name", "fill", "stroke", "strokeWidth", "x", "y", "width", "height", "locked", "visible", "bindable", "fontSize", "text"]
 
 const scanned = (engine: EngineCore) => {
   const fields: Record<string, { kind: "same"; value: unknown } | { kind: "mixed" }> = {}
@@ -114,6 +114,7 @@ const scanned = (engine: EngineCore) => {
       ? { x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }
       : { x0: Math.min(box.x0, r.x), y0: Math.min(box.y0, r.y), x1: Math.max(box.x1, r.x + r.width), y1: Math.max(box.y1, r.y + r.height) }
     for (const key of summaryKeys) {
+      if (key === "bindable" && !canBind(element.type)) continue
       const value = (element as unknown as Record<string, unknown>)[key]
       if (value === undefined) continue
       const prior = fields[key]

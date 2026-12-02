@@ -41,7 +41,7 @@ const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...arg
     .loaded("selection", selection)
     .loaded("project", { lock: "owner", updating: false, id: "p1" })
     .keepPending("points")
-    .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0 }))
+    .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0, notes: [] }))
 
 const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =>
   DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick, file: null })
@@ -82,7 +82,7 @@ describe("App story", () => {
       s.send(AppMessage.PickedOpenFile({ files: [file] }))
       const first = s.model.importing
       assert.strictEqual(first?.name, "plan.mappd")
-      s.resolve(OpenFile, AppMessage.SucceededOpenFile({ token: first!.token, name: "Plan", total: 3, repaired: 2 }))
+      s.resolve(OpenFile, AppMessage.SucceededOpenFile({ token: first!.token, name: "Plan", total: 3, repaired: 2, notes: [] }))
       assert.isNull(s.model.importing)
       assert.strictEqual(s.model.view?.kind, "open")
       assert.strictEqual(s.model.toast?.text, "Fixed 2 point types that did not match their handles")
@@ -91,7 +91,7 @@ describe("App story", () => {
       s.send(AppMessage.ClickedCancelOpenFile())
       assert.isNull(s.model.importing)
       const view = s.model.view
-      s.send(AppMessage.SucceededOpenFile({ token: second, name: "Plan", total: 3, repaired: 0 }))
+      s.send(AppMessage.SucceededOpenFile({ token: second, name: "Plan", total: 3, repaired: 0, notes: [] }))
       s.send(AppMessage.FailedOpenFile({ token: second, reason: "late" }))
       assert.deepStrictEqual(s.model.view, view)
       assert.notStrictEqual(s.model.toast?.text, "late")

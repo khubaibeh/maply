@@ -129,4 +129,40 @@ describe("mappd svg", () => {
     expect(await failure(text.replace(/href="data:[^"]*"/, "href=\"https://example.com/a.png\""))).toBe("changed")
     expect(await failure(text.replace(`mappd-img-${hash}"`, `mappd-img-${"0".repeat(64)}"`))).toBe("changed")
   })
+
+  it("gives error-free bindable shapes their name as id and keeps hidden bindable shapes", async () => {
+    const rect = (name: string, extra: Partial<Extract<Element, { type: "rect" }>> = {}): Element =>
+      ({ ...base, name, type: "rect", x: 1, y: 2, width: 3, height: 4, fill: "#000000", stroke: "none", strokeWidth: 0, bindable: true, ...extra })
+    const shapes: Array<Element> = [
+      rect("door_1"),
+      rect("dup"),
+      rect("dup"),
+      rect("gate", { visible: false }),
+      rect("ghost", { visible: false, bindable: false }),
+      rect("bad name"),
+      rect("mappd-x"),
+      rect("zone&1"),
+      rect("loose", { bindable: false }),
+      { ...base, name: "label", type: "text", x: 0, y: 0, width: 10, height: 10, text: "", fontSize: 12, fill: "none", bindable: false }
+    ]
+    const text = await Effect.runPromise(svgText(shapes, []))
+    expect(text).toContain("<rect id=\"door_1\"")
+    expect(text).toContain("<rect id=\"gate\"")
+    expect(text).toContain("display=\"none\"")
+    expect(text).toContain("<rect id=\"zone&amp;1\"")
+    expect(text.match(/data-name="dup"/g)!.length).toBe(2)
+    expect(text).toContain("<rect data-name=\"bad name\"")
+    expect(text).toContain("<rect data-name=\"mappd-x\"")
+    expect(text).toContain("<rect data-name=\"loose\"")
+    expect(text).toContain("<text data-name=\"label\"")
+    expect(text).not.toContain("ghost")
+    expect(text).not.toContain("mappd-shape-")
+    const out = await Effect.runPromise(parse(text))
+    expect(out.shapes.map(encodeShape)).toEqual(shapes.filter((shape) => shape.name !== "ghost").map(encodeShape))
+    expect(await failure(text.replace("<rect id=\"door_1\"", "<rect id=\"door_1\" data-name=\"x\""))).toBe("changed")
+    expect(await failure(text.replace("<rect id=\"door_1\"", "<rect"))).toBe("changed")
+    expect(await failure(text.replace("<rect id=\"door_1\"", "<rect id=\"door 1\""))).toBe("changed")
+    expect(await failure(text.replace("<rect data-name=\"loose\"", "<rect id=\"mappd-shape-7\" data-name=\"loose\""))).toBe("ok")
+    expect(await failure(text.replace("display=\"none\"", "display=\"block\""))).toBe("changed")
+  })
 })

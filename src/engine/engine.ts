@@ -30,6 +30,7 @@ import {
 import { type Direction, Document, type DocumentRead, type PrepareSource, type RemotePatch } from "./document.ts"
 import { History, historyLimits, type HistoryRead, measure } from "./history.ts"
 import { type BuiltIndex, type IndexInput, Indexes, type IndexesRead, type SnapIndex } from "./indexes/indexes.ts"
+import { suggestName } from "./nameEdits.ts"
 import { type Prepared, PreparedLoad } from "./prepare.ts"
 import {
   type CellsRequest,
@@ -682,6 +683,11 @@ export class EngineCore {
   moveCamera(view: View): void {
     if (this.#access.check("read") !== null) return
     this.#publisher.mark(this.#camera.set(view))
+  }
+
+  suggest(id: Id, draft: string | null): string | null {
+    if (this.#access.mode === "closed") return null
+    return suggestName(this.context(), id, draft)
   }
 
   pickAt(point: Point, tolerance: number): Id | null {

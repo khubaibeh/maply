@@ -1,5 +1,6 @@
+import { type GridNotice, normalizeGrid } from "../domain/grid.ts"
 import { Data, Effect } from "effect"
-import type { Element, Id, NameGrid, View } from "../domain/model.ts"
+import type { Element, Id, View } from "../domain/model.ts"
 import { seenStamp, stampPath } from "../domain/path/path.ts"
 import { repairModes } from "../domain/path/pathRepair.ts"
 import { defaultCanvas, type LoadedProject } from "../engine/document.ts"
@@ -37,6 +38,7 @@ export interface Snapshot {
   readonly stored: ReadonlyArray<Element>
   readonly repairs: ReadonlyArray<Id>
   readonly repaired: number
+  readonly gridNotices: ReadonlyArray<GridNotice>
 }
 
 export const repairElement = (element: Element): { readonly element: Element; readonly repaired: number } => {
@@ -308,7 +310,7 @@ export class Staging {
     const blocks = grid.slice().sort((a, b) => a.block - b.block).slice(0, meta?.blocks ?? grid.length)
     const rows: Array<ReadonlyArray<string>> = []
     for (const block of blocks) for (const row of block.rows) rows.push(row)
-    const nameGrid: NameGrid = { headers: meta?.headers ?? ["name"], rows }
+    const normal = normalizeGrid({ headers: meta?.headers ?? ["name"], rows })
     const fixed = repairAll(elements)
     return {
       kind: "snapshot",
@@ -316,14 +318,15 @@ export class Staging {
       project: {
         name: meta?.name ?? "Untitled",
         canvas: meta?.canvas ?? defaultCanvas,
-        grid: nameGrid,
+        grid: normal.grid,
         elements: fixed.elements
       },
       view: meta?.view ?? null,
       locator,
       stored: elements,
       repairs: fixed.repairs,
-      repaired: fixed.repaired
+      repaired: fixed.repaired,
+      gridNotices: normal.notices
     }
   }
 }
