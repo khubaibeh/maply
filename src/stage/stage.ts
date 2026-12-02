@@ -1,4 +1,4 @@
-import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement } from "../domain/geometry.ts"
+import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, turnElement } from "../domain/geometry.ts"
 import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type View } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { Preview } from "../engine/session.ts"
@@ -13,7 +13,8 @@ import { hoverPoints } from "./points/pointInput.ts"
 import { newTextSize, TextEditor } from "./tools/textEditor.ts"
 import { contentStyle, Tools } from "./tools/tools.ts"
 import { Cropper } from "./tools/cropper.ts"
-import { installCursors, resizeCursor } from "./cursors/cursors.ts"
+import { canvasCursor, installCursors, resizeCursor } from "./cursors/cursors.ts"
+import { turnHandle } from "../engine/steps.ts"
 import type { AssetSource } from "./assets.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
@@ -375,8 +376,7 @@ export class Stage {
     const gesture = engine.session.gesture
     const preview = gesture?.preview
     const dragged = gesture?.moved === true
-    const moved = preview?.kind === "transform" && !preview.copy && this.plan !== "none" &&
-      preview.matrix.a === 1 && preview.matrix.d === 1
+    const moved = preview?.kind === "transform" && !preview.copy && this.plan !== "none" && isTranslation(preview.matrix)
     const dx = moved ? preview.matrix.e : 0
     const dy = moved ? preview.matrix.f : 0
     const outcome = engine.commitGesture(pointer.gesture)
@@ -687,9 +687,7 @@ export class Stage {
     if (box === null) return
     const view = engine.camera
     const preview = engine.session.gesture?.preview
-    const drag = preview?.kind === "transform" && !preview.copy && preview.matrix.a === 1 && preview.matrix.d === 1
-      ? preview.matrix
-      : null
+    const drag = preview?.kind === "transform" && !preview.copy && isTranslation(preview.matrix) ? preview.matrix : null
     const area = layerWindow(box, view, this.width, this.height, bucketFor(view.zoom, this.dpr), drag)
     if (area === null) return
     const key = `${this.liftVariant}|${engine.document.revision}|${area.key}`
@@ -753,10 +751,14 @@ export class Stage {
           const hit = this.input.spaceHeld ? null : engine.pickAt(point, 3 / engine.camera.zoom)
           engine.hover(hit === engine.session.points.target ? null : hit)
         } else {
-          const handle = this.tools.tool === "select" && !this.input.spaceHeld ? engine.pickHandle(point) : null
-          const edge = handle === null ? this.input.canvasEdgeAt(point) : null
-          this.host.style.cursor = handle !== null ? resizeCursor(handle) : edge !== null ? resizeCursor(edge) : ""
-          engine.hover(handle === null && edge === null && !this.input.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
+          const selecting = this.tools.tool === "select" && !this.input.spaceHeld
+          const handle = selecting ? engine.pickHandle(point) : null
+          const turn = selecting && handle === null ? engine.pickTurn(point) : null
+          const edge = handle === null && turn === null ? this.input.canvasEdgeAt(point) : null
+          this.host.style.cursor = handle !== null
+            ? resizeCursor(turnHandle(handle, engine.view().selection.frame?.angle ?? 0))
+            : turn !== null ? canvasCursor.turn : edge !== null ? resizeCursor(edge) : ""
+          engine.hover(handle === null && turn === null && edge === null && !this.input.spaceHeld ? engine.pickAt(point, 3 / engine.camera.zoom) : null)
         }
       }
       this.stats.lastInputFrameAt = this.now()
@@ -879,6 +881,12 @@ export class Stage {
     this.compose()
   }
 
+  private turnNow(): { readonly by: number; readonly pivot: Point } | null {
+    const gesture = this.engine.session.gesture
+    if (gesture === null || gesture.turn === null || gesture.preview.kind !== "transform" || gesture.preview.turn === undefined) return null
+    return { by: gesture.preview.turn.by, pivot: gesture.turn.pivot }
+  }
+
   private transformPreview(): { readonly matrix: Affine; readonly copy: boolean; readonly moves: boolean } | null {
     const gesture = this.engine.session.gesture
     if (gesture === null || gesture.preview.kind !== "transform" || gesture.points !== null) return null
@@ -922,12 +930,19 @@ export class Stage {
     const view = this.engine.camera
     const k = view.zoom * this.dpr
     const group = elements.length > 1
+    const turn = matrix === null ? null : this.turnNow()
     ctx.save()
     ctx.setTransform(k, 0, 0, k, -Math.round(view.x * k), -Math.round(view.y * k))
     beginDraw(ctx)
     for (const element of elements) {
       if (element.id === skip) continue
-      const shown = matrix === null ? element : isTranslation(matrix) ? transformElement(element, matrix) : resizeMember(element, matrix, group)
+      const shown = matrix === null
+        ? element
+        : turn !== null
+        ? turnElement(element, turn.by, turn.pivot.x, turn.pivot.y)
+        : isTranslation(matrix)
+        ? transformElement(element, matrix)
+        : resizeMember(element, matrix, group)
       drawElement(ctx, shown, this.images, k)
     }
     ctx.restore()

@@ -1,4 +1,4 @@
-import { typeBit } from "./indexes/indexCore.ts"
+import { typeBit, typesIn } from "./indexes/indexCore.ts"
 import {
   isIdentity,
   isTranslation,
@@ -7,7 +7,8 @@ import {
   scaleProblem,
   shapeRect,
   skews,
-  transformElement
+  transformElement,
+  turnElement
 } from "../domain/geometry.ts"
 import { slanted, turnShift } from "../domain/bounds.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
@@ -55,6 +56,8 @@ export const planTurn = (
   return planned({ changeSet: { label: "Rotate", elements, turn: true }, ...(coalesce !== undefined ? { coalesce } : {}) })
 }
 
+export const turnsNothing = (types: ReadonlyArray<string>): boolean => types.length === 0 || (types.length === 1 && types[0] === "circle")
+
 export const needOf = (intent: GestureIntent): Need =>
   intent.kind === "marquee" || intent.kind === "point-marquee" ? "select" : "edit"
 
@@ -82,9 +85,13 @@ export const gestureCheck = (intent: GestureIntent, context: CommandContext): Ed
       return null
     case "move":
     case "resize":
+    case "rotate":
     case "style": {
       if (context.selection.size === 0) return { kind: "invalid", reason: { kind: "empty-selection" } }
       if (intent.kind === "style") return null
+      if (intent.kind === "rotate" && turnsNothing(typesIn(context.indexes.measure(context.selection.slots).bits))) {
+        return { kind: "invalid", reason: { kind: "no-turn" } }
+      }
       const locked = lockedIn(context.selection, context.indexes.locked)
       return locked.length > 0 ? { kind: "locked", ids: locked } : null
     }
@@ -237,6 +244,20 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
         selectionAfter: { kind: "rect", rect: preview.rect, inside: preview.inside, add: preview.add }
       })
     case "transform": {
+      const turn = preview.turn
+      if (turn !== undefined) {
+        if (!gesture.moved || turn.by === 0 || gesture.turn === null) return UNCHANGED
+        const pivot = gesture.turn.pivot
+        const befores: Array<Element> = []
+        const afters: Array<Element> = []
+        for (const id of gesture.selection.ids) {
+          const before = byId.get(id)
+          if (before === undefined) return invalid({ kind: "missing", id })
+          befores.push(before)
+          afters.push(turnElement(before, turn.by, pivot.x, pivot.y))
+        }
+        return planTurn(context, befores, afters)
+      }
       const matrix = preview.matrix
       if (isIdentity(matrix) || !gesture.moved) return UNCHANGED
       const ids = gesture.selection.ids
@@ -378,6 +399,35 @@ export const handleAt = (selection: Slices["selection"], zoom: number, at: Point
   if (insideY && Math.abs(point.x - x0) <= reach) return "w"
   if (insideY && Math.abs(point.x - x1) <= reach) return "e"
   return null
+}
+
+const handleRing: ReadonlyArray<Handle> = ["e", "se", "s", "sw", "w", "nw", "n", "ne"]
+
+export const turnHandle = (handle: Handle, degrees: number): Handle => {
+  const steps = Math.round(degrees / 45)
+  return handleRing[(((handleRing.indexOf(handle) + steps) % 8) + 8) % 8]!
+}
+
+export const turnReach = 18
+
+export const turnAt = (selection: Slices["selection"], zoom: number, at: Point): Handle | null => {
+  if (selection.locked || turnsNothing(selection.types)) return null
+  const frame = selection.frame
+  const box = frame === null ? selection.box : frame.box
+  if (box === null) return null
+  const point = frame === null ? at : turnPoint(-frame.angle, box.x + box.width / 2, box.y + box.height / 2, at.x, at.y)
+  const x0 = box.x
+  const y0 = box.y
+  const x1 = box.x + box.width
+  const y1 = box.y + box.height
+  if (point.x >= x0 && point.x <= x1 && point.y >= y0 && point.y <= y1) return null
+  const reach = turnReach / zoom
+  const west = point.x < x0 + box.width / 2
+  const north = point.y < y0 + box.height / 2
+  const cx = west ? x0 : x1
+  const cy = north ? y0 : y1
+  if (Math.hypot(point.x - cx, point.y - cy) > reach) return null
+  return north ? (west ? "nw" : "ne") : west ? "sw" : "se"
 }
 
 export interface SelectContext extends CommandContext {

@@ -1,6 +1,7 @@
 import { confine, limitsFor } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
-import { type ChangeSet, type Id, type PathElement, type Point, type Rect, touchCount, type View } from "../domain/model.ts"
+import { centreOf, turnable } from "../domain/rotation.ts"
+import { type ChangeSet, type Element, type Id, type PathElement, type Point, type Rect, touchCount, type View } from "../domain/model.ts"
 import { Access, type EngineMode, Errors, type Need } from "./access.ts"
 import {
   type Applied,
@@ -71,7 +72,8 @@ import {
   type SelectIntent,
   type SelectionRef,
   Session,
-  type SessionRead
+  type SessionRead,
+  type TurnStart
 } from "./session.ts"
 import {
   gestureCheck,
@@ -83,9 +85,12 @@ import {
   planPoints,
   pointIntent,
   selectionFor,
-  snapsFor
+  snapsFor,
+  turnAt
 } from "./steps.ts"
 import { Topic, type TopicMask } from "./topics.ts"
+
+const anchorOf = (element: Element): Point => element.type === "circle" ? { x: element.cx, y: element.cy } : { x: element.x, y: element.y }
 
 export interface EngineOptions {
   readonly schedule?: FrameScheduler
@@ -117,6 +122,7 @@ export class EngineCore {
   readonly #publisher: Publisher
   readonly #sceneRead: SceneRead
   #snapping = true
+  #turned: { readonly selection: number; readonly revision: number; readonly pivot: Point; readonly sum: number } | null = null
   private readonly report: (error: unknown) => void
   private readonly now: () => number
   private readonly ids: () => Id
@@ -450,14 +456,17 @@ export class EngineCore {
       this.#publisher.mark(Topic.gesture | Topic.points)
       return { kind: "started", id: gesture.id }
     }
-    const box = intent.kind === "move" || intent.kind === "resize" ? this.#projections.get("selection").box : null
+    const box = intent.kind === "move" || intent.kind === "resize" || intent.kind === "rotate" ? this.#projections.get("selection").box : null
+    const turn = intent.kind === "rotate" ? this.turnStart() : null
+    if (intent.kind === "rotate" && turn === null) return invalid({ kind: "no-turn" })
     const gesture = this.#session.start(intent, this.#document.revision, {
       document: this.#document,
       bounds: box,
       snap,
       zoom: this.#camera.zoom,
       uniform: intent.kind === "resize" && keepsRatio(this.#session.selection, this.#document.byId),
-      snapping: this.#snapping
+      snapping: this.#snapping,
+      turn
     })
     this.#publisher.mark(Topic.gesture)
     return { kind: "started", id: gesture.id }
@@ -491,7 +500,45 @@ export class EngineCore {
     if (gesture === null) return UNCHANGED
     const planned = this.plan(needOf(gesture.intent), (context) => planGesture(gesture, context))
     if (planned.kind !== "planned") return planned
-    return this.commitPlan(planned.plan, gesture.selection)
+    const outcome = this.commitPlan(planned.plan, gesture.selection)
+    const turn = gesture.preview.kind === "transform" ? gesture.preview.turn : undefined
+    if (outcome.kind === "applied" && turn !== undefined && gesture.turn !== null) this.keepTurn(planned.plan.changeSet, gesture.turn, turn.to)
+    return outcome
+  }
+
+  private turnStart(): TurnStart | null {
+    const slice = this.#projections.get("selection")
+    const box = slice.box
+    if (box === null) return null
+    if (slice.frame !== null) return { pivot: centreOf(slice.frame.box), base: slice.frame.angle, frame: slice.frame }
+    const selection = this.#session.selection
+    const only = selection.size === 1 && selection.primary !== null ? this.#document.byId.get(selection.primary) : undefined
+    const frame = { box, angle: 0 }
+    if (only !== undefined && turnable(only)) return { pivot: centreOf(box), base: 0, frame }
+    const kept = this.#turned
+    if (kept !== null && kept.selection === selection.revision && kept.revision === this.#document.revision) {
+      return { pivot: kept.pivot, base: kept.sum, frame }
+    }
+    return { pivot: centreOf(box), base: 0, frame }
+  }
+
+  private keepTurn(changeSet: ChangeSet, start: TurnStart, sum: number): void {
+    const first = changeSet.elements[0]
+    const now = first === undefined || first.kind !== "update" ? undefined : this.#document.byId.get(first.after.id)
+    let dx = 0
+    let dy = 0
+    if (first !== undefined && first.kind === "update" && now !== undefined) {
+      const want = anchorOf(first.after)
+      const got = anchorOf(now)
+      dx = got.x - want.x
+      dy = got.y - want.y
+    }
+    this.#turned = {
+      selection: this.#session.selection.revision,
+      revision: this.#document.revision,
+      pivot: { x: start.pivot.x + dx, y: start.pivot.y + dy },
+      sum
+    }
   }
 
   cancelGesture(id: GestureId): CancelOutcome {
@@ -632,6 +679,11 @@ export class EngineCore {
   pickHandle(point: Point): Handle | null {
     if (this.#access.check("point") !== null) return null
     return handleAt(this.#projections.get("selection"), this.#camera.zoom, point)
+  }
+
+  pickTurn(point: Point): Handle | null {
+    if (this.#access.check("point") !== null || this.#session.points.active) return null
+    return turnAt(this.#projections.get("selection"), this.#camera.zoom, point)
   }
 
   queryRect(rect: Rect, into: Array<Id>, limit?: number): number {

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { makeElements } from "../domain/demo.ts"
-import { shapeRect } from "../domain/geometry.ts"
+import { shapeRect, turnElement } from "../domain/geometry.ts"
 import type { CircleElement, Element, Id, ImageElement, RectElement } from "../domain/model.ts"
 import { moveBy, resizeSelection, rotateBy, setRotation, shiftFloor } from "./edits.ts"
 import { applyAction } from "./actions.ts"
-import { toWorld } from "../domain/rotation.ts"
+import { toWorld, turnPoint } from "../domain/rotation.ts"
+import { turnTotal } from "./session.ts"
 import type { EngineCore } from "./engine.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -260,5 +261,166 @@ describe("size edits on turned shapes", () => {
     const box = engine.projections.get("selection").box!
     expect(engine.run(resizeSelection(box, { height: box.height * 2 })).kind).toBe("applied")
     expect(get(engine, "1")).toMatchObject({ width: 400, height: 100, rotation: 90 })
+  })
+})
+
+const around = (pivot: { x: number; y: number }, at: { x: number; y: number }, degrees: number) => turnPoint(degrees, pivot.x, pivot.y, at.x, at.y)
+
+const turnDrag = (
+  engine: EngineCore,
+  at: { x: number; y: number },
+  to: { x: number; y: number },
+  keys: { shift?: boolean; mod?: boolean } = {}
+) => {
+  const started = engine.startGesture({ kind: "rotate", at })
+  if (started.kind !== "started") return started
+  const sample = { x: to.x, y: to.y, shift: keys.shift ?? false, alt: false, mod: keys.mod ?? false }
+  engine.moveGesture(started.id, sample)
+  const angle = engine.projections.get("gesture").angle
+  const outcome = engine.commitGesture(started.id, sample)
+  return { ...outcome, angle }
+}
+
+describe("turn angle steps", () => {
+  it("steps by 15° with Shift, pulls to quarters, and lets go with the pull off", () => {
+    expect(turnTotal(0, 37, true, true)).toBe(30)
+    expect(turnTotal(10, 37, true, true)).toBe(45)
+    expect(turnTotal(0, 88, false, true)).toBe(90)
+    expect(turnTotal(0, 88, false, false)).toBe(88)
+    expect(turnTotal(0, 80, false, true)).toBe(80)
+    expect(turnTotal(0, 12.3456, false, true)).toBe(12.35)
+  })
+})
+
+describe("turn zones", () => {
+  it("sit just outside the corners of the box", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 200, 100)])
+    engine.select({ kind: "set", ids: ["1"] })
+    expect(engine.pickTurn({ x: 90, y: 90 })).toBe("nw")
+    expect(engine.pickTurn({ x: 312, y: 210 })).toBe("se")
+    expect(engine.pickTurn({ x: 110, y: 110 })).toBeNull()
+    expect(engine.pickTurn({ x: 70, y: 70 })).toBeNull()
+    expect(engine.pickTurn({ x: 200, y: 90 })).toBeNull()
+  })
+
+  it("turn with a turned shape", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 200, 100, { rotation: 90 })])
+    engine.select({ kind: "set", ids: ["1"] })
+    expect(engine.pickTurn({ x: 255, y: 40 })).toBe("nw")
+    expect(engine.pickTurn({ x: 90, y: 90 })).toBeNull()
+  })
+
+  it("do not show for circles alone or locked shapes", () => {
+    const engine = loadedEngine([circle("1", 100, 100, 20), rect("2", 400, 400, 50, 50, { locked: true })])
+    engine.select({ kind: "set", ids: ["1"] })
+    expect(engine.pickTurn({ x: 75, y: 75 })).toBeNull()
+    engine.select({ kind: "set", ids: ["2"] })
+    expect(engine.pickTurn({ x: 395, y: 395 })).toBeNull()
+  })
+})
+
+describe("turn drag", () => {
+  it("turns one shape about its centre in one undo step", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 200, 100)])
+    engine.select({ kind: "set", ids: ["1"] })
+    const steps = engine.history.undo.length
+    const at = { x: 310, y: 210 }
+    const out = turnDrag(engine, at, around({ x: 200, y: 150 }, at, 88))
+    expect(out).toMatchObject({ kind: "applied", angle: 90 })
+    expect(get(engine, "1")).toMatchObject({ x: 100, y: 100, width: 200, height: 100, rotation: 90 })
+    expect(engine.history.undo.length).toBe(steps + 1)
+    engine.undo()
+    expect("rotation" in get(engine, "1")).toBe(false)
+  })
+
+  it("keeps the free angle with the pull off, and steps with Shift", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 200, 100)])
+    engine.select({ kind: "set", ids: ["1"] })
+    const at = { x: 310, y: 210 }
+    const pivot = { x: 200, y: 150 }
+    expect(turnDrag(engine, at, around(pivot, at, 88), { mod: true })).toMatchObject({ angle: 88 })
+    expect(get(engine, "1")).toMatchObject({ rotation: 88 })
+    const corner = toWorld(get(engine, "1") as RectElement, 310, 210)
+    expect(turnDrag(engine, corner, around(pivot, corner, 40), { shift: true })).toMatchObject({ angle: 135 })
+    expect(get(engine, "1")).toMatchObject({ x: 100, y: 100, rotation: 135 })
+  })
+
+  it("keeps the group pivot and the summed angle until the selection changes", () => {
+    const shapes = [rect("1", 100, 1000, 100, 100), rect("2", 400, 1000, 100, 100)]
+    const once = loadedEngine(shapes)
+    once.select({ kind: "all" })
+    once.run(rotateBy(90))
+    const twice = loadedEngine(shapes)
+    twice.select({ kind: "all" })
+    const pivot = { x: 300, y: 1050 }
+    const at = { x: 510, y: 1110 }
+    expect(turnDrag(twice, at, around(pivot, at, 45))).toMatchObject({ kind: "applied", angle: 45 })
+    const next = around(pivot, at, 45)
+    expect(turnDrag(twice, next, around(pivot, next, 45))).toMatchObject({ kind: "applied", angle: 90 })
+    for (const id of ["1", "2"]) {
+      const a = get(once, id) as RectElement
+      const b = get(twice, id) as RectElement
+      expect(b.rotation).toBe(90)
+      expect(b.x).toBeCloseTo(a.x, 6)
+      expect(b.y).toBeCloseTo(a.y, 6)
+    }
+    twice.select({ kind: "set", ids: ["1"] })
+    twice.select({ kind: "all" })
+    const box = twice.projections.get("selection").box!
+    const fresh = { x: box.x + box.width + 5, y: box.y + box.height + 5 }
+    expect(turnDrag(twice, fresh, around({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, fresh, 10))).toMatchObject({ angle: 10 })
+  })
+
+  it("moves the kept pivot with the shift back into the canvas", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 100, 100), rect("2", 400, 100, 100, 100)])
+    engine.select({ kind: "all" })
+    const pivot = { x: 300, y: 150 }
+    const at = { x: 510, y: 210 }
+    turnDrag(engine, at, around(pivot, at, 45))
+    const want = turnElement(rect("1", 100, 100, 100, 100), 45, pivot.x, pivot.y) as RectElement
+    const got = get(engine, "1") as RectElement
+    expect(got.y - want.y).toBeGreaterThan(0)
+    const started = engine.startGesture({ kind: "rotate", at: around(pivot, at, 45) })
+    expect(started.kind).toBe("started")
+    expect(engine.session.gesture!.turn!.pivot.x).toBeCloseTo(pivot.x + got.x - want.x, 9)
+    expect(engine.session.gesture!.turn!.pivot.y).toBeCloseTo(pivot.y + got.y - want.y, 9)
+    expect(engine.session.gesture!.turn!.base).toBe(45)
+  })
+
+  it("shows the turned frame while the drag runs", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 200, 100, { rotation: 30 })])
+    engine.select({ kind: "set", ids: ["1"] })
+    const at = toWorld(get(engine, "1") as RectElement, 310, 210)
+    const started = engine.startGesture({ kind: "rotate", at })
+    if (started.kind !== "started") throw new Error("not started")
+    const to = around({ x: 200, y: 150 }, at, 15)
+    engine.moveGesture(started.id, { x: to.x, y: to.y, shift: false, alt: false, mod: true })
+    const slice = engine.projections.get("gesture")
+    expect(slice.angle).toBe(45)
+    expect(slice.frame!.angle).toBeCloseTo(45, 9)
+    expect(slice.frame!.box).toEqual({ x: 100, y: 100, width: 200, height: 100 })
+    engine.cancelGesture(started.id)
+    expect(get(engine, "1")).toMatchObject({ rotation: 30 })
+  })
+
+  it("refuses circles alone and locked shapes without an undo step", () => {
+    const engine = loadedEngine([circle("1", 100, 100, 20), rect("2", 400, 400, 50, 50, { locked: true })])
+    const steps = engine.history.undo.length
+    engine.select({ kind: "set", ids: ["1"] })
+    expect(engine.startGesture({ kind: "rotate", at: { x: 75, y: 75 } })).toMatchObject({ kind: "rejected", error: { kind: "invalid", reason: { kind: "no-turn" } } })
+    engine.select({ kind: "set", ids: ["2"] })
+    expect(engine.startGesture({ kind: "rotate", at: { x: 395, y: 395 } })).toMatchObject({ kind: "rejected", error: { kind: "locked" } })
+    expect(engine.history.undo.length).toBe(steps)
+  })
+
+  it("turns circles with other shapes and bakes the turn into paths", () => {
+    const engine = loadedEngine([circle("1", 100, 100, 20), rect("2", 200, 80, 40, 40)])
+    engine.select({ kind: "all" })
+    const box = engine.projections.get("selection").box!
+    const pivot = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const at = { x: box.x + box.width + 5, y: box.y + box.height + 5 }
+    expect(turnDrag(engine, at, around(pivot, at, 90))).toMatchObject({ kind: "applied", angle: 90 })
+    expect(get(engine, "1")).toMatchObject({ cx: 160, cy: 40, r: 20 })
+    expect(get(engine, "2")).toMatchObject({ rotation: 90 })
   })
 })

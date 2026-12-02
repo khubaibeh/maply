@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest"
 import type { RectElement } from "../../domain/model.ts"
-import { pillSpot, pillText, shapeOutline } from "./overlay.ts"
+import { angleText, pillSpot, pillText, shapeOutline } from "./overlay.ts"
 
 describe("size pill", () => {
   it("shows whole units", () => {
     expect(pillText("size", { x: 0, y: 0, width: 120.4, height: 79.6 })).toBe("120 × 80")
     expect(pillText("move", { x: 10.6, y: -3.2, width: 1, height: 1 })).toBe("11, -3")
+  })
+
+  it("shows the angle during a turn", () => {
+    expect(angleText(45)).toBe("45°")
+    expect(angleText(-12.5)).toBe("-12.5°")
+    expect(angleText(-0)).toBe("0°")
   })
 
   it("sits under the box when there is room", () => {

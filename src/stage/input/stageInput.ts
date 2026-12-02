@@ -379,7 +379,9 @@ export class StageInput {
         return
       }
     }
-    const edge = engine.pickHandle(at) === null ? this.canvasEdgeAt(at) : null
+    const handle = engine.pickHandle(at)
+    const turn = handle === null ? engine.pickTurn(at) : null
+    const edge = handle === null && turn === null ? this.canvasEdgeAt(at) : null
     if (edge !== null) {
       this.startCanvasDrag(event, edge, at)
       return
@@ -391,8 +393,8 @@ export class StageInput {
       event.preventDefault()
       return
     }
-    const handle = engine.pickHandle(at)
     if (handle !== null) started = engine.startGesture({ kind: "resize", at, handle })
+    else if (turn !== null) started = engine.startGesture({ kind: "rotate", at })
     else {
       const selection = engine.session.selection
       if (hit !== null) {
@@ -425,6 +427,7 @@ export class StageInput {
     pointer.gesture = started.id
     pointer.viewKey = viewKeyOf(engine.camera)
     if (engine.session.gesture?.intent.kind === "move") this.host.style.cursor = canvasCursor.allScroll
+    if (engine.session.gesture?.intent.kind === "rotate") this.host.style.cursor = canvasCursor.turn
     this.pointer = pointer
   }
 

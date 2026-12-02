@@ -628,6 +628,37 @@ const interactionGates = async (page: Page) => {
     await page.keyboard.press("Delete")
     await settle()
   }
+
+  {
+    await page.keyboard.press("r")
+    await dragTo(at(300, 200), at(420, 260))
+    await settle()
+    await page.mouse.move(at(431, 271).x, at(431, 271).y)
+    await settle()
+    const hoverCursor = String(await page.evaluate("[...document.querySelectorAll('.stage, .stage *')].map((e) => e.style.cursor).find((c) => c.includes('alias')) ?? ''"))
+    await page.mouse.down()
+    await page.mouse.move(at(400, 300).x, at(400, 300).y, { steps: 4 })
+    await page.mouse.move(at(322, 300).x, at(322, 300).y, { steps: 4 })
+    await settle()
+    const turnPill = String(await page.evaluate("(() => { const p = document.querySelector('.stage-pill'); return p && !p.hidden ? p.textContent : '' })()"))
+    const dragFrame = String(await page.evaluate("document.querySelector('.stage-overlay g.ov-turn')?.getAttribute('transform') ?? ''"))
+    await page.mouse.up()
+    await settle()
+    const turned = await field(page, "Rotation")
+    await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+    await page.keyboard.press("Control+z")
+    await settle()
+    await page.mouse.click(at(360, 230).x, at(360, 230).y)
+    await settle()
+    const back = await field(page, "Rotation")
+    gate(
+      "rotation: drag outside a corner, pill, pull to 90 and undo",
+      `cursor ${hoverCursor === "" ? "missing" : "turn"}, pill "${turnPill}", frame "${dragFrame}", angle ${turned}, undo ${back}`,
+      hoverCursor !== "" && turnPill === "90°" && dragFrame.startsWith("rotate(90 ") && turned === 90 && back === 0
+    )
+    await page.keyboard.press("Delete")
+    await settle()
+  }
   await page.mouse.click(at(350, 250).x, at(350, 250).y)
   await settle()
 

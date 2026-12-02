@@ -9,6 +9,7 @@ import cursorSvg from "./cursor.svg?raw"
 import handGrabbingSvg from "./hand-grabbing.svg?raw"
 import handSvg from "./hand.svg?raw"
 import penNibSvg from "./pen-nib.svg?raw"
+import turnSvg from "./turn.svg?raw"
 
 const cursorSize = 24
 const oversample = 3
@@ -41,7 +42,8 @@ export const canvasCursor = {
   resizeHorizontal: url(arrowHorSvg, 10, 10, "ew-resize"),
   resizeVertical: url(arrowVertSvg, 10, 10, "ns-resize"),
   resizeDiagonalDown: url(arrowOut1Svg, 10, 10, "nwse-resize"),
-  resizeDiagonalUp: url(arrowOut2Svg, 10, 10, "nesw-resize")
+  resizeDiagonalUp: url(arrowOut2Svg, 10, 10, "nesw-resize"),
+  turn: url(turnSvg, 10, 10, "alias")
 } as const
 
 export type Side = "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se"
@@ -67,7 +69,8 @@ const cssNames: Record<keyof typeof canvasCursor, string> = {
   resizeHorizontal: "--cursor-ew",
   resizeVertical: "--cursor-ns",
   resizeDiagonalDown: "--cursor-nwse",
-  resizeDiagonalUp: "--cursor-nesw"
+  resizeDiagonalUp: "--cursor-nesw",
+  turn: "--cursor-turn"
 }
 
 export const installCursors = (root: HTMLElement): void => {

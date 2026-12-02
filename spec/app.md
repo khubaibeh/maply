@@ -224,7 +224,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - A press on a locked shape starts a marquee. Locked and hidden shapes never get a hover outline.
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
-- A pill under the box shows `W × H` while you draw or resize, and `X, Y` while you move. It shows whole units. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
+- A pill under the box shows `W × H` while you draw or resize, `X, Y` while you move, and the angle while you turn. Sizes and places show whole units, and the angle shows up to two decimals. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
 - Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
 - Double click on text edits it in place. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, enters point editing. A double click needs both presses in the same tool, point session and pen draft.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
@@ -239,6 +239,7 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
 - Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back.
 - A selection with any shape other than a circle adds Rotate 90° right and Rotate 90° left to the canvas menu. A selection with a rect, text or image also gets Reset rotation.
+- With the select tool, a drag that starts within 18 px outside a selection corner turns the selection. The hover shows a turn cursor. A selection of only circles, a locked selection and point mode show no turn zone. The pill shows the angle. Shift turns in 15° steps. The angle pulls to the nearest multiple of 90° within 3°, and Ctrl or ⌘ turns that pull off. One rect, text or image turns about its own centre. A group turns about the centre of its outer box, and a second drag on the same group keeps that point and adds to the angle in the pill. Each drag is one undo step.
 - A turn moves a group about the centre of its outer box. A rect, text or image keeps its own size and gains an angle. A path takes the turn into its points. A circle moves only its centre, so a turn of only circles does nothing and adds no undo step. A turn never scales. When the turned box leaves the canvas, the whole set shifts back in. A turn that cannot fit does nothing.
 - Copy and cut write three types to the system clipboard:
   - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.
@@ -323,6 +324,7 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Canvas follows a DPR change | Backing size 2×, then 1× | Pass |
 | Draw gives whole sizes | Integer X, W and H | Pass |
 | Rotation: Shift R, a typed sum, reset and undo | 90° with the own W and H and a turned frame, then 45, then 0 with no turn, then 45 after undo | Pass |
+| Rotation: drag outside a corner | Turn cursor, pill `90°`, turned frame while dragging, angle 90, 0 after undo | Pass |
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
 | Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |

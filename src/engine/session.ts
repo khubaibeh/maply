@@ -5,7 +5,8 @@ import type { Direction, DocumentRead } from "./document.ts"
 import type { EditResult } from "../domain/path/pathEdit.ts"
 import type { SnapIndex } from "./indexes/indexes.ts"
 import { type PointBaseline, PointEditor, type PointIntent, type PointMarks, type PointsRead, type Readout } from "./points.ts"
-import type { RowFilter } from "./projections.ts"
+import type { RowFilter, TurnFrame } from "./projections.ts"
+import { centreOf, normalizeAngle, turnAbout, turnPoint } from "../domain/rotation.ts"
 import { Topic, type TopicMask } from "./topics.ts"
 
 export interface SelectionRef {
@@ -33,6 +34,7 @@ export type GestureId = number
 export type GestureIntent =
   | { readonly kind: "move" | "marquee"; readonly at: Point }
   | { readonly kind: "resize"; readonly at: Point; readonly handle: Handle }
+  | { readonly kind: "rotate"; readonly at: Point }
   | { readonly kind: "style"; readonly field: "fill" | "stroke" | "strokeWidth" }
   | { readonly kind: "point-marquee"; readonly at: Point; readonly add?: boolean; readonly leave?: boolean }
   | PointIntent
@@ -46,8 +48,25 @@ export interface GestureSample {
   readonly value?: string | number
 }
 
+export interface TurnStart {
+  readonly pivot: Point
+  readonly base: number
+  readonly frame: TurnFrame
+}
+
+export interface TurnPreview {
+  readonly by: number
+  readonly to: number
+  readonly frame: TurnFrame
+}
+
 export type Preview =
-  | { readonly kind: "transform"; readonly matrix: Affine; readonly copy: boolean }
+  | {
+    readonly kind: "transform"
+    readonly matrix: Affine
+    readonly copy: boolean
+    readonly turn?: TurnPreview
+  }
   | { readonly kind: "style"; readonly field: string; readonly value: string | number | null }
   | { readonly kind: "marquee"; readonly rect: Rect; readonly inside: boolean; readonly add: boolean }
   | {
@@ -80,6 +99,7 @@ export interface GestureState {
   readonly uniform: boolean
   readonly snapping: boolean
   readonly points: PointBaseline | null
+  readonly turn: TurnStart | null
 }
 
 export interface SessionKeep {
@@ -96,6 +116,27 @@ export interface GestureStart {
   readonly uniform?: boolean
   readonly snapping?: boolean
   readonly points?: PointBaseline | null
+  readonly turn?: TurnStart | null
+}
+
+export const turnStep = 15
+export const turnPull = 3
+
+export const turnTotal = (base: number, delta: number, step: boolean, pull: boolean): number => {
+  let total = base + delta
+  if (step) total = Math.round(total / turnStep) * turnStep
+  else if (pull) {
+    const quarter = Math.round(total / 90) * 90
+    if (Math.abs(total - quarter) <= turnPull) total = quarter
+  }
+  return Math.round(total * 100) / 100
+}
+
+export const turnFrame = (frame: TurnFrame, by: number, pivot: Point): TurnFrame => {
+  if (by === 0) return frame
+  const c = centreOf(frame.box)
+  const n = turnPoint(by, pivot.x, pivot.y, c.x, c.y)
+  return { box: { ...frame.box, x: frame.box.x + n.x - c.x, y: frame.box.y + n.y - c.y }, angle: frame.angle + by }
 }
 
 let nextSelection = 1
@@ -414,7 +455,8 @@ export class Session implements SessionRead {
       moved: false,
       uniform: start.uniform ?? false,
       snapping: start.snapping ?? true,
-      points: start.points ?? null
+      points: start.points ?? null,
+      turn: start.turn ?? null
     }
     this.live = gesture
     return gesture
@@ -514,6 +556,23 @@ export class Session implements SessionRead {
         gesture.preview = { kind: "transform", matrix: result.matrix, copy: false }
         return
       }
+      case "rotate": {
+        const turn = gesture.turn
+        if (turn === null) return
+        const p = turn.pivot
+        const from = Math.atan2(intent.at.y - p.y, intent.at.x - p.x)
+        const to = Math.atan2(sample.y - p.y, sample.x - p.x)
+        const total = turnTotal(turn.base, ((to - from) * 180) / Math.PI, sample.shift, !sample.mod && gesture.snapping)
+        const by = Math.round((total - turn.base) * 100) / 100
+        gesture.guides = []
+        gesture.preview = {
+          kind: "transform",
+          matrix: turnAbout(by, p.x, p.y),
+          copy: false,
+          turn: { by, to: normalizeAngle(total), frame: turnFrame(turn.frame, by, p) }
+        }
+        return
+      }
       case "marquee":
         gesture.preview = {
           kind: "marquee",
@@ -566,6 +625,13 @@ const initialPreview = (intent: GestureIntent, start: GestureStart): Preview => 
     case "move":
     case "resize":
       return { kind: "transform", matrix: translation(0, 0), copy: false }
+    case "rotate": {
+      const turn = start.turn
+      const identity = translation(0, 0)
+      return turn === undefined || turn === null
+        ? { kind: "transform", matrix: identity, copy: false }
+        : { kind: "transform", matrix: identity, copy: false, turn: { by: 0, to: normalizeAngle(turn.base), frame: turn.frame } }
+    }
     case "marquee":
       return { kind: "marquee", rect: { x: intent.at.x, y: intent.at.y, width: 0, height: 0 }, inside: true, add: false }
     case "style":

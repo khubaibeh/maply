@@ -47,6 +47,8 @@ export interface Slices {
     readonly kind: string | null
     readonly box: Rect | null
     readonly guides: ReadonlyArray<Guide>
+    readonly frame: TurnFrame | null
+    readonly angle: number | null
   }
   readonly grid: Versioned & {
     readonly headers: ReadonlyArray<string>
@@ -554,7 +556,7 @@ export class Projections implements RowOrder {
 
   private gestureSlice(base: Versioned): Slices["gesture"] {
     const gesture = this.session.gesture
-    if (gesture === null) return { ...base, active: false, kind: null, box: null, guides: [] }
+    if (gesture === null) return { ...base, active: false, kind: null, box: null, guides: [], frame: null, angle: null }
     const preview = gesture.preview
     let box: Rect | null = null
     if (preview.kind === "marquee") box = preview.rect
@@ -568,7 +570,8 @@ export class Projections implements RowOrder {
       mapBox(preview.matrix, out, out)
       box = { x: out[0]!, y: out[1]!, width: out[2]! - out[0]!, height: out[3]! - out[1]! }
     } else box = gesture.baseBounds
-    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides }
+    const turn = preview.kind === "transform" ? preview.turn ?? null : null
+    return { ...base, active: true, kind: gesture.intent.kind, box, guides: gesture.guides, frame: turn?.frame ?? null, angle: turn?.to ?? null }
   }
 
   view(): Slices {
