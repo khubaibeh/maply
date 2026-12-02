@@ -29,6 +29,8 @@ const selection: SelectionInfo = {
   primary: null,
   types: [],
   box: null,
+  angle: null,
+  own: null,
   locked: false,
   fields: {},
   asset: null

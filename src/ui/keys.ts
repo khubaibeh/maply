@@ -105,6 +105,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Delete", keys: [deleteKey] },
       { label: "Nudge", keys: ["←", "→", "↑", "↓"] },
       { label: "Nudge by 10", keys: [shiftKey, "←"] },
+      { label: "Rotate 90° right", keys: [shiftKey, "R"] },
+      { label: "Rotate 90° left", keys: [altKey, shiftKey, "R"] },
       { label: "Lock or unlock", keys: [shiftKey, modKey, "L"] },
       { label: "Hide or show", keys: [shiftKey, modKey, "H"] },
       { label: "Clear selection", keys: ["Esc"] },

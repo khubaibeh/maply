@@ -1,11 +1,13 @@
-import { scaleProblem, scaling, shapeRect, transformElement, translateElement } from "../domain/geometry.ts"
+import { scaleProblem, scaling, shapeRect, transformElement, translateElement, turnElement } from "../domain/geometry.ts"
+import { cosSin, normalizeAngle, type Turnable, turnable, toWorld, withRotation } from "../domain/rotation.ts"
+import { typeBit } from "./indexes/indexCore.ts"
 import type { CanvasFrame, CellChange, Element, ElementChange, Id, NameGrid, PathElement, Rect } from "../domain/model.ts"
 import { type PathData, stampPath } from "../domain/path/path.ts"
 import { closedOf } from "../domain/path/pathEdit.ts"
-import { clampShift, fitGroup, frameAround, limitsFor, tidy } from "../domain/bounds.ts"
+import { clampShift, fitGroup, frameAround, limitsFor, slanted, tidy } from "../domain/bounds.ts"
 import { keysBetween } from "../domain/order.ts"
 import { type Command, type CommandContext, invalid, planned, reject, UNCHANGED } from "./commands.ts"
-import { copiesOf, keepsRatio, lockedIn, topKey } from "./steps.ts"
+import { copiesOf, keepsRatio, lockedIn, planTurn, topKey } from "./steps.ts"
 
 type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
@@ -107,6 +109,50 @@ export const setFields = (
 }
 
 export const rename = (id: Id, name: string): Command => setFields([id], { name }, { label: "Rename" })
+
+const typeMask = typeBit.rect | typeBit.circle | typeBit.path | typeBit.text | typeBit.image
+
+export const rotateBy = (degrees: number, coalesce?: string): Command => (context) => {
+  const selection = context.selection
+  const turn = normalizeAngle(degrees)
+  if (selection.size === 0 || turn === 0) return UNCHANGED
+  const locked = lockedIn(selection, context.indexes.locked)
+  if (locked.length > 0) return reject({ kind: "locked", ids: locked })
+  const measure = context.indexes.measure(selection.slots)
+  const box = measure.box
+  if (box === null || (measure.bits & typeMask) === typeBit.circle) return UNCHANGED
+  const px = box.x + box.width / 2
+  const py = box.y + box.height / 2
+  const befores: Array<Element> = []
+  const afters: Array<Element> = []
+  for (const id of selection.ids) {
+    const before = context.document.byId.get(id)
+    if (before === undefined) return invalid({ kind: "missing", id })
+    befores.push(before)
+    afters.push(turnElement(before, turn, px, py))
+  }
+  return planTurn(context, befores, afters, coalesce)
+}
+
+export const setRotation = (ids: ReadonlyArray<Id> | "selection", degrees: number, coalesce?: string): Command => (context) => {
+  const targets = targetIds(ids, context)
+  const gone = missing(targets, context)
+  if (gone !== undefined) return invalid({ kind: "missing", id: gone })
+  const befores: Array<Element> = []
+  const afters: Array<Element> = []
+  const locked: Array<Id> = []
+  for (const id of targets) {
+    const before = context.document.byId.get(id)!
+    if (!turnable(before)) continue
+    const after = withRotation(before, degrees)
+    if (after === before) continue
+    if (before.locked) locked.push(id)
+    befores.push(before)
+    afters.push(after)
+  }
+  if (locked.length > 0) return reject({ kind: "locked", ids: locked })
+  return planTurn(context, befores, afters, coalesce)
+}
 
 export const shiftFloor = 2048
 
@@ -269,8 +315,13 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   if (locked.length > 0) return reject({ kind: "locked", ids: locked })
   if (size.width !== undefined && box.width === 0 && size.width !== 0) return invalid({ kind: "zero-size" })
   if (size.height !== undefined && box.height === 0 && size.height !== 0) return invalid({ kind: "zero-size" })
-  const ratio = keepsRatio(selection, context.document.byId, context.indexes.measure(selection.slots).bits) &&
-    box.width > 0 && box.height > 0
+  const byId = context.document.byId
+  if (selection.size === 1) {
+    const only = byId.get(selection.ids[0]!)
+    if (only !== undefined && turnable(only) && only.rotation !== undefined) return resizeTurned(only, size, coalesce)
+  }
+  const ratio = (keepsRatio(selection, byId, context.indexes.measure(selection.slots).bits) ||
+    selection.ids.some((id) => slanted(byId.get(id)!))) && box.width > 0 && box.height > 0
   const asked = size.width ?? (ratio && size.height !== undefined ? box.width * size.height / box.height : box.width)
   const tall = ratio && size.width !== undefined ? box.height * asked / box.width : size.height ?? box.height
   const limits = limitsFor(context.document.canvas, box)
@@ -285,7 +336,6 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   const matrix = scaling(sx, sy, box.x, box.y)
   const problem = scaleProblem(matrix, false)
   if (problem !== null) return invalid({ kind: "scale", problem })
-  const byId = context.document.byId
   const slots = selection.slots
   const aligned = slots.length === selection.ids.length
   const elements: Array<ElementChange> = selection.ids.map((id, i) => {
@@ -294,6 +344,25 @@ export const resizeSelection = (box: Rect, size: { readonly width?: number; read
   })
   return planned({
     changeSet: { label: "Resize", elements },
+    ...(coalesce !== undefined ? { coalesce } : {})
+  })
+}
+
+const resizeTurned = (before: Turnable, size: { readonly width?: number; readonly height?: number }, coalesce?: string) => {
+  const ratio = before.type === "image" && before.width > 0 && before.height > 0
+  let width = size.width ?? before.width
+  let height = size.height ?? before.height
+  if (ratio && size.width !== undefined && size.height === undefined) height = before.height * width / before.width
+  if (ratio && size.height !== undefined && size.width === undefined) width = before.width * height / before.height
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 0 || height < 0) return invalid({ kind: "scale", problem: "non-finite" })
+  if (width === before.width && height === before.height) return UNCHANGED
+  const corner = toWorld(before, before.x, before.y)
+  const [c, s] = cosSin(before.rotation ?? 0)
+  const cx = corner.x + c * width / 2 - s * height / 2
+  const cy = corner.y + s * width / 2 + c * height / 2
+  const after = tidy({ ...before, x: cx - width / 2, y: cy - height / 2, width, height })
+  return planned({
+    changeSet: { label: "Resize", elements: [{ kind: "update", before, after }] },
     ...(coalesce !== undefined ? { coalesce } : {})
   })
 }

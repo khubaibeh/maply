@@ -2,7 +2,7 @@ import { Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { EngineAction } from "./engineAction.ts"
 import type { PointsInfo } from "../queries/views.ts"
-import { deleteKey, modKey, shiftKey } from "../ui/keys.ts"
+import { altKey, deleteKey, modKey, shiftKey } from "../ui/keys.ts"
 import { TrackStageMenu } from "./mounts.ts"
 import { KeyChips } from "./KeyChips.ts"
 
@@ -16,6 +16,9 @@ export const menuActions: Record<string, EngineAction> = {
   backward: EngineAction.Reorder({ where: "backward" }),
   back: EngineAction.Reorder({ where: "back" }),
   selectAll: EngineAction.SelectAll(),
+  rotateRight: EngineAction.Rotate({ by: 90, to: null, coalesce: null }),
+  rotateLeft: EngineAction.Rotate({ by: -90, to: null, coalesce: null }),
+  resetRotation: EngineAction.Rotate({ by: null, to: 0, coalesce: null }),
   editPoints: EngineAction.EnterPoints({ id: null }),
   done: EngineAction.ExitPoints(),
   copyPath: EngineAction.Copy(),
@@ -127,6 +130,16 @@ export const StageMenu = <M>(
       reason: isLocked ? "Unlock the path first" : isHidden ? "Show the path first" : null
     }]
     : []
+  const types = selected?.types ?? []
+  const turns: ReadonlyArray<MenuEntry> = types.some((type) => type !== "circle")
+    ? [
+      { item: "rotateRight", label: "Rotate 90° right", keys: [shiftKey, "R"], edits: true },
+      { item: "rotateLeft", label: "Rotate 90° left", keys: [altKey, shiftKey, "R"], edits: true },
+      ...(types.some((type) => type === "rect" || type === "text" || type === "image")
+        ? [{ item: "resetRotation", label: "Reset rotation", keys: [], edits: true }]
+        : [])
+    ]
+    : []
   const groups: ReadonlyArray<ReadonlyArray<MenuEntry>> = points !== null
     ? pointMenuGroups(points)
     : size > 0
@@ -145,6 +158,7 @@ export const StageMenu = <M>(
         { item: "backward", label: "Send backward", keys: ["["], edits: true },
         { item: "back", label: "Send to back", keys: [modKey, "["], edits: true }
       ],
+      ...(turns.length > 0 ? [turns] : []),
       [
         { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"], edits: true },
         { item: "hide", label: "Hide", keys: [shiftKey, modKey, "H"], edits: true },

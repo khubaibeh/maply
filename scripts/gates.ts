@@ -594,6 +594,40 @@ const interactionGates = async (page: Page) => {
   )
   await page.keyboard.press("Delete")
   await settle()
+
+  {
+    await page.keyboard.press("r")
+    await dragTo(at(300, 200), at(420, 260))
+    await settle()
+    const plain = { w: await field(page, "Width"), h: await field(page, "Height") }
+    await page.keyboard.press("Shift+R")
+    await settle()
+    const quarter = { r: await field(page, "Rotation"), w: await field(page, "Width"), h: await field(page, "Height") }
+    const turnedFrame = String(await page.evaluate("document.querySelector('.stage-overlay g.ov-turn')?.getAttribute('transform') ?? ''"))
+    await page.click("[aria-label='Rotation']")
+    await page.fill("[aria-label='Rotation']", "30+15")
+    await page.keyboard.press("Enter")
+    await settle()
+    const summed = await field(page, "Rotation")
+    await page.click("[aria-label='Reset rotation']")
+    await settle()
+    const reset = await field(page, "Rotation")
+    const plainFrame = await page.evaluate("document.querySelector('.stage-overlay g.ov-turn')?.hasAttribute('transform') === true")
+    await page.locator(".stage").click({ position: { x: 20, y: 20 } })
+    await page.keyboard.press("Control+z")
+    await settle()
+    await page.mouse.click(at(360, 230).x, at(360, 230).y)
+    await settle()
+    const undone = await field(page, "Rotation")
+    gate(
+      "rotation: Shift+R, typed sum, reset and undo",
+      `quarter ${quarter.r}° ${quarter.w} × ${quarter.h} "${turnedFrame}", typed ${summed}, reset ${reset} frame ${plainFrame}, undo ${undone}`,
+      quarter.r === 90 && quarter.w === plain.w && quarter.h === plain.h && turnedFrame.startsWith("rotate(90 ") &&
+        summed === 45 && reset === 0 && plainFrame === false && undone === 45
+    )
+    await page.keyboard.press("Delete")
+    await settle()
+  }
   await page.mouse.click(at(350, 250).x, at(350, 250).y)
   await settle()
 

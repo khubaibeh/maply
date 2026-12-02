@@ -56,6 +56,7 @@ export type Shortcut =
 export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): Shortcut | null => {
   const lower = layoutKey(key, code)
   const edit = (action: EngineAction): Shortcut => ({ kind: "edit", action })
+  if (!mod && shift && code === "KeyR") return edit(EngineAction.Rotate({ by: alt ? -90 : 90, to: null, coalesce: null }))
   if (alt) return null
   if (mod) {
     const zoom = modZoom[code] ?? (key === "=" || key === "+" ? "in" : key === "-" ? "out" : key === "0" ? "actual" : undefined)

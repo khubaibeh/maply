@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { makeElements } from "../domain/demo.ts"
 import { shapeRect } from "../domain/geometry.ts"
-import type { Element, Id, RectElement } from "../domain/model.ts"
-import { moveBy, shiftFloor } from "./edits.ts"
+import type { CircleElement, Element, Id, ImageElement, RectElement } from "../domain/model.ts"
+import { moveBy, resizeSelection, rotateBy, setRotation, shiftFloor } from "./edits.ts"
+import { applyAction } from "./actions.ts"
+import { toWorld } from "../domain/rotation.ts"
 import type { EngineCore } from "./engine.ts"
 import { loadedEngine } from "./testing.ts"
 
@@ -62,6 +64,85 @@ const rect = (id: string, x: number, y: number, width: number, height: number, e
   ...extra
 })
 
+const circle = (id: string, cx: number, cy: number, r: number): CircleElement => ({
+  id,
+  orderKey: `a${id}`,
+  type: "circle",
+  name: id,
+  locked: false,
+  visible: true,
+  cx,
+  cy,
+  r,
+  fill: "#336699",
+  stroke: "none",
+  strokeWidth: 0,
+  bindable: true
+})
+
+const get = (engine: EngineCore, id: Id) => engine.document.byId.get(id)!
+
+describe("turn commands", () => {
+  it("turns one shape about its own centre and keeps x and y", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 200, 40)])
+    engine.select({ kind: "set", ids: ["1"] })
+    expect(engine.run(rotateBy(30)).kind).toBe("applied")
+    expect(get(engine, "1")).toMatchObject({ x: 100, y: 100, width: 200, height: 40, rotation: 30 })
+    expect(engine.run(rotateBy(-30)).kind).toBe("applied")
+    expect("rotation" in get(engine, "1")).toBe(false)
+    engine.undo()
+    engine.undo()
+    expect("rotation" in get(engine, "1")).toBe(false)
+  })
+
+  it("turns a group about the centre of its outer box", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 100, 100), rect("2", 300, 100, 100, 100)])
+    engine.select({ kind: "all" })
+    expect(engine.run(rotateBy(90)).kind).toBe("applied")
+    expect(get(engine, "1")).toMatchObject({ x: 200, y: 0, rotation: 90 })
+    expect(get(engine, "2")).toMatchObject({ x: 200, y: 200, rotation: 90 })
+  })
+
+  it("adds no undo step for circles alone", () => {
+    const engine = loadedEngine([circle("1", 100, 100, 20), circle("2", 300, 100, 20)])
+    engine.select({ kind: "all" })
+    const steps = engine.history.undo.length
+    expect(engine.run(rotateBy(45)).kind).toBe("unchanged")
+    expect(engine.history.undo.length).toBe(steps)
+  })
+
+  it("shifts a turn back inside the canvas, and refuses one that can not fit", () => {
+    const engine = loadedEngine([rect("1", 0, 0, 400, 20), rect("2", 0, 0, 9_000, 9_000)])
+    engine.select({ kind: "set", ids: ["1"] })
+    expect(engine.run(rotateBy(90)).kind).toBe("applied")
+    const box = shapeRect(get(engine, "1"))
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    engine.select({ kind: "set", ids: ["2"] })
+    expect(engine.run(rotateBy(45))).toMatchObject({ kind: "rejected", error: { kind: "invalid", reason: { kind: "no-room" } } })
+  })
+
+  it("sets and resets the angle of each turnable shape", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 50, 50), circle("2", 400, 400, 20)])
+    engine.select({ kind: "all" })
+    expect(engine.run(setRotation("selection", 370)).kind).toBe("applied")
+    expect(get(engine, "1")).toMatchObject({ rotation: 10 })
+    expect(engine.run(setRotation("selection", 0)).kind).toBe("applied")
+    expect("rotation" in get(engine, "1")).toBe(false)
+    expect(engine.run(setRotation("selection", 0)).kind).toBe("unchanged")
+  })
+
+  it("joins steps that share a coalesce key", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 50, 50)])
+    engine.select({ kind: "set", ids: ["1"] })
+    const steps = engine.history.undo.length
+    engine.run(rotateBy(5, "turn"))
+    engine.run(rotateBy(5, "turn"))
+    expect(engine.history.undo.length).toBe(steps + 1)
+    expect(get(engine, "1")).toMatchObject({ rotation: 10 })
+  })
+})
+
 describe("turned picks and marquee", () => {
   const bar = rect("1", 100, 100, 400, 20, { rotation: 45 })
 
@@ -106,5 +187,78 @@ describe("turned handles", () => {
     engine.select({ kind: "all" })
     expect(engine.projections.get("selection").frame).toBeNull()
     expect(engine.pickHandle({ x: 150, y: 50 })).toBe("nw")
+  })
+})
+
+const noClip = { copy: () => {}, cut: () => {} }
+
+describe("turn actions", () => {
+  it("runs Rotate by and to, and a rotation patch", () => {
+    const engine = loadedEngine([rect("1", 100, 100, 50, 50)])
+    engine.select({ kind: "set", ids: ["1"] })
+    applyAction(engine, { _tag: "Rotate", by: 90, to: null, coalesce: null }, noClip)
+    expect(get(engine, "1")).toMatchObject({ rotation: 90 })
+    applyAction(engine, { _tag: "Rotate", by: null, to: -400, coalesce: null }, noClip)
+    expect(get(engine, "1")).toMatchObject({ rotation: -40 })
+    applyAction(engine, { _tag: "Patch", ids: null, patch: { rotation: 0, name: "box" }, label: "Edit" }, noClip)
+    expect(get(engine, "1")).toMatchObject({ name: "box" })
+    expect("rotation" in get(engine, "1")).toBe(false)
+  })
+})
+
+describe("size edits on turned shapes", () => {
+  it("sets the own size of one turned shape and pins its own top-left corner", () => {
+    const engine = loadedEngine([rect("1", 1000, 1000, 200, 100, { rotation: 30 })])
+    engine.select({ kind: "set", ids: ["1"] })
+    const before = get(engine, "1") as RectElement
+    const pin = toWorld(before, before.x, before.y)
+    const box = engine.projections.get("selection").box!
+    expect(engine.run(resizeSelection(box, { width: 300 })).kind).toBe("applied")
+    const after = get(engine, "1") as RectElement
+    expect(after).toMatchObject({ width: 300, height: 100, rotation: 30 })
+    const moved = toWorld(after, after.x, after.y)
+    expect(moved.x).toBeCloseTo(pin.x, 6)
+    expect(moved.y).toBeCloseTo(pin.y, 6)
+  })
+
+  it("keeps the ratio of a turned image", () => {
+    const image: ImageElement = {
+      id: "i",
+      orderKey: "ai",
+      type: "image",
+      name: "i",
+      locked: false,
+      visible: true,
+      x: 1000,
+      y: 1000,
+      width: 200,
+      height: 100,
+      assetId: null,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      bindable: false,
+      rotation: 45
+    }
+    const engine = loadedEngine([image])
+    engine.select({ kind: "set", ids: ["i"] })
+    engine.run(resizeSelection(engine.projections.get("selection").box!, { height: 50 }))
+    expect(get(engine, "i")).toMatchObject({ width: 100, height: 50 })
+  })
+
+  it("scales a group with a slanted member by one factor", () => {
+    const engine = loadedEngine([rect("1", 1000, 1000, 200, 100, { rotation: 30 }), rect("2", 1500, 1000, 100, 100)])
+    engine.select({ kind: "all" })
+    const box = engine.projections.get("selection").box!
+    expect(engine.run(resizeSelection(box, { width: box.width * 2 })).kind).toBe("applied")
+    const after = engine.projections.get("selection").box!
+    expect(after.height / box.height).toBeCloseTo(2, 3)
+    expect(get(engine, "1")).toMatchObject({ rotation: 30 })
+  })
+
+  it("swaps the axes of a member at a quarter turn", () => {
+    const engine = loadedEngine([rect("1", 1000, 1000, 200, 100, { rotation: 90 }), rect("2", 1500, 1000, 100, 100)])
+    engine.select({ kind: "all" })
+    const box = engine.projections.get("selection").box!
+    expect(engine.run(resizeSelection(box, { height: box.height * 2 })).kind).toBe("applied")
+    expect(get(engine, "1")).toMatchObject({ width: 400, height: 100, rotation: 90 })
   })
 })

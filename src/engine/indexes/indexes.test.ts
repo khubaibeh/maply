@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { hitElement, paintBounds } from "../../domain/geometry.ts"
 import type { Id, Rect } from "../../domain/model.ts"
-import { addElements, moveBy, removeElements, setFields } from "../edits.ts"
+import { addElements, moveBy, removeElements, rotateBy, setFields, setRotation } from "../edits.ts"
 import type { EngineCore } from "../engine.ts"
 import { buildIndex, type IndexInput } from "./indexes.ts"
 import { loadedEngine } from "../testing.ts"
@@ -104,6 +104,25 @@ describe("indexes", () => {
       check(engine, rand, 4)
       expect(engine.indexes.forest.length).toBeLessThanOrEqual(4)
       expect(engine.indexes.groups.filter((g) => g !== null).length).toBeLessThanOrEqual(16)
+    }
+  }, 20_000)
+
+  it("match a brute-force scan with turned shapes through turns, moves and undo", () => {
+    const rand = random(17)
+    const engine = loadedEngine(makeElements(3000, 3).map((element, i) =>
+      element.type !== "circle" && element.type !== "path" && i % 2 === 0 ? { ...element, rotation: (i % 170) + 5 } : element
+    ))
+    check(engine, rand)
+    for (let step = 0; step < 200; step++) {
+      const roll = rand()
+      engine.select({ kind: "set", ids: pickSome(engine, rand, rand() < 0.1 ? 2500 : 30) })
+      if (roll < 0.3) engine.run(rotateBy(rand() * 360 - 180))
+      else if (roll < 0.45) engine.run(setRotation("selection", rand() < 0.3 ? 0 : rand() * 360 - 180))
+      else if (roll < 0.6) engine.run(moveBy(rand() * 400 - 200, rand() * 400 - 200))
+      else if (roll < 0.7) engine.run(setFields("selection", { width: 10 + rand() * 50 }))
+      else if (roll < 0.85) engine.undo()
+      else engine.redo()
+      check(engine, rand, 4)
     }
   }, 20_000)
 

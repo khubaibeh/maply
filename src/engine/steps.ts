@@ -6,8 +6,10 @@ import {
   resizeMember,
   scaleProblem,
   shapeRect,
+  skews,
   transformElement
 } from "../domain/geometry.ts"
+import { slanted, turnShift } from "../domain/bounds.ts"
 import type { CanvasFrame, ChangeSet, Element, ElementChange, Id, PathElement, Point, Rect } from "../domain/model.ts"
 import { keysBetween } from "../domain/order.ts"
 import { stampPath } from "../domain/path/path.ts"
@@ -31,6 +33,26 @@ import { turnPoint } from "../domain/rotation.ts"
 export const makeIds = (base: string): () => Id => {
   let counter = 0
   return () => `${base}${(counter++).toString(36)}`
+}
+
+export const planTurn = (
+  context: CommandContext,
+  befores: ReadonlyArray<Element>,
+  afters: ReadonlyArray<Element>,
+  coalesce?: string
+): PlanOutcome => {
+  const elements: Array<ElementChange> = []
+  const kept: Array<Element> = []
+  const moved: Array<Element> = []
+  for (let i = 0; i < befores.length; i++) {
+    if (afters[i] === befores[i]) continue
+    elements.push({ kind: "update", before: befores[i]!, after: afters[i]! })
+    kept.push(befores[i]!)
+    moved.push(afters[i]!)
+  }
+  if (elements.length === 0) return UNCHANGED
+  if (turnShift(kept, moved, context.document.canvas) === null) return invalid({ kind: "no-room" })
+  return planned({ changeSet: { label: "Rotate", elements, turn: true }, ...(coalesce !== undefined ? { coalesce } : {}) })
 }
 
 export const needOf = (intent: GestureIntent): Need =>
@@ -139,7 +161,10 @@ export const keepsRatio = (selection: SelectionRef, byId: ReadonlyMap<Id, Elemen
   }
   if (circlesOnly(selection, byId)) return true
   if (selection.size === 0) return false
-  for (const id of selection.ids) if (byId.get(id)?.type === "image") return true
+  for (const id of selection.ids) {
+    const element = byId.get(id)
+    if (element !== undefined && (element.type === "image" || slanted(element))) return true
+  }
   return false
 }
 
@@ -225,6 +250,9 @@ export const planGesture = (gesture: GestureState, context: CommandContext): Pla
       const problem = scaleProblem(matrix, true)
       if (problem !== null) return invalid({ kind: "scale", problem })
       const translation = isTranslation(matrix)
+      if (!translation && ids.some((id) => { const element = byId.get(id); return element !== undefined && skews(element, matrix) })) {
+        return invalid({ kind: "scale", problem: "shear" })
+      }
       const group = ids.length > 1
       const elements = translateAll(
         ids,

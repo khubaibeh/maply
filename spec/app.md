@@ -58,7 +58,7 @@ Row names use the sans font, like the rest of the panel.
 A right-click on a row opens the layer menu. The ContextMenu key and Shift F10 open it on the focused row.
 
 - A right-click on a row that is not selected selects that row first. On a selected row, it keeps the selection.
-- The items come in four groups: Focus on canvas and Rename; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
+- The items come in five groups: Focus on canvas and Rename; Duplicate and Delete; Bring to front, Bring forward, Send backward and Send to back; Rotate 90° right, Rotate 90° left and Reset rotation; Hide or Show and Lock or Unlock. Each item shows its key, if it has one.
 - Items act on the selection. Hide and Lock read the state of the clicked row, so the label says Show or Unlock when that row is hidden or locked.
 - In read-only mode, every item but Focus on canvas is disabled.
 - The menu opens at the pointer. From a key, it opens under the row. It moves left or flips up to stay in the window.
@@ -238,6 +238,8 @@ The project menu holds New project, New 50k demo, Rename, All projects, Open fil
 - With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and a preview of the new frame. Release sets the canvas as one undo step, and the save picks it up like any edit. A drag that ends at the start size records nothing. Escape drops the preview and leaves history as it was.
 - The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
 - Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back.
+- A selection with any shape other than a circle adds Rotate 90° right and Rotate 90° left to the canvas menu. A selection with a rect, text or image also gets Reset rotation.
+- A turn moves a group about the centre of its outer box. A rect, text or image keeps its own size and gains an angle. A path takes the turn into its points. A circle moves only its centre, so a turn of only circles does nothing and adds no undo step. A turn never scales. When the turned box leaves the canvas, the whole set shifts back in. A turn that cannot fit does nothing.
 - Copy and cut write three types to the system clipboard:
   - `application/x-mappd+json` holds the shapes, the box and the image bytes. Paths store flat tag, coordinate and meta lists. The envelope is version 2. A version 1 clip still pastes, with every point as Corner. A clip with bad path structure rejects whole. A paste runs the same mode repair as a load.
   - `text/html` holds the same JSON in a `data-mappd-clip` attribute, so the async clipboard can read it back.
@@ -265,7 +267,7 @@ The App keymap listens on the document. It skips keys typed in a field, keys dur
 | Group | Keys |
 | --- | --- |
 | Tools | V, H, R, O, P, T, I. E is a second key for the circle |
-| Edit | Undo, redo, select all, duplicate, delete, nudge by 1 or 10, lock, hide, clear selection |
+| Edit | Undo, redo, select all, duplicate, delete, nudge by 1 or 10, lock, hide, clear selection. Shift R turns the selection 90° right and Alt Shift R turns it 90° left; both read `event.code` |
 | Order | `]` and `[` move one step. With Ctrl or ⌘ they move to the front or back |
 | Clipboard | Ctrl or ⌘ X, C and V. Copy works in read-only mode |
 | View | `+` and `-` zoom, as do Ctrl or ⌘ with `=` and `-`. Ctrl or ⌘ 0 shows actual size. Shift 0, 1 and 2 show actual size, fit the canvas and fit the selection |
@@ -280,7 +282,9 @@ Letters and digits read `event.code` when the key is not a Latin letter. Tool ke
 
 On a Mac the keys show ⌘ and ⌥. Elsewhere they show Ctrl and Alt.
 
-Number fields take sums such as `200+50`. A value that does not parse goes back to the shown value. A drag on the X, Y, W, H, size and width tags scrubs the value. One scrub makes one undo entry.
+Number fields take sums such as `200+50`. A value that does not parse goes back to the shown value. A drag on the X, Y, W, H, R, size and width tags scrubs the value. One scrub makes one undo entry.
+
+The Layout section shows a Rotation field in degrees only for exactly one rect, text or image. It wraps a typed value into −180 to 180, so `370` reads `10`. A reset button beside it sets the angle to 0. A locked selection or a read-only tab turns the field and the button off. For one turned shape, X and Y show the top-left of its outer box, and W and H show its own size. A W or H edit on it keeps its own top-left corner in place on the canvas. A W or H edit on a group with a shape at an angle that is not a multiple of 90° scales the whole group by one factor.
 
 ## Accessibility
 
@@ -318,6 +322,7 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Idle app: main thread busy over 2 s | ≤ 100 ms | 13 ms |
 | Canvas follows a DPR change | Backing size 2×, then 1× | Pass |
 | Draw gives whole sizes | Integer X, W and H | Pass |
+| Rotation: Shift R, a typed sum, reset and undo | 90° with the own W and H and a turned frame, then 45, then 0 with no turn, then 45 after undo | Pass |
 | Field value survives a click on the canvas | Typed value kept | Pass |
 | Small shape (18 units) moves instead of resizing | Width stays | Pass |
 | Draw snaps to nearby edges | Top and bottom meet the shape beside it | Pass |
