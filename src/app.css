@@ -2839,8 +2839,19 @@ button {
 .names-viewport {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   outline: none;
+}
+
+.names-viewport > * {
+  flex: none;
+}
+
+.names-viewport > .names-rest {
+  flex: 1 0 0;
+  min-width: var(--names-width);
 }
 
 .names-viewport::-webkit-scrollbar-track:vertical {

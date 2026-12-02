@@ -183,6 +183,10 @@ describe("NamesView story", () => {
       s.send(NamesMessage.PressedRowHeader({ row: 0, shift: true, cols: 2 })).expectNone()
       assert.deepStrictEqual(s.model.anchor, { row: 1, col: 1 })
       assert.deepStrictEqual(s.model.active, { row: 0, col: 0 })
+      s.send(NamesMessage.ReleasedPointer()).expectNone()
+      s.send(NamesMessage.PressedGridSpace()).expectNone()
+      assert.deepStrictEqual(s.model.anchor, { row: 0, col: 0 })
+      assert.deepStrictEqual(s.model.active, { row: 0, col: 0 })
     }))
 
   it.effect("a located row clears the view and becomes the active cell", () =>

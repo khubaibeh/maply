@@ -26,6 +26,7 @@ export const NamesMessage = UiSchema.TaggedEnum({
   EnteredCell: { row: Schema.Number, col: Schema.Number },
   EnteredRowHeader: { row: Schema.Number },
   ReleasedPointer: {},
+  PressedGridSpace: {},
   DoubleClickedCell: { row: Schema.Number, col: Schema.Number, value: Schema.String },
   PressedGridKey: {
     key: Schema.String,
@@ -316,6 +317,11 @@ export const NamesNoDeps = NamesDef.make({
     EnteredRowHeader: ($, { row }) =>
       $.model.drag !== "rows" || $.model.active.row === row ? $.model : $.evolve({ active: { row, col: 0 } }),
     ReleasedPointer: ($) => $.model.drag === null ? $.model : $.evolve({ drag: null }),
+    PressedGridSpace: ($) => {
+      const commit = commitEdit($.model)
+      const step = $.evolve({ anchor: $.model.active, editing: null, header: null })
+      return commit === null ? step : step.run(commit)
+    },
     DoubleClickedCell: ($, { row, col, value }) =>
       $.props.readOnly ? $.model : $.evolve({ active: { row, col }, anchor: { row, col }, editing: { row, col, draft: value, typed: false } }),
     PressedGridKey: ($, { key, shift, mod, alt, rows, cols, value }) => {
@@ -810,7 +816,8 @@ export const NamesNoDeps = NamesDef.make({
                     header,
                     list.list(h.div.class("names-list").attr("role", "rowgroup")).children(
                       list.items.map((index) => list.item({ element: rowView(index, rowAt(index)), index }))
-                    )
+                    ),
+                    h.div.class("names-rest").on("pointerdown", ({ button }) => button === 0 ? NamesMessage.PressedGridSpace() : undefined)
                   )
               })
           ),
