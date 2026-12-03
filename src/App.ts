@@ -32,6 +32,7 @@ import { DocView, PointsView, ProjectView, SelectionView } from "./queries/views
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const themeKey = "mappd:theme"
+const panelKey = "mappd:panel"
 
 const Theme = ColorScheme
 type Theme = ColorScheme
@@ -197,6 +198,14 @@ export class ApplyTheme extends Command.Service<ApplyTheme>()("app/ApplyTheme", 
   ))
 }
 
+export class SavePanel extends Command.Service<SavePanel>()("app/SavePanel", {
+  args: { open: Schema.Boolean }
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ open }: { readonly open: boolean }) =>
+    Effect.ignore(Effect.try(() => open ? localStorage.removeItem(panelKey) : localStorage.setItem(panelKey, "closed")))
+  ))
+}
+
 export class WaitBeforeDismissal extends Command.Service<WaitBeforeDismissal>()("app/WaitBeforeDismissal", {
   args: { id: Schema.Number },
   success: AppMessage,
@@ -273,6 +282,14 @@ export class ReloadPage extends Command.Service<ReloadPage>()("app/ReloadPage", 
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.sync(() => location.reload())))
 }
 
+export const initialPanel = (): boolean => {
+  try {
+    return localStorage.getItem(panelKey) !== "closed"
+  } catch {
+    return true
+  }
+}
+
 export const initialTheme = (): Theme => {
   const set = document.documentElement.dataset["theme"]
   return set === "light" || set === "dark" ? set : "system"
@@ -325,7 +342,7 @@ const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && 
 
 const AppDef = Html.component({
   name: "App",
-  props: Schema.Struct({ initialTheme: Theme, demo: Schema.NullOr(Schema.Literal("starry-night")) }),
+  props: Schema.Struct({ initialTheme: Theme, initialPanel: Schema.Boolean, demo: Schema.NullOr(Schema.Literal("starry-night")) }),
   model: Schema.Struct({
     phase: Schema.Literals(["opening", "ready", "failed"]),
     project: Schema.NullOr(Schema.String),
@@ -436,7 +453,7 @@ export const AppNoDeps = AppDef.make({
       exporting: null,
       issues: null,
       assigning: false,
-      panel: true,
+      panel: $.props.initialPanel,
       reveal: null,
       seq: 0,
       toast: null,
@@ -482,7 +499,7 @@ export const AppNoDeps = AppDef.make({
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
-    RequestedPanel: ($, { open }) => $.evolve({ panel: open }),
+    RequestedPanel: ($, { open }) => $.evolve({ panel: open }).run(SavePanel.make({ open })),
     RequestedHelp: ($) => $.evolve({ help: true, helpQuery: "" }),
     UpdatedHelpQuery: ($, { value }) => $.evolve({ helpQuery: value }),
     PressedSearchKey: ($) => $.evolve({}).run(FocusSearch.make({ screen: $.model.screen })),

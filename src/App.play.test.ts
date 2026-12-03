@@ -23,7 +23,7 @@ const eventually = <A, E, R>(check: Effect.Effect<A, E, R>) =>
 it.layer(Layer.mergeAll(TestHost.layer(), TestGlobalEvents.layer), { buildPerTest: true })("App as a Play", (it) => {
   it.effect("double-click picks the image tool without locking it, and Escape on the document leaves it for Select", () =>
     Effect.gen(function*() {
-      const play = yield* HtmlPlay.make(App, { initialTheme: "light", demo: null })
+      const play = yield* HtmlPlay.make(App, { initialTheme: "light", initialPanel: true, demo: null })
       yield* eventually(play.expect(imageTool).toBeDisabled(false))
       yield* play.fire(imageTool, "dblclick", { button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse" })
       yield* play.expect(imageTool).toHaveAttributes({ "aria-pressed": "true", "aria-description": "" })

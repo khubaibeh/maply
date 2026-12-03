@@ -12,6 +12,7 @@ import {
   FocusSearch,
   RunAppAction,
   SaveNow,
+  SavePanel,
   TakeOver,
   WaitBeforeDismissal
 } from "./App.ts"
@@ -51,6 +52,7 @@ const appLayer = Layer.mergeAll(
   OpenFile.layer,
   RunAppAction.layer,
   ApplyTheme.layer,
+  SavePanel.layer,
   WaitBeforeDismissal.layer,
   SaveNow.layer,
   CheckExportNames.layer,

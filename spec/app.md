@@ -16,7 +16,7 @@ The shell is one CSS grid with five areas:
 
 The stage sits in a card with a 1 px border and 10 px corners, 6 px in from the side panels. The tool rail floats inside that card, on its right edge and centred top to bottom. It shows at 60% strength and at full strength on hover or focus. The rail shows only on the Canvas tab.
 
-The panel button at the right end of the top strip hides and shows the right panel. While hidden, the stage takes its width. The choice lasts until reload.
+The panel button at the right end of the top strip hides and shows the right panel. While hidden, the stage takes its width. The `SavePanel` command keeps a hidden panel in `localStorage` under `mappd:panel` and removes the key when the panel shows again. `main.ts` reads the key before the first render, so a reload keeps the choice.
 
 The shell turns off text selection. Inputs, text areas and the text editor keep it. A press on the stage clears any page selection.
 
