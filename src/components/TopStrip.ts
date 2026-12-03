@@ -51,10 +51,10 @@ const screens: ReadonlyArray<{ readonly screen: Screen; readonly label: string; 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"])
 export type ColorScheme = typeof ColorScheme.Type
 
-const schemes: ReadonlyArray<{ readonly scheme: ColorScheme; readonly label: string }> = [
-  { scheme: "system", label: "System" },
-  { scheme: "light", label: "Light" },
-  { scheme: "dark", label: "Dark" }
+const schemes: ReadonlyArray<{ readonly scheme: ColorScheme; readonly label: string; readonly icon: IconName }> = [
+  { scheme: "system", label: "System", icon: "monitor" },
+  { scheme: "light", label: "Light", icon: "sun" },
+  { scheme: "dark", label: "Dark", icon: "moon" }
 ]
 
 export const TopStripProps = Schema.Struct({
@@ -426,7 +426,7 @@ export const TopStripNoDeps = TopStripDef.make({
               schemeMenu.trigger({ element: h.button })
                 .class("btn icon-only")
                 .attrs({ type: "button", "aria-label": "Color scheme", "data-tip": "Color scheme", "data-tip-side": "down-end" })
-                .children(Icon(h, "moon")),
+                .children(Icon(h, schemes.find((entry) => entry.scheme === props.theme)?.icon ?? "moon")),
               schemeMenu.positioner(h.div).class("menu-positioner").children(
                 schemeMenu.popup(h.div).class("menu-popup scheme-menu").children(
                   h.div.class("menu-label").attr("role", "presentation").children("Color scheme"),
