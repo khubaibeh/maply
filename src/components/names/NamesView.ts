@@ -9,6 +9,7 @@ import { type GridFilter, gridFilters } from "../../engine/gridView.ts"
 import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, type GridRowInfo, GridRows, type RowsPage } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
+import { kindIcons } from "../panels/kinds.ts"
 import { FocusEnd, FocusGrid, FocusInput, ResizeColumn, RowMenu } from "../mounts.ts"
 import { followedRow, GridOpArgs, planGridOp } from "./gridOps.ts"
 import { ImportNoDeps } from "./ImportDialog.ts"
@@ -54,6 +55,7 @@ export const NamesMessage = UiSchema.TaggedEnum({
   ClickedDeleteColumns: {},
   ClickedShowHolders: { key: Schema.String },
   ClickedShowElement: { id: Schema.String },
+  ClickedAddElement: { id: Schema.String },
   CompletedSelectForCanvas: {},
   ToggledUnbound: {},
   ClickedAddUnbound: {},
@@ -62,9 +64,11 @@ export const NamesMessage = UiSchema.TaggedEnum({
   FinishedGridOp: { row: Schema.Number },
   ClickedImport: {},
   DroppedImportFiles: { files: Schema.Array(Schema.instanceOf(File)) },
+  EnteredDropFiles: {},
+  LeftDropFiles: {},
   ReadDroppedImport: { id: Schema.Number, read: ImportRead },
   ClosedImport: {},
-  ImportedRows: { text: Schema.String },
+  ImportedRows: { text: Schema.String, undo: Schema.String },
   ClickedDownloadMapping: {},
   ClickedIssueMark: {
     row: Schema.Number,
@@ -85,7 +89,7 @@ export type NamesMessage = typeof NamesMessage.Type
 
 export const NamesEvents = UiSchema.TaggedEnum({
   ShowedElements: {},
-  Noticed: { text: Schema.String }
+  Noticed: { text: Schema.String, undo: Schema.String }
 })
 
 export class RunNamesAction extends Command.Service<RunNamesAction>()("names/RunNamesAction", {
@@ -166,6 +170,7 @@ const NamesModel = Schema.Struct({
     y: Schema.Number
   })),
   importer: Schema.NullOr(Schema.Struct({ id: Schema.Number, reading: Schema.NullOr(Schema.String), read: Schema.NullOr(ImportRead) })),
+  dropping: Schema.Boolean,
   seq: Schema.Number
 })
 
@@ -290,6 +295,7 @@ export const NamesNoDeps = NamesDef.make({
     refocus: 0,
     scroll: 0,
     importer: null,
+    dropping: false,
     seq: 0
   }),
   update: {
@@ -419,6 +425,7 @@ export const NamesNoDeps = NamesDef.make({
     CompletedSelectForCanvas: ($) => $.evolve({}).emit(NamesEvents.ShowedElements()),
     ToggledUnbound: ($) => $.evolve({ unbound: !$.model.unbound }),
     ClickedAddUnbound: ($) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.AddElementRows({ ids: null }))),
+    ClickedAddElement: ($, { id }) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.AddElementRows({ ids: [id] }))),
     ClickedDismissProblem: ($) => $.evolve({}).run(run(EngineAction.ClearGridProblem())),
     RequestedLocate: ($, { index }) =>
       $.evolve({
@@ -438,19 +445,21 @@ export const NamesNoDeps = NamesDef.make({
       row < 0 ? $.model : $.evolve({ active: { row, col: $.model.active.col }, anchor: { row, col: $.model.active.col }, scroll: (n) => n + 1 }),
     ClickedImport: ($) =>
       $.props.readOnly ? $.model : $.evolve({ importer: { id: $.model.seq + 1, reading: null, read: null }, seq: (n) => n + 1, editing: null }),
+    EnteredDropFiles: ($) => $.props.readOnly ? $.model : $.evolve({ dropping: true }),
+    LeftDropFiles: ($) => $.evolve({ dropping: false }),
     DroppedImportFiles: ($, { files }) => {
       const file = files[0]
-      if ($.props.readOnly || file === undefined) return $.model
+      if ($.props.readOnly || file === undefined) return $.evolve({ dropping: false })
       const id = $.model.seq + 1
-      return $.evolve({ importer: { id, reading: file.name, read: null }, seq: (n) => n + 1, editing: null })
+      return $.evolve({ importer: { id, reading: file.name, read: null }, seq: (n) => n + 1, editing: null, dropping: false })
         .run(ReadImport.make({ file, text: "" }).pipe(Command.map((read) => NamesMessage.ReadDroppedImport({ id, read }))))
     },
     ReadDroppedImport: ($, { id, read }) =>
       $.model.importer === null || $.model.importer.id !== id ? $.model : $.evolve({ importer: { ...$.model.importer, reading: null, read } }),
     ClosedImport: ($) => $.evolve({ importer: null, refocus: (n) => n + 1 }),
-    ImportedRows: ($, { text }) =>
+    ImportedRows: ($, { text, undo }) =>
       $.evolve({ importer: null, search: "", filter: "all", sortCol: -1, sortDir: "asc", ...resetView, refocus: (n) => n + 1, scroll: (n) => n + 1 })
-        .emit(NamesEvents.Noticed({ text })),
+        .emit(NamesEvents.Noticed({ text, undo })),
     ClickedDownloadMapping: ($) => $.evolve({}).run(DownloadMapping.make()),
     ClickedIssueMark: ($, fix) => {
       if ($.model.fix !== null && $.model.fix.index === fix.index) return $.evolve({ fix: null })
@@ -523,8 +532,8 @@ export const NamesNoDeps = NamesDef.make({
     const filtering = model.search !== "" || model.filter !== "all"
     const widthOf = (col: number) => model.widths[col] ?? (col === 0 ? keyWidth : colWidth)
     const dataCols = headers.map((_, col) => widthOf(col))
-    const template = `56px 32px ${dataCols.map((w, col) => col === 0 ? `minmax(${w}px, 1fr)` : `${w}px`).join(" ")} 96px`
-    const width = 56 + 32 + dataCols.reduce((sum, w) => sum + w, 0) + 96
+    const template = `44px 36px ${dataCols.map((w, col) => col === 0 ? `minmax(${w}px, 1fr)` : `${w}px`).join(" ")} 96px`
+    const width = 44 + 36 + dataCols.reduce((sum, w) => sum + w, 0) + 96
     const cellId = (row: number, col: number) => `nc-${row}-${col}`
     const sortState = (col: number) => model.sortCol !== col ? "none" : model.sortDir === "asc" ? "ascending" : "descending"
     const headerCell = (col: number) => {
@@ -558,7 +567,7 @@ export const NamesNoDeps = NamesDef.make({
               .on("dblclick", NamesMessage.DoubleClickedHeader({ col, name }))
               .children(
                 h.span.class("names-head-text").children(name),
-                model.sortCol === col && h.span.class("names-sort-mark").attr("aria-hidden", "true").children(model.sortDir === "asc" ? "↑" : "↓")
+                model.sortCol === col && h.span.class("names-sort-mark").attr("aria-hidden", "true").children(Icon(h, model.sortDir === "asc" ? "arrowUp" : "arrowDown"))
               ),
           h.span
             .class("names-edge")
@@ -646,6 +655,8 @@ export const NamesNoDeps = NamesDef.make({
                         : undefined, { preventDefault: true })
                     .on("blur", NamesMessage.BlurredDraft())
                     .onMount((model.editing!.typed ? FocusEnd() : FocusInput()).pipe(Mount.map(() => Component.noop)))
+                  : value === ""
+                  ? h.span.class("names-blank").children("empty")
                   : value
               )
           }),
@@ -693,12 +704,15 @@ export const NamesNoDeps = NamesDef.make({
             .children(Icon(h, "trash"), h.span("Delete row"))
         )
     const problem = info?.problem ?? null
+    const issueRows = countOf(info, "issues")
     const empty = total !== null && rows === 0
     const rangeTouchesKey = range.colFrom === 0
     const importer = model.importer
     return h.section.class("names").attrs({ "aria-label": "Names" })
       .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
       .on("drop", ({ files }) => NamesMessage.DroppedImportFiles({ files }))
+      .on("dragenter", NamesMessage.EnteredDropFiles())
+      .on("dragleave", NamesMessage.LeftDropFiles())
       .children(
       importer !== null &&
         ImportNoDeps(h, {
@@ -706,162 +720,204 @@ export const NamesNoDeps = NamesDef.make({
           props: { id: importer.id, reading: importer.reading, read: importer.read, hasRows: (info?.rowCount ?? 0) > 0 },
           onEmit: {
             Closed: () => NamesMessage.ClosedImport(),
-            Imported: ({ text }) => NamesMessage.ImportedRows({ text })
+            Imported: ({ text, undo }) => NamesMessage.ImportedRows({ text, undo })
           }
         }),
       fixMenu,
       h.span.key(`refocus-${model.refocus}`).class("sr-only").onMount(FocusGrid().pipe(Mount.map(() => Component.noop))),
-      h.div.class("names-bar").children(
-        h.div.class("search names-search").attr("role", "search").children(
-          Icon(h, "search"),
-          h.input
-            .attrs({ type: "search", placeholder: "Search rows", "aria-label": "Search rows", spellcheck: "false" })
-            .value(model.search)
-            .on("input", ({ value }) => NamesMessage.UpdatedSearch({ value }))
-            .on("keydown", ({ key }) => key === "Escape" && model.search !== "" ? NamesMessage.ClickedClearSearch() : undefined, { preventDefault: true }),
-          model.search !== "" &&
+      h.div.class("names-main").children(
+        h.div.class("names-bar").children(
+          h.div.class("search names-search").attr("role", "search").children(
+            Icon(h, "search"),
+            h.input
+              .attrs({ type: "search", placeholder: "Search rows", "aria-label": "Search rows", spellcheck: "false" })
+              .value(model.search)
+              .on("input", ({ value }) => NamesMessage.UpdatedSearch({ value }))
+              .on("keydown", ({ key }) => key === "Escape" && model.search !== "" ? NamesMessage.ClickedClearSearch() : undefined, { preventDefault: true }),
+            model.search === "" && h.span.class("kbd search-key").attr("aria-hidden", "true").children("/"),
+            model.search !== "" &&
+              h.button
+                .class("btn small icon-only quiet clear")
+                .attrs({ type: "button", "aria-label": "Clear search" })
+                .on("click", NamesMessage.ClickedClearSearch())
+                .children(Icon(h, "close"))
+          ),
+          h.div.class("filters names-filters").attrs({ role: "group", "aria-label": "Filter rows" }).children(
+            gridFilters.map((filter) => {
+              const n = countOf(info, filter)
+              return h.button
+                .key(filter)
+                .class("chip", filter, n > 0 && "has")
+                .attrs({
+                  type: "button",
+                  "aria-pressed": model.filter === filter ? "true" : "false",
+                  "aria-label": `${filterLabels[filter]}, ${n.toLocaleString("en")}`,
+                  "data-tip": filterTips[filter]
+                })
+                .on("click", NamesMessage.ClickedFilter({ filter }))
+                .children(filterLabels[filter], h.span.class("n").children(n.toLocaleString("en")))
+            })
+          ),
+          h.div.class("names-tools").attrs({ role: "toolbar", "aria-label": "Rows and columns" }).children(
+            h.button.class("btn small").attrs({ type: "button", "data-tip": "Add a row below the active cell" })
+              .disabled(readOnly).on("click", NamesMessage.ClickedAddRow()).children(Icon(h, "plus"), h.span.class("tool-label").children("Row")),
+            h.button.class("btn small").attrs({ type: "button", "data-tip": "Delete the selected rows" })
+              .disabled(readOnly || rows === 0).on("click", NamesMessage.ClickedDeleteRows()).children(Icon(h, "trash"), h.span.class("tool-label").children("Rows")),
+            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Move rows up", "data-tip": "Move rows up" })
+              .disabled(readOnly || filtering || model.sortCol >= 0 || range.rowFrom === 0 || rows === 0)
+              .on("click", NamesMessage.ClickedMoveRows({ by: -1, rows })).children(Icon(h, "arrowUp")),
+            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Move rows down", "data-tip": "Move rows down" })
+              .disabled(readOnly || filtering || model.sortCol >= 0 || range.rowTo >= rows - 1)
+              .on("click", NamesMessage.ClickedMoveRows({ by: 1, rows })).children(Icon(h, "arrowDown")),
+            h.span.class("names-sep").attr("aria-hidden", "true"),
+            h.button.class("btn small").attrs({ type: "button", "data-tip": "Add a column at the end" })
+              .disabled(readOnly).on("click", NamesMessage.ClickedAddColumn({ count: cols })).children(Icon(h, "plus"), h.span.class("tool-label").children("Column")),
+            h.button.class("btn small").attrs({
+              type: "button",
+              "data-tip": rangeTouchesKey ? "The name column can't be deleted" : "Delete the selected columns"
+            })
+              .disabled(readOnly || rangeTouchesKey).on("click", NamesMessage.ClickedDeleteColumns()).children(Icon(h, "trash"), h.span.class("tool-label").children("Columns")),
+            h.span.class("names-sep").attr("aria-hidden", "true"),
+            h.button.class("btn small").attrs({ type: "button", "data-tip": "Import rows from a CSV, TSV or Excel file" })
+              .disabled(readOnly).on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), h.span.class("tool-label first").children("Import")),
+            h.button.class("btn small").attrs({ type: "button", "data-tip": "Download the rows with their status as CSV" })
+              .disabled(rows === 0 && !filtering).on("click", NamesMessage.ClickedDownloadMapping()).children(Icon(h, "download"), h.span.class("tool-label first").children("Download mapping")),
+            h.span.class("grow"),
             h.button
-              .class("btn small icon-only quiet clear")
-              .attrs({ type: "button", "aria-label": "Clear search" })
-              .on("click", NamesMessage.ClickedClearSearch())
-              .children(Icon(h, "close"))
-        ),
-        h.div.class("filters names-filters").attrs({ role: "group", "aria-label": "Filter rows" }).children(
-          gridFilters.map((filter) => {
-            const n = countOf(info, filter)
-            return h.button
-              .key(filter)
-              .class("chip", filter)
+              .class("btn small outline unbound")
               .attrs({
                 type: "button",
-                "aria-pressed": model.filter === filter ? "true" : "false",
-                "aria-label": `${filterLabels[filter]}, ${n.toLocaleString("en")}`,
-                "data-tip": filterTips[filter]
+                "aria-pressed": model.unbound ? "true" : "false",
+                "aria-label": `Elements without a row, ${unboundCount}`,
+                "data-tip": "Bindable elements whose name has no row"
               })
-              .on("click", NamesMessage.ClickedFilter({ filter }))
-              .children(filterLabels[filter], h.span.class("n").children(n.toLocaleString("en")))
-          })
+              .on("click", NamesMessage.ToggledUnbound())
+              .children(Icon(h, "tab"), "Without a row", h.span.class("n").children(unboundCount.toLocaleString("en")))
+          )
         ),
-        h.div.class("names-tools").attrs({ role: "toolbar", "aria-label": "Rows and columns" }).children(
-          h.button.class("btn small").attrs({ type: "button", "data-tip": "Add a row below the active cell" })
-            .disabled(readOnly).on("click", NamesMessage.ClickedAddRow()).children(Icon(h, "plus"), "Row"),
-          h.button.class("btn small").attrs({ type: "button", "data-tip": "Delete the selected rows" })
-            .disabled(readOnly || rows === 0).on("click", NamesMessage.ClickedDeleteRows()).children(Icon(h, "trash"), "Rows"),
-          h.button.class("btn small").attrs({ type: "button", "aria-label": "Move rows up", "data-tip": "Move rows up" })
-            .disabled(readOnly || filtering || model.sortCol >= 0 || range.rowFrom === 0 || rows === 0)
-            .on("click", NamesMessage.ClickedMoveRows({ by: -1, rows })).children("↑"),
-          h.button.class("btn small").attrs({ type: "button", "aria-label": "Move rows down", "data-tip": "Move rows down" })
-            .disabled(readOnly || filtering || model.sortCol >= 0 || range.rowTo >= rows - 1)
-            .on("click", NamesMessage.ClickedMoveRows({ by: 1, rows })).children("↓"),
-          h.span.class("names-sep").attr("aria-hidden", "true"),
-          h.button.class("btn small").attrs({ type: "button", "data-tip": "Add a column at the end" })
-            .disabled(readOnly).on("click", NamesMessage.ClickedAddColumn({ count: cols })).children(Icon(h, "plus"), "Column"),
-          h.button.class("btn small").attrs({
-            type: "button",
-            "data-tip": rangeTouchesKey ? "The name column can't be deleted" : "Delete the selected columns"
-          })
-            .disabled(readOnly || rangeTouchesKey).on("click", NamesMessage.ClickedDeleteColumns()).children(Icon(h, "trash"), "Columns"),
-          h.span.class("names-sep").attr("aria-hidden", "true"),
-          h.button.class("btn small").attrs({ type: "button", "data-tip": "Import rows from a CSV, TSV or Excel file" })
-            .disabled(readOnly).on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), "Import"),
-          h.button.class("btn small").attrs({ type: "button", "data-tip": "Download the rows with their status as CSV" })
-            .disabled(rows === 0 && !filtering).on("click", NamesMessage.ClickedDownloadMapping()).children(Icon(h, "download"), "Download mapping"),
-          h.span.class("grow"),
-          h.button
-            .class("chip unbound")
+        h.div.class("names-body").children(
+          h.div
+            .class("names-grid")
             .attrs({
-              type: "button",
-              "aria-pressed": model.unbound ? "true" : "false",
-              "aria-label": `Elements without a row, ${unboundCount}`,
-              "data-tip": "Bindable elements whose name has no row"
+              role: "grid",
+              tabindex: "0",
+              "aria-label": "Name rows",
+              "aria-rowcount": String(rows + 1),
+              "aria-colcount": String(cols + 3),
+              "aria-multiselectable": "true",
+              "aria-readonly": readOnly ? "true" : "false",
+              ...(activeRow === undefined ? {} : { "aria-activedescendant": cellId(model.active.row, model.active.col) }),
+              style: `--names-cols: ${template}; --names-width: ${width}px`
             })
-            .on("click", NamesMessage.ToggledUnbound())
-            .children("Without a row", h.span.class("n").children(unboundCount.toLocaleString("en")))
-        )
-      ),
-      problem !== null &&
-        h.div.class("names-problem").attr("role", "alert").children(
-          Icon(h, "warn"),
-          h.span(problemText[problem]),
-          h.button.class("btn small icon-only quiet").attrs({ type: "button", "aria-label": "Dismiss" })
-            .on("click", NamesMessage.ClickedDismissProblem()).children(Icon(h, "close"))
+            .on("keydown", ({ key, shift, ctrl, meta, alt, editable, composing }) => {
+              if (editable || composing) return undefined
+              if ((ctrl || meta) && key.toLowerCase() === "v") return undefined
+              if ((ctrl || meta) && !["c", "x", "a", "arrowup", "arrowdown", "arrowleft", "arrowright", "home", "end"].includes(key.toLowerCase())) return undefined
+              return NamesMessage.PressedGridKey({ key, shift, mod: ctrl || meta, alt, rows, cols, value: activeValue })
+            }, { preventDefault: true })
+            .on("paste", ({ text }) => NamesMessage.PastedCells({ text }))
+            .children(
+              empty
+                ? h.div.class("names-empty").children(
+                  header,
+                  filtering
+                    ? h.div.class("list-empty names-nomatch").children(
+                      h.strong(model.search !== "" ? `No rows match “${model.search}”` : `No ${filterLabels[model.filter].toLowerCase()} rows`),
+                      h.span(model.search !== "" ? "The search looks in every column." : "Other filters may hold rows."),
+                      model.search !== ""
+                        ? h.button.class("btn small outline").attr("type", "button").on("click", NamesMessage.ClickedClearSearch()).children("Clear search")
+                        : h.button.class("btn small outline").attr("type", "button").on("click", NamesMessage.ClickedFilter({ filter: model.filter })).children("Show all")
+                    )
+                    : h.div.class("list-empty names-norows").children(
+                      h.span.class("empty-icon").attr("aria-hidden", "true").children(Icon(h, "grid")),
+                      h.strong("No rows yet"),
+                      h.span("Import a CSV or XLSX, or add rows by hand. Rows bind to elements by name."),
+                      h.div.class("empty-actions").children(
+                        h.button.class("btn small solid").attr("type", "button").disabled(readOnly)
+                          .on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), "Import sheet"),
+                        h.button.class("btn small outline").attr("type", "button").disabled(readOnly)
+                          .on("click", NamesMessage.ClickedAddRow()).children(Icon(h, "plus"), "Add row")
+                      )
+                    )
+                )
+                : VirtualList(h, {
+                  props: {
+                    count: rows,
+                    itemSize: 30,
+                    measure: false,
+                    overscan: 10,
+                    initialCount: 40,
+                    dataset: `${info?.generation ?? 0}|${model.search}|${model.filter}|${model.sortCol}|${model.sortDir}`,
+                    scrollTo: { target: { _tag: "Index", index: model.active.row }, align: "nearest", id: `${model.scroll}` }
+                  },
+                  onEmit: { Scrolled: ({ first, last }) => NamesMessage.ScrolledGrid({ first, last }) },
+                  view: (list) =>
+                    list.viewport(h.div.class("names-viewport")).children(
+                      header,
+                      list.list(h.div.class("names-list").attr("role", "rowgroup")).children(
+                        list.items.map((index) => list.item({ element: rowView(index, rowAt(index)), index }))
+                      ),
+                      h.div.class("names-rest").on("pointerdown", ({ button }) => button === 0 ? NamesMessage.PressedGridSpace() : undefined)
+                    )
+                })
+            )
         ),
-      h.div.class("names-body").children(
-        h.div
-          .class("names-grid")
-          .attrs({
-            role: "grid",
-            tabindex: "0",
-            "aria-label": "Name rows",
-            "aria-rowcount": String(rows + 1),
-            "aria-colcount": String(cols + 3),
-            "aria-multiselectable": "true",
-            "aria-readonly": readOnly ? "true" : "false",
-            ...(activeRow === undefined ? {} : { "aria-activedescendant": cellId(model.active.row, model.active.col) }),
-            style: `--names-cols: ${template}; --names-width: ${width}px`
-          })
-          .on("keydown", ({ key, shift, ctrl, meta, alt, editable, composing }) => {
-            if (editable || composing) return undefined
-            if ((ctrl || meta) && key.toLowerCase() === "v") return undefined
-            if ((ctrl || meta) && !["c", "x", "a", "arrowup", "arrowdown", "arrowleft", "arrowright", "home", "end"].includes(key.toLowerCase())) return undefined
-            return NamesMessage.PressedGridKey({ key, shift, mod: ctrl || meta, alt, rows, cols, value: activeValue })
-          }, { preventDefault: true })
-          .on("paste", ({ text }) => NamesMessage.PastedCells({ text }))
-          .children(
-            empty
-              ? h.div.class("names-empty").children(
-                header,
-                h.div.class("list-empty").children(
-                  Icon(h, filtering ? "search" : "grid"),
-                  h.strong(filtering ? "No matching rows" : "No rows yet"),
-                  h.span(filtering ? "Try another search or filter." : "Add a row, paste from a sheet, or add the elements without a row.")
-                )
-              )
-              : VirtualList(h, {
-                props: {
-                  count: rows,
-                  itemSize: 30,
-                  measure: false,
-                  overscan: 10,
-                  initialCount: 40,
-                  dataset: `${info?.generation ?? 0}|${model.search}|${model.filter}|${model.sortCol}|${model.sortDir}`,
-                  scrollTo: { target: { _tag: "Index", index: model.active.row }, align: "nearest", id: `${model.scroll}` }
-                },
-                onEmit: { Scrolled: ({ first, last }) => NamesMessage.ScrolledGrid({ first, last }) },
-                view: (list) =>
-                  list.viewport(h.div.class("names-viewport")).children(
-                    header,
-                    list.list(h.div.class("names-list").attr("role", "rowgroup")).children(
-                      list.items.map((index) => list.item({ element: rowView(index, rowAt(index)), index }))
-                    ),
-                    h.div.class("names-rest").on("pointerdown", ({ button }) => button === 0 ? NamesMessage.PressedGridSpace() : undefined)
-                  )
-              })
+        problem !== null &&
+          h.div.class("banner bad names-banner").attr("role", "alert").children(
+            Icon(h, "alert"),
+            h.span.class("banner-text").children(problemText[problem]),
+            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Dismiss", "data-tip": "Dismiss" })
+              .on("click", NamesMessage.ClickedDismissProblem()).children(Icon(h, "close"))
           ),
-        model.unbound &&
-          h.aside.class("names-side").attrs({ "aria-label": "Elements without a row" }).children(
-            h.div.class("names-side-head").children(
-              h.h3("Without a row"),
-              h.span.class("num").children(unboundCount.toLocaleString("en"))
+        issueRows > 0 && model.filter !== "issues" &&
+          h.div.class("banner warn names-banner").attr("role", "status").children(
+            Icon(h, "warn"),
+            h.span.class("banner-text").children(
+              `${issueRows.toLocaleString("en")} ${issueRows === 1 ? "row has a name problem" : "rows have a name problem"}. Export keeps ${issueRows === 1 ? "it" : "them"} as ${issueRows === 1 ? "it is" : "they are"}.`
             ),
-            h.p.class("names-side-text").children("Bindable elements whose name matches no row. Names with errors stay out."),
-            h.button.class("btn small solid").attr("type", "button")
-              .disabled(readOnly || unboundCount === 0)
-              .on("click", NamesMessage.ClickedAddUnbound())
-              .children(Icon(h, "plus"), "Add as rows"),
-            h.ul.class("names-side-list").children(
-              (unboundPage?.rows ?? []).map((row) =>
-                h.li.key(row.id).children(
-                  h.button.class("names-side-item").attrs({ type: "button", "data-tip": "Show on canvas" })
-                    .on("click", NamesMessage.ClickedShowElement({ id: row.id }))
-                    .children(row.name || "Unnamed")
-                )
-              )
-            ),
-            unboundCount > (unboundPage?.rows.length ?? 0) &&
-              h.p.class("names-side-text").children(`and ${(unboundCount - (unboundPage?.rows.length ?? 0)).toLocaleString("en")} more`)
+            h.button.class("btn small outline").attr("type", "button")
+              .on("click", NamesMessage.ClickedFilter({ filter: "issues" })).children("Show")
           )
       ),
+      model.unbound &&
+        h.aside.class("names-side").attrs({ "aria-label": "Elements without a row" }).children(
+          h.div.class("names-side-head").children(
+            h.h3("Without a row"),
+            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Close", "data-tip": "Close", "data-tip-side": "down-end" })
+              .on("click", NamesMessage.ToggledUnbound())
+              .children(Icon(h, "close"))
+          ),
+          h.p.class("names-side-text").children("Bindable elements whose name matches no row. Names with errors stay out."),
+          h.button.class("btn solid block").attr("type", "button")
+            .disabled(readOnly || unboundCount === 0)
+            .on("click", NamesMessage.ClickedAddUnbound())
+            .children(Icon(h, "plus"), "Add as rows"),
+          h.ul.class("names-side-list").children(
+            (unboundPage?.rows ?? []).map((row) =>
+              h.li.key(row.id).class("names-side-item").children(
+                Icon(h, kindIcons[row.type]),
+                h.span.class("names-side-name").children(row.name || "Unnamed"),
+                h.span.class("names-side-tools").children(
+                  h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row" })
+                    .disabled(readOnly)
+                    .on("click", NamesMessage.ClickedAddElement({ id: row.id }))
+                    .children(Icon(h, "plus")),
+                  h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Show ${row.name || "Unnamed"} on canvas`, "data-tip": "Show on canvas", "data-tip-side": "down-end" })
+                    .on("click", NamesMessage.ClickedShowElement({ id: row.id }))
+                    .children(Icon(h, "crosshair"))
+                )
+              )
+            )
+          ),
+          unboundCount > (unboundPage?.rows.length ?? 0) &&
+            h.p.class("names-side-text").children(`and ${(unboundCount - (unboundPage?.rows.length ?? 0)).toLocaleString("en")} more`)
+        ),
+      model.dropping &&
+        h.div.class("drop-overlay").attr("aria-hidden", "true").children(
+          Icon(h, "sheet"),
+          "Drop to import names",
+          h.span("CSV, TSV, TXT, XLSX or XLS · up to 20 MB")
+        ),
       h.p.class("sr-only").attr("aria-live", "polite").children(
         activeRow === undefined ? "" : `Row ${activeRow.index + 1}, ${headers[model.active.col] ?? ""}, ${statusText[activeRow.status]}`
       )

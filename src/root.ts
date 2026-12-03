@@ -9,6 +9,7 @@ import {
   OpenFile,
   OpenWorkspace,
   ReloadPage,
+  FocusSearch,
   RunAppAction,
   SaveNow,
   TakeOver,
@@ -56,6 +57,7 @@ const appLayer = Layer.mergeAll(
   TakeOver.layer,
   CancelTakeover.layer,
   ReloadPage.layer,
+  FocusSearch.layer,
   ...viewLayers
 ).pipe(Layer.provideMerge(services))
 

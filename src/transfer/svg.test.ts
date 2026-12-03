@@ -4,7 +4,7 @@ import { makeElements } from "../domain/demo.ts"
 import type { Element } from "../domain/model.ts"
 import { sha256, type StoredImage } from "./projectFile.ts"
 import { encodeShape, type Shape } from "./shape.ts"
-import { idProblems, type SvgInput, type TextMeasure, writeSvg } from "./svgExport.ts"
+import { idProblemNames, type SvgInput, type TextMeasure, writeSvg } from "./svgExport.ts"
 import { parseSvg } from "./svgImport.ts"
 
 const measure: TextMeasure = { lines: (text) => text.split("\n"), ascent: 0.8 }
@@ -185,7 +185,12 @@ describe("mappd svg", () => {
     expect(text).toContain("<rect id=\"101\"")
     expect(text).toContain("<rect id=\"-edge\"")
     expect(text).toContain("<rect id=\"a.b\"")
-    expect(idProblems(shapes)).toEqual({ empty: 1, spaces: 1, reserved: 1, duplicate: 2, invalid: 0 })
+    expect(idProblemNames(shapes)).toEqual([
+      { name: "dup", count: 2 },
+      { name: "two words", count: 1 },
+      { name: "", count: 1 },
+      { name: "mappd-x", count: 1 }
+    ])
     const out = await Effect.runPromise(parse(text))
     expect(out.shapes.map((shape) => shape.name)).toEqual(["101", "-edge", "a.b", "dup", "dup", "two words", "", "mappd-x", "off name"])
   })

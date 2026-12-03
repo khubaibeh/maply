@@ -34,7 +34,9 @@ const selection: SelectionInfo = {
   own: null,
   locked: false,
   fields: {},
-  asset: null
+  asset: null,
+  bindable: 0,
+  rowless: 0
 }
 
 const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...args: Array<any>) => S; keepPending: (name: any) => S }>(s: S): S =>
@@ -53,19 +55,18 @@ describe("App story", () => {
   it.effect("SVG export checks names first, and asks before it drops ids", () =>
     Effect.gen(function*() {
       const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", demo: null }))
-      const clean = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
       s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg()).expectExact(CheckExportNames)
-      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: clean }))
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ names: [] }))
       assert.strictEqual(s.model.file?.kind, "export-svg")
       assert.isTrue(s.model.exporting === null)
       s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg())
-      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: { ...clean, duplicate: 2 } }))
-      assert.deepStrictEqual(s.model.exporting?.warn, { ...clean, duplicate: 2 })
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ names: [{ name: "dup", count: 2 }] }))
+      assert.deepStrictEqual(s.model.exporting?.warn, [{ name: "dup", count: 2 }])
       s.send(AppMessage.ClickedShowNameIssues())
       assert.isNull(s.model.exporting)
       assert.isNotNull(s.model.issues)
       s.send(AppMessage.RequestedExportSvg()).send(AppMessage.ClickedExportSvg())
-      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ counts: { ...clean, spaces: 1 } }))
+      s.resolve(CheckExportNames, AppMessage.CheckedExportNames({ names: [{ name: "two words", count: 1 }] }))
       const before = s.model.file?.id
       s.send(AppMessage.ClickedExportAnyway())
       assert.strictEqual(s.model.file?.kind, "export-svg")

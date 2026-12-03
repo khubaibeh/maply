@@ -16,7 +16,8 @@ export const FieldProps = Schema.Struct({
   maxLength: Schema.Number,
   tip: Schema.String,
   options: Schema.Array(Schema.String),
-  listId: Schema.String
+  listId: Schema.String,
+  invalid: Schema.Boolean
 })
 export type FieldProps = typeof FieldProps.Type
 
@@ -107,7 +108,8 @@ export const fieldDefaults: FieldProps = {
   maxLength: 0,
   tip: "",
   options: [],
-  listId: ""
+  listId: "",
+  invalid: false
 }
 
 const listOpen = (props: FieldProps, draft: string | null): boolean =>
@@ -243,7 +245,7 @@ export const Field = Html.component({
         .on("input", ({ value }) => FieldMessage.UpdatedDraft({ value }))
         .on("keydown", keys, { preventDefault: true })
     return h.label
-      .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag")
+      .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag", props.invalid && "err")
       .attr("data-tip", props.tip === "" ? props.label : props.tip)
       .children(
         props.tag !== "" && (props.kind === "number" && !props.disabled

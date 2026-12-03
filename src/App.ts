@@ -9,11 +9,14 @@ import { shortcut, type Shortcut, ViewKind } from "./components/shortcuts.ts"
 import { menuActions, StageMenu } from "./components/StageMenu.ts"
 import { comboLabel, comboParts, pressedCode, shortcutGroups } from "./ui/keys.ts"
 import { AssignKeys } from "./components/panels/AssignKeys.ts"
+import { kindNames } from "./components/panels/kinds.ts"
+import { TrackMenuAnchor } from "./components/mounts.ts"
 import { LeftPanel } from "./components/panels/LeftPanel.ts"
 import { NamesView } from "./components/names/NamesView.ts"
 import { TipLayer } from "./components/Tips.ts"
 import { RightPanel } from "./components/panels/RightPanel.ts"
-import { TopStrip } from "./components/TopStrip.ts"
+import { ColorScheme, TopStrip } from "./components/TopStrip.ts"
+import { assignLabel } from "./engine/engine.ts"
 import { EngineInstance } from "./engine/service.ts"
 import { loadNotes, loadNotice, saveText, storageText, takeoverText, transferText } from "./ui/text.ts"
 import { saveProblems } from "./persistence/scheduler.ts"
@@ -23,30 +26,28 @@ import { adoptProject, makeWorkspace } from "./persistence/workspace.ts"
 import { loadStarryNight } from "./demos/starryNight.ts"
 import { readProjectFile } from "./transfer/openFile.ts"
 import { snapshotProject } from "./transfer/projectFile.ts"
-import { idProblemOrder, idProblems } from "./transfer/svgExport.ts"
+import { idProblemNames } from "./transfer/svgExport.ts"
 import { ExportArea, FileRequest } from "./stage/fileActions.ts"
 import { DocView, PointsView, ProjectView, SelectionView } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
 
 const themeKey = "mappd:theme"
 
-const Theme = Schema.Literals(["light", "dark"])
-type Theme = typeof Theme.Type
+const Theme = ColorScheme
+type Theme = ColorScheme
 
-const IdCounts = Schema.Struct({
-  empty: Schema.Number,
-  spaces: Schema.Number,
-  reserved: Schema.Number,
-  duplicate: Schema.Number,
-  invalid: Schema.Number
-})
+const IdNames = Schema.Array(Schema.Struct({ name: Schema.String, count: Schema.Number }))
+
+const ToastTone = Schema.Literals(["ok", "info", "bad"])
+type ToastTone = typeof ToastTone.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number, notes: Schema.Array(Schema.String) },
   FailedOpenWorkspace: { reason: Schema.String },
+  ClickedRetryOpen: {},
   KeptOpenProject: { reason: Schema.String },
   FinishedTool: {},
-  Noticed: { text: Schema.String },
+  Noticed: { text: Schema.String, tone: ToastTone, undo: Schema.NullOr(Schema.String) },
   RequestedAssignKeys: {},
   ClosedAssignKeys: { text: Schema.NullOr(Schema.String) },
   PickedTool: { tool: StageTool },
@@ -56,7 +57,9 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo", "starry-night"]) },
   RequestedOpenProject: { project: Schema.String },
   RequestedTheme: { theme: Theme },
+  RequestedPanel: { open: Schema.Boolean },
   RequestedHelp: {},
+  PressedSearchKey: {},
   RequestedView: { kind: ViewKind },
   RequestedFocusSelection: {},
   RevealedListRow: {},
@@ -64,6 +67,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedReplaceImage: { element: Schema.String },
   ClickedCropImage: { element: Schema.String },
   ClickedDismissToast: {},
+  ClickedToastUndo: {},
   CompletedWaitBeforeDismissal: { id: Schema.Number },
   PressedShortcut: { action: EngineAction },
   PressedEscape: {},
@@ -76,6 +80,7 @@ export const AppMessage = UiSchema.TaggedEnum({
     reason: Schema.NullOr(Schema.Literals(takeoverProblems))
   },
   ClosedHelp: {},
+  UpdatedHelpQuery: { value: Schema.String },
   RequestedAllProjects: {},
   RequestedDeleteProject: {},
   ClosedProjects: {},
@@ -86,6 +91,10 @@ export const AppMessage = UiSchema.TaggedEnum({
   OpenedStageMenu: { x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number },
   ClickedStageMenuItem: { item: Schema.String },
   PressedOutsideStageMenu: {},
+  ClickedDuplicateSelection: {},
+  ClickedPointEdit: { name: Schema.Literals(["smooth", "corner", "delete"]) },
+  ClickedRotateSelection: {},
+  ClickedSelectionMore: { x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number },
   RequestedOpenFile: {},
   PickedOpenFile: { files: Schema.Array(Schema.instanceOf(File)) },
   DroppedProjectFile: { file: Schema.instanceOf(File) },
@@ -99,7 +108,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedExportArea: { area: ExportArea },
   ClickedExportBackground: {},
   ClickedExportSvg: {},
-  CheckedExportNames: { counts: IdCounts },
+  CheckedExportNames: { names: IdNames },
   ClickedExportAnyway: {},
   ClickedShowNameIssues: {},
   ClosedExportDialog: {},
@@ -180,8 +189,11 @@ export class ApplyTheme extends Command.Service<ApplyTheme>()("app/ApplyTheme", 
 }) {
   static readonly layer = this.toLayer(Effect.succeed(({ theme }: { readonly theme: Theme }) =>
     Effect.sync(() => {
-      document.documentElement.dataset["theme"] = theme
-    }).pipe(Effect.andThen(Effect.ignore(Effect.try(() => localStorage.setItem(themeKey, theme)))))
+      if (theme === "system") delete document.documentElement.dataset["theme"]
+      else document.documentElement.dataset["theme"] = theme
+    }).pipe(Effect.andThen(Effect.ignore(Effect.try(() =>
+      theme === "system" ? localStorage.removeItem(themeKey) : localStorage.setItem(themeKey, theme)
+    ))))
   ))
 }
 
@@ -225,7 +237,7 @@ export class CheckExportNames extends Command.Service<CheckExportNames>()("app/C
     return () =>
       Effect.sync(() => {
         core.settle()
-        return AppMessage.CheckedExportNames({ counts: idProblems(snapshotProject(core.document, null).shapes) })
+        return AppMessage.CheckedExportNames({ names: idProblemNames(snapshotProject(core.document, null).shapes) })
       })
   }))
 }
@@ -245,14 +257,25 @@ export class SaveNow extends Command.Service<SaveNow>()("app/SaveNow", {
   }))
 }
 
+export class FocusSearch extends Command.Service<FocusSearch>()("app/FocusSearch", {
+  args: { screen: Schema.Literals(["canvas", "names"]) }
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ screen }: { readonly screen: "canvas" | "names" }) =>
+    Effect.sync(() => {
+      const input = document.querySelector<HTMLInputElement>(screen === "names" ? ".names-search input" : ".panel-left .search input")
+      input?.focus()
+      input?.select()
+    })
+  ))
+}
+
 export class ReloadPage extends Command.Service<ReloadPage>()("app/ReloadPage", {}) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.sync(() => location.reload())))
 }
 
 export const initialTheme = (): Theme => {
   const set = document.documentElement.dataset["theme"]
-  if (set === "light" || set === "dark") return set
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  return set === "light" || set === "dark" ? set : "system"
 }
 
 const tools: ReadonlyArray<{ readonly tool: typeof StageTool.Type; readonly icon: IconName; readonly label: string; readonly key: string }> = [
@@ -279,11 +302,13 @@ const shortcutMessage = (found: Shortcut): typeof AppMessage.Type => {
       return AppMessage.PickedTool({ tool: found.tool })
     case "screen":
       return AppMessage.ToggledScreen()
+    case "search":
+      return AppMessage.PressedSearchKey()
   }
 }
 
 const namesShortcut = (found: Shortcut): boolean =>
-  found.kind === "screen" || found.kind === "help" ||
+  found.kind === "screen" || found.kind === "help" || found.kind === "search" ||
   (found.kind === "edit" && (found.action._tag === "Undo" || found.action._tag === "Redo"))
 
 const exportAreas: ReadonlyArray<{ readonly area: ExportArea; readonly label: string }> = [
@@ -292,13 +317,9 @@ const exportAreas: ReadonlyArray<{ readonly area: ExportArea; readonly label: st
   { area: "content", label: "All content" }
 ]
 
-const idProblemText: Record<(typeof idProblemOrder)[number], string> = {
-  empty: "with no name",
-  spaces: "with spaces in the name",
-  reserved: "with a name that starts with mappd-",
-  duplicate: "that share a name",
-  invalid: "with a character SVG forbids"
-}
+const warnChips = 8
+
+const toastIcons: Record<ToastTone, IconName> = { ok: "circleCheck", info: "info", bad: "alert" }
 
 const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && tool !== "hand"
 
@@ -312,6 +333,7 @@ const AppDef = Html.component({
     toolLock: Schema.Boolean,
     theme: Theme,
     help: Schema.Boolean,
+    helpQuery: Schema.String,
     projects: Schema.NullOr(Schema.Literals(["all", "delete"])),
     view: Schema.NullOr(ViewRequest),
     replace: Schema.NullOr(ReplaceRequest),
@@ -321,12 +343,13 @@ const AppDef = Html.component({
     pick: Schema.NullOr(DropRequest),
     file: Schema.NullOr(FileRequest),
     importing: Schema.NullOr(Schema.Struct({ token: Schema.Number, name: Schema.String })),
-    exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean, warn: Schema.NullOr(IdCounts) })),
+    exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean, warn: Schema.NullOr(IdNames) })),
     issues: Schema.NullOr(Schema.Number),
     assigning: Schema.Boolean,
+    panel: Schema.Boolean,
     reveal: Schema.NullOr(Schema.Number),
     seq: Schema.Number,
-    toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
+    toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String, tone: ToastTone, undo: Schema.NullOr(Schema.String) })),
     error: Schema.NullOr(Schema.String),
     menu: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })),
     screen: Schema.Literals(["canvas", "names"]),
@@ -346,9 +369,11 @@ const run = (action: EngineAction) => RunAppAction.make({ action })
 const requestView = AppDef.update("RequestedView", ($, { kind }) =>
   $.evolve({ view: { kind, id: $.model.seq + 1 }, seq: (n) => n + 1 }))
 
-const showToast = (text: string) =>
+const toastOf = (id: number, text: string, tone: ToastTone, undo: string | null = null) => ({ id, text, tone, undo })
+
+const showToast = (text: string, tone: ToastTone, undo: string | null) =>
   AppDef.update(($) =>
-    $.evolve({ toast: { id: $.model.seq + 1, text }, seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
+    $.evolve({ toast: toastOf($.model.seq + 1, text, tone, undo), seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
   )
 
 const reopenAfterDelete = (name: string) =>
@@ -359,7 +384,7 @@ const reopenAfterDelete = (name: string) =>
       tool: "select",
       toolLock: false,
       error: null,
-      toast: { id: $.model.seq + 1, text: `Deleted “${name}”.` },
+      toast: toastOf($.model.seq + 1, `Deleted “${name}”.`, "ok"),
       drop: { id: $.model.seq + 1 },
       seq: (n) => n + 1
     })
@@ -398,6 +423,7 @@ export const AppNoDeps = AppDef.make({
       toolLock: false,
       theme: $.props.initialTheme,
       help: false,
+      helpQuery: "",
       projects: null,
       view: null,
       replace: null,
@@ -410,6 +436,7 @@ export const AppNoDeps = AppDef.make({
       exporting: null,
       issues: null,
       assigning: false,
+      panel: true,
       reveal: null,
       seq: 0,
       toast: null,
@@ -426,20 +453,22 @@ export const AppNoDeps = AppDef.make({
           phase: "ready",
           error: null,
           view: { kind: "open", id: $.model.seq + 1 },
-          toast: { id: $.model.seq + 2, text: loadNotice(repaired, notes) ?? "" },
+          toast: toastOf($.model.seq + 2, loadNotice(repaired, notes) ?? "", "info"),
           seq: (n) => n + 2
         }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 })),
     FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
+    ClickedRetryOpen: ($) => $.combine(open(null, null)),
     KeptOpenProject: ($, { reason }) =>
-      $.evolve({ phase: "ready", error: null, toast: { id: $.model.seq + 1, text: reason }, seq: (n) => n + 1 })
+      $.evolve({ phase: "ready", error: null, toast: toastOf($.model.seq + 1, reason, "bad"), seq: (n) => n + 1 })
         .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
-    Noticed: ($, { text }) => $.combine(showToast(text)),
+    Noticed: ($, { text, tone, undo }) => $.combine(showToast(text, tone, undo)),
     RequestedAssignKeys: ($) =>
       $.evolve({ assigning: true, screen: "canvas", menu: null }).run(run(EngineAction.PreviewKeys({ order: "view", start: 1 }))),
     ClosedAssignKeys: ($, { text }) => text === null
         ? $.evolve({ assigning: false })
-        : $.evolve({ assigning: false, toast: { id: $.model.seq + 1, text }, seq: (n) => n + 1 }).run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
+        : $.evolve({ assigning: false, toast: toastOf($.model.seq + 1, text, "ok", assignLabel), seq: (n) => n + 1 })
+          .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false, screen: "canvas" }).run(run(EngineAction.ExitPoints())),
     RequestedScreen: ($, { screen }) => $.model.screen === screen ? $.model : $.evolve({ screen, menu: null }),
     ToggledScreen: ($) => $.evolve({ screen: $.model.screen === "canvas" ? "names" : "canvas", menu: null }),
@@ -453,14 +482,17 @@ export const AppNoDeps = AppDef.make({
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
-    RequestedHelp: ($) => $.evolve({ help: true }),
+    RequestedPanel: ($, { open }) => $.evolve({ panel: open }),
+    RequestedHelp: ($) => $.evolve({ help: true, helpQuery: "" }),
+    UpdatedHelpQuery: ($, { value }) => $.evolve({ helpQuery: value }),
+    PressedSearchKey: ($) => $.evolve({}).run(FocusSearch.make({ screen: $.model.screen })),
     ClosedHelp: ($) => $.evolve({ help: false }),
     RequestedAllProjects: ($) => $.evolve({ projects: "all", help: false, menu: null }),
     RequestedDeleteProject: ($) => $.evolve({ projects: "delete", help: false, menu: null }),
     ClosedProjects: ($) => $.evolve({ projects: null }),
     DeletedOpenProject: ($, { name }) => $.combine(reopenAfterDelete(name)),
     PressedSave: ($) => $.evolve({}).run(SaveNow.make()),
-    CompletedSave: ($, { problem }) => $.combine(showToast(saveText(problem))),
+    CompletedSave: ($, { problem }) => $.combine(showToast(saveText(problem), problem === null ? "ok" : "bad", null)),
     PressedToggle: ($, { field }) => $.evolve({}).run(run(EngineAction.Toggle({ field }))),
     RequestedView: requestView,
     RequestedFocusSelection: ($) =>
@@ -471,6 +503,7 @@ export const AppNoDeps = AppDef.make({
     ClickedCropImage: ($, { element }) =>
       $.evolve({ replace: { kind: "crop", element, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     ClickedDismissToast: ($) => $.evolve({ toast: null }),
+    ClickedToastUndo: ($) => $.evolve({ toast: null }).run(run(EngineAction.Undo())),
     CompletedWaitBeforeDismissal: ($, { id }) => $.model.toast?.id === id ? $.evolve({ toast: null }) : $.model,
     PressedShortcut: ($, { action }) => $.evolve({}).run(run(action)),
     RequestedTakeOver: ($) => $.evolve({ tool: "select", toolLock: false }).run(TakeOver.make()),
@@ -479,11 +512,16 @@ export const AppNoDeps = AppDef.make({
     RequestedReload: ($) => $.evolve({}).run(ReloadPage.make()),
     CompletedTakeOver: ($, { kind, reason }) => {
       const text = takeoverText(kind, reason)
-      return text === null ? $.model : $.combine(showToast(text))
+      return text === null ? $.model : $.combine(showToast(text, kind === "granted" ? "ok" : "bad", null))
     },
     OpenedStageMenu: ($, { x, y, width, height }) => $.evolve({ menu: { x, y, width, height } }),
     OpenedListMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
     PressedOutsideStageMenu: ($) => $.model.menu === null ? $.model : $.evolve({ menu: null }),
+    ClickedPointEdit: ($, { name }) => $.evolve({ menu: null }).run(run(EngineAction.PointEdit({ name }))),
+    ClickedDuplicateSelection: ($) => $.evolve({ menu: null }).run(run(EngineAction.Duplicate())),
+    ClickedRotateSelection: ($) => $.evolve({ menu: null }).run(run(EngineAction.Rotate({ by: 90, to: null, coalesce: null }))),
+    ClickedSelectionMore: ($, { x, y, width, height }) =>
+      $.evolve({ menu: $.model.menu === null ? { x, y, width, height } : null }),
     ClickedStageMenuItem: ($, { item }) => {
       const closed = $.evolve({ menu: null })
       const action = menuActions[item]
@@ -503,7 +541,7 @@ export const AppNoDeps = AppDef.make({
       return closed
     },
     RequestedOpenFile: ($) =>
-      $.evolve({}).run(HtmlFiles.pick((picked) => AppMessage.PickedOpenFile({ files: picked.files }), { accept: [".mappd", ".svg", "image/svg+xml"] })),
+      $.evolve({ projects: null }).run(HtmlFiles.pick((picked) => AppMessage.PickedOpenFile({ files: picked.files }), { accept: [".mappd", ".svg", "image/svg+xml"] })),
     PickedOpenFile: ($, { files }) => files[0] === undefined ? $.model : $.combine(startOpenFile(files[0])),
     DroppedProjectFile: ($, { file }) => $.combine(startOpenFile(file)),
     SucceededOpenFile: ($, { token, repaired, notes }) => {
@@ -520,13 +558,13 @@ export const AppNoDeps = AppDef.make({
       const notice = loadNotice(repaired, notes)
       return notice === null
         ? $.evolve({ ...fields, seq: (n) => n + 1 })
-        : $.evolve({ ...fields, toast: { id: $.model.seq + 2, text: notice }, seq: (n) => n + 2 })
+        : $.evolve({ ...fields, toast: toastOf($.model.seq + 2, notice, "info"), seq: (n) => n + 2 })
           .run(WaitBeforeDismissal.make({ id: $.model.seq + 2 }))
     },
     FailedOpenFile: ($, { token, reason }) =>
       $.model.importing?.token !== token
         ? $.model
-        : $.evolve({ importing: null, toast: { id: $.model.seq + 1, text: reason }, seq: (n) => n + 1 })
+        : $.evolve({ importing: null, toast: toastOf($.model.seq + 1, reason, "bad"), seq: (n) => n + 1 })
           .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
     LostOpenProject: ($, { token, reason }) =>
       $.model.importing?.token !== token ? $.model : $.evolve({ importing: null, phase: "failed", error: reason }),
@@ -538,13 +576,12 @@ export const AppNoDeps = AppDef.make({
     ClickedExportBackground: ($) =>
       $.model.exporting === null ? $.model : $.evolve({ exporting: { ...$.model.exporting, transparent: !$.model.exporting.transparent } }),
     ClickedExportSvg: ($) => $.model.exporting === null ? $.model : $.evolve({}).run(CheckExportNames.make()),
-    CheckedExportNames: ($, { counts }) => {
+    CheckedExportNames: ($, { names }) => {
       const exporting = $.model.exporting
       if (exporting === null) return $.model
-      const total = idProblemOrder.reduce((sum, issue) => sum + counts[issue], 0)
-      return total === 0
+      return names.length === 0
         ? $.combine(fileRequest("export-svg", exporting.area, exporting.transparent))
-        : $.evolve({ exporting: { ...exporting, warn: counts } })
+        : $.evolve({ exporting: { ...exporting, warn: names } })
     },
     ClickedExportAnyway: ($) =>
       $.model.exporting === null ? $.model : $.combine(fileRequest("export-svg", $.model.exporting.area, $.model.exporting.transparent)),
@@ -591,10 +628,39 @@ export const AppNoDeps = AppDef.make({
     const tool = readOnly && model.tool !== "hand" ? "select" : model.tool
     const exportWarn = model.exporting?.warn ?? null
     const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
+    const selectionBar = selected !== null && selected.size > 0 && !imageSelected && points === null && !readOnly &&
+      tool === "select" && model.toast === null && !model.assigning && model.phase === "ready"
+    const helpNeedle = model.helpQuery.trim().toLowerCase()
+    const helpGroups = shortcutGroups
+      .map((group) => ({
+        ...group,
+        rows: helpNeedle === ""
+          ? group.rows
+          : group.rows.filter((row) => `${row.label} ${comboLabel(row)}`.toLowerCase().includes(helpNeedle))
+      }))
+      .filter((group) => group.rows.length > 0)
+    const pointBar = points !== null && points.anchors > 0 && !points.fit.open && !readOnly && model.toast === null &&
+      model.phase === "ready"
+    const pointEdit = (name: "smooth" | "corner", icon: IconName, label: string) =>
+      h.button
+        .class("btn small", points?.mode === name && "on")
+        .attrs({
+          type: "button",
+          "aria-pressed": points?.mode === name ? "true" : "false",
+          ...(points?.disabled[name] ? { "data-tip": points.disabled[name] } : {})
+        })
+        .disabled(points?.disabled[name] !== null)
+        .on("click", AppMessage.ClickedPointEdit({ name }))
+        .children(Icon(h, icon), label)
+    const selectionName = selected === null
+      ? ""
+      : selected.size === 1 && selected.types[0] !== undefined
+      ? kindNames[selected.types[0]]
+      : `${selected.size} elements`
     return h.div.class("root").children(
-      h.div.class("shell").children(
+      h.div.class("shell", !model.panel && "no-right").children(
         TopStrip(h, {
-          props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock, screen: model.screen },
+          props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock, screen: model.screen, panel: model.panel },
           onEmit: {
             RequestedScreen: ({ screen }) => AppMessage.RequestedScreen({ screen }),
             RequestedNewProject: ({ kind }) => AppMessage.RequestedNewProject({ kind }),
@@ -603,6 +669,7 @@ export const AppNoDeps = AppDef.make({
             RequestedDeleteProject: () => AppMessage.RequestedDeleteProject(),
             RequestedTheme: ({ theme }) => AppMessage.RequestedTheme({ theme }),
             RequestedHelp: () => AppMessage.RequestedHelp(),
+            RequestedPanel: ({ open }) => AppMessage.RequestedPanel({ open }),
             RequestedTakeOver: () => AppMessage.RequestedTakeOver(),
             RequestedCancelTakeover: () => AppMessage.RequestedCancelTakeover(),
             RequestedSaveCopy: () => AppMessage.RequestedSaveCopy(),
@@ -642,7 +709,7 @@ export const AppNoDeps = AppDef.make({
                     ? AppMessage.OpenedStageMenu({ x: report.x, y: report.y, width: report.width, height: report.height })
                     : report.kind === "open-file"
                     ? AppMessage.DroppedProjectFile({ file: report.file })
-                    : AppMessage.Noticed({ text: report.text })
+                    : AppMessage.Noticed({ text: report.text, tone: report.tone ?? "info", undo: null })
                 )
               )
             ),
@@ -652,6 +719,7 @@ export const AppNoDeps = AppDef.make({
           imageSelected && !readOnly &&
             h.div.class("float image-bar").attrs({ role: "toolbar", "aria-label": "Image" }).children(
               h.span.class("label").children("Image"),
+              h.span.class("sep").attr("aria-hidden", "true"),
               h.button
                 .class("btn small")
                 .attr("type", "button")
@@ -668,44 +736,101 @@ export const AppNoDeps = AppDef.make({
                 .on("click", AppMessage.RequestedFocusSelection())
                 .children(Icon(h, "fit"), "Zoom to")
             ),
+          selectionBar &&
+            h.div.class("float selection-bar").attrs({ role: "toolbar", "aria-label": "Selection" }).children(
+              h.span.class("label").children(selectionName),
+              h.span.class("sep").attr("aria-hidden", "true"),
+              h.button
+                .class("btn small")
+                .attr("type", "button")
+                .on("click", AppMessage.ClickedDuplicateSelection())
+                .children(Icon(h, "copy"), "Duplicate"),
+              selected!.types.some((type) => type !== "circle") &&
+                h.button
+                  .class("btn small")
+                  .attrs({ type: "button", "data-tip": "Rotate 90° right" })
+                  .on("click", AppMessage.ClickedRotateSelection())
+                  .children(Icon(h, "rotate"), "Rotate"),
+              h.button
+                .class("btn small icon-only")
+                .attrs({
+                  type: "button",
+                  "aria-label": "More actions",
+                  "aria-haspopup": "menu",
+                  "aria-expanded": model.menu === null ? "false" : "true",
+                  "data-menu-anchor": "",
+                  ...(model.menu === null ? { "data-tip": "More actions" } : {})
+                })
+                .onMount(TrackMenuAnchor().pipe(Mount.map((at) => AppMessage.ClickedSelectionMore(at))))
+                .children(Icon(h, "more"))
+            ),
+          pointBar &&
+            h.div.class("float selection-bar").attrs({ role: "toolbar", "aria-label": "Point" }).children(
+              h.span.class("label").children(points!.anchors === 1 ? "Point" : `${points!.anchors} points`),
+              h.span.class("sep").attr("aria-hidden", "true"),
+              pointEdit("smooth", "path", "Smooth"),
+              pointEdit("corner", "cornerDownRight", "Corner"),
+              h.button
+                .class("btn small icon-only danger")
+                .attrs({ type: "button", "aria-label": "Delete", "data-tip": "Delete" })
+                .disabled(points!.disabled["delete"] !== null)
+                .on("click", AppMessage.ClickedPointEdit({ name: "delete" }))
+                .children(Icon(h, "trash"))
+            ),
           status !== null && status.updating &&
             h.div.class("updating").attr("role", "status").children(
               h.span.class("pulse").attr("aria-hidden", "true"),
-              "Updating from the other tab"
+              "Other tab is updating"
             ),
           model.phase === "ready" && info !== null && info.total === 0 && tool === "select" && !readOnly && model.toast === null &&
             h.div.class("stage-hint").children(
-              "Press ",
-              h.span.class("kbd").children("R"),
-              " for a rectangle, ",
-              h.span.class("kbd").children("T"),
-              " for text, or drop an image here"
+              h.strong("Start drawing"),
+              h.span.children("Pick a tool, or press ", h.span.class("kbd").children("R"), " for a rectangle.")
             ),
           model.phase === "opening" &&
             h.div.class("loading").attr("role", "status").children(
-              h.div.class("loading-card").children(
-                h.div.class("bar-track").children(h.span),
-                h.span("Opening project…")
-              )
+              h.span.class("spinner").attr("aria-hidden", "true"),
+              h.strong("Opening project…")
             ),
           model.importing !== null &&
             h.div.class("loading").attr("role", "status").children(
-              h.div.class("loading-card").children(
-                h.div.class("bar-track").children(h.span),
-                h.span(`Opening “${model.importing.name}”…`),
-                h.button.class("btn small").attr("type", "button").on("click", AppMessage.ClickedCancelOpenFile()).children("Cancel")
-              )
+              h.span.class("spinner").attr("aria-hidden", "true"),
+              h.strong(`${/\.svg$/i.test(model.importing.name) ? "Importing" : "Opening"} ${model.importing.name}…`),
+              h.div.class("bar-track").children(h.span),
+              h.button.class("btn small outline").attr("type", "button").on("click", AppMessage.ClickedCancelOpenFile()).children("Cancel")
             ),
           model.phase === "failed" &&
-            h.div.class("fatal").attr("role", "alert").children(
-              h.div.class("fatal-card").children(
-                h.h2("This project could not open"),
-                h.p(model.error ?? "Storage is not available."),
-                h.div.class("row-line").children(
-                  h.button.class("btn solid").attr("type", "button")
-                    .on("click", AppMessage.RequestedNewProject({ kind: "blank" })).children("Start a new project")
-                )
+            h.div.class("loading fatal").attr("role", "alert").children(
+              h.span.class("empty-icon bad").attr("aria-hidden", "true").children(Icon(h, "fileX")),
+              h.strong("This project failed to open"),
+              h.span(model.error ?? "Storage is not available."),
+              h.div.class("fatal-actions").children(
+                h.button.class("btn small outline").attr("type", "button")
+                  .on("click", AppMessage.RequestedAllProjects()).children(Icon(h, "folder"), "All projects"),
+                h.button.class("btn small solid").attr("type", "button")
+                  .on("click", AppMessage.ClickedRetryOpen()).children(Icon(h, "refresh"), "Try again")
               )
+            ),
+          model.screen === "canvas" &&
+            h.nav.class("rail").attrs({ "aria-label": "Tools" }).children(
+              tools.flatMap((entry, index) => [
+                ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
+                h.button
+                  .key(entry.tool)
+                  .class("btn", model.toolLock && tool === entry.tool && "locked")
+                  .attrs({
+                    type: "button",
+                    "aria-pressed": tool === entry.tool ? "true" : "false",
+                    "aria-description": model.toolLock && tool === entry.tool ? "Tool lock on" : "",
+                    "aria-label": `${entry.label} (${entry.key})`,
+                    "data-tip": `${entry.label}  ${entry.key}`,
+                    "data-tip-side": "left"
+                  })
+                  .disabled(entry.tool !== "select" && entry.tool !== "hand" && readOnly)
+                  .on("click", ({ shift }) => shift ? AppMessage.LockedTool({ tool: entry.tool }) : AppMessage.PickedTool({ tool: entry.tool }))
+                  .on("dblclick", entry.tool === "image" ? AppMessage.RequestedImageFile() : AppMessage.LockedTool({ tool: entry.tool }))
+                  .children(Icon(h, entry.icon))
+              ])
             ),
           model.assigning && model.screen === "canvas" && model.phase === "ready" &&
             AssignKeys(h, { key: "assign-keys", props: { readOnly }, onEmit: { Closed: ({ text }) => AppMessage.ClosedAssignKeys({ text }) } }),
@@ -713,43 +838,28 @@ export const AppNoDeps = AppDef.make({
             h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
               NamesView(h, {
                 props: { readOnly, locate: model.locate },
-                onEmit: { ShowedElements: () => AppMessage.ShowedElements(), Noticed: ({ text }) => AppMessage.Noticed({ text }) }
+                onEmit: { ShowedElements: () => AppMessage.ShowedElements(), Noticed: ({ text, undo }) => AppMessage.Noticed({ text, tone: "ok", undo }) }
               })
             ),
           model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item }), AppMessage.PressedOutsideStageMenu()),
           model.toast !== null &&
-            h.div.class("toast").attr("role", "alert").children(
-              model.toast.text,
+            h.div.class("toast", model.toast.tone).attr("role", model.toast.tone === "bad" ? "alert" : "status").children(
+              Icon(h, toastIcons[model.toast.tone]),
+              h.span.class("msg").children(model.toast.text),
+              model.toast.undo !== null && !readOnly && info?.undo === model.toast.undo &&
+                h.button.class("btn small").attr("type", "button").on("click", AppMessage.ClickedToastUndo()).children("Undo"),
               h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Dismiss" })
                 .on("click", AppMessage.ClickedDismissToast()).children(Icon(h, "close"))
             )
-        ),
-        h.nav.class("rail").attrs({ "aria-label": "Tools" }).children(
-          tools.flatMap((entry, index) => [
-            ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
-            h.button
-              .key(entry.tool)
-              .class("btn", model.toolLock && tool === entry.tool && "locked")
-              .attrs({
-                type: "button",
-                "aria-pressed": tool === entry.tool ? "true" : "false",
-                "aria-description": model.toolLock && tool === entry.tool ? "Tool lock on" : "",
-                "aria-label": `${entry.label} (${entry.key})`,
-                "data-tip": `${entry.label}  ${entry.key}`,
-                "data-tip-side": "left"
-              })
-              .disabled(entry.tool !== "select" && entry.tool !== "hand" && readOnly)
-              .on("click", ({ shift }) => shift ? AppMessage.LockedTool({ tool: entry.tool }) : AppMessage.PickedTool({ tool: entry.tool }))
-              .on("dblclick", entry.tool === "image" ? AppMessage.RequestedImageFile() : AppMessage.LockedTool({ tool: entry.tool }))
-              .children(Icon(h, entry.icon))
-          ])
         ),
         RightPanel(h, {
           props: { readOnly },
           onEmit: {
             RequestedContinue: () => AppMessage.RequestedContinue(),
             RequestedRow: ({ index }) => AppMessage.RequestedRow({ index }),
-            RequestedAssignKeys: () => AppMessage.RequestedAssignKeys()
+            RequestedAssignKeys: () => AppMessage.RequestedAssignKeys(),
+            RequestedReplaceImage: ({ element }) => AppMessage.ClickedReplaceImage({ element }),
+            RequestedCropImage: ({ element }) => AppMessage.ClickedCropImage({ element })
           }
         }),
         BottomStrip(h, {
@@ -759,14 +869,16 @@ export const AppNoDeps = AppDef.make({
       ProjectsDialog(h, {
         props: {
           open: model.projects,
-          current: status?.id != null && info !== null ? { project: status.id, name: info.name } : null,
+          current: status?.id != null && info !== null ? { project: status.id, name: info.name, count: info.total } : null,
           readOnly
         },
         onEmit: {
           RequestedClose: () => AppMessage.ClosedProjects(),
           RequestedOpen: ({ project }) => AppMessage.RequestedOpenProject({ project }),
+          RequestedNew: () => AppMessage.RequestedNewProject({ kind: "blank" }),
+          RequestedOpenFile: () => AppMessage.RequestedOpenFile(),
           DeletedOpenProject: ({ name }) => AppMessage.DeletedOpenProject({ name }),
-          Noticed: ({ text }) => AppMessage.Noticed({ text })
+          Noticed: ({ text, tone }) => AppMessage.Noticed({ text, tone, undo: null })
         }
       }),
       h.dialog
@@ -785,9 +897,9 @@ export const AppNoDeps = AppDef.make({
               .on("click", AppMessage.ClosedExportDialog())
               .children(Icon(h, "close"))
           ),
-          h.div.class("export-body").children(
+          h.div.class("dialog-body export-body").children(
             h.span.class("label").attr("id", "export-area").children("Area"),
-            h.div.class("seg").attrs({ role: "group", "aria-labelledby": "export-area" }).children(
+            h.div.class("seg wide").attrs({ role: "group", "aria-labelledby": "export-area" }).children(
               exportAreas.map((entry) =>
                 h.button
                   .key(entry.area)
@@ -798,18 +910,32 @@ export const AppNoDeps = AppDef.make({
                   .children(entry.label)
               )
             ),
-            h.button
-              .class("pt-toggle")
-              .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
-              .on("click", AppMessage.ClickedExportBackground())
-              .children(h.span.children("Transparent background"), h.span.class("switch").attr("aria-hidden", "true")),
-            h.p.class("confirm-text").children("Hidden shapes stay out, except bindable ones. mappd can read this SVG back."),
+            exportWarn === null &&
+              h.button
+                .class("pt-toggle export-option")
+                .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
+                .on("click", AppMessage.ClickedExportBackground())
+                .children(
+                  h.span.class("export-option-text").children(h.strong("Transparent background"), h.span("Leave the canvas color out.")),
+                  h.span.class("switch").attr("aria-hidden", "true")
+                ),
+            exportWarn === null && h.p.class("hint-text").children("Hidden shapes stay out, except bindable ones. mappd can read this SVG back."),
             exportWarn !== null &&
               h.div.class("export-warn").attr("role", "alert").children(
-                h.p.children(Icon(h, "warn"), "These bindable shapes get no id, so a tool can't find them by name:"),
-                h.ul.children(
-                  idProblemOrder.filter((issue) => exportWarn[issue] > 0).map((issue) =>
-                    h.li.key(issue).children(`${exportWarn[issue].toLocaleString("en")} ${idProblemText[issue]}`)
+                Icon(h, "warn"),
+                h.div.class("export-warn-text").children(
+                  h.p.children(
+                    `${exportWarn.length.toLocaleString("en")} ${exportWarn.length === 1 ? "name has a problem" : "names have problems"}. They go out as they are.`
+                  ),
+                  h.div.class("suggest").children(
+                    exportWarn.slice(0, warnChips).map((entry) =>
+                      h.span
+                        .key(entry.name)
+                        .class("suggest-chip", entry.name === "" && "blank")
+                        .children(entry.name === "" ? "no name" : entry.name, entry.count > 1 && ` ×${entry.count}`)
+                    ),
+                    exportWarn.length > warnChips &&
+                      h.span.key("more").class("suggest-chip more").children(`+${(exportWarn.length - warnChips).toLocaleString("en")} more`)
                   )
                 )
               )
@@ -817,11 +943,13 @@ export const AppNoDeps = AppDef.make({
           exportWarn === null
             ? h.div.class("confirm-actions").children(
               h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
-              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children("Export")
+              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children(Icon(h, "download"), "Export")
             )
             : h.div.class("confirm-actions").children(
-              h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClickedShowNameIssues()).children("Show them"),
-              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportAnyway()).children("Export anyway")
+              h.button.class("btn small lead").attr("type", "button").on("click", AppMessage.ClickedShowNameIssues()).children("Fix names"),
+              h.span.class("grow"),
+              h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
+              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportAnyway()).children(Icon(h, "download"), "Export anyway")
             )
         ),
       h.dialog
@@ -834,14 +962,25 @@ export const AppNoDeps = AppDef.make({
         .children(
           h.div.class("dialog-head").children(
             h.h2.attr("id", "help-title").children("Keyboard shortcuts"),
+            h.div.class("search help-search").attr("role", "search").children(
+              Icon(h, "search"),
+              h.input
+                .attrs({ type: "search", placeholder: "Find a key", "aria-label": "Find a key", spellcheck: "false", autofocus: "" })
+                .value(model.helpQuery)
+                .on("input", ({ value }) => AppMessage.UpdatedHelpQuery({ value }))
+                .on("keydown", ({ key }) => key === "Escape" && model.helpQuery !== "" ? AppMessage.UpdatedHelpQuery({ value: "" }) : undefined, {
+                  preventDefault: true
+                })
+            ),
             h.button
               .class("btn icon-only")
-              .attrs({ type: "button", "aria-label": "Close", autofocus: "" })
+              .attrs({ type: "button", "aria-label": "Close" })
               .on("click", AppMessage.ClosedHelp())
               .children(Icon(h, "close"))
           ),
-          h.div.class("keys").children(
-            shortcutGroups.flatMap((group) => [
+          h.div.class("dialog-body keys").children(
+            helpGroups.length === 0 && h.p.class("keys-empty").children(`No shortcut matches “${model.helpQuery.trim()}”.`),
+            helpGroups.flatMap((group) => [
               h.h3.key(group.title).children(group.title),
               ...group.rows.map((row) =>
                 h.div.key(`${group.title}:${row.label}`).class("key-row").children(
@@ -860,7 +999,7 @@ export const AppNoDeps = AppDef.make({
         ),
       h.div.class("too-small").attr("role", "alert").children(
         h.div.class("too-small-card").children(
-          Icon(h, "fit"),
+          h.span.class("empty-icon").attr("aria-hidden", "true").children(Icon(h, "maximize")),
           h.h1("Your window is too small"),
           h.p("mappd needs room for its panels and canvas. Make the window bigger or zoom the page out."),
           h.p.children("It needs at least ", h.span.class("num").children("1100 × 660"), " pixels.")

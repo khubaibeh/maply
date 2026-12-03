@@ -31,16 +31,19 @@ const pillHeight = 20
 const pillMargin = 4
 const pillChar = 6.7
 const pillPad = 14
+const pointReach = 5
 
 export const pillSpot = (
   text: string,
   box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
   width: number,
-  height: number
+  height: number,
+  above = false
 ): { readonly x: number; readonly y: number } => {
   const half = (text.length * pillChar + pillPad) / 2
   const below = box.bottom + pillGap
-  const y = below + pillHeight <= height - pillMargin ? below : box.top - pillGap - pillHeight
+  const over = box.top - pillGap - pillHeight
+  const y = above ? over >= pillMargin ? over : below : below + pillHeight <= height - pillMargin ? below : over
   return {
     x: Math.min(Math.max((box.left + box.right) / 2, pillMargin + half), Math.max(pillMargin + half, width - pillMargin - half)),
     y: Math.min(Math.max(y, pillMargin), Math.max(pillMargin, height - pillMargin - pillHeight))
@@ -316,9 +319,20 @@ export class Overlay {
       this.placePill(state.frame, pillText("size", state.frame), view, state)
       return
     }
+    const picked = slices.points
+    if (state.points && gesture === null && picked.place !== null && picked.point !== null) {
+      const at = { x: picked.point.x - pointReach / view.zoom, y: picked.point.y - pointReach / view.zoom, width: pointReach * 2 / view.zoom, height: pointReach * 2 / view.zoom }
+      this.placePill(at, `${picked.place} / ${picked.total}`, view, state, true)
+      return
+    }
     const gestureBox = moving ? slices.gesture.box : null
     const pillBox = gestureBox !== null ? gestureBox : state.draft !== null && state.draft.sized ? state.draft.rect : null
     const shown = pillBox === null || (gestureBox !== null && !gesture!.moved) ? null : pillBox
+    const still = gesture === null || (moving && !gesture.moved)
+    if (shown === null && still && !quiet && !state.pen && selection.box !== null && engine.mode() === "ready") {
+      this.placePill(selection.box, pillText("size", selection.frame?.box ?? selection.box), view, state)
+      return
+    }
     const angle = slices.gesture.angle
     const text = shown === null
       ? ""
@@ -337,7 +351,7 @@ export class Overlay {
     return { box: { ...frame.box, x: frame.box.x + m.e, y: frame.box.y + m.f }, angle: frame.angle }
   }
 
-  private placePill(box: Rect | null, text: string, view: View, state: OverlayState): void {
+  private placePill(box: Rect | null, text: string, view: View, state: OverlayState, above = false): void {
     if (box === null) {
       if (this.pillShown !== "") {
         this.pillShown = ""
@@ -352,7 +366,7 @@ export class Overlay {
       top,
       right: left + box.width * view.zoom,
       bottom: top + box.height * view.zoom
-    }, state.width, state.height)
+    }, state.width, state.height, above)
     const shown = `${text}|${x}|${y}`
     if (shown === this.pillShown) return
     this.pillShown = shown

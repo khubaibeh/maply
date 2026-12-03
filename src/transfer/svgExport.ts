@@ -220,30 +220,19 @@ export const exportSvg = <E>(input: SvgInput, readImage: ReadImage<E>, measure: 
     return { blob, missing }
   })
 
-export type IdProblem = "empty" | "spaces" | "reserved" | "duplicate" | "invalid"
+export interface IdProblemName {
+  readonly name: string
+  readonly count: number
+}
 
-export const idProblemOrder: ReadonlyArray<IdProblem> = ["empty", "spaces", "reserved", "duplicate", "invalid"]
-
-export const idProblems = (shapes: ReadonlyArray<Shape>): Record<IdProblem, number> => {
-  const out: Record<IdProblem, number> = { empty: 0, spaces: 0, reserved: 0, duplicate: 0, invalid: 0 }
+export const idProblemNames = (shapes: ReadonlyArray<Shape>): Array<IdProblemName> => {
   const exported = exportedShapes(shapes)
   const counts = nameCounts(exported)
+  const out = new Map<string, number>()
   for (const shape of exported) {
     if (!canBind(shape.type) || !shape.bindable) continue
-    const holders = counts.get(shape.name) ?? 0
-    if (takesId(shape, holders)) continue
-    let found = false
-    for (const issue of nameIssues(shape.name)) {
-      if (issue === "empty" || issue === "spaces" || issue === "reserved") {
-        out[issue]++
-        found = true
-      }
-    }
-    if (holders > 1 && shape.name !== "") {
-      out.duplicate++
-      found = true
-    }
-    if (!found) out.invalid++
+    if (takesId(shape, counts.get(shape.name) ?? 0)) continue
+    out.set(shape.name, (out.get(shape.name) ?? 0) + 1)
   }
-  return out
+  return [...out].map(([name, count]) => ({ name, count }))
 }

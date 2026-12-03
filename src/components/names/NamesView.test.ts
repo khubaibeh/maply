@@ -276,7 +276,7 @@ describe("NamesView scene", () => {
           ]
         })
         .expect(HtmlLocator.role("complementary", { name: "Elements without a row" })).toExist()
-        .expect(HtmlLocator.role("button", { name: "stair" })).toExist()
+        .expect(HtmlLocator.role("button", { name: "Show stair on canvas" })).toExist()
         .click(HtmlLocator.role("button", { name: "Add as rows" }))
         .expectExact(RunNamesAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.AddElementRows({ ids: null }) })

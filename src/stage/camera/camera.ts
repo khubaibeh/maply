@@ -69,6 +69,9 @@ export const clampView = (view: View, width: number, height: number, world: Rect
   return x === view.x && y === view.y ? view : { x, y, zoom }
 }
 
+export const sameView = (a: View, b: View): boolean =>
+  Math.abs(a.zoom - b.zoom) <= b.zoom * 1e-6 && Math.abs(a.x - b.x) * b.zoom < 0.5 && Math.abs(a.y - b.y) * b.zoom < 0.5
+
 export const fitRect = (rect: Rect, width: number, height: number, pad: number, maxZoom: number): View => {
   const w = Math.max(rect.width, 1)
   const h = Math.max(rect.height, 1)

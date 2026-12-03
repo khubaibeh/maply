@@ -67,6 +67,21 @@ export const placeTip = (anchor: Omit<TipAnchor, "text">, size: Size, room: Size
 
 type TipEvent = { readonly kind: "show"; readonly tip: TipAnchor } | { readonly kind: "hide" }
 
+const modifierGlyphs = new Set(["⌘", "⇧", "⌥", "⌃"])
+
+export const keyChips = (keys: string): ReadonlyArray<string> => {
+  const chars = Array.from(keys)
+  let at = 0
+  while (at < chars.length - 1 && modifierGlyphs.has(chars[at]!)) at++
+  return [...chars.slice(0, at), ...chars.slice(at).join("").split(/(?<=[^+])\+/).filter((part) => part !== "")]
+}
+
+export const tipParts = (text: string): { readonly label: string; readonly keys: ReadonlyArray<string> } => {
+  const at = text.lastIndexOf("  ")
+  const keys = at < 0 ? "" : text.slice(at + 2).trim()
+  return keys === "" || keys.length > 14 || /\s/.test(keys) ? { label: text, keys: [] } : { label: text.slice(0, at), keys: keyChips(keys) }
+}
+
 const anchorOf = (target: EventTarget | null): HTMLElement | null =>
   target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null
 
@@ -223,6 +238,10 @@ export const PlaceTip = Mount.make(
         node.style.left = `${spot.left}px`
         node.style.top = `${spot.top}px`
         node.dataset.side = spot.side
+        const arrow = spot.side === "up" || spot.side === "down"
+          ? Math.min(Math.max(anchor.x + anchor.width / 2 - spot.left, 10), box.width - 10)
+          : Math.min(Math.max(anchor.y + anchor.height / 2 - spot.top, 10), box.height - 10)
+        node.style.setProperty("--tip-arrow", `${arrow}px`)
         node.style.visibility = "visible"
       })
     return place(args).pipe(
@@ -250,8 +269,9 @@ export const TipLayer = TipLayerDef.make({
     EnteredTip: ($, { tip }) => $.evolve({ tip }),
     LeftTip: ($) => $.model.tip === null ? $.model : $.evolve({ tip: null })
   },
-  view: (h, model) =>
-    h.div.class("tips").attr("aria-hidden", "true").onMount(
+  view: (h, model) => {
+    const parts = model.tip === null ? null : tipParts(model.tip.text)
+    return h.div.class("tips").attr("aria-hidden", "true").onMount(
       TrackTips().pipe(Mount.map((event) => event.kind === "show" ? TipLayerMessage.EnteredTip({ tip: event.tip }) : TipLayerMessage.LeftTip()))
     ).children(
       model.tip !== null &&
@@ -261,6 +281,11 @@ export const TipLayer = TipLayerDef.make({
           .attr("role", "tooltip")
           .popover("manual", true)
           .onMount(PlaceTip({ x: model.tip.x, y: model.tip.y, width: model.tip.width, height: model.tip.height, side: model.tip.side }))
-          .children(model.tip.text)
+          .children(
+            parts!.label,
+            parts!.keys.length > 0 &&
+              h.span.class("keys").children(parts!.keys.map((key, index) => h.span.key(String(index)).class("kbd").children(key)))
+          )
     )
+  }
 })

@@ -302,7 +302,7 @@ export class StageInput {
     if (this.pointer !== null || this.deferred !== null) return
     if (
       event.target === this.textEditor.node || event.target === this.frameLabel.node || this.chip.owns(event.target) ||
-      this.penBar.owns(event.target)
+      this.penBar.owns(event.target) || this.cropper.owns(event.target)
     ) return
     const selected = document.getSelection()
     if (selected !== null && selected.rangeCount > 0 && !selected.isCollapsed) selected.removeAllRanges()
@@ -545,9 +545,7 @@ export class StageInput {
 
   private cropKey(event: KeyboardEvent): boolean {
     if (event.key === "Escape") {
-      if (this.pointer?.kind === "crop") this.pointer = null
-      this.cropper.close()
-      this.stage.dirtyOverlay()
+      this.cancelCrop()
       return true
     }
     if (event.key === "Enter") {
@@ -556,6 +554,12 @@ export class StageInput {
       return true
     }
     return event.key.startsWith("Arrow") || event.key === "Delete" || event.key === "Backspace"
+  }
+
+  cancelCrop(): void {
+    if (this.pointer?.kind === "crop") this.pointer = null
+    this.cropper.close()
+    this.stage.dirtyOverlay()
   }
 
   finishCrop(): void {

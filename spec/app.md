@@ -8,11 +8,15 @@ The shell is one CSS grid with five areas:
 
 | Area | Size | Module |
 | --- | --- | --- |
-| Top | 40 px | `TopStrip` |
-| Left | 280 px | `LeftPanel` |
-| Middle | Rest | Stage or Names view, image toolbar, hints and toasts |
-| Right | 40 px rail and 264 px panel | Tool rail and `RightPanel` |
-| Bottom | 32 px | `BottomStrip` |
+| Top | 44 px | `TopStrip` |
+| Left | 250 px | `LeftPanel` |
+| Middle | Rest | Stage card with the tool rail, or the Names view, plus the image toolbar, hints and toasts |
+| Right | 268 px | `RightPanel` |
+| Bottom | 34 px | `BottomStrip` |
+
+The stage sits in a card with a 1 px border and 10 px corners, 6 px in from the side panels. The tool rail floats inside that card, on its right edge and centred top to bottom. It shows at 60% strength and at full strength on hover or focus. The rail shows only on the Canvas tab.
+
+The panel button at the right end of the top strip hides and shows the right panel. While hidden, the stage takes its width. The choice lasts until reload.
 
 The shell turns off text selection. Inputs, text areas and the text editor keep it. A press on the stage clears any page selection.
 
@@ -116,7 +120,10 @@ The right panel name field renames the selection.
 - `readingOrder` in `src/domain/reading.ts` sorts by centre y. It reads the turned bounds of a rotated shape. A new line starts when a centre sits more than half the median line height from the line's mean. Each line sorts by centre x.
 - A selection of rects, circles or paths shows a Bindable switch with checkbox semantics. It reads "Bindable (mixed)" when the selection differs. Text and images never bind.
 - With one bindable element selected, the name field lists free keys as in the row rename field.
-- One bindable element shows a Row line under the switch. A bound element shows its row number and "Show row", which opens the Names view on that row. An unbound element shows "No row" and "Add as row". A name with an error turns that button off.
+- One bindable element shows a Row line under the switch. A bound element shows a link mark, "Row N" and a grid button. The mark's tooltip reads "Bound to row N". The grid button, "Show row in Names", opens the Names view on that row. An unbound element shows only "Add as row". A name with an error turns that button off.
+- The panel head shows the kind of the selection, or the count and the kinds for two or more elements. Lock, Hide and Delete sit at the right of the head.
+- A locked selection shows "Locked. Unlock to edit." under the name field, with an Unlock button.
+- Duplicate lives in the menus and on Ctrl or ⌘ D, not in the panel. "Select same type" lives in the canvas menu.
 
 ### Key suggestions
 
@@ -134,16 +141,32 @@ The list is an ARIA listbox in a manual popover. The field gets `role="combobox"
 
 ### Assign keys
 
-Assign keys gives free keys to the selected shapes. The layer menu and the right panel open it. It is a small panel at the bottom of the canvas, not a modal, so the canvas stays in view.
+Assign keys gives free keys to the selected shapes. The layer menu and the right panel open it. It is a small panel at the bottom of the canvas, not a modal, so the canvas stays in view. It has a head with a close button, a body and a foot with Cancel and Assign. A note about shapes with no key, or shapes that do not bind, shows as a warning banner.
 
 1. The panel picks the key source: "Names view order" or "Grid order", and a start row.
-2. Names view order uses the last sort, filter and search of the Names view. The panel names them, such as "Names view: sorted, missing only".
-3. The engine plans the names at once. Shapes take keys in reading order. Text, images and shapes that do not bind keep their names.
-4. The canvas shows each planned key at the centre of its shape, for up to 400 shapes on screen.
-5. Assign renames all shapes in one undo step, "Assign keys". The toast says "Assigned N keys." and adds "M shapes got no key." when the keys ran out.
-6. Cancel, Escape and the close button drop the plan.
+2. Names view order uses the last sort, filter and search of the Names view. The panel names them, such as "Names view: sorted, missing only". With none set, the panel adds no line.
+3. With no free key from the start row, the summary reads "N shapes picked. Keys go from row R down." The banner reads "N shapes get no key. No keys are left."
+4. The engine plans the names at once. Shapes take keys in reading order. Text, images and shapes that do not bind keep their names.
+5. The canvas shows each planned key at the centre of its shape, for up to 400 shapes on screen.
+6. Assign renames all shapes in one undo step, "Assign keys". The toast says "Assigned N keys." and adds "M shapes got no key." when the keys ran out.
+7. Cancel, Escape and the close button drop the plan.
 
 The plan follows edits while the panel is open. A new selection, grid edit or rename plans again. `EngineAction.PreviewKeys`, `ApplyKeys` and `ClearKeys` drive it, and `KeyPlanView` reports the counts.
+
+## Color picker
+
+A click on a color chip in the right panel opens the picker for that field: Fill, Stroke or the canvas Color. `ColorPicker` in `src/components/panels/ColorPicker.ts` draws it, and `color.ts` holds the color math and the 16 swatches. The picker sits to the left of the right panel, level with the chip. The field of the open chip shows its focus ring.
+
+1. The picker has a color area, a hue bar, an opacity bar and an eyedropper button.
+2. Below them sit a format select (Hex, RGB or HSL), the value field and an opacity field in percent.
+3. A "Swatches" label and two rows of eight swatches close the picker. The swatch that matches the color shows a ring.
+4. A drag on the area or a bar edits the color live. Each drag is one undo step. A hue drag shows the angle above the thumb.
+5. Arrow keys move the focused area or bar by 1, and Shift moves it by 10.
+6. A bad value turns the field red and shows a tip below it, such as "Use 3 or 6 hex digits". Enter commits a good value. Escape drops the draft.
+7. The eyedropper picks a color from the screen. A browser with no `EyeDropper` disables the button.
+8. The canvas picker has a "No color" chip. A canvas with no color shows a checker board. The chip also shows for a fill or stroke that is `none`.
+9. Opacity below 100% saves the color as `#rrggbbaa`.
+10. Escape, a click outside the picker or a second click on the chip closes it.
 
 ## Names view
 
@@ -199,13 +222,13 @@ The "Without a row" chip opens a side list of bindable elements whose name has n
 
 ### Import and export
 
-The toolbar has Import and Download mapping. A file dropped on the view also opens the import dialog. The rules for reading and writing the files live in `spec/modules/transfer/transfer.md`, under Grid files.
+The toolbar has Import and Download mapping. The toolbar sits on its own row under the search and filters. Below 700 px it hides the Import and Download mapping labels, and below 560 px it hides every button label. Tooltips and screen reader names stay. A file dropped on the view also opens the import dialog. The rules for reading and writing the files live in `spec/modules/transfer/transfer.md`, under Grid files.
 
 `ImportDialog` in `src/components/names` walks four steps:
 
-1. Choose: a file pick, a drop zone and a box for pasted rows.
+1. Choose: a drop zone with a "Choose file" button and the file types, and a box for pasted rows.
 2. Reading: a busy line while the worker reads the file.
-3. Preview: the sheet pick, the header toggle, the key column, Replace or Merge by key, the stats and the first 50 rows.
+3. Preview: a card with the sheet pick, the header toggle, the key column and Replace or Merge by key, then the stats and the first 50 rows. The title adds the file name. Each option row says what it does, and the Mode line follows the pick.
 4. Apply: one undo step, then a toast says "Imported N rows." or "Merged N rows.".
 
 The file lives in the `ImportStage` service, not in the model. The model keeps only the read id, so a late read or preview drops. "Pick another" goes back to step 1. Import is off in read-only mode.
@@ -214,7 +237,7 @@ The list head in the element list has an export button. It writes the names on s
 
 ### SVG export check
 
-The SVG export counts bindable shapes whose names cannot become ids. With any, the dialog lists the counts per issue and offers "Show them" or "Export anyway". "Show them" goes to the canvas and turns on the Issues filter. The App passes a fresh `issues` number to the left panel, and a subscription keyed on it sets the filter.
+The export dialog picks the area and offers "Transparent background". The SVG export collects bindable shapes whose names cannot become ids. With any, a warning banner shows the count and the names as chips. The footer offers "Fix names" on the left, and "Cancel" and "Export anyway" on the right. The background option and the hint hide while the warning shows. "Fix names" goes to the canvas and turns on the Issues filter. The App passes a fresh `issues` number to the left panel, and a subscription keyed on it sets the filter.
 
 ## Tooltips
 
@@ -240,7 +263,7 @@ Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `
 | `removed` | Another tab deleted this project | Save as new |
 | `closed` | A newer mappd opened in another tab | Reload |
 
-While a reader catches up, the stage shows "Updating from the other tab". It appears only after 250 ms, so short catch-ups do not flash. In any state but `owner`, the draw tools turn off and fields turn read-only.
+While a reader catches up, the stage shows a pill, "Other tab is updating", with a spinner. It appears only after 250 ms, so short catch-ups do not flash. In any state but `owner`, the draw tools turn off and fields turn read-only.
 
 ## Projects
 
@@ -254,8 +277,9 @@ The project menu holds New project, Rename, New 50k demo, Starry Night demo, All
   - A search field filters names without case. The count above the list reads "1 project", "3 projects" or "1 of 3 projects". `projectCount` builds it.
   - Rename, in the menu and on each row, uses the pencil icon. Rename turns the row into a field. Enter or blur commits, and Escape cancels. The open project renames through the engine, and its row shows the engine's live name before the save lands. A closed one renames its stored meta.
   - Delete asks first, in the same dialog.
-- "Delete project" asks about the open project. The confirm names the project and says the delete cannot be undone. Cancel and Escape keep it.
+- "Delete project" asks about the open project. The confirm names the project, gives its shape count and says the delete cannot be undone. The confirm buttons read "Cancel" and "Delete". Cancel and Escape keep it.
 - "Open" on a row closes the dialog and opens the project.
+- The dialog foot holds "Open a file" and "New project". Each closes the dialog first. `ProjectsDialog` emits `RequestedOpenFile` and `RequestedNew`, and the App runs the matching project menu command.
 - A delete removes the project's records and its saved camera. Other tabs on it show the `removed` notice.
 - After a delete of the open project, the app opens the newest other project, or makes a new one when none is left. A toast says which project went.
 - `ProjectsDialog` in `src/components/projects/ProjectsDialog.ts` holds the list, the search, the rename draft and the confirm. `AllProjects` reads the list again after each rename or delete.
@@ -351,7 +375,7 @@ It runs five brush sizes from wide to fine. Each stroke follows the direction of
 - A press on empty space always starts a point marquee. A drag from there selects points and stays in point mode, even with nothing selected before.
 - When point mode starts while focus sits on the page or a button, such as Edit points or a list row, the canvas takes focus.
 - A double click on another path while editing points leaves, selects that path and enters it.
-- A right-click in point mode never leaves it. On a part it selects that part, unless it is already selected. On empty space or another shape it keeps the selection. The menu shows the point actions, the path actions and Done.
+- A right-click in point mode never leaves it. On a part it selects that part, unless it is already selected. On empty space or another shape it keeps the selection. The menu has a "Point" label. It shows the point actions, the path actions, Delete and Delete and fit, then Done.
 - Enter on a selected locked or hidden path shows "Unlock the path to edit points" or "Show the path to edit points". The disabled Edit points button gives the same reason. A press never picks a locked or hidden shape, so a double click cannot reach one.
 
 **Picks**
@@ -395,7 +419,9 @@ It runs five brush sizes from wide to fine. Each stroke follows the direction of
 - The marquee selects shapes fully inside. Alt selects shapes it touches. Shift adds. Up to 200 live hits show as outlines.
 - A draw tool snaps the start and the dragged corner to shape edges and centres and to the frame, within 6 screen px. Ctrl or ⌘ turns snapping off. The guides show while it snaps.
 - A pill under the box shows `W × H` while you draw or resize, `X, Y` while you move, and the angle while you turn. Sizes and places show whole units, and the angle shows up to two decimals. With no room below, it goes above the box. It stays 4 px inside the stage on every side.
-- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A turned image crops along its own sides, and the edge under the pointer moves. A drag inside pans the image in the window. Enter or a click outside commits one undo step. Escape cancels. An outside change to the image closes crop mode.
+- One or more selected shapes, other than one image, show a selection bar at the bottom of the stage. It reads the type name, or "N elements", then Duplicate, Rotate and a more button. Rotate turns 90° right and hides for a selection of only circles. The more button opens the canvas menu above it. The bar hides in point mode, while Assign keys is open and while a toast shows.
+- In point mode with anchors picked, a point bar takes that place. It reads "Point" or "N points", then Smooth, Corner and a delete button.
+- Double click on an image, Enter, or Crop on the image toolbar opens crop mode. The full image shows under a dark scrim behind the crop window. White corner brackets and edge bars with a 1 px dark outline mark the window, so it does not look like a resize. An edge or corner drag crops and keeps the image still. A turned image crops along its own sides, and the edge under the pointer moves. A drag inside pans the image in the window. Enter, Apply or a click outside commits one undo step. Escape or Cancel cancels. Reset shows the whole image. The crop bar replaces the image toolbar while crop mode is open. An outside change to the image closes crop mode.
 - Double click on text edits it in place. A turned text edits in a turned box, and its top-left corner stays put while the box grows. A double press tests the shape before the resize handles, and it cancels the default so the mouse event after it keeps focus in the editor. Double click on a path, or Enter, enters point editing. A double click needs both presses in the same tool, point session and pen draft.
 - Space pans while held when the pointer is over the stage or the stage has focus. A field keeps Space. A blur of the window or a hidden tab lets go.
 - A press while a panel field has focus blurs the field first and waits 16 ms, so the field commit lands before the gesture. A key during the wait replays the press first.
@@ -407,7 +433,7 @@ It runs five brush sizes from wide to fine. Each stroke follows the direction of
 - A label above the frame's top-left corner shows `Canvas · W × H` at a fixed screen size. A click on it clears the selection, so the right panel shows the canvas settings.
 - With the select tool, an 8 px band outside each frame edge resizes the canvas. The corner marks sit in 20 px corner zones that move two edges. The hover shows main's resize cursors. A drag shows the size pill and a preview of the new frame. Release sets the canvas as one undo step, and the save picks it up like any edit. A drag that ends at the start size records nothing. Escape drops the preview and leaves history as it was.
 - The canvas never shrinks past the elements it held when the drag or the field change began. Elements already outside do not block it. The canvas panel hint reads the size those elements need.
-- Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back.
+- Right click opens the canvas menu. It selects the shape under the pointer first. With a selection, the menu has the same four stack moves as the layer menu: Bring to front, Bring forward, Send backward and Send to back. The turns share a group with Lock and Hide. Zoom to selection, Select same type and Focus in sidebar follow, and Delete sits alone at the end. Select same type runs `SelectSame` by type. With no selection, the menu has a "Canvas" label over Paste, Select all and Fit canvas.
 - A selection with any shape other than a circle adds Rotate 90° right and Rotate 90° left to the canvas menu. A selection with a rect, text or image also gets Reset rotation.
 - With the select tool, a drag that starts within 18 px outside a selection corner turns the selection. The hover shows a turn cursor whose arrow curves around the nearest corner. It changes corner as the pointer passes around the selection during the drag. A selection of only circles, a locked selection and point mode show no turn zone. The pill shows the angle. Shift turns in 15° steps. The angle pulls to the nearest multiple of 90° within 3°, and Ctrl or ⌘ turns that pull off. One rect, text or image turns about its own centre. A group turns about the centre of its outer box, and a second drag on the same group keeps that point and adds to the angle in the pill. Each drag is one undo step.
 - A handle drag on one turned rect, text or image resizes it along its own sides, and the far side stays put. The pill shows its own `W × H`. At an angle that is not a multiple of 90°, the drag does not snap, and the shape stops when its outer box meets the canvas edge. A group with a shape at such an angle resizes with its ratio kept.
@@ -433,7 +459,7 @@ New names come from `nextFreeName`. A drawn shape starts from `defaultName`, the
 
 ## Keymap
 
-`src/ui/keys.ts` lists every shortcut. `main.ts` adds `watchKeyCodes` as a scoped layer to track the physical key code. The same root layer forks `recordVisit`, so `Layer.launch` is the only run call. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
+`src/ui/keys.ts` lists every shortcut. `main.ts` adds `watchKeyCodes` as a scoped layer to track the physical key code. The same root layer forks `recordVisit`, so `Layer.launch` is the only run call. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. The Tools group lists Select, Hand, Rectangle, Circle, Path, Text, Image, Pan while held and "Keep the tool". The dialog head has a "Find a key" search. It filters rows by label or key, and Escape clears it before it closes the dialog. With no match, the dialog says so. Rows are 30 px tall. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
 
 The App keymap listens on the document. It skips keys typed in a field, keys during IME input and keys while a dialog is open. Only Ctrl or ⌘ S still works in a field. The stage keeps Space for panning and Escape for a draft.
 
@@ -466,14 +492,32 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 - Every icon button has an `aria-label`. Every icon has `aria-hidden`.
 - The stage is focusable, and a hidden note describes how to use it with keys.
 - The screen tabs form a tablist. Left and Right switch tabs. The name grid uses `role="grid"` with row and column counts, `aria-sort` on headers and `aria-selected` on cells. A live line reads the active row, column and status.
-- Toasts use `role="alert"`. Lock notices, save state and counts are live regions.
+- A toast has a tone: ok, info or bad. The tone picks the icon: a green check, a grey info mark or a red alert. Bad toasts use `role="alert"`, and the rest use `role="status"`. Lock notices, save state and counts are live regions.
+- A toast for one undo step, such as "Imported N rows." or "Assigned N keys.", shows an Undo button. The button shows only while that step is still on top of the undo stack. It runs one undo and closes the toast.
 - The help dialog is a native modal. It keeps focus inside and gives it back on close.
 - Muted text meets 4.5:1 contrast on both panel colours in both themes.
 - `prefers-reduced-motion` cuts every animation to 1 ms.
 
+## Screens and notices
+
+- An empty canvas shows "Start drawing" and "Pick a tool, or press R for a rectangle."
+- A project open shows a spinner and "Opening project…". A file open shows "Opening <file>…", or "Importing <file>…" for an SVG, with a progress bar and a Cancel button.
+- A project that fails to open shows a red file icon, "This project failed to open", the error, and two buttons: "All projects" and "Try again". "Try again" runs the workspace open again.
+- Saved data that cannot be read shows "The saved data could not be read. Your other projects are safe."
+- A file drag over the stage shows "Drop to import".
+- The bottom strip shows the pointer spot on the canvas as `(x, y)`, with a true minus sign.
+- The bottom strip count reads "Empty" when the canvas holds no elements.
+
 ## Theme
 
-Colours live as CSS tokens on `:root`. The app reads `--canvas`, `--fr` and `--rule` for the canvas, so the stage follows the theme. The light canvas is grey, so the white frame stands out. Content outside the frame shows dimmed. Selection uses one blue (`--sel`) in both themes, on the canvas and in the element list. A selected row gets a 14% blue tint and a 2 px blue left bar. Ink (`--acc`) marks pressed buttons only. Handles have a white fill, a blue border and a halo, so they show on any fill. The choice is kept in `localStorage` under `mappd:theme`. An inline script in `index.html` sets it before the first paint.
+Colours live as CSS tokens on `:root`. The dark set repeats under `prefers-color-scheme: dark` and under `:root[data-theme="dark"]`. `readTheme` in `src/stage/DrawStage.ts` reads `--stage`, `--stage-dot`, `--muted`, `--paper-edge` and `--paper-shadow` for the canvas, so the stage follows the theme. Content outside the frame shows dimmed. Handles have a white fill, a blue border and a halo, so they show on any fill. The moon button in the top strip opens the "Color scheme" menu: System, Light and Dark, with a check on the current one. Light and Dark are kept in `localStorage` under `mappd:theme`. System removes the key and the `data-theme` attribute, so the page follows the OS setting. An inline script in `index.html` sets the attribute before the first paint.
+
+- `--accent` marks focus, the size pill and the drop zone. `--on-accent` is the text on it.
+- A selected list row uses `--active`.
+- Pressed toggles and tabs in a tray use `--seg-on`, `--seg-on-border` and `--seg-on-shadow`.
+- Menus, dialogs, toasts, floating bars and the Assign keys panel use a gradient border from `--pop-top` to `--pop-bot`.
+- Fields use a gradient border from `--f-top` to `--f-bot`. Focus swaps it for `--ff-line` with a `--ff-ring` halo.
+- In dark mode, the solid and outline button looks apply only to enabled buttons, so a disabled button always looks off.
 
 ## Measured
 

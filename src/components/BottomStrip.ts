@@ -73,7 +73,7 @@ export const BottomStripNoDeps = BottomStripDef.make({
     const percent = zoomLabel(zoom)
     return h.footer.class("bottom").attr("aria-label", "Status").children(
       h.button
-        .class("btn icon-only")
+        .class("btn icon-only small")
         .attrs({ type: "button", "aria-label": "Zoom out", "data-tip": "Zoom out  −", "data-tip-side": "up-start" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "out" }))
         .children(Icon(h, "minus")),
@@ -83,12 +83,12 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .on("click", BottomStripMessage.ClickedZoom({ kind: "actual" }))
         .children(percent),
       h.button
-        .class("btn icon-only")
+        .class("btn icon-only small")
         .attrs({ type: "button", "aria-label": "Zoom in", "data-tip": "Zoom in  +", "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "in" }))
         .children(Icon(h, "plus")),
       h.button
-        .class("btn icon-only")
+        .class("btn icon-only small")
         .attrs({ type: "button", "aria-label": "Zoom to fit", "data-tip": `Fit canvas  ${combo(shiftKey, "1")}`, "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "fit" }))
         .children(Icon(h, "fit")),
@@ -97,18 +97,18 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .class("cursor num")
         .attrs({ "aria-hidden": "true", "data-idle": "true" })
         .onMount(ShowCursor())
-        .children(h.span.children("x ", h.b.attr("data-axis", "x").children("–")), h.span.children("y ", h.b.attr("data-axis", "y").children("–"))),
+        .children("–"),
       h.span.class("grow"),
       h.span.class("counts").attr("aria-live", "polite").children(
-        h.b.class("num").children((info?.total ?? 0).toLocaleString("en")),
-        info?.total === 1 ? " element" : " elements",
+        (info?.total ?? 0) === 0 ? "Empty" : h.b.class("num").children((info?.total ?? 0).toLocaleString("en")),
+        (info?.total ?? 0) === 0 ? "" : info?.total === 1 ? " element" : " elements",
         selected > 0 && " · ",
         selected > 0 && h.b.class("num").children(selected.toLocaleString("en")),
         selected > 0 && " selected"
       ),
       h.span.class("sep").attr("aria-hidden", "true"),
       h.button
-        .class("btn")
+        .class("btn snap")
         .attrs({ type: "button", "aria-pressed": snap ? "true" : "false", "data-tip": snap ? "Snapping on" : "Snapping off", "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedSnap())
         .children(Icon(h, "magnet"), "Snap"),

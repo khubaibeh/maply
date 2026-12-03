@@ -25,7 +25,7 @@ export class PointChip {
     this.label.className = "stage-points-label"
     this.done = document.createElement("button")
     this.done.type = "button"
-    this.done.className = "stage-points-done"
+    this.done.className = "btn small solid stage-points-done"
     this.done.textContent = "Done"
     this.fit = document.createElement("div")
     this.fit.className = "stage-points-fit"
@@ -35,10 +35,11 @@ export class PointChip {
     this.fitNote.className = "stage-points-note"
     this.apply = document.createElement("button")
     this.apply.type = "button"
-    this.apply.className = "stage-points-done"
+    this.apply.className = "btn small solid stage-points-done"
     this.apply.textContent = "Apply"
     this.cancel = document.createElement("button")
     this.cancel.type = "button"
+    this.cancel.className = "btn small"
     this.cancel.textContent = "Cancel"
     this.fit.append(this.fitNote, this.apply, this.cancel)
     this.fit.hidden = true

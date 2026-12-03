@@ -40,7 +40,7 @@ describe("ImportDialog story", () => {
       s.resolve(PreviewImport, { ...preview(false), keyCol: 0 })
       s.send(ImportMessage.ClickedApply()).expectExact(ApplyImport)
       assert.deepStrictEqual(s.pending[0]!.command.args, { id: 7, sheet: 0, header: false, keyCol: 0, mode: "replace" })
-      s.resolve(ApplyImport, { _tag: "Applied", rows: 2, mode: "replace" }).emitted(ImportEvents.Imported({ text: "Imported 2 rows." }))
+      s.resolve(ApplyImport, { _tag: "Applied", rows: 2, mode: "replace" }).emitted(ImportEvents.Imported({ text: "Imported 2 rows.", undo: "Import names" }))
     }))
 
   it.effect("starts in Merge when the grid has rows and drops a stale preview", () =>

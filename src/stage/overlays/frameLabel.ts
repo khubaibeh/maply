@@ -2,7 +2,7 @@ import type { Rect, View } from "../../domain/model.ts"
 
 const labelGap = 6
 const labelHeight = 16
-const labelInset = 4
+const labelInset = -2
 
 export const frameLabelText = (frame: Rect): string => `Canvas · ${Math.round(frame.width)} × ${Math.round(frame.height)}`
 

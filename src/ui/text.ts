@@ -81,7 +81,7 @@ export const loadNotice = (repaired: number, notes: ReadonlyArray<string>): stri
 export const storageText: Readonly<Record<StorageProblem, string>> = {
   io: "Storage failed. Reload the page to try again.",
   busy: "Storage is busy. Reload the page to try again.",
-  corrupt: "This project could not be read.",
+  corrupt: "The saved data could not be read. Your other projects are safe.",
   "install-rejected": "This project could not be loaded.",
   "not-owner": "Another tab is editing this project.",
   fenced: "Another tab took over this project.",

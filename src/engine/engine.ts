@@ -96,6 +96,8 @@ import {
 } from "./steps.ts"
 import { Topic, type TopicMask } from "./topics.ts"
 
+export const assignLabel = "Assign keys"
+
 const anchorOf = (element: Element): Point => element.type === "circle" ? { x: element.cx, y: element.cy } : { x: element.x, y: element.y }
 
 export interface EngineOptions {
@@ -756,7 +758,7 @@ export class EngineCore {
     const plan = this.keyPlan()
     this.previewKeys(null)
     if (plan === null || plan.pairs.length === 0) return { kind: "unchanged" }
-    return this.run(assignNames(plan.pairs, "Assign keys"))
+    return this.run(assignNames(plan.pairs, assignLabel))
   }
 
   pickAt(point: Point, tolerance: number): Id | null {

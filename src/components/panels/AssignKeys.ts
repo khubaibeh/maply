@@ -102,37 +102,45 @@ export const AssignKeysNoDeps = AssignDef.make({
             Icon(h, "close")
           )
         ),
-        h.div.class("assign-options").children(
-          h.div.class("seg").attrs({ role: "group", "aria-label": "Key order" }).children(
+        h.div.class("assign-body").children(
+          h.div.class("seg wide").attrs({ role: "group", "aria-label": "Key order" }).children(
             order("view", "Names view order"),
             order("grid", "Grid order")
           ),
-          h.label.class("field assign-start").children(
+          h.label.class("field wide-tag assign-start").children(
             h.span.class("field-tag").attr("aria-hidden", "true").children("From row"),
             h.input
               .attrs({ type: "text", inputmode: "numeric", "aria-label": "Start at row", spellcheck: "false", autocomplete: "off" })
               .value(model.start)
               .on("input", ({ value }) => AssignMessage.UpdatedStart({ value }))
-          )
+          ),
+          h.p.class("assign-summary").attrs({ id: "assign-summary", "aria-live": "polite" }).children(
+            plan === null || !ready
+              ? "Reading the grid…"
+              : plan.shapes === 0
+              ? "Select bindable shapes to give them keys."
+              : plan.assigned === 0
+              ? `${count(plan.shapes, "shape", "shapes")} picked. Keys go from row ${startRow(model.start).toLocaleString("en")} down.`
+              : `${count(plan.assigned, "shape gets", "shapes get")} ${plan.first}${plan.assigned > 1 ? ` to ${plan.last}` : ""}.`
+          ),
+          ready && plan.left > 0 &&
+            h.p.class("assign-note").children(
+              Icon(h, "warn"),
+              h.span.children(
+                `${count(plan.left, "shape gets", "shapes get")} no key. ${plan.keys === 0 ? "No keys are left." : `Only ${count(plan.keys, "free key is", "free keys are")} left.`}`
+              )
+            ),
+          ready && plan.skipped > 0 &&
+            h.p.class("assign-note").children(
+              Icon(h, "warn"),
+              h.span.children(`${count(plan.skipped, "element is", "elements are")} not bindable and keep ${plan.skipped === 1 ? "its" : "their"} name.`)
+            ),
+          ready && model.order === "view" && viewText(plan) !== "Grid order" && h.p.class("assign-hint").children(viewText(plan))
         ),
-        h.p.class("assign-summary").attrs({ id: "assign-summary", "aria-live": "polite" }).children(
-          plan === null || !ready
-            ? "Reading the grid…"
-            : plan.shapes === 0
-            ? "Select bindable shapes to give them keys."
-            : plan.assigned === 0
-            ? `No free keys from row ${startRow(model.start).toLocaleString("en")}.`
-            : `${count(plan.assigned, "shape gets", "shapes get")} ${plan.first}${plan.assigned > 1 ? ` to ${plan.last}` : ""}.`
-        ),
-        ready && plan.left > 0 &&
-          h.p.class("assign-note").children(`${count(plan.left, "shape gets", "shapes get")} no key. Only ${count(plan.keys, "free key is", "free keys are")} left.`),
-        ready && plan.skipped > 0 &&
-          h.p.class("assign-note").children(`${count(plan.skipped, "element is", "elements are")} not bindable and keep ${plan.skipped === 1 ? "its" : "their"} name.`),
-        ready && model.order === "view" && h.p.class("assign-hint").children(viewText(plan)),
-        h.div.class("confirm-actions").children(
-          h.button.class("btn outline").attrs({ type: "button" }).on("click", AssignMessage.ClickedCancel()).children("Cancel"),
+        h.div.class("assign-foot").children(
+          h.button.class("btn small outline").attrs({ type: "button" }).on("click", AssignMessage.ClickedCancel()).children("Cancel"),
           h.button
-            .class("btn solid")
+            .class("btn small solid")
             .attrs({ type: "button" })
             .disabled(h.props.readOnly || !ready || plan.assigned === 0)
             .on("click", AssignMessage.ClickedApply())

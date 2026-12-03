@@ -32,7 +32,7 @@ Paths are under `src/transfer`, except where a row says otherwise.
 ## The shape codec
 
 - Both formats leave out ids and order keys. Import makes fresh ones.
-- Each shape lists every field of its type. Colours are `#rrggbb` or `none`.
+- Each shape lists every field of its type. Colours are `#rrggbb`, `#rrggbbaa` or `none`.
 - The reader rejects sizes below 0, a font size of 0 or less, crop parts outside 0 to 1, and bad paths.
 - Rect, text and image may carry `rotation`, the angle in degrees about the centre of the box. A shape without an angle leaves it out. The reader rejects an angle that is not a finite number, and an angle on a circle or a path. It keeps the angle in (−180, 180], rounds it to 0.01° and drops 0.
 - The clip writes version 3 only when it holds a turned shape, else version 2. The reader takes versions 1, 2 and 3. An older build shows "newer version" for a version 3 clip.
@@ -115,10 +115,12 @@ Export SVG opens a dialog:
 - Area: the canvas frame (default), the selection, or all content.
 - A switch for a transparent background.
 
-The Export button first runs `idProblems` from `svgExport.ts`. It counts the exported bindable shapes that `takesId` turns down, per issue: empty, spaces, reserved, repeated and invalid. With a count above 0, the dialog lists the counts and shows two buttons:
+The Export button first runs `idProblemNames` from `svgExport.ts`. It collects the names of exported bindable shapes that `takesId` turns down, with a count per name. With any name, the dialog shows a warning:
 
+- The text reads "N names have problems. They go out as they are."
+- Chips list up to 8 names. A shared name shows "×N". An empty name shows "no name". Extra names fold into a "+N more" chip.
 - "Export anyway" writes the file. Those shapes go out with `data-name` and no `id`.
-- "Show them" closes the dialog, goes to the canvas and turns on the Issues filter in the element list.
+- "Fix names" closes the dialog, goes to the canvas and turns on the Issues filter in the element list.
 
 The download follows the project download steps.
 

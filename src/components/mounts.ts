@@ -67,6 +67,7 @@ export const TrackStageMenu = Mount.makeStream(
           }
           const onDown = (event: PointerEvent) => {
             if (event.target instanceof Node && node.contains(event.target)) return
+            if (event.target instanceof Element && event.target.closest("[data-menu-anchor]") !== null) return
             Queue.offerUnsafe(queue, "outside")
           }
           node.addEventListener("keydown", onKey)
@@ -84,6 +85,33 @@ export const TrackStageMenu = Mount.makeStream(
             const stage = document.querySelector<HTMLElement>(".stage")
             if (stage !== null) focusQuietly(stage)
           })
+      )
+    )
+)
+
+export const TrackMenuAnchor = Mount.makeStream(
+  "TrackMenuAnchor",
+  {},
+  (node: HTMLElement) =>
+    Stream.callback<{ readonly x: number; readonly y: number; readonly width: number; readonly height: number }>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const onClick = () => {
+            const stage = document.querySelector<HTMLElement>(".stage")
+            if (stage === null) return
+            const room = stage.getBoundingClientRect()
+            const own = node.getBoundingClientRect()
+            Queue.offerUnsafe(queue, {
+              x: own.left - room.left,
+              y: own.top - room.top - 4,
+              width: room.width,
+              height: room.height
+            })
+          }
+          node.addEventListener("click", onClick)
+          return () => node.removeEventListener("click", onClick)
+        }),
+        (stop) => Effect.sync(stop)
       )
     )
 )

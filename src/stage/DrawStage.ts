@@ -61,7 +61,7 @@ const noOpenEnd = "Select one open end to continue the path"
 
 export type StageReport =
   | { readonly kind: "tool-done" }
-  | { readonly kind: "notice"; readonly text: string }
+  | { readonly kind: "notice"; readonly text: string; readonly tone?: "info" | "bad" }
   | { readonly kind: "menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
   | { readonly kind: "open-file"; readonly file: File }
 
@@ -69,9 +69,11 @@ const readTheme = (): StageTheme => {
   const style = getComputedStyle(document.documentElement)
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   return {
-    background: token("--canvas", defaultTheme.background),
-    marks: token("--fr", defaultTheme.marks),
-    edge: token("--rule", defaultTheme.edge)
+    background: token("--stage", defaultTheme.background),
+    dot: token("--stage-dot", defaultTheme.dot),
+    marks: token("--muted", defaultTheme.marks),
+    edge: token("--paper-edge", defaultTheme.edge),
+    shadow: token("--paper-shadow", defaultTheme.shadow)
   }
 }
 
@@ -169,9 +171,9 @@ export const DrawStage = Mount.makeStream(
         clipboard.remember(id, bytes, type)
         return { id, ...natural }
       })
-      const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
+      const notice = (text: string, tone: "info" | "bad" = "info") => Queue.offerUnsafe(queue, { kind: "notice", text, tone })
       const failed = (error: ImageUnreadable | StorageError) =>
-        notice(error.message !== "" ? error.message : "This image could not be read.")
+        notice(error.message !== "" ? error.message : "This image could not be read.", "bad")
       const room = (): Rect => {
         const view = core.camera
         const box = node.getBoundingClientRect()
@@ -368,7 +370,7 @@ export const DrawStage = Mount.makeStream(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
-              : Effect.andThen(Effect.logError("paste failed", cause), Effect.sync(() => notice("This paste could not be read.")))
+              : Effect.andThen(Effect.logError("paste failed", cause), Effect.sync(() => notice("This paste could not be read.", "bad")))
           )
         ))
       }
@@ -385,7 +387,7 @@ export const DrawStage = Mount.makeStream(
         const read = readClipData(data)
         if (read.kind !== "none") {
           event.preventDefault()
-          if (read.kind === "bad") notice(read.notice)
+          if (read.kind === "bad") notice(read.notice, "bad")
           else pastePayload(read.payload, null)
           return
         }
@@ -410,7 +412,7 @@ export const DrawStage = Mount.makeStream(
           const html = yield* readType(items, "text/html")
           const read = html === null ? null : readClipHtml(yield* readText(html))
           if (read !== null && read.kind !== "none") {
-            if (read.kind === "bad") notice(read.notice)
+            if (read.kind === "bad") notice(read.notice, "bad")
             else pastePayload(read.payload, at)
             return
           }

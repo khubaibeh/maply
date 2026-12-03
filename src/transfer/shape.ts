@@ -8,7 +8,7 @@ import { cleanName, defaultName, NamePass } from "../domain/names.ts"
 
 export type Shape = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
-export const isHexColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value)
+export const isHexColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(value)
 
 export const isPaint = (value: unknown): value is string => value === "none" || isHexColor(value)
 

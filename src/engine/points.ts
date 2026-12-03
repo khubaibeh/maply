@@ -1160,6 +1160,7 @@ export interface PointsInfo {
   readonly target: Id | null
   readonly total: number
   readonly anchors: number
+  readonly place: number | null
   readonly segments: number
   readonly mode: "corner" | "smooth" | "symmetric" | "mixed" | null
   readonly point: Point | null
@@ -1268,6 +1269,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
       anchors: 0,
       segments: 0,
       mode: null,
+      place: null,
       point: null,
       box: null,
       handle: null,
@@ -1345,7 +1347,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
   const count = nodes.length
   const summary = count === 0
     ? value.segments.length === 0
-      ? "No points selected"
+      ? "None picked"
       : value.segments.length === 1
       ? "1 segment selected"
       : `${value.segments.length} segments selected`
@@ -1355,6 +1357,7 @@ export const pointsInfo = (editor: PointEditor): PointsInfo => {
     target: editor.target,
     total: editor.parts().nodes.length,
     anchors: count,
+    place: single === null ? null : topo.allNodes().indexOf(single) + 1,
     segments: value.segments.length,
     mode,
     point,

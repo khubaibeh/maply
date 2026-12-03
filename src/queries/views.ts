@@ -1,6 +1,7 @@
 import { Query } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { canBind, elementTypes } from "../domain/model.ts"
+import { cleanName, hasNameError, nameIssues, namePrefix, nextFreeName, sanitizeName } from "../domain/names.ts"
 import { type GridFilter, gridFilters, type GridQuery } from "../engine/gridView.ts"
 import { engineModes } from "../engine/access.ts"
 import type { EngineCore } from "../engine/engine.ts"
@@ -53,7 +54,9 @@ export const SelectionInfo = Schema.Struct({
   own: Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
   locked: Schema.Boolean,
   fields: Schema.Record(Schema.String, FieldValue),
-  asset: Schema.NullOr(Schema.String)
+  asset: Schema.NullOr(Schema.String),
+  bindable: Schema.Number,
+  rowless: Schema.Number
 })
 export type SelectionInfo = typeof SelectionInfo.Type
 
@@ -211,6 +214,17 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
   const only = ref.size === 1 ? core.document.byId.get(ref.ids[0]!) : undefined
   const asset = only !== undefined && only.type === "image" ? only.assetId : null
   const turned = only !== undefined && only.type !== "circle" && only.type !== "path" ? only : null
+  let bindable = 0
+  let rowless = 0
+  if (ref.size > 1) {
+    const keyRows = core.indexes.core.keyRows
+    for (const id of ref.ids) {
+      const element = core.document.byId.get(id)
+      if (element === undefined || !element.bindable) continue
+      bindable++
+      if (element.name !== "" && (keyRows.get(element.name) ?? 0) === 0 && !hasNameError(nameIssues(element.name))) rowless++
+    }
+  }
   return {
     generation: selection.generation,
     revision: selection.selectionRevision,
@@ -222,7 +236,9 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
     own: turned === null || turned.rotation === undefined ? null : { width: turned.width, height: turned.height },
     locked: selection.locked,
     fields: { ...summary.fields },
-    asset
+    asset,
+    bindable,
+    rowless
   }
 }
 
@@ -537,17 +553,51 @@ export const BindingInfo = Schema.Struct({
   id: Schema.String,
   status: Schema.Literals(["bound", "unbound", "off", "none"]),
   row: Schema.Number,
-  name: Schema.String
+  name: Schema.String,
+  issues: Schema.Array(Schema.String),
+  suggestions: Schema.Array(Schema.String)
 })
 export type BindingInfo = typeof BindingInfo.Type
+
+const suggestionLimit = 3
+
+const nameSuggestions = (core: EngineCore, id: string, name: string, fallback: string): Array<string> => {
+  const names = core.indexes.core.names
+  const taken = {
+    has: (candidate: string) => {
+      const holders = names.get(candidate)
+      if (holders === undefined) return false
+      return typeof holders === "string" ? holders !== id : holders.size > 1 || !holders.has(id)
+    }
+  }
+  const base = cleanName(name)
+  const words = base.split(/\s+/).filter((word) => word !== "")
+  const seeds = words.length > 1 ? [words.join("_"), words.join("-"), words.join("")] : [base]
+  const out: Array<string> = []
+  for (const seed of seeds) {
+    const clean = sanitizeName(seed, fallback)
+    const free = taken.has(clean) ? nextFreeName(clean, taken) : clean
+    if (!out.includes(free) && !hasNameError(nameIssues(free))) out.push(free)
+    if (out.length === suggestionLimit) break
+  }
+  return out
+}
 
 export const readBinding = (core: EngineCore): BindingInfo => {
   const selection = core.session.selection
   const id = selection.size === 1 ? selection.primary : null
   const element = id === null ? undefined : core.document.byId.get(id)
-  if (id === null || element === undefined) return { id: "", status: "none", row: -1, name: "" }
+  if (id === null || element === undefined) return { id: "", status: "none", row: -1, name: "", issues: [], suggestions: [] }
   const binding = core.binding(id)
-  return { id, status: canBind(element.type) ? binding?.status ?? "off" : "none", row: binding?.row ?? -1, name: element.name }
+  const issues = core.indexes.issuesOf(id)
+  return {
+    id,
+    status: canBind(element.type) ? binding?.status ?? "off" : "none",
+    row: binding?.row ?? -1,
+    name: element.name,
+    issues: [...issues],
+    suggestions: hasNameError(issues) ? nameSuggestions(core, id, element.name, namePrefix[element.type]) : []
+  }
 }
 
 export class BindingView extends Query.StreamService<BindingView>()("views/BindingView", {
@@ -558,7 +608,10 @@ export class BindingView extends Query.StreamService<BindingView>()("views/Bindi
     const core = yield* EngineInstance
     return () =>
       follow(core, Topic.grid | Topic.rows | Topic.doc | Topic.selection, () => readBinding(core)).pipe(
-        Stream.changesWith((a, b) => a.id === b.id && a.status === b.status && a.row === b.row && a.name === b.name)
+        Stream.changesWith((a, b) =>
+          a.id === b.id && a.status === b.status && a.row === b.row && a.name === b.name && a.issues.join() === b.issues.join() &&
+          a.suggestions.join() === b.suggestions.join()
+        )
       )
   }))
 }

@@ -5,12 +5,19 @@ import type { Id, ImageElement, Point, Rect, View } from "../../domain/model.ts"
 import type { Handle } from "../../engine/session.ts"
 import { turnHandle } from "../../engine/steps.ts"
 import { centreOf, turnPoint } from "../../domain/rotation.ts"
+import { iconNode, type IconName } from "../../components/Icon.ts"
 
 export const cropMin = 4
 
 const grabReach = 6
 
 export type CropGrab = Handle | "pan"
+
+export interface CropActions {
+  readonly apply: () => void
+  readonly cancel: () => void
+  readonly changed: () => void
+}
 
 export interface CropDraft {
   readonly box: Rect
@@ -129,9 +136,12 @@ export class Cropper {
   private placed = ""
   private frame: CropFrame = { angle: 0, centre: { x: 0, y: 0 } }
   private readonly turn: HTMLDivElement
+  private readonly bar: HTMLDivElement
+  private readonly actions: CropActions
 
-  constructor(host: HTMLElement, source: AssetSource | null) {
+  constructor(host: HTMLElement, source: AssetSource | null, actions: CropActions) {
     this.source = source
+    this.actions = actions
     this.root = document.createElement("div")
     this.root.className = "stage-crop"
     this.root.hidden = true
@@ -153,8 +163,47 @@ export class Cropper {
     this.turn = document.createElement("div")
     this.turn.className = "crop-turn"
     this.turn.append(this.ghost, this.scrim, this.window, ...this.handles)
+    this.bar = document.createElement("div")
+    this.bar.className = "stage-points stage-crop-bar"
+    this.bar.setAttribute("role", "toolbar")
+    this.bar.setAttribute("aria-label", "Crop")
+    this.bar.hidden = true
+    const label = document.createElement("span")
+    label.className = "stage-points-label"
+    label.textContent = "Crop"
+    const button = (text: string, icon: IconName | null, solid: boolean, run: () => void) => {
+      const node = document.createElement("button")
+      node.type = "button"
+      node.className = solid ? "btn small solid" : "btn small"
+      if (icon !== null) node.append(iconNode(icon))
+      node.append(text)
+      node.addEventListener("pointerdown", (event) => event.stopPropagation())
+      node.addEventListener("click", () => {
+        run()
+        host.focus({ preventScroll: true })
+      })
+      return node
+    }
+    this.bar.append(
+      label,
+      button("Reset", "rotateBack", false, () => this.reset()),
+      button("Cancel", null, false, actions.cancel),
+      button("Apply", "check", true, actions.apply)
+    )
     this.root.append(this.turn)
-    host.append(this.root)
+    host.append(this.root, this.bar)
+  }
+
+  owns(target: EventTarget | null): boolean {
+    return target instanceof Node && this.bar.contains(target)
+  }
+
+  reset(): void {
+    const draft = this.draft
+    if (draft === null) return
+    this.draft = { box: draft.full, full: draft.full }
+    this.revision++
+    this.actions.changed()
   }
 
   get open(): boolean {
@@ -172,6 +221,7 @@ export class Cropper {
     this.frame = { angle: element.rotation ?? 0, centre: centreOf(box) }
     this.draft = { box, full: fullRect(box, element.crop) }
     this.root.hidden = false
+    this.bar.hidden = false
     this.revision++
     const asset = element.assetId
     const source = this.source
@@ -245,6 +295,7 @@ export class Cropper {
     this.draft = null
     this.grab = null
     this.root.hidden = true
+    this.bar.hidden = true
     this.ghost.removeAttribute("src")
     this.shown.removeAttribute("src")
     if (this.url !== null) URL.revokeObjectURL(this.url)
@@ -286,6 +337,7 @@ export class Cropper {
   remove(): void {
     this.close()
     this.root.remove()
+    this.bar.remove()
   }
 }
 
