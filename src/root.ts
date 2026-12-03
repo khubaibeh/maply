@@ -10,6 +10,7 @@ import {
   OpenWorkspace,
   ReloadPage,
   FocusSearch,
+  HoldBoot,
   RunAppAction,
   SaveNow,
   SavePanel,
@@ -60,6 +61,7 @@ const appLayer = Layer.mergeAll(
   CancelTakeover.layer,
   ReloadPage.layer,
   FocusSearch.layer,
+  HoldBoot.layer,
   ...viewLayers
 ).pipe(Layer.provideMerge(services))
 

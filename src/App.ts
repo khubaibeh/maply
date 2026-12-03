@@ -45,6 +45,7 @@ type ToastTone = typeof ToastTone.Type
 export const AppMessage = UiSchema.TaggedEnum({
   SucceededOpenWorkspace: { name: Schema.String, total: Schema.Number, repaired: Schema.Number, notes: Schema.Array(Schema.String) },
   FailedOpenWorkspace: { reason: Schema.String },
+  HeldBoot: {},
   ClickedRetryOpen: {},
   KeptOpenProject: { reason: Schema.String },
   FinishedTool: {},
@@ -216,6 +217,12 @@ export class WaitBeforeDismissal extends Command.Service<WaitBeforeDismissal>()(
   ))
 }
 
+export class HoldBoot extends Command.Service<HoldBoot>()("app/HoldBoot", {
+  success: AppMessage
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.sleep("500 millis").pipe(Effect.as(AppMessage.HeldBoot()))))
+}
+
 export class TakeOver extends Command.Service<TakeOver>()("app/TakeOver", {
   success: AppMessage,
   mode: "switch"
@@ -345,6 +352,7 @@ const AppDef = Html.component({
   props: Schema.Struct({ initialTheme: Theme, initialPanel: Schema.Boolean, demo: Schema.NullOr(Schema.Literal("starry-night")) }),
   model: Schema.Struct({
     phase: Schema.Literals(["opening", "ready", "failed"]),
+    booting: Schema.Boolean,
     project: Schema.NullOr(Schema.String),
     tool: StageTool,
     toolLock: Schema.Boolean,
@@ -435,6 +443,7 @@ export const AppNoDeps = AppDef.make({
   init: ($) =>
     $.set({
       phase: "opening",
+      booting: true,
       project: null,
       tool: "select",
       toolLock: false,
@@ -463,8 +472,8 @@ export const AppNoDeps = AppDef.make({
       locate: null
     }).run(OpenWorkspace.make({ fresh: $.props.demo, project: null })),
   update: {
-    SucceededOpenWorkspace: ($, { repaired, notes }) =>
-      loadNotice(repaired, notes) === null
+    SucceededOpenWorkspace: ($, { repaired, notes }) => {
+      const next = loadNotice(repaired, notes) === null
         ? $.evolve({ phase: "ready", error: null, view: { kind: "open", id: $.model.seq + 1 }, seq: (n) => n + 1 })
         : $.evolve({
           phase: "ready",
@@ -472,12 +481,17 @@ export const AppNoDeps = AppDef.make({
           view: { kind: "open", id: $.model.seq + 1 },
           toast: toastOf($.model.seq + 2, loadNotice(repaired, notes) ?? "", "info"),
           seq: (n) => n + 2
-        }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 })),
-    FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", error: reason }),
+        }).run(WaitBeforeDismissal.make({ id: $.model.seq + 2 }))
+      return $.model.booting ? next.run(HoldBoot.make()) : next
+    },
+    HeldBoot: ($) => $.evolve({ booting: false }),
+    FailedOpenWorkspace: ($, { reason }) => $.evolve({ phase: "failed", booting: false, error: reason }),
     ClickedRetryOpen: ($) => $.combine(open(null, null)),
-    KeptOpenProject: ($, { reason }) =>
-      $.evolve({ phase: "ready", error: null, toast: toastOf($.model.seq + 1, reason, "bad"), seq: (n) => n + 1 })
-        .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
+    KeptOpenProject: ($, { reason }) => {
+      const next = $.evolve({ phase: "ready", error: null, toast: toastOf($.model.seq + 1, reason, "bad"), seq: (n) => n + 1 })
+        .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
+      return $.model.booting ? next.run(HoldBoot.make()) : next
+    },
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text, tone, undo }) => $.combine(showToast(text, tone, undo)),
     RequestedAssignKeys: ($) =>
@@ -617,7 +631,7 @@ export const AppNoDeps = AppDef.make({
         : $.evolve({}).run(run(EngineAction.SelectNone()))
   },
   subscriptions: ($) => [
-    $.model.phase === "ready" &&
+    $.model.phase === "ready" && !$.model.booting &&
     HtmlSubscription.onDocument("keydown", (key) => {
       if (key.defaultPrevented || key.composing) return undefined
       if (key.key === "Escape") return key.editable || key.modal ? undefined : AppMessage.PressedEscape()
@@ -804,7 +818,7 @@ export const AppNoDeps = AppDef.make({
               h.strong("Start drawing"),
               h.span.children("Pick a tool, or press ", h.span.class("kbd").children("R"), " for a rectangle.")
             ),
-          model.phase === "opening" &&
+          model.phase === "opening" && !model.booting &&
             h.div.class("loading").attr("role", "status").children(
               h.span.class("spinner").attr("aria-hidden", "true"),
               h.strong("Opening project…")
@@ -1022,6 +1036,11 @@ export const AppNoDeps = AppDef.make({
           h.p.children("It needs at least ", h.span.class("num").children("1100 × 660"), " pixels.")
         )
       ),
+      model.booting &&
+        h.div.class("loading boot-cover").attrs({ role: "status", "aria-label": "Opening mappd" }).children(
+          h.span.class("spinner").attr("aria-hidden", "true"),
+          h.strong("Opening mappd…")
+        ),
       TipLayer(h, {})
     )
   }

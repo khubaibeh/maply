@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { AppMessage, AppNoDeps, CheckExportNames, OpenFile, OpenWorkspace, SavePanel, WaitBeforeDismissal } from "./App.ts"
+import { AppMessage, AppNoDeps, CheckExportNames, HoldBoot, OpenFile, OpenWorkspace, SavePanel, WaitBeforeDismissal } from "./App.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { DrawStage } from "./stage/DrawStage.ts"
 import { storageText } from "./ui/text.ts"
@@ -46,6 +46,7 @@ const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...arg
     .loaded("project", { lock: "owner", updating: false, id: "p1" })
     .keepPending("points")
     .resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0, notes: [] }))
+    .resolve(HoldBoot, AppMessage.HeldBoot())
 
 const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =>
   DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick, file: null })
@@ -99,6 +100,37 @@ describe("App story", () => {
       s.resolve(SavePanel, Component.noop)
       const closed = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", initialPanel: false, demo: null }))
       assert.isFalse(closed.model.panel)
+    }))
+
+  it.effect("a page load keeps the cover up for a short hold, and later opens skip it", () =>
+    Effect.gen(function*() {
+      const s = (yield* Story.make(AppNoDeps, { initialTheme: "light", initialPanel: true, demo: null }))
+        .loaded("doc", doc)
+        .loaded("selection", selection)
+        .loaded("project", { lock: "owner", updating: false, id: "p1" })
+        .keepPending("points")
+      assert.isTrue(s.model.booting)
+      s.resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "Test", total: 0, repaired: 0, notes: [] }))
+      assert.strictEqual(s.model.phase, "ready")
+      assert.isTrue(s.model.booting)
+      s.resolve(HoldBoot, AppMessage.HeldBoot())
+      assert.isFalse(s.model.booting)
+      s.send(AppMessage.RequestedNewProject({ kind: "blank" })).expectExact(OpenWorkspace)
+      s.resolve(OpenWorkspace, AppMessage.SucceededOpenWorkspace({ name: "New", total: 0, repaired: 0, notes: [] }))
+      assert.strictEqual(s.model.phase, "ready")
+      assert.isFalse(s.model.booting)
+    }))
+
+  it.effect("a page load that fails to open drops the cover at once", () =>
+    Effect.gen(function*() {
+      const s = (yield* Story.make(AppNoDeps, { initialTheme: "light", initialPanel: true, demo: null }))
+        .loaded("doc", doc)
+        .loaded("selection", selection)
+        .loaded("project", { lock: "owner", updating: false, id: "p1" })
+        .keepPending("points")
+      s.resolve(OpenWorkspace, AppMessage.FailedOpenWorkspace({ reason: "Storage is not available." }))
+      assert.strictEqual(s.model.phase, "failed")
+      assert.isFalse(s.model.booting)
     }))
 
   it.effect("a new project that cannot save the open one keeps it open and says so", () =>

@@ -2289,6 +2289,12 @@ button {
   text-align: center;
 }
 
+.loading.boot-cover {
+  position: fixed;
+  z-index: 90;
+  background: var(--chrome);
+}
+
 .loading strong {
   color: var(--text);
   font-size: 15px;

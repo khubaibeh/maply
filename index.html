@@ -9,6 +9,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <title>mappd</title>
+    <style>
+      html { background: #f4f4f4; }
+      html[data-theme="dark"] { background: #111111; }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme="light"]) { background: #111111; }
+      }
+    </style>
     <script>
       try {
         var theme = localStorage.getItem("mappd:theme")

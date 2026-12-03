@@ -501,7 +501,8 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 ## Screens and notices
 
 - An empty canvas shows "Start drawing" and "Pick a tool, or press R for a rectangle."
-- A project open shows a spinner and "Opening project…". A file open shows "Opening <file>…", or "Importing <file>…" for an SVG, with a progress bar and a Cancel button.
+- A page load covers the whole window with a spinner and "Opening mappd…". The model's `booting` flag keeps the cover up. After the first open succeeds, the `HoldBoot` command waits 500 ms and sends `HeldBoot`, which drops the cover. In that time the stage fits, the panels fill and the strips settle, so all of them show in one frame. Keys do nothing while the cover is up. A failed first open drops the cover at once.
+- A later project open shows a spinner and "Opening project…" over the stage only. A file open shows "Opening <file>…", or "Importing <file>…" for an SVG, with a progress bar and a Cancel button.
 - A project that fails to open shows a red file icon, "This project failed to open", the error, and two buttons: "All projects" and "Try again". "Try again" runs the workspace open again.
 - Saved data that cannot be read shows "The saved data could not be read. Your other projects are safe."
 - A file drag over the stage shows "Drop to import".
@@ -510,7 +511,7 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 
 ## Theme
 
-Colours live as CSS tokens on `:root`. The dark set repeats under `prefers-color-scheme: dark` and under `:root[data-theme="dark"]`. `readTheme` in `src/stage/DrawStage.ts` reads `--stage`, `--stage-dot`, `--muted`, `--paper-edge` and `--paper-shadow` for the canvas, so the stage follows the theme. Content outside the frame shows dimmed. Handles have a white fill, a blue border and a halo, so they show on any fill. The moon button in the top strip opens the "Color scheme" menu: System, Light and Dark, with a check on the current one. Light and Dark are kept in `localStorage` under `mappd:theme`. System removes the key and the `data-theme` attribute, so the page follows the OS setting. An inline script in `index.html` sets the attribute before the first paint.
+Colours live as CSS tokens on `:root`. The dark set repeats under `prefers-color-scheme: dark` and under `:root[data-theme="dark"]`. `readTheme` in `src/stage/DrawStage.ts` reads `--stage`, `--stage-dot`, `--muted`, `--paper-edge` and `--paper-shadow` for the canvas, so the stage follows the theme. Content outside the frame shows dimmed. Handles have a white fill, a blue border and a halo, so they show on any fill. The moon button in the top strip opens the "Color scheme" menu: System, Light and Dark, with a check on the current one. Light and Dark are kept in `localStorage` under `mappd:theme`. System removes the key and the `data-theme` attribute, so the page follows the OS setting. An inline script in `index.html` sets the attribute before the first paint. An inline style there gives the page its `--chrome` colour before the app CSS loads, so a reload in dark mode shows no white frame.
 
 - `--accent` marks focus, the size pill and the drop zone. `--on-accent` is the text on it.
 - A selected list row uses `--active`.
