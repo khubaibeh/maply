@@ -51,7 +51,7 @@ const opened = <S extends { resolve: (...args: Array<any>) => S; loaded: (...arg
     .resolve(HoldBoot, AppMessage.HeldBoot())
 
 const stage = (tool: "select" | "image", pick: { readonly id: number } | null) =>
-  DrawStage({ tool, view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick, file: null })
+  DrawStage({ tool, hint: tool === "select", view: { kind: "open", id: 1 }, replace: null, paste: null, pen: null, drop: null, pick, file: null })
 
 const imageTool = HtmlLocator.role("button", { name: "Image (I)" })
 

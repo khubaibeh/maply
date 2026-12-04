@@ -666,6 +666,7 @@ export const AppNoDeps = AppDef.make({
     const lock = model.phase === "ready" ? status?.lock ?? "none" : "none"
     const readOnly = info === null || info.mode !== "ready"
     const tool = readOnly && model.tool !== "hand" ? "select" : model.tool
+    const emptyHint = model.phase === "ready" && info !== null && info.total === 0 && tool === "select" && !readOnly && model.toast === null
     const exportWarn = model.exporting?.warn ?? null
     const onCanvas = model.screen === "canvas"
     const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
@@ -743,7 +744,7 @@ export const AppNoDeps = AppDef.make({
               ...(model.screen === "names" ? { inert: "", "aria-hidden": "true" } : {})
             })
             .onMount(
-              DrawStage({ tool, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick, file: model.file }).pipe(
+              DrawStage({ tool, hint: emptyHint, view: model.view, replace: model.replace, paste: model.paste, pen: model.pen, drop: model.drop, pick: model.pick, file: model.file }).pipe(
                 Mount.map((report) =>
                   report.kind === "tool-done"
                     ? AppMessage.FinishedTool()
@@ -823,11 +824,6 @@ export const AppNoDeps = AppDef.make({
             h.div.class("updating").attr("role", "status").children(
               h.span.class("pulse").attr("aria-hidden", "true"),
               "Other tab is updating"
-            ),
-          model.phase === "ready" && info !== null && info.total === 0 && tool === "select" && !readOnly && model.toast === null &&
-            h.div.class("stage-hint").children(
-              h.strong("Start drawing"),
-              h.span.children("Pick a tool, or press ", h.span.class("kbd").children("R"), " for a rectangle.")
             ),
           model.phase === "opening" && !model.booting &&
             h.div.class("loading").attr("role", "status").children(

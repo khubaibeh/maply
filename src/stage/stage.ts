@@ -16,6 +16,7 @@ import { Cropper } from "./tools/cropper.ts"
 import { installCursors, resizeCursor, turnCursor } from "./cursors/cursors.ts"
 import { turnHandle } from "../engine/steps.ts"
 import type { AssetSource } from "./assets.ts"
+import { EmptyHint } from "./overlays/emptyHint.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
 import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
@@ -159,6 +160,8 @@ export class Stage {
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
   private readonly frameLabel: FrameLabel
+  private readonly emptyHint: EmptyHint
+  private hintShown = false
   private readonly chip: PointChip
   private readonly penBar: PenBar
   private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
@@ -209,6 +212,7 @@ export class Stage {
       if (this.cropper.open) this.input.finishCrop()
       engine.select({ kind: "none" })
     })
+    this.emptyHint = new EmptyHint(host)
     this.tools = new Tools(host, this.overlay.svg, engine, {
       finished: () => onEvent({ kind: "tool-done" }),
       notice: (text) => onEvent({ kind: "notice", text }),
@@ -892,6 +896,7 @@ export class Stage {
     this.chip.render(engine, this.pointHint() || (this.overlay.pointsCrowded ? crowdedHint : ""))
     this.penBar.render(this.tools)
     this.frameLabel.render(this.frameNow(), view)
+    this.emptyHint.render(this.hintShown, this.frameNow(), view)
     const elapsed = this.now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
@@ -1406,6 +1411,12 @@ export class Stage {
     this.moveView(view)
   }
 
+  showHint(shown: boolean): void {
+    if (shown === this.hintShown) return
+    this.hintShown = shown
+    this.wake()
+  }
+
   fit(): void {
     this.engine.moveCamera(fitRect(this.worldBox(), this.width, this.height, 1.1, 64))
   }
@@ -1431,6 +1442,7 @@ export class Stage {
     this.textEditor.remove()
     this.cropper.remove()
     this.frameLabel.remove()
+    this.emptyHint.remove()
     this.chip.remove()
     this.penBar.remove()
     this.overlay.remove()

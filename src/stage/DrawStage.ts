@@ -130,6 +130,7 @@ export const DrawStage = Mount.makeStream(
   {
     args: {
       tool: StageTool,
+      hint: Schema.Boolean,
       view: Schema.NullOr(ViewRequest),
       replace: Schema.NullOr(ReplaceRequest),
       paste: Schema.NullOr(PasteRequest),
@@ -448,7 +449,7 @@ export const DrawStage = Mount.makeStream(
       let dropId = -1
       let pickId = -1
       let fileId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop, pick, file }) =>
+      yield* Stream.runForEach(changes, ({ tool, hint, view, replace, paste, pen, drop, pick, file }) =>
         Effect.sync(() => {
           if (file !== null && file.id !== fileId) {
             fileId = file.id
@@ -475,6 +476,7 @@ export const DrawStage = Mount.makeStream(
           if (pen !== null) penId = pen.id
           const end = asked ? stage.input.continueEnd() : null
           stage.input.setTool(tool)
+          stage.showHint(hint)
           if (asked && (end === null || !stage.input.continuePath(end))) notice(noOpenEnd)
           if (view !== null && view.id !== viewId) {
             viewId = view.id

@@ -505,7 +505,7 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 
 ## Screens and notices
 
-- An empty canvas shows "Start drawing" and "Pick a tool, or press R for a rectangle."
+- An empty canvas shows "Start drawing" and "Pick a tool, or press R for a rectangle." The hint sits in the centre of the frame and moves with it. It shows once the project is ready, with no elements, the Select tool, edit rights and no toast. The App works that out and passes it to the stage as `hint`.
 - A page load covers the whole window with a spinner and "Opening mappd…". The model's `booting` flag keeps the cover up. After the first open succeeds, the `HoldBoot` command waits 500 ms and sends `HeldBoot`, which drops the cover. In that time the stage fits, the panels fill and the strips settle, so all of them show in one frame. Keys do nothing while the cover is up. A failed first open drops the cover at once.
 - A later project open shows a spinner and "Opening project…" over the stage only. A file open shows "Opening <file>…", or "Importing <file>…" for an SVG, with a progress bar and a Cancel button.
 - A project that fails to open shows a red file icon, "This project failed to open", the error, and two buttons: "All projects" and "Try again". "Try again" runs the workspace open again.
