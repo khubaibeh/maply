@@ -4,6 +4,8 @@ import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { AppMessage, AppNoDeps, CheckExportNames, HoldBoot, OpenFile, OpenWorkspace, SavePanel, WaitBeforeDismissal } from "./App.ts"
+import { TrackMenuAnchor } from "./components/mounts.ts"
+import { TopStrip } from "./components/TopStrip.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { DrawStage } from "./stage/DrawStage.ts"
 import { storageText } from "./ui/text.ts"
@@ -207,5 +209,20 @@ describe("App scene", () => {
         .expectMount(stage("image", { id: 2 }))
         .mounted(DrawStage, { kind: "tool-done" })
         .expect(imageTool).toHaveAttributes({ "aria-pressed": "false" })
+    }))
+
+  it.effect("the selection bar shows on the canvas tab only", () =>
+    Effect.gen(function*() {
+      const bar = HtmlLocator.role("toolbar", { name: "Selection" })
+      const s = opened(yield* HtmlScene.make(AppNoDeps, { initialTheme: "light", initialPanel: true, demo: null }))
+      s.expectMount(stage("select", null))
+        .loaded("selection", { ...selection, size: 1, primary: "e3", types: ["rect"] })
+        .expectMount(TrackMenuAnchor())
+        .expect(bar).toExist()
+        .childEmit(TopStrip, { _tag: "RequestedScreen", screen: "names" })
+        .expect(bar).toBeAbsent()
+        .childEmit(TopStrip, { _tag: "RequestedScreen", screen: "canvas" })
+        .expectMount(TrackMenuAnchor())
+        .expect(bar).toExist()
     }))
 })

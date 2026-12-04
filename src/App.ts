@@ -667,8 +667,10 @@ export const AppNoDeps = AppDef.make({
     const readOnly = info === null || info.mode !== "ready"
     const tool = readOnly && model.tool !== "hand" ? "select" : model.tool
     const exportWarn = model.exporting?.warn ?? null
+    const onCanvas = model.screen === "canvas"
     const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
-    const selectionBar = selected !== null && selected.size > 0 && !imageSelected && points === null && !readOnly &&
+    const imageBar = imageSelected && !readOnly && onCanvas
+    const selectionBar = onCanvas && selected !== null && selected.size > 0 && !imageSelected && points === null && !readOnly &&
       tool === "select" && model.toast === null && model.assign === null && model.phase === "ready"
     const helpNeedle = model.helpQuery.trim().toLowerCase()
     const helpGroups = shortcutGroups
@@ -679,7 +681,7 @@ export const AppNoDeps = AppDef.make({
           : group.rows.filter((row) => `${row.label} ${comboLabel(row)}`.toLowerCase().includes(helpNeedle))
       }))
       .filter((group) => group.rows.length > 0)
-    const pointBar = points !== null && points.anchors > 0 && !points.fit.open && !readOnly && model.toast === null &&
+    const pointBar = onCanvas && points !== null && points.anchors > 0 && !points.fit.open && !readOnly && model.toast === null &&
       model.phase === "ready"
     const pointEdit = (name: "smooth" | "corner", icon: IconName, label: string) =>
       h.button
@@ -756,7 +758,7 @@ export const AppNoDeps = AppDef.make({
           h.p.class("sr-only").attr("id", "stage-help").children(
             "Pick shapes from the element list. Arrow keys move the selection. Press question mark to see every shortcut."
           ),
-          imageSelected && !readOnly &&
+          imageBar &&
             h.div.class("float image-bar").attrs({ role: "toolbar", "aria-label": "Image" }).children(
               h.span.class("label").children("Image"),
               h.span.class("sep").attr("aria-hidden", "true"),
