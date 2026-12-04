@@ -1580,7 +1580,8 @@ button {
   align-items: center;
   gap: 8px;
   height: 28px;
-  padding: 0 14px;
+  margin: 0 6px;
+  padding: 0 8px;
 }
 
 .row-skeleton span {
