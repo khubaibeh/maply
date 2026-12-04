@@ -16,7 +16,7 @@ import { parseSvg } from "../transfer/svgImport.ts"
 
 const services = Persistence.layerWith({ tickMs: 3_600_000 }).pipe(
   Layer.provideMerge(
-    Layer.mergeAll(Database.layerWith({ factory: indexedDB, name: "mappd-gates" }), EngineInstance.layer)
+    Layer.mergeAll(Database.layerWith({ factory: indexedDB, name: "mappd-harness" }), EngineInstance.layer)
   )
 )
 
@@ -112,16 +112,16 @@ const pixels = (source: CanvasImageSource, width: number, height: number, paint:
   return ctx.getImageData(0, 0, width, height).data
 }
 
-const gates = {
+const harness = {
   async transfer(count: number, seed: number) {
     const shapes = makeElements(count, seed)
     const canvas = { ...defaultCanvas, width: 11_000, height: 11_000 }
     const t0 = performance.now()
-    const written = await Effect.runPromise(writeProjectFile({ name: "gates", canvas, grid: emptyGrid, camera: null, shapes }, () => Effect.succeed(null)))
+    const written = await Effect.runPromise(writeProjectFile({ name: "harness", canvas, grid: emptyGrid, camera: null, shapes }, () => Effect.succeed(null)))
     const t1 = performance.now()
     const project = await Effect.runPromise(parseProjectFile(new Uint8Array(await written.blob.arrayBuffer()), () => Effect.succeed(false)))
     const t2 = performance.now()
-    const svg = await Effect.runPromise(writeSvg({ name: "gates", canvas, shapes, area: canvas, background: "canvas" }, [], browserMeasure()))
+    const svg = await Effect.runPromise(writeSvg({ name: "harness", canvas, shapes, area: canvas, background: "canvas" }, [], browserMeasure()))
     const t3 = performance.now()
     const back = await Effect.runPromise(parseSvg(new Uint8Array(await svg.arrayBuffer()), () => Effect.succeed(false)))
     const t4 = performance.now()
@@ -165,7 +165,7 @@ const gates = {
     longTasks.length = 0
     const start = performance.now()
     const id = await runtime.runPromise(persistence().create({
-      name: "gates",
+      name: "harness",
       canvas: { ...defaultCanvas, width: 11_000, height: 11_000 },
       grid: emptyGrid,
       elements
@@ -463,7 +463,7 @@ const gates = {
 
   async clear() {
     await new Promise<void>((resolve) => {
-      const request = indexedDB.deleteDatabase("mappd-gates")
+      const request = indexedDB.deleteDatabase("mappd-harness")
       request.onsuccess = () => resolve()
       request.onerror = () => resolve()
       request.onblocked = () => resolve()
@@ -471,4 +471,4 @@ const gates = {
   }
 }
 
-Object.assign(window, { gates, gatesReady: true })
+Object.assign(window, { harness, harnessReady: true })
