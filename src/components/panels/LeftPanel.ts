@@ -3,6 +3,7 @@ import { Html, HtmlFiles } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema, Stream } from "effect"
 import { cleanName, hasNameError, issueLevel, nameLimit, nameIssues } from "../../domain/names.ts"
+import { shortCount } from "../../ui/text.ts"
 import type { NameIssue } from "../../domain/model.ts"
 import {
   DocView,
@@ -495,6 +496,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     const count = total ?? 0
     const filtering = model.search !== "" || model.types.length > 0 || model.issuesOnly || model.unboundOnly
     const allTotal = info?.total ?? 0
+    const issueCount = info?.issueCount ?? 0
+    const unboundCount = info?.unbound ?? 0
     const readOnly = h.props.readOnly
     const suggestionResult = h.queries.suggestion
     const suggested = suggestionResult._tag === "Success" ? suggestionResult.value.name : null
@@ -719,16 +722,15 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedRenameFromFix())
             .children(Icon(h, "pencil"), h.span("Rename…"))
         )
-    const errorCount = info?.issueCount ?? 0
     const issuesBar = model.issuesOnly &&
       h.div.class("issues-bar").children(
         h.span.class("issues-note").attr("aria-live", "polite").children(
-          errorCount === 0 ? "No names need a fix" : `${errorCount.toLocaleString("en")} ${errorCount === 1 ? "name needs" : "names need"} a fix`
+          issueCount === 0 ? "No names need a fix" : `${issueCount.toLocaleString("en")} ${issueCount === 1 ? "name needs" : "names need"} a fix`
         ),
         h.button
           .class("btn small")
           .attrs({ type: "button", "data-tip": "Fix every name with an error in one step" })
-          .disabled(readOnly || errorCount === 0)
+          .disabled(readOnly || issueCount === 0)
           .on("click", LeftPanelMessage.ClickedFixNames())
           .children("Fix names")
       )
@@ -784,29 +786,30 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedKind({ kind }))
             .children(Icon(h, kindIcons[kind]))
         }),
-        h.span.class("grow"),
-        ((info?.issueCount ?? 0) > 0 || model.issuesOnly) && h.button
-          .class("chip issues")
-          .attrs({
-            type: "button",
-            "aria-pressed": model.issuesOnly ? "true" : "false",
-            "aria-label": `Only names with errors, ${info?.issueCount ?? 0}`,
-            "data-tip": "Names with errors",
-            "data-tip-side": "down-end"
-          })
-          .on("click", LeftPanelMessage.ToggledIssues())
-          .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en"))),
-        ((info?.unbound ?? 0) > 0 || model.unboundOnly) && h.button
-          .class("chip unbound")
-          .attrs({
-            type: "button",
-            "aria-pressed": model.unboundOnly ? "true" : "false",
-            "aria-label": `Only bindable elements without a row, ${info?.unbound ?? 0}`,
-            "data-tip": "Bindable, without a row",
-            "data-tip-side": "down-end"
-          })
-          .on("click", LeftPanelMessage.ToggledUnbound())
-          .children(Icon(h, "unlink"), h.span.class("n").children((info?.unbound ?? 0).toLocaleString("en")))
+        h.span.class("filter-counts").children(
+          (issueCount > 0 || model.issuesOnly) && h.button
+            .class("chip issues")
+            .attrs({
+              type: "button",
+              "aria-pressed": model.issuesOnly ? "true" : "false",
+              "aria-label": `Only names with errors, ${issueCount.toLocaleString("en")}`,
+              "data-tip": `Names with errors · ${issueCount.toLocaleString("en")}`,
+              "data-tip-side": "down-end"
+            })
+            .on("click", LeftPanelMessage.ToggledIssues())
+            .children(Icon(h, "warn"), h.span.class("n").children(shortCount(issueCount))),
+          (unboundCount > 0 || model.unboundOnly) && h.button
+            .class("chip unbound")
+            .attrs({
+              type: "button",
+              "aria-pressed": model.unboundOnly ? "true" : "false",
+              "aria-label": `Only bindable elements without a row, ${unboundCount.toLocaleString("en")}`,
+              "data-tip": `Bindable, without a row · ${unboundCount.toLocaleString("en")}`,
+              "data-tip-side": "down-end"
+            })
+            .on("click", LeftPanelMessage.ToggledUnbound())
+            .children(Icon(h, "unlink"), h.span.class("n").children(shortCount(unboundCount)))
+        )
       ),
       issuesBar,
       h.div.class("list-wrap").onMount(

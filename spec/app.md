@@ -65,6 +65,8 @@ Row names use the sans font, like the rest of the panel.
 
 A row bound to a grid row shows a link mark after its name, and its label ends with ", bound". A rect, circle or path row set as not bindable shows an unlinked mark in the same place, and its label ends with ", not bindable". Text and image rows show no mark. The link mark and the issue mark each keep a fixed place in the row. The unlinked chip after the issues chip filters the list to bindable elements without a row. Each of the two chips hides while its count is 0, unless it is on. Its count is `DocView.unbound`, the size of the engine's `unbound` set. With the chip on, `SelectRange` and `SelectListed` carry `unboundOnly`, so Shift click and select all keep to the listed rows.
 
+The issues and unlinked chips show short counts: the number under 1,000, then one decimal and "k" under 10,000 ("9.9k"), then whole thousands ("95k"). They round down. The tooltip and the label keep the full count. The two chips sit at the right end of the filter row as one group. When the row has no room, the group wraps to a second line, still at the right.
+
 ### Name marks
 
 The name rules in `src/domain/names.ts` sort each issue into an error or a note.

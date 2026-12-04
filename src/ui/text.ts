@@ -48,6 +48,9 @@ export const repairNotice = (count: number): string =>
     ? "Fixed 1 point type that did not match its handles"
     : `Fixed ${count.toLocaleString("en")} point types that did not match their handles`
 
+export const shortCount = (count: number): string =>
+  count < 1000 ? String(count) : count < 10_000 ? `${(Math.floor(count / 100) / 10).toFixed(1)}k` : `${Math.floor(count / 1000)}k`
+
 const many = (count: number, one: string, more: string): string =>
   count === 1 ? `1 ${one}` : `${count.toLocaleString("en")} ${more}`
 
