@@ -270,7 +270,6 @@ const issueText: Record<string, string> = {
 }
 
 export const problemText: Record<NonNullable<GridInfo["problem"]>, string> = {
-  rows: "The grid holds at most 100,000 rows.",
   columns: "The grid holds at most 50 columns.",
   cells: "The grid holds at most 1,000,000 cells.",
   "key-column": "The name column stays first and can't be deleted.",

@@ -460,7 +460,7 @@ export const GridInfo = Schema.Struct({
   headers: Schema.Array(Schema.String),
   rowCount: Schema.Number,
   totals: GridTotals,
-  problem: Schema.NullOr(Schema.Literals(["rows", "columns", "cells", "key-column", "range"]))
+  problem: Schema.NullOr(Schema.Literals(["columns", "cells", "key-column", "range"]))
 })
 export type GridInfo = typeof GridInfo.Type
 

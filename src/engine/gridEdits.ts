@@ -16,10 +16,10 @@ const headerValue = (col: number, value: string): string => {
   return col === 0 && header === "" ? keyHeader : header
 }
 
-const fits = (rows: number, columns: number): "rows" | "columns" | "cells" | null =>
-  rows > gridLimits.rows ? "rows" : columns > gridLimits.columns ? "columns" : rows * columns > gridLimits.cells ? "cells" : null
+const fits = (rows: number, columns: number): "columns" | "cells" | null =>
+  columns > gridLimits.columns ? "columns" : rows * columns > gridLimits.cells ? "cells" : null
 
-const tooBig = (limit: "rows" | "columns" | "cells") => invalid({ kind: "grid-limit", limit })
+const tooBig = (limit: "columns" | "cells") => invalid({ kind: "grid-limit", limit })
 
 const gridPlan = (label: string, change: GridChange) => planned({ changeSet: { label, elements: [], grid: change } })
 

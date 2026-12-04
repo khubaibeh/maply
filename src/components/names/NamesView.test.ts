@@ -266,8 +266,8 @@ describe("NamesView scene", () => {
 
   it.effect("a grid limit shows an alert that can be dismissed", () =>
     Effect.gen(function*() {
-      const s = shown((yield* HtmlScene.make(NamesNoDeps, props)).expectMount(ResizeColumn({ col: 0, min: 60 })), { ...info, problem: "rows" })
-      s.expect(HtmlLocator.role("alert")).toHaveText(problemText.rows)
+      const s = shown((yield* HtmlScene.make(NamesNoDeps, props)).expectMount(ResizeColumn({ col: 0, min: 60 })), { ...info, problem: "cells" })
+      s.expect(HtmlLocator.role("alert")).toHaveText(problemText.cells)
         .click(HtmlLocator.role("button", { name: "Dismiss" }))
         .expectExact(RunNamesAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.ClearGridProblem() })

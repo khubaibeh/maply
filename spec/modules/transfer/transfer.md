@@ -38,7 +38,7 @@ Paths are under `src/transfer`, except where a row says otherwise.
 - The clip writes version 3 only when it holds a turned shape, else version 2. The reader takes versions 1, 2 and 3. An older build shows "newer version" for a version 3 clip.
 - The reader repairs point types that do not match their handles. The app then shows "Fixed N point types".
 - A shape over 32 MB stops the import with a notice. The notice names the shape, its size and the limit.
-- The reader passes the grid through `coerceGrid` and `normalizeGrid` in `src/domain/grid.ts`. A grid that is not an object of arrays resets to the empty grid. Cells that are not text become text. The grid then keeps the limits: 50 columns, 100,000 rows and 1,000,000 cells. Rows pad or cut to the header count, keys go through `cleanName`, and a blank first header reads `name`. Each change adds a note to the open toast.
+- The reader passes the grid through `coerceGrid` and `normalizeGrid` in `src/domain/grid.ts`. A grid that is not an object of arrays resets to the empty grid. Cells that are not text become text. The grid then keeps the limits: 50 columns and 1,000,000 cells. Rows pad or cut to the header count, keys go through `cleanName`, and a blank first header reads `name`. Each change adds a note to the open toast.
 - The reader runs every name through `cleanName`. A shape with no name, or a name that is not text, still loads. `nameMissing` gives it the next free default name, such as `rect_1`, and the app shows "Named N shapes that had no name.".
 
 ## Project file
@@ -163,7 +163,7 @@ The name grid comes in from a CSV, TSV, text or Excel file, or from pasted rows.
 | Excel | `xlsx` (SheetJS) loads through `import()` on the first Excel file. Each cell gives its shown text, so `1.5` with two decimals reads `1.50`. Formulas, styles and macros stay unread |
 | Used cells | The reader walks the cells that hold data. It ignores the `!ref` box, so a sheet that claims a huge range still reads fast |
 | Sheets | Empty sheets drop. With more than one sheet left, the dialog shows a sheet pick |
-| Caps | 100,001 rows with the header and 50 columns. Cells past the caps drop, and the dialog counts the filled ones as cut |
+| Caps | 1,000,001 rows with the header and 50 columns. The grid's cell cap still applies to the result. Cells past the caps drop, and the dialog counts the filled ones as cut |
 
 ### Preview
 

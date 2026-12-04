@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { csvFile, detectDelimiter, encodeCell, encodeRows, fromTsv, parseDelimited, readTable, toTsv } from "./delimited.ts"
 
-const limits = { rows: 3, columns: 3, cells: 6 }
+const limits = { columns: 3, cells: 6 }
 
 describe("delimited text", () => {
   it("picks the delimiter that splits the first records most", () => {
@@ -26,8 +26,8 @@ describe("delimited text", () => {
     expect(parseDelimited("a,\"\"", ",")).toEqual({ kind: "ok", rows: [["a", ""]] })
   })
 
-  it("stops at the row, column and cell limits and keeps an open quote as text", () => {
-    expect(parseDelimited("a\nb\nc\nd", ",", limits)).toEqual({ kind: "problem", problem: "rows" })
+  it("stops at the column and cell limits and keeps an open quote as text", () => {
+    expect(parseDelimited("a\nb\nc\nd", ",", limits)).toEqual({ kind: "ok", rows: [["a"], ["b"], ["c"], ["d"]] })
     expect(parseDelimited("a,b,c,d", ",", limits)).toEqual({ kind: "problem", problem: "columns" })
     expect(parseDelimited("a,b,c\nd,e,f\ng", ",", limits)).toEqual({ kind: "problem", problem: "cells" })
     expect(parseDelimited("a\"b", ",", limits)).toEqual({ kind: "ok", rows: [["a\"b"]] })
