@@ -1,31 +1,25 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { check } from "../report.ts"
 import type { Tab } from "../tab.ts"
 import { pause } from "../time.ts"
-import { frame, openHarness, turnDrag, TurnZone } from "./probes.ts"
+import { type HarnessPage, openHarness } from "./client.ts"
+import { turnDrag } from "./probes.ts"
 
-const BigPath = Schema.Struct({ zoom: Schema.Number, active: Schema.Boolean })
+const glyphs = (tab: Tab) => tab.number("document.querySelectorAll('.ov-pt-anchors > *').length")
 
-const Puts = Schema.Struct({
-  seen: Schema.Array(Schema.Struct({ chunks: Schema.Number, last: Schema.String })),
-  chunks: Schema.Number,
-  last: Schema.String
-})
+const pointNote = (tab: Tab) => tab.text("document.querySelector('#host .stage-points-label')?.textContent ?? ''")
 
-const glyphs = (tab: Tab) => tab.callAs(Schema.Number, "document.querySelectorAll('.ov-pt-anchors > *').length")
-
-const pointNote = (tab: Tab) => tab.callAs(Schema.String, "harness.pointNote()")
-
-const selectBig = (tab: Tab) =>
+const selectBig = ({ harness }: HarnessPage) =>
   Effect.gen(function*() {
-    yield* tab.call("harness.core().exitPoints()")
-    yield* tab.call("harness.core().select({ kind: 'set', ids: ['big'] })")
-    return yield* tab.callAs(TurnZone, "harness.turnZone()")
+    yield* harness.exitPoints()
+    yield* harness.select({ ids: ["big"] })
+    return yield* harness.turnZone()
   })
 
 export const points = Effect.scoped(Effect.gen(function*() {
-  const tab = yield* openHarness({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
-  const big = yield* tab.callAs(BigPath, "harness.bigPath(2400)")
+  const page = yield* openHarness({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
+  const { tab, harness } = page
+  const big = yield* harness.bigPath({ knots: 2400, tall: 2000 })
   yield* pause(2500)
   const crowdNote = yield* pointNote(tab)
   const crowdGlyphs = yield* glyphs(tab)
@@ -34,17 +28,17 @@ export const points = Effect.scoped(Effect.gen(function*() {
     `${crowdGlyphs} glyphs, "${crowdNote}"`,
     big.active && crowdGlyphs === 0 && crowdNote.includes("Zoom in to see points")
   )
-  yield* tab.call("harness.composes()")
+  yield* harness.composes()
   for (let i = 0; i < 40; i++) {
     yield* tab.move({ x: 100 + i * 25, y: 400 + (i % 2) * 30 })
-    yield* frame(tab)
+    yield* harness.frame()
   }
-  const hover = (yield* tab.callAs(Schema.Array(Schema.Number), "harness.composes()")).slice().sort((a, b) => a - b)
+  const hover = (yield* harness.composes()).slice().sort((a, b) => a - b)
   const p50 = hover[Math.floor(hover.length * 0.5)] ?? Infinity
   const p95 = hover[Math.floor(hover.length * 0.95)] ?? Infinity
   yield* check("hover compose on a 2,400-knot path: p50, p95", `${p50.toFixed(2)}, ${p95.toFixed(2)} ms`, p50 <= 2 && p95 <= 4)
-  yield* tab.call("harness.zoomTo(1, 100, 380)")
-  yield* frame(tab)
+  yield* harness.zoomTo({ zoom: 1, x: 100, y: 380 })
+  yield* harness.frame()
   const nearNote = yield* pointNote(tab)
   const nearGlyphs = yield* glyphs(tab)
   yield* check(
@@ -53,18 +47,18 @@ export const points = Effect.scoped(Effect.gen(function*() {
     nearGlyphs > 50 && !nearNote.includes("Zoom in")
   )
 
-  const tight = yield* selectBig(tab)
+  const tight = yield* selectBig(page)
   if (tight === null) yield* check("refused turn of a 2,400-knot path", "no turn zone", false)
-  else yield* turnDrag(tab, "refused turn of a 2,400-knot path", tight, "refused")
-  yield* tab.call("harness.bigPath(2400, 12000)")
-  const zone = yield* selectBig(tab)
+  else yield* turnDrag(page, "refused turn of a 2,400-knot path", tight, "refused")
+  yield* harness.bigPath({ knots: 2400, tall: 12_000 })
+  const zone = yield* selectBig(page)
   if (zone === null) yield* check("turn of a 2,400-knot path", "no turn zone", false)
   else {
-    yield* tab.call("window.puts = harness.watchPuts('big')")
-    yield* turnDrag(tab, "turn of a 2,400-knot path", zone, "committed")
+    yield* harness.recordPuts({ id: "big" })
+    yield* turnDrag(page, "turn of a 2,400-knot path", zone, "committed")
     yield* pause(300)
-    const sent = yield* tab.callAs(Puts, "puts()")
-    const final = sent.seen[sent.seen.length - 1]
+    const sent = yield* harness.puts()
+    const final = sent.seen.at(-1)
     yield* check(
       "worker gets every chunk of the turned path",
       `${final?.chunks ?? 0} of ${sent.chunks} chunks in ${sent.seen.length} puts, end ${final?.last ?? "none"} vs ${sent.last}`,

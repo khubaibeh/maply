@@ -1,67 +1,23 @@
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { check, note } from "../report.ts"
-import type { Tab } from "../tab.ts"
 import { pause } from "../time.ts"
-import {
-  drag,
-  DragFrames,
-  Grab,
-  harnessReady,
-  marqueeDrag,
-  openLoudHarness,
-  plainCompose,
-  PointSchema,
-  screenOf,
-  turnDrag,
-  TurnZone
-} from "./probes.ts"
+import { type HarnessPage, openLoudHarness } from "./client.ts"
+import { drag, marqueeDrag, turnDrag } from "./probes.ts"
 
-const Created = Schema.Struct({
-  id: Schema.String,
-  total: Schema.Number,
-  last: Schema.optional(Schema.String),
-  longTasks: Schema.Array(Schema.Number)
-})
+const settle = ({ harness }: HarnessPage) => harness.settle({ timeoutMs: 30_000 })
 
-const Moved = Schema.Struct({
-  ms: Schema.Number,
-  kind: Schema.NullOr(Schema.String),
-  records: Schema.Number,
-  longTasks: Schema.Array(Schema.Number)
-})
-
-const Opened = Schema.Struct({
-  kind: Schema.String,
-  openMs: Schema.Number,
-  firstPaint: Schema.Number,
-  wait: Schema.Number,
-  mode: Schema.String,
-  marks: Schema.Record(Schema.String, Schema.Number)
-})
-
-const NullableGrab = Schema.NullOr(PointSchema)
-
-const exact = (tab: Tab) => tab.waitFor("harness.stage().stats.exact === true", 30_000)
-
-const pressDrags = (tab: Tab) =>
+const pressDrags = (page: HarnessPage) =>
   Effect.gen(function*() {
+    const { tab, harness } = page
     let stillFrames = 0
     let movingFrames = 0
     let tries = 0
     for (let attempt = 0; attempt < 3; attempt++) {
-      const grab = yield* tab.callAs(Grab, `harness.selectScattered(500, ${attempt + 11})`)
-      yield* tab.call("harness.clearSelection()")
+      const grab = yield* harness.selectScattered({ count: 500, seed: attempt + 11 })
+      yield* harness.clearSelection()
       if (grab === null) continue
-      yield* exact(tab)
-      yield* tab.call(`(() => {
-        const s = harness.stage()
-        window.dragFrames = []
-        const compose = s.compose.bind(s)
-        s.compose = () => {
-          compose()
-          dragFrames.push({ moving: s.transformPreview() !== null, shown: s.stats.shown })
-        }
-      })()`)
+      yield* settle(page)
+      yield* harness.recordDrag()
       yield* tab.move(grab)
       yield* tab.down
       for (let i = 1; i <= 12; i++) {
@@ -70,41 +26,41 @@ const pressDrags = (tab: Tab) =>
       }
       yield* tab.up
       yield* pause(300)
-      const drawn = yield* tab.callAs(DragFrames, "dragFrames")
-      yield* plainCompose(tab)
-      yield* tab.call("harness.core().undo()")
+      const drawn = yield* harness.dragFrames()
+      yield* harness.undo()
       stillFrames += drawn.filter((f) => f.moving && f.shown !== "live" && f.shown !== "layer").length
       movingFrames += drawn.filter((f) => f.moving).length
       tries++
     }
-    yield* tab.call("harness.clearSelection()")
+    yield* harness.clearSelection()
     return { stillFrames, movingFrames, tries }
   })
 
-const turnChecks = (tab: Tab) =>
+const turnChecks = (page: HarnessPage) =>
   Effect.gen(function*() {
-    yield* tab.call("harness.zoomTo(0.5, 2000, 2000)")
-    yield* tab.call("harness.selectScattered(1, 21)")
-    const zone = yield* tab.callAs(TurnZone, "harness.turnZone()")
+    const { harness } = page
+    yield* harness.zoomTo({ zoom: 0.5, x: 2000, y: 2000 })
+    yield* harness.selectScattered({ count: 1, seed: 21 })
+    const zone = yield* harness.turnZone()
     if (zone === null) yield* check("turn drag at 50k", "no turn zone", false)
     else {
-      const moving = yield* turnDrag(tab, "turn drag at 50k", zone, "committed")
+      const moving = yield* turnDrag(page, "turn drag at 50k", zone, "committed")
       const still = moving.filter((frame) => frame.shown !== "live" && frame.shown !== "layer")
       yield* check(
         "turn drag at 50k leaves no copy at its start",
         `${still.length} still of ${moving.length} moving frames`,
         moving.length > 10 && still.length === 0
       )
-      yield* tab.call("harness.core().undo()")
+      yield* harness.undo()
     }
-    yield* tab.call("harness.clearSelection()")
+    yield* harness.clearSelection()
 
-    yield* tab.call("harness.zoomTo(0.5, 2000, 2000)")
-    const many = yield* tab.callAs(Grab, "harness.selectScattered(500, 5)")
-    const manyZone = many === null ? null : yield* tab.callAs(TurnZone, "harness.turnZone()")
+    yield* harness.zoomTo({ zoom: 0.5, x: 2000, y: 2000 })
+    const many = yield* harness.selectScattered({ count: 500, seed: 5 })
+    const manyZone = many === null ? null : yield* harness.turnZone()
     if (many === null || manyZone === null) yield* check("turn drag above the live caps", "no turn zone", false)
     else {
-      const moving = yield* turnDrag(tab, "turn drag above the live caps", manyZone, "committed")
+      const moving = yield* turnDrag(page, "turn drag above the live caps", manyZone, "committed")
       const turned = moving.filter((frame) => frame.turned)
       const outlined = turned.filter((frame) => frame.outline).length
       const kinds = Array.from(new Set(turned.map((frame) => frame.shown))).join(", ")
@@ -113,43 +69,33 @@ const turnChecks = (tab: Tab) =>
         `${outlined} of ${turned.length} turned frames, shown ${kinds}, ${many.count} selected`,
         turned.length > 10 && outlined >= turned.length - 1 && many.count > 400
       )
-      yield* tab.call("harness.core().undo()")
+      yield* harness.undo()
     }
-    yield* tab.call("harness.clearSelection()")
+    yield* harness.clearSelection()
   })
 
 export const perf = (count: number) =>
   Effect.scoped(Effect.gen(function*() {
-    const tab = yield* openLoudHarness({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
-    yield* tab.call("harness.clear()")
-    yield* tab.reload
-    yield* harnessReady(tab)
+    const page = yield* openLoudHarness({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
+    const { tab, harness } = page
+    yield* harness.clear()
+    yield* page.reload
 
-    const created = yield* tab.callAs(Created, `harness.create(${count}, 7)`)
+    const created = yield* harness.create({ count, seed: 7 })
     yield* check(`${count} create and save`, created.total, created.last === "saved" && created.total <= 1000)
-    const moved = yield* tab.callAs(Moved, "harness.moveSave()")
+    const moved = yield* harness.moveSave()
     const longest = Math.max(0, ...moved.longTasks)
     yield* check(`${count} move save`, moved.ms, moved.kind === "saved" && moved.ms <= 600)
     yield* check("move save longest task", longest, longest <= 50)
 
-    yield* tab.reload
-    yield* harnessReady(tab)
-    const opened = yield* tab.callAs(Opened, `harness.open(${JSON.stringify(created.id)})`)
+    yield* page.reload
+    const opened = yield* harness.open({ id: created.id })
     yield* note(`  open: ${opened.kind}, raster ${opened.mode}, open ${opened.openMs.toFixed(1)} ms, marks ${JSON.stringify(opened.marks)}`)
     yield* check("load to first exact paint", opened.firstPaint, opened.kind === "opened" && opened.firstPaint > 0 && opened.firstPaint <= 1500)
 
-    yield* tab.call("harness.zoomTo(0.06, -600, -600)")
-    yield* exact(tab)
-    yield* tab.call(`(() => {
-      const s = harness.stage()
-      window.blank = []
-      const choose = s.choose.bind(s)
-      s.choose = (range, variant, ox, oy) => {
-        const plan = choose(range, variant, ox, oy)
-        blank.push(plan.gaps)
-        return plan
-      }
-    })()`)
+    yield* harness.zoomTo({ zoom: 0.06, x: -600, y: -600 })
+    yield* settle(page)
+    yield* harness.recordBlank()
     yield* tab.move({ x: 640, y: 400 })
     yield* tab.keyDown("Control")
     for (let i = 0; i < 6; i++) {
@@ -158,11 +104,10 @@ export const perf = (count: number) =>
     }
     yield* tab.keyUp("Control")
     yield* pause(800)
-    const blank = yield* tab.callAs(Schema.Array(Schema.Number), "blank")
-    yield* tab.call("harness.stage().choose = Object.getPrototypeOf(harness.stage()).choose.bind(harness.stage())")
-    yield* tab.call("harness.zoomTo(0.5, 2000, 2000)")
-    yield* exact(tab)
-    const press = yield* pressDrags(tab)
+    const blank = yield* harness.blankCells()
+    yield* harness.zoomTo({ zoom: 0.5, x: 2000, y: 2000 })
+    yield* settle(page)
+    const press = yield* pressDrags(page)
     yield* check(
       "press and drag on an unselected shape at 50k moves it from the first frame",
       `${press.stillFrames} still of ${press.movingFrames} moving frames over ${press.tries} drags`,
@@ -174,32 +119,32 @@ export const perf = (count: number) =>
       blank.length > 3 && blank.every((gaps) => gaps === 0)
     )
 
-    yield* turnChecks(tab)
+    yield* turnChecks(page)
 
-    yield* tab.call("harness.zoomTo(0.5, 2000, 2000)")
-    const scattered = yield* tab.callAs(Grab, "harness.selectScattered(500, 3)")
+    yield* harness.zoomTo({ zoom: 0.5, x: 2000, y: 2000 })
+    const scattered = yield* harness.selectScattered({ count: 500, seed: 3 })
     if (scattered === null) yield* check("scattered drag", "no grab point", false)
     else {
       yield* note(`  scattered selection: ${scattered.count}`)
-      yield* drag(tab, "scattered drag", scattered)
+      yield* drag(page, "scattered drag", scattered)
     }
 
-    yield* tab.call("harness.zoomTo(0.5, -100, 2000)")
-    yield* marqueeDrag(tab, "marquee with live outlines", yield* screenOf(tab, -60, 2200), yield* screenOf(tab, 500, 2800))
-    yield* marqueeDrag(tab, "marquee over about 1k", yield* screenOf(tab, -60, 2200), yield* screenOf(tab, 1340, 3600))
-    yield* tab.call("harness.zoomTo(0.06, -600, -600)")
-    yield* marqueeDrag(tab, "marquee over all", yield* screenOf(tab, -400, -400), yield* screenOf(tab, 10200, 10200))
+    yield* harness.zoomTo({ zoom: 0.5, x: -100, y: 2000 })
+    yield* marqueeDrag(page, "marquee with live outlines", yield* harness.screenOf({ x: -60, y: 2200 }), yield* harness.screenOf({ x: 500, y: 2800 }))
+    yield* marqueeDrag(page, "marquee over about 1k", yield* harness.screenOf({ x: -60, y: 2200 }), yield* harness.screenOf({ x: 1340, y: 3600 }))
+    yield* harness.zoomTo({ zoom: 0.06, x: -600, y: -600 })
+    yield* marqueeDrag(page, "marquee over all", yield* harness.screenOf({ x: -400, y: -400 }), yield* harness.screenOf({ x: 10200, y: 10200 }))
 
-    yield* tab.call("harness.zoomTo(0.12, 0, 0)")
-    const all = yield* tab.callAs(NullableGrab, "harness.selectAll()")
+    yield* harness.zoomTo({ zoom: 0.12, x: 0, y: 0 })
+    const all = yield* harness.selectAll()
     if (all === null) yield* check("all drag", "no grab point", false)
-    else yield* drag(tab, "all drag", all)
+    else yield* drag(page, "all drag", all)
 
-    yield* tab.call("harness.clearSelection()")
+    yield* harness.clearSelection()
     yield* tab.move({ x: 1, y: 1 })
     yield* pause(1000)
-    const idleFrom = yield* tab.callAs(Schema.Number, "harness.frames()")
+    const idleFrom = yield* harness.frameCount()
     yield* pause(2000)
-    const idleFrames = (yield* tab.callAs(Schema.Number, "harness.frames()")) - idleFrom
+    const idleFrames = (yield* harness.frameCount()) - idleFrom
     yield* check("idle stage frames over 2 s", String(idleFrames), idleFrames <= 4)
   }))

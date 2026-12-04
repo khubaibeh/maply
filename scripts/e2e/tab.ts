@@ -35,8 +35,6 @@ const decodeAs = <A>(schema: Schema.Decoder<A>, action: string) => (value: unkno
     Effect.mapError((cause) => new DriverError({ message: `${action}: ${cause.message}`, cause }))
   )
 
-const Reply = Schema.Union([Schema.Struct({ error: Schema.String }), Schema.Struct({ ok: Schema.optionalKey(Schema.Unknown) })])
-
 type CdpMethod = Parameters<CDPSession["send"]>[0]
 type CdpParams = Parameters<CDPSession["send"]>[1]
 
@@ -121,27 +119,6 @@ export class Tab {
 
   readonly decode = <A>(schema: Schema.Decoder<A>, script: string) =>
     this.evaluate(script).pipe(Effect.flatMap(decodeAs(schema, `evaluate ${script}`)))
-
-  readonly call = (script: string): Effect.Effect<unknown, DriverError> =>
-    this.use(`call ${script}`, (page) =>
-      page.evaluate(async (source) => {
-        try {
-          return JSON.stringify({ ok: (await (0, eval)(source)) ?? null })
-        } catch (error) {
-          return JSON.stringify({ error: error instanceof Error ? `${error.name}: ${error.message}\n${error.stack ?? ""}` : String(error) })
-        }
-      }, script)).pipe(
-        Effect.flatMap((text) => attempt(`call ${script}`, async () => JSON.parse(text))),
-        Effect.flatMap(decodeAs(Reply, `call ${script}`)),
-        Effect.flatMap((reply) =>
-          "error" in reply
-            ? Effect.fail(new DriverError({ message: `${script} failed: ${reply.error}`, cause: reply.error }))
-            : Effect.succeed(reply.ok)
-        )
-      )
-
-  readonly callAs = <A>(schema: Schema.Decoder<A>, script: string) =>
-    this.call(script).pipe(Effect.flatMap(decodeAs(schema, `call ${script}`)))
 
   readonly waitFor = (check: string, timeout = 10_000) =>
     measure(this.use(`wait for ${check}`, (page) => page.waitForFunction(check, null, { timeout, polling: 10 })))
