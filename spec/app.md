@@ -162,7 +162,7 @@ The plan follows edits while the panel is open. A new selection, grid edit or re
 A click on a color chip in the right panel opens the picker for that field: Fill, Stroke or the canvas Color. `ColorPicker` in `src/components/panels/ColorPicker.ts` draws it, and `color.ts` holds the color math and the 16 swatches. The picker sits to the left of the right panel, level with the chip. The field of the open chip shows its focus ring.
 
 1. The picker has a color area, a hue bar, an opacity bar and an eyedropper button.
-2. Below them sit a format select (Hex, RGB or HSL), the value field and an opacity field in percent. The select uses the kit `Select` in the app's menu style, with a check by the current format.
+2. Below them sit a format select (Hex, RGB or HSL), the value field and an opacity field in percent. The select is a `MenuSelect`, as the Theme section describes.
 3. A "Swatches" label and two rows of eight swatches close the picker. The swatch that matches the color shows a ring.
 4. A drag on the area or a bar edits the color live. Each drag is one undo step. A hue drag shows the angle above the thumb.
 5. Arrow keys move the focused area or bar by 1, and Shift moves it by 10.
@@ -232,7 +232,7 @@ The toolbar has Import and Download mapping. The toolbar sits on its own row und
 
 1. Choose: a drop zone with a "Choose file" button and the file types, and a box for pasted rows.
 2. Reading: a busy line while the worker reads the file.
-3. Preview: a card with the sheet pick, the header toggle, the key column and Replace or Merge by key, then the stats and the first 50 rows. The title adds the file name. Each option row says what it does, and the Mode line follows the pick.
+3. Preview: a card with the sheet pick, the header toggle, the key column and Replace or Merge by key, then the stats and the first 50 rows. The title adds the file name. Each option row says what it does, and the Mode line follows the pick. The sheet pick and the key column are `MenuSelect`s. Their list opens below the trigger, flush with its right edge. The model keeps which list is open, at most one. Escape closes an open list and keeps the dialog. Escape on a closed trigger closes the dialog.
 4. Apply: one undo step, then a toast says "Imported N rows." or "Merged N rows.".
 
 The file lives in the `ImportStage` service, not in the model. The model keeps only the read id, so a late read or preview drops. "Pick another" goes back to step 1. Import is off in read-only mode.
@@ -544,6 +544,7 @@ Colours live as CSS tokens on `:root`. The dark set repeats under `prefers-color
 - Pressed toggles and tabs in a tray use `--seg-on`, `--seg-on-border` and `--seg-on-shadow`.
 - Menus, dialogs, toasts, floating bars and the Assign keys panel use a gradient border from `--pop-top` to `--pop-bot`.
 - Fields use a gradient border from `--f-top` to `--f-bot`. Focus swaps it for `--ff-line` with a `--ff-ring` halo.
+- No view uses a native `<select>`. `MenuSelect` in `src/components/MenuSelect.ts` draws the parts of a kit `Select`. The trigger looks like a field and shows the focus ring while its list is open. The list uses the menu look, with a check by the current value. It is at least as wide as the trigger and at most 320 px wide and tall, and it scrolls past that. Each caller sets the placement: `alignItemWithTrigger: false`, `modal: false`, below the trigger with a 4 px gap.
 - Selected text shows a `--select` tint, a see-through accent. One `::selection` rule owns it, and it sets no `color`, so the text keeps its own color. A `::selection` with `color: inherit` reads the parent's highlight in Chrome, not the field's text color, so no field sets its own.
 - In dark mode, the solid and outline button looks apply only to enabled buttons, so a disabled button always looks off.
 - Scrollbars take their look from the `::-webkit-scrollbar` rules in `src/app.css`. In Chrome, an element with `scrollbar-width` or `scrollbar-color` drops those rules and shows the native bar. So only `.panel-right` sets `scrollbar-width`, to `none`. Browsers without the webkit rules get a thin bar.

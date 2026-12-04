@@ -1005,8 +1005,17 @@ button {
   font-size: 12px;
 }
 
-.mode-menu {
+.select-menu {
   min-width: var(--anchor-width);
+  max-width: 320px;
+  max-height: min(320px, calc(var(--available-height, 320px) - 8px));
+  overflow-y: auto;
+}
+
+.select-menu .menu-item > div {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .menu-label {
@@ -2950,7 +2959,7 @@ button {
   gap: 6px;
 }
 
-.cpk-mode {
+.select-box {
   display: flex;
   min-width: 0;
 }
@@ -4664,40 +4673,9 @@ button {
   font-size: 12px;
 }
 
-.select-wrap {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-}
-
-.select-wrap > .icon {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  color: var(--muted);
-  pointer-events: none;
-  translate: 0 -50%;
-}
-
-.import-item select {
+.import-item .select-box {
   flex: none;
   width: 170px;
-  height: 26px;
-  padding: 0 26px 0 8px;
-  appearance: none;
-  cursor: pointer;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: linear-gradient(var(--fface), var(--fface)) padding-box, linear-gradient(180deg, var(--f-top), var(--f-bot)) border-box;
-  box-shadow: inset 0 1px 1px var(--f-in);
-  color: var(--text);
-  font: 12px var(--sans);
-}
-
-.import-item select:focus-visible {
-  border-color: var(--ff-line);
-  outline: none;
-  box-shadow: 0 0 0 3px var(--ff-ring);
 }
 
 .import-item .seg {

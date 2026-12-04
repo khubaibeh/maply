@@ -1,9 +1,11 @@
 import { Command, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
+import { Select } from "@effect/ui-kit"
 import { Schema, Stream } from "effect"
 import { hasNameError, nameIssues } from "../../domain/names.ts"
 import { ingestTypes } from "../../transfer/ingest/ingest.ts"
 import { Icon } from "../Icon.ts"
+import { MenuSelect } from "../MenuSelect.ts"
 import { ApplyImport, ImportApplied, importLabel, ImportMode, ImportPreview, ImportRead, type ImportStats, PreviewImport, ReadImport } from "./importCommands.ts"
 
 export const ImportMessage = UiSchema.TaggedEnum({
@@ -12,9 +14,13 @@ export const ImportMessage = UiSchema.TaggedEnum({
   PastedText: { text: Schema.String },
   ReadFile: { read: ImportRead },
   ReceivedRead: { read: ImportRead },
-  ChoseSheet: { sheet: Schema.Number },
+  RequestedOpenSheetSelect: {},
+  RequestedCloseSheetSelect: {},
+  PickedSheet: { sheet: Schema.Number },
   ToggledHeader: {},
-  ChoseKey: { col: Schema.Number },
+  RequestedOpenKeySelect: {},
+  RequestedCloseKeySelect: {},
+  PickedKey: { col: Schema.Number },
   ChoseMode: { mode: ImportMode },
   Previewed: { preview: Schema.NullOr(ImportPreview) },
   ClickedApply: {},
@@ -45,7 +51,8 @@ const ImportModel = Schema.Struct({
   header: Schema.NullOr(Schema.Boolean),
   keyCol: Schema.NullOr(Schema.Number),
   mode: ImportMode,
-  preview: Schema.NullOr(ImportPreview)
+  preview: Schema.NullOr(ImportPreview),
+  openSelect: Schema.NullOr(Schema.Literals(["sheet", "key"]))
 })
 type Model = typeof ImportModel.Type
 
@@ -100,7 +107,9 @@ const statLines = (stats: ImportStats, mode: "replace" | "merge"): ReadonlyArray
     : [])
 ]
 
-const fresh = { phase: "choose", error: null, read: null, sheet: 0, header: null, keyCol: null, preview: null } as const
+const fresh = { phase: "choose", error: null, read: null, sheet: 0, header: null, keyCol: null, preview: null, openSelect: null } as const
+
+const selectPlacement = { modal: false, alignItemWithTrigger: false, side: "bottom", align: "end", sideOffset: 4 } as const
 
 const takeRead = (model: Model, read: ImportRead): Model =>
   read._tag === "Failed"
@@ -128,7 +137,9 @@ export const ImportNoDeps = ImportDef.make({
       const preview = previewOf(next)
       return preview === null ? $.set(next) : $.set(next).run(preview)
     },
-    ChoseSheet: ($, { sheet }) => {
+    RequestedOpenSheetSelect: ($) => $.evolve({ openSelect: "sheet" }),
+    RequestedCloseSheetSelect: ($) => $.evolve({ openSelect: (open) => open === "sheet" ? null : open }),
+    PickedSheet: ($, { sheet }) => {
       const next = { ...$.model, sheet, header: null, keyCol: null }
       return $.set(next).run(previewOf(next)!)
     },
@@ -137,7 +148,9 @@ export const ImportNoDeps = ImportDef.make({
       const next = { ...$.model, header: !$.model.preview.header, keyCol: null }
       return $.set(next).run(previewOf(next)!)
     },
-    ChoseKey: ($, { col }) => {
+    RequestedOpenKeySelect: ($) => $.evolve({ openSelect: "key" }),
+    RequestedCloseKeySelect: ($) => $.evolve({ openSelect: (open) => open === "key" ? null : open }),
+    PickedKey: ($, { col }) => {
       if ($.model.read === null) return $.model
       const next = { ...$.model, keyCol: col, header: $.model.preview?.header ?? $.model.header }
       return $.set(next).run(previewOf(next)!)
@@ -197,20 +210,23 @@ export const ImportNoDeps = ImportDef.make({
       .attrs({ "aria-label": "Paste rows", placeholder: "Or paste rows from a sheet here", rows: "3", spellcheck: "false" })
       .value("")
       .on("paste", ({ text }) => ImportMessage.PastedText({ text }), { preventDefault: true })
-    const sheetPick = read !== null && read.sheets.length > 1 &&
-      h.label.class("import-item").children(
+    const sheetItems = read === null ? [] : read.sheets.map((sheet, index) => ({ value: String(index), label: `${sheet.name} (${sheet.rows.toLocaleString("en")} rows)` }))
+    const sheetPick = sheetItems.length > 1 &&
+      h.div.class("import-item").children(
         h.span.class("import-item-text").children(h.strong("Sheet")),
-        h.span.class("select-wrap").children(
-          h.select
-            .attrs({ "aria-label": "Sheet" })
-            .on("change", ({ value }) => ImportMessage.ChoseSheet({ sheet: Number(value) }))
-            .children(read.sheets.map((sheet, index) =>
-              h.option.key(`s${index}`).attrs({ value: String(index) }).selected(index === model.sheet)
-                .children(`${sheet.name} (${sheet.rows.toLocaleString("en")} rows)`)
-            )),
-          Icon(h, "chevron")
-        )
+        Select(h, {
+          key: "sheet",
+          props: { ...selectPlacement, open: model.openSelect === "sheet", value: String(model.sheet), items: sheetItems },
+          onEmit: {
+            RequestedOpen: () => ImportMessage.RequestedOpenSheetSelect(),
+            RequestedClose: () => ImportMessage.RequestedCloseSheetSelect(),
+            Picked: ({ value }) => typeof value === "string" ? ImportMessage.PickedSheet({ sheet: Number(value) }) : undefined,
+            Settled: () => undefined
+          },
+          view: (sheetSelect) => MenuSelect(h, sheetSelect, { label: "Sheet", items: sheetItems })
+        })
       )
+    const keyItems = preview === null ? [] : preview.columns.map((label, col) => ({ value: String(col), label }))
     const options = preview !== null &&
       h.div.class("import-options").children(
         sheetPick,
@@ -220,18 +236,19 @@ export const ImportNoDeps = ImportDef.make({
           .disabled(busy)
           .on("click", ImportMessage.ToggledHeader())
           .children(h.span.class("import-item-text").children(h.strong("First row is a header")), h.span.class("switch").attr("aria-hidden", "true")),
-        h.label.class("import-item").children(
+        h.div.class("import-item").children(
           h.span.class("import-item-text").children(h.strong("Key column"), h.span("Rows match elements by this column.")),
-          h.span.class("select-wrap").children(
-            h.select
-              .attrs({ "aria-label": "Key column" })
-              .disabled(busy)
-              .on("change", ({ value }) => ImportMessage.ChoseKey({ col: Number(value) }))
-              .children(preview.columns.map((label, col) =>
-                h.option.key(`k${col}`).attrs({ value: String(col) }).selected(col === preview.keyCol).children(label)
-              )),
-            Icon(h, "chevron")
-          )
+          Select(h, {
+            key: "key",
+            props: { ...selectPlacement, open: model.openSelect === "key", value: String(preview.keyCol), items: keyItems, disabled: busy },
+            onEmit: {
+              RequestedOpen: () => ImportMessage.RequestedOpenKeySelect(),
+              RequestedClose: () => ImportMessage.RequestedCloseKeySelect(),
+              Picked: ({ value }) => typeof value === "string" ? ImportMessage.PickedKey({ col: Number(value) }) : undefined,
+              Settled: () => undefined
+            },
+            view: (keySelect) => MenuSelect(h, keySelect, { label: "Key column", items: keyItems })
+          })
         ),
         h.div.class("import-item").children(
           h.span.class("import-item-text").children(

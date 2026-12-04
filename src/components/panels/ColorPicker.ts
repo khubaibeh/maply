@@ -3,6 +3,7 @@ import { Html, HtmlSubscription } from "@effect/ui/html"
 import { makeSelect } from "@effect/ui-kit"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { Icon } from "../Icon.ts"
+import { MenuSelect } from "../MenuSelect.ts"
 import { type ColorMode, formatColor, type Hsva, hexToRgba, hsvToHex, hsvToRgb, modeError, parseColorText, rgbaToHex, rgbToHsv, swatches } from "./color.ts"
 
 const Area = Schema.Literals(["pad", "hue", "alpha"])
@@ -424,23 +425,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
               Picked: ({ value }) => typeof value === "string" ? ColorPickerMessage.PickedMode({ mode: value }) : undefined,
               Settled: () => undefined
             },
-            view: (modeSelect) =>
-              h.div.class("cpk-mode").children(
-                modeSelect.trigger(h.button)
-                  .class("field select")
-                  .attrs({ type: "button", "aria-label": "Color format" })
-                  .children(modeSelect.value(h.span).class("select-value"), modeSelect.icon(h.span).class("select-icon").children(Icon(h, "chevron"))),
-                modeSelect.positioner(h.div).class("menu-positioner").children(
-                  modeSelect.popup(h.div).class("menu-popup mode-menu").children(
-                    modeItems.map(({ value, label }) =>
-                      modeSelect.item({ element: h.div, value }).class("menu-item").children(
-                        h.span.class("menu-check").attr("aria-hidden", "true").children(model.mode === value && Icon(h, "check")),
-                        modeSelect.itemText(h.div).children(label)
-                      )
-                    )
-                  )
-                )
-              )
+            view: (modeSelect) => MenuSelect(h, modeSelect, { label: "Color format", items: modeItems })
           }),
           h.label.class("field", model.error && "err").children(
             model.mode === "hex" && h.span.class("field-tag").attr("aria-hidden", "true").children("#"),
