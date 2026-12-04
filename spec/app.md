@@ -327,8 +327,8 @@ It runs five brush sizes from wide to fine. Each stroke follows the direction of
 - Text takes a click or a drag. It opens a text box in place (`src/stage/tools/textEditor.ts`). A drag sets the wrap width. Escape, Ctrl or ⌘ Enter, or a click away commits. An empty box adds nothing. Text that grows past the right canvas edge wraps there. Text that grows past the bottom edge moves up, but never above the top edge.
 - Path is the pen. The next section holds its rules.
 - Image: a click on the rail button or `I` arms the tool. A drag then draws the largest box the image may take. After the picker, the image fits inside that box with its ratio kept, centred. A plain click opens the picker and centres the image on the click point. A double click on the rail button opens the picker at once and centres the image in the part of the canvas on screen. Outside a drawn box, an image keeps its natural size, scaled down to fit the canvas and the visible canvas part less a 32 px margin. It never scales up. A drop or a paste of an image file follows the same rule at the drop point or pointer. The picker takes PNG, JPEG, WebP and GIF. SVG left the picker, because Chromium cannot decode an SVG blob with `createImageBitmap`. `src/stage/tools/imagePlace.ts` holds these rules.
-- Escape cancels a rect, circle or text draft. For the pen, see below. After a draft, the tool goes back to Select.
-- Shift-click or double-click on a rail draw tool locks it. The image tool is the one case where a double click opens the picker instead. A locked tool stays after each draft, and its button shows a dot. Escape, V or any other tool pick ends the lock.
+- Escape cancels a rect, circle or text draft. For the pen, see below.
+- A draw tool stays on after each draft, so the next draft needs no rail click. Escape with no draft, V or another tool pick ends it. The double-click image pick is the one case that goes back to Select after the draft.
 
 ## Pen
 
@@ -369,7 +369,7 @@ It runs five brush sizes from wide to fine. Each stroke follows the direction of
 
 **Entry and exit**
 
-- Double click on a path, Enter with one selected path, or "Edit points" enters. Entry needs edit access, an unlocked path and a visible path.
+- Double click on a path, Enter with one selected path, or "Edit points" enters. Double click and Enter work only under the Select tool, so a kept draw tool never mixes with point editing. Entry needs edit access, an unlocked path and a visible path.
 - Escape, Enter, Done, a tool pick, a press on another shape, a selection change, the loss of the target or of access, and a project switch all exit through one engine routine.
 - Escape first cancels a running gesture or the fit preview. Otherwise it exits at once.
 - The chip reads "Editing points · Esc to finish". Keys in point mode never reach the App keymap. Fields and IME keep theirs.
@@ -464,7 +464,7 @@ New names come from `nextFreeName`. A drawn shape starts from `defaultName`, the
 
 ## Keymap
 
-`src/ui/keys.ts` lists every shortcut. `main.ts` adds `watchKeyCodes` as a scoped layer to track the physical key code. The same root layer forks `recordVisit`, so `Layer.launch` is the only run call. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. The Tools group lists Select, Hand, Rectangle, Circle, Path, Text, Image, Pan while held and "Keep the tool". The dialog head has a "Find a key" search. It filters rows by label or key, and Escape clears it before it closes the dialog. With no match, the dialog says so. Rows are 30 px tall. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
+`src/ui/keys.ts` lists every shortcut. `main.ts` adds `watchKeyCodes` as a scoped layer to track the physical key code. The same root layer forks `recordVisit`, so `Layer.launch` is the only run call. The help dialog and the tooltips read from it. `?` opens the dialog, and Escape closes it. The Tools group lists Select, Hand, Rectangle, Circle, Path, Text, Image and Pan while held. The dialog head has a "Find a key" search. It filters rows by label or key, and Escape clears it before it closes the dialog. With no match, the dialog says so. Rows are 30 px tall. A row can list a second way in, such as Enter or double-click; the dialog puts "or" between them.
 
 The App keymap listens on the document. It skips keys typed in a field, keys during IME input and keys while a dialog is open. Only Ctrl or ⌘ S still works in a field. The stage keeps Space for panning and Escape for a draft.
 
@@ -583,11 +583,11 @@ These numbers come from headless Chromium on 2 cores with a software canvas, at 
 | Size pill on draw and move | `W × H`, then the final `X, Y`, hidden after | Pass |
 | Marquee overlay follows every step | Rect width matches each sample | Pass |
 | Marquee starts on a locked shape | Selects the shape inside | Pass |
-| Double click finishes a path | One more element, Select tool | Pass |
+| Double click finishes a path and keeps the pen | One more element, pen still on | Pass |
 | Text tool types in place | Tool keys stay quiet | Pass |
 | Double click opens a selected text | Editor has focus, at the centre and at the edge | Pass |
 | Frame label shows canvas settings | Label text, selection cleared, canvas fields shown | Pass |
-| Tool lock keeps the tool | Two drafts, dot shown, Escape frees it | Pass |
+| A draw tool stays on after each draft | Two drafts, then Escape gives Select | Pass |
 | Crop from an edge | X grows, W shrinks, right edge stays, one undo restores it | Pass |
 | Crop button opens and Escape cancels | Width kept | Pass |
 | Space pans without stage focus, then lets go | Pan matches the drag | Pass |

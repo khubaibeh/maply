@@ -214,7 +214,6 @@ export class Stage {
     })
     this.emptyHint = new EmptyHint(host)
     this.tools = new Tools(host, this.overlay.svg, engine, {
-      finished: () => onEvent({ kind: "tool-done" }),
       notice: (text) => onEvent({ kind: "notice", text }),
       placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at }),
       startText: (at, width) =>

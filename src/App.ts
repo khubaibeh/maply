@@ -54,7 +54,6 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClosedAssignKeys: { text: Schema.NullOr(Schema.String) },
   ExitedAssignKeys: {},
   PickedTool: { tool: StageTool },
-  LockedTool: { tool: StageTool },
   RequestedImageFile: {},
   RequestedContinue: {},
   RequestedNewProject: { kind: Schema.Literals(["blank", "demo", "starry-night"]) },
@@ -346,8 +345,6 @@ const warnChips = 8
 
 const toastIcons: Record<ToastTone, IconName> = { ok: "circleCheck", info: "info", bad: "alert" }
 
-const lockable = (tool: typeof StageTool.Type): boolean => tool !== "select" && tool !== "hand"
-
 const AppDef = Html.component({
   name: "App",
   props: Schema.Struct({ initialTheme: Theme, initialPanel: Schema.Boolean, demo: Schema.NullOr(Schema.Literal("starry-night")) }),
@@ -356,7 +353,6 @@ const AppDef = Html.component({
     booting: Schema.Boolean,
     project: Schema.NullOr(Schema.String),
     tool: StageTool,
-    toolLock: Schema.Boolean,
     theme: Theme,
     help: Schema.Boolean,
     helpQuery: Schema.String,
@@ -408,7 +404,6 @@ const reopenAfterDelete = (name: string) =>
       projects: null,
       phase: "opening",
       tool: "select",
-      toolLock: false,
       error: null,
       toast: toastOf($.model.seq + 1, `Deleted “${name}”.`, "ok"),
       drop: { id: $.model.seq + 1 },
@@ -423,7 +418,6 @@ const open = (fresh: Fresh, project: string | null) =>
     $.evolve({
       phase: "opening",
       tool: "select",
-      toolLock: false,
       error: null,
       projects: null,
       drop: { id: $.model.seq + 1 },
@@ -447,7 +441,6 @@ export const AppNoDeps = AppDef.make({
       booting: true,
       project: null,
       tool: "select",
-      toolLock: false,
       theme: $.props.initialTheme,
       help: false,
       helpQuery: "",
@@ -493,7 +486,7 @@ export const AppNoDeps = AppDef.make({
         .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
       return $.model.booting ? next.run(HoldBoot.make()) : next
     },
-    FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
+    FinishedTool: ($) => $.evolve({ tool: "select" }),
     Noticed: ($, { text, tone, undo }) => $.combine(showToast(text, tone, undo)),
     RequestedAssignKeys: ($) =>
       $.evolve({
@@ -509,16 +502,15 @@ export const AppNoDeps = AppDef.make({
           .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
     },
     ExitedAssignKeys: ($) => $.model.assign !== null && !$.model.assign.open ? $.evolve({ assign: null }) : $.model,
-    PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false, screen: "canvas" }).run(run(EngineAction.ExitPoints())),
+    PickedTool: ($, { tool }) => $.evolve({ tool, screen: "canvas" }).run(run(EngineAction.ExitPoints())),
     RequestedScreen: ($, { screen }) => $.model.screen === screen ? $.model : $.evolve({ screen, menu: null }),
     ToggledScreen: ($) => $.evolve({ screen: $.model.screen === "canvas" ? "names" : "canvas", menu: null }),
     RequestedRow: ($, { index }) =>
       $.evolve({ screen: "names", menu: null, locate: { index, id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     ShowedElements: ($) =>
       $.evolve({ screen: "canvas", view: { kind: "selection", id: $.model.seq + 1 }, reveal: $.model.seq + 2, seq: (n) => n + 2 }),
-    LockedTool: ($, { tool }) => $.evolve({ tool, toolLock: lockable(tool) }),
-    RequestedImageFile: ($) => $.evolve({ tool: "image", toolLock: false, pick: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
-    RequestedContinue: ($) => $.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    RequestedImageFile: ($) => $.evolve({ tool: "image", pick: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
+    RequestedContinue: ($) => $.evolve({ tool: "path", pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 }),
     RequestedNewProject: ($, { kind }) => $.combine(open(kind, null)),
     RequestedOpenProject: ($, { project }) => $.combine(open(null, project)),
     RequestedTheme: ($, { theme }) => $.evolve({ theme }).run(ApplyTheme.make({ theme })),
@@ -546,7 +538,7 @@ export const AppNoDeps = AppDef.make({
     ClickedToastUndo: ($) => $.evolve({ toast: null }).run(run(EngineAction.Undo())),
     CompletedWaitBeforeDismissal: ($, { id }) => $.model.toast?.id === id ? $.evolve({ toast: null }) : $.model,
     PressedShortcut: ($, { action }) => $.evolve({}).run(run(action)),
-    RequestedTakeOver: ($) => $.evolve({ tool: "select", toolLock: false }).run(TakeOver.make()),
+    RequestedTakeOver: ($) => $.evolve({ tool: "select" }).run(TakeOver.make()),
     RequestedCancelTakeover: ($) => $.evolve({}).run(CancelTakeover.make()),
     RequestedSaveCopy: ($) => $.combine(open("copy", null)),
     RequestedReload: ($) => $.evolve({}).run(ReloadPage.make()),
@@ -571,7 +563,7 @@ export const AppNoDeps = AppDef.make({
         if (menu === null) return closed
         return closed.evolve({ paste: { x: menu.x, y: menu.y, id: $.model.seq + 1 }, seq: (n) => n + 1 })
       }
-      if (item === "pt-continue") return closed.evolve({ tool: "path", toolLock: false, pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 })
+      if (item === "pt-continue") return closed.evolve({ tool: "path", pen: { id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "zoom") return closed.evolve({ view: { kind: "selection", id: $.model.seq + 1 }, seq: (n) => n + 1 })
       if (item === "reveal") return closed.evolve({ reveal: $.model.seq + 1, seq: (n) => n + 1 })
       if (item === "fit") return closed.evolve({ view: { kind: "fit", id: $.model.seq + 1 }, seq: (n) => n + 1 })
@@ -590,7 +582,6 @@ export const AppNoDeps = AppDef.make({
         importing: null,
         phase: "ready",
         tool: "select",
-        toolLock: false,
         error: null,
         view: { kind: "open", id: $.model.seq + 1 },
         drop: { id: $.model.seq + 1 }
@@ -636,7 +627,7 @@ export const AppNoDeps = AppDef.make({
         : $.model.screen === "names"
         ? $.model
         : $.model.tool !== "select"
-        ? $.evolve({ tool: "select", toolLock: false })
+        ? $.evolve({ tool: "select" })
         : $.evolve({}).run(run(EngineAction.SelectNone()))
   },
   subscriptions: ($) => [
@@ -855,18 +846,17 @@ export const AppNoDeps = AppDef.make({
                 ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
                 h.button
                   .key(entry.tool)
-                  .class("btn", model.toolLock && tool === entry.tool && "locked")
+                  .class("btn")
                   .attrs({
                     type: "button",
                     "aria-pressed": tool === entry.tool ? "true" : "false",
-                    "aria-description": model.toolLock && tool === entry.tool ? "Tool lock on" : "",
                     "aria-label": `${entry.label} (${entry.key})`,
                     "data-tip": `${entry.label}  ${entry.key}`,
                     "data-tip-side": "left"
                   })
                   .disabled(entry.tool !== "select" && entry.tool !== "hand" && readOnly)
-                  .on("click", ({ shift }) => shift ? AppMessage.LockedTool({ tool: entry.tool }) : AppMessage.PickedTool({ tool: entry.tool }))
-                  .on("dblclick", entry.tool === "image" ? AppMessage.RequestedImageFile() : AppMessage.LockedTool({ tool: entry.tool }))
+                  .on("click", AppMessage.PickedTool({ tool: entry.tool }))
+                  .on("dblclick", () => entry.tool === "image" ? AppMessage.RequestedImageFile() : undefined)
                   .children(Icon(h, entry.icon))
               ])
             ),

@@ -20,7 +20,6 @@ import { contentStyle, type Tools, uniqueName } from "../tools/tools.ts"
 import { textSpot } from "./clipboard.ts"
 
 export type StageEvent =
-  | { readonly kind: "tool-done" }
   | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "place-image"; readonly rect: Rect | null; readonly at: Point }
   | { readonly kind: "context-menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly target: Id | null }
@@ -891,7 +890,7 @@ export class StageInput {
       }
       if (event.key === "Tab") return
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && this.pointer === null) {
+    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && this.pointer === null && !this.tools.creating) {
       const selection = engine.session.selection
       if (selection.size === 1 && selection.primary !== null && this.editShape(selection.primary)) event.preventDefault()
     }

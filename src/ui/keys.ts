@@ -85,8 +85,7 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { label: "Path", keys: ["P"] },
       { label: "Text", keys: ["T"] },
       { label: "Image", keys: ["I"] },
-      { label: "Pan while held", keys: ["Space"] },
-      { label: "Keep the tool", keys: [shiftKey, "Click"] }
+      { label: "Pan while held", keys: ["Space"] }
     ]
   },
   {

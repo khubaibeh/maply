@@ -217,7 +217,7 @@ export const DrawStage = Mount.makeStream(
               if (project !== null && project === restored) saver.note(project, view)
             },
             onEvent: (event) => {
-              if (event.kind === "tool-done" || event.kind === "notice") Queue.offerUnsafe(queue, event)
+              if (event.kind === "notice") Queue.offerUnsafe(queue, event)
               else if (event.kind === "context-menu") Queue.offerUnsafe(queue, { kind: "menu", x: event.x, y: event.y, width: event.width, height: event.height })
               else run(pickImage.pipe(Effect.flatMap((file) => file === null ? Effect.void : insert([file], event.rect, event.at))))
             }

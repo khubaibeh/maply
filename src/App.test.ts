@@ -82,7 +82,6 @@ describe("App story", () => {
       const s = opened(yield* Story.make(AppNoDeps, { initialTheme: "light", initialPanel: true, demo: null }))
       s.send(AppMessage.RequestedImageFile())
       assert.strictEqual(s.model.tool, "image")
-      assert.isFalse(s.model.toolLock)
       assert.deepStrictEqual(s.model.pick, { id: 2 })
       s.send(AppMessage.RequestedImageFile())
       assert.deepStrictEqual(s.model.pick, { id: 3 })

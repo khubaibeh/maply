@@ -2480,17 +2480,6 @@ button {
   box-shadow: 0 0 0 2px var(--chrome), 0 0 0 3.5px var(--ff-line);
 }
 
-.rail .btn.locked::after {
-  content: "";
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
 .rail .rail-sep {
   width: 16px;
   height: 1px;
