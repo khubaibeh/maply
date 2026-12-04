@@ -1168,7 +1168,7 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 2px;
-  padding: 0 10px 8px;
+  padding: 1px 10px 9px;
   flex: none;
 }
 
