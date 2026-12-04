@@ -1005,6 +1005,10 @@ button {
   font-size: 12px;
 }
 
+.mode-menu {
+  min-width: var(--anchor-width);
+}
+
 .menu-label {
   padding: 6px 8px 4px;
   color: var(--muted);
@@ -2946,31 +2950,42 @@ button {
   gap: 6px;
 }
 
-.field.select {
-  padding-right: 6px;
-  cursor: pointer;
-}
-
-.field.select select {
-  flex: 1;
-  width: 0;
+.cpk-mode {
+  display: flex;
   min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
+}
+
+.field.select {
+  flex: 1;
+  padding-right: 6px;
   outline: none;
-  appearance: none;
+  text-align: left;
   cursor: pointer;
 }
 
-.field.select .icon {
+.field.select[data-popup-open] {
+  border-color: var(--ff-line);
+  background: var(--fface);
+  box-shadow: 0 0 0 3px var(--ff-ring);
+}
+
+.field.select:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-icon {
+  display: inline-flex;
   flex: none;
-  margin-left: auto;
   color: var(--muted);
-  pointer-events: none;
 }
 
 .cpk-l {

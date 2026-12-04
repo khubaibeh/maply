@@ -1,5 +1,6 @@
 import { Command, Component, Mount, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlSubscription } from "@effect/ui/html"
+import { makeSelect } from "@effect/ui-kit"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { Icon } from "../Icon.ts"
 import { type ColorMode, formatColor, type Hsva, hexToRgba, hsvToHex, hsvToRgb, modeError, parseColorText, rgbaToHex, rgbToHsv, swatches } from "./color.ts"
@@ -11,6 +12,10 @@ const Mode = Schema.Literals(["hex", "rgb", "hsl"])
 
 const modeLabels: Record<ColorMode, string> = { hex: "Hex", rgb: "RGB", hsl: "HSL" }
 
+const modeItems = (["hex", "rgb", "hsl"] as const).map((mode) => ({ value: mode, label: modeLabels[mode] }))
+
+const ModeSelect = makeSelect({ value: Mode })
+
 export const ColorPickerMessage = UiSchema.TaggedEnum({
   DraggedArea: { area: Area, x: Schema.Number, y: Schema.Number, phase: Schema.Literals(["start", "move", "end"]) },
   PressedAreaKey: { area: Area, key: Schema.String, shift: Schema.Boolean },
@@ -20,7 +25,9 @@ export const ColorPickerMessage = UiSchema.TaggedEnum({
   UpdatedAlphaDraft: { value: Schema.String },
   CommittedAlpha: {},
   CancelledAlpha: {},
-  ChoseMode: { mode: Mode },
+  RequestedOpenModeSelect: {},
+  RequestedCloseModeSelect: {},
+  PickedMode: { mode: Mode },
   ClickedSwatch: { color: Schema.String },
   ClickedNoColor: {},
   ClickedEyedropper: {},
@@ -183,6 +190,7 @@ const ColorPickerDef = Html.component({
     drag: Schema.NullOr(Area),
     session: Schema.Number,
     mode: Mode,
+    modeOpen: Schema.Boolean,
     draft: Schema.NullOr(Schema.String),
     alphaDraft: Schema.NullOr(Schema.String),
     error: Schema.Boolean,
@@ -239,6 +247,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
       drag: null,
       session: 0,
       mode: "hex" as const,
+      modeOpen: false,
       draft: null,
       alphaDraft: null,
       error: false,
@@ -288,7 +297,9 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
         .emit(ColorPickerEvents.Picked({ value: hsvToHex({ ...color, a: alpha }), session: -1 }))
     },
     CancelledAlpha: ($) => $.model.alphaDraft === null ? $.emit(ColorPickerEvents.RequestedClose()) : $.evolve({ alphaDraft: null }),
-    ChoseMode: ($, { mode }) => $.evolve({ mode, draft: null, error: false }),
+    RequestedOpenModeSelect: ($) => $.evolve({ modeOpen: true }),
+    RequestedCloseModeSelect: ($) => $.evolve({ modeOpen: false }),
+    PickedMode: ($, { mode }) => $.evolve({ mode, draft: null, error: false }),
     ClickedSwatch: ($, { color }) => {
       if ($.props.disabled) return $.model
       const current = colorOf($.model, $.props.value)
@@ -316,6 +327,14 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
     DismissedPicker: ($) => $.emit(ColorPickerEvents.RequestedClose()),
     PressedEscape: ($) => $.emit(ColorPickerEvents.RequestedClose())
   },
+  subscriptions: ($) => [
+    !$.model.modeOpen &&
+    HtmlSubscription.onDocument(
+      "keydown",
+      (key) => key.key === "Escape" && !key.editable && !key.composing && !key.defaultPrevented ? ColorPickerMessage.PressedEscape() : undefined,
+      { capture: true, preventDefault: true }
+    )
+  ],
   view: (h, model) => {
     const props = h.props
     const color = colorOf(model, props.value)
@@ -343,7 +362,6 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
       .attrs({ role: "dialog", "aria-label": `${props.label} color`, style: color === null ? "--h:#808080;--c:#d4d4d4" : `--h:${pure};--c:${solid}` })
       .popover("manual", true)
       .onMount(PlacePicker({ anchor: props.anchor }).pipe(Mount.map(() => ColorPickerMessage.DismissedPicker())))
-      .on("keydown", ({ key, editable }) => key === "Escape" && !editable ? ColorPickerMessage.PressedEscape() : undefined, { preventDefault: true })
       .children(
         h.div
           .class("cpk-sv", color === null && "off")
@@ -388,18 +406,42 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
           )
         ),
         h.div.class("cpk-in").children(
-          h.label.class("field select").children(
-            h.select
-              .attrs({ "aria-label": "Color format" })
-              .disabled(props.disabled)
-              .on("change", ({ value }) => ColorPickerMessage.ChoseMode({ mode: value === "rgb" ? "rgb" : value === "hsl" ? "hsl" : "hex" }))
-              .children(
-                (["hex", "rgb", "hsl"] as const).map((mode) =>
-                  h.option.key(mode).attrs({ value: mode }).selected(model.mode === mode).children(modeLabels[mode])
+          ModeSelect(h, {
+            props: {
+              open: model.modeOpen,
+              value: model.mode,
+              items: modeItems,
+              disabled: props.disabled,
+              modal: false,
+              alignItemWithTrigger: false,
+              side: "bottom",
+              align: "start",
+              sideOffset: 4
+            },
+            onEmit: {
+              RequestedOpen: () => ColorPickerMessage.RequestedOpenModeSelect(),
+              RequestedClose: () => ColorPickerMessage.RequestedCloseModeSelect(),
+              Picked: ({ value }) => typeof value === "string" ? ColorPickerMessage.PickedMode({ mode: value }) : undefined,
+              Settled: () => undefined
+            },
+            view: (modeSelect) =>
+              h.div.class("cpk-mode").children(
+                modeSelect.trigger(h.button)
+                  .class("field select")
+                  .attrs({ type: "button", "aria-label": "Color format" })
+                  .children(modeSelect.value(h.span).class("select-value"), modeSelect.icon(h.span).class("select-icon").children(Icon(h, "chevron"))),
+                modeSelect.positioner(h.div).class("menu-positioner").children(
+                  modeSelect.popup(h.div).class("menu-popup mode-menu").children(
+                    modeItems.map(({ value, label }) =>
+                      modeSelect.item({ element: h.div, value }).class("menu-item").children(
+                        h.span.class("menu-check").attr("aria-hidden", "true").children(model.mode === value && Icon(h, "check")),
+                        modeSelect.itemText(h.div).children(label)
+                      )
+                    )
+                  )
                 )
-              ),
-            Icon(h, "chevron")
-          ),
+              )
+          }),
           h.label.class("field", model.error && "err").children(
             model.mode === "hex" && h.span.class("field-tag").attr("aria-hidden", "true").children("#"),
             h.input

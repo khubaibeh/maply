@@ -162,7 +162,7 @@ The plan follows edits while the panel is open. A new selection, grid edit or re
 A click on a color chip in the right panel opens the picker for that field: Fill, Stroke or the canvas Color. `ColorPicker` in `src/components/panels/ColorPicker.ts` draws it, and `color.ts` holds the color math and the 16 swatches. The picker sits to the left of the right panel, level with the chip. The field of the open chip shows its focus ring.
 
 1. The picker has a color area, a hue bar, an opacity bar and an eyedropper button.
-2. Below them sit a format select (Hex, RGB or HSL), the value field and an opacity field in percent.
+2. Below them sit a format select (Hex, RGB or HSL), the value field and an opacity field in percent. The select uses the kit `Select` in the app's menu style, with a check by the current format.
 3. A "Swatches" label and two rows of eight swatches close the picker. The swatch that matches the color shows a ring.
 4. A drag on the area or a bar edits the color live. Each drag is one undo step. A hue drag shows the angle above the thumb.
 5. Arrow keys move the focused area or bar by 1, and Shift moves it by 10.
@@ -170,7 +170,7 @@ A click on a color chip in the right panel opens the picker for that field: Fill
 7. The eyedropper picks a color from the screen. A browser with no `EyeDropper` disables the button.
 8. The canvas picker has a "No color" chip. A canvas with no color shows a checker board. The chip also shows for a fill or stroke that is `none`.
 9. Opacity below 100% saves the color as `#rrggbbaa`.
-10. Escape, a click outside the picker or a second click on the chip closes it.
+10. A click outside the picker or a second click on the chip closes it. Escape closes it from any part but a text field. A document listener in the capture phase hears that Escape, so the canvas keeps its selection. While the format list is open, Escape closes only the list.
 
 ## Names view
 
