@@ -1255,7 +1255,6 @@ button {
   overflow-y: auto;
   overflow-x: hidden;
   outline: none;
-  scrollbar-width: thin;
 }
 
 .list-viewport:focus-visible {
