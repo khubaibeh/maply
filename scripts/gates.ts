@@ -1989,7 +1989,8 @@ const appGates = async (browser: Browser, port: number) => {
   gate("size notice below 1100 × 660", small && large ? "shown below, hidden above" : `small ${small}, large ${large}`, small === true && large === true)
 
   const before = await page.evaluate("document.documentElement.dataset.theme ?? ''")
-  await page.click("[aria-label='Use dark theme'], [aria-label='Use light theme']")
+  await page.click("[aria-label='Color scheme']")
+  await page.getByRole("menuitemradio", { name: before === "dark" ? "Light" : "Dark" }).click()
   await waitFor(page, `(document.documentElement.dataset.theme ?? '') !== ${JSON.stringify(before)}`, 2000).catch(() => 0)
   const flipped = await page.evaluate("document.documentElement.dataset.theme ?? ''")
   await page.reload()
