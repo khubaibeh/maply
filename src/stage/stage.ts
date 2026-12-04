@@ -129,6 +129,7 @@ export class Stage {
   private width = 1
   private height = 1
   private sized = false
+  private windowSize = { width: 0, height: 0 }
   private dpr = 1
   private raf = 0
   private pumpTimer: ReturnType<typeof setTimeout> | null = null
@@ -373,7 +374,10 @@ export class Stage {
     if (this.sized && width === this.width && height === this.height && pixelWidth === this.canvas.width && pixelHeight === this.canvas.height) {
       return false
     }
-    const resized = this.sized && (width !== this.width || height !== this.height)
+    const windowSize = { width: window.innerWidth, height: window.innerHeight }
+    const windowChanged = windowSize.width !== this.windowSize.width || windowSize.height !== this.windowSize.height
+    this.windowSize = windowSize
+    const resized = this.sized && windowChanged && (width !== this.width || height !== this.height)
     const camera = this.engine.camera
     const fitted = resized && sameView(camera, fitRect(this.worldBox(), this.width, this.height, 1.1, 64))
     const shift = { x: (this.width - width) / 2 / camera.zoom, y: (this.height - height) / 2 / camera.zoom }

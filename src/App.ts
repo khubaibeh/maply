@@ -10,7 +10,7 @@ import { menuActions, StageMenu } from "./components/StageMenu.ts"
 import { comboLabel, comboParts, pressedCode, shortcutGroups } from "./ui/keys.ts"
 import { AssignKeys } from "./components/panels/AssignKeys.ts"
 import { kindNames } from "./components/panels/kinds.ts"
-import { TrackMenuAnchor } from "./components/mounts.ts"
+import { AwaitExit, TrackMenuAnchor } from "./components/mounts.ts"
 import { LeftPanel } from "./components/panels/LeftPanel.ts"
 import { NamesView } from "./components/names/NamesView.ts"
 import { TipLayer } from "./components/Tips.ts"
@@ -52,6 +52,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   Noticed: { text: Schema.String, tone: ToastTone, undo: Schema.NullOr(Schema.String) },
   RequestedAssignKeys: {},
   ClosedAssignKeys: { text: Schema.NullOr(Schema.String) },
+  ExitedAssignKeys: {},
   PickedTool: { tool: StageTool },
   LockedTool: { tool: StageTool },
   RequestedImageFile: {},
@@ -370,7 +371,7 @@ const AppDef = Html.component({
     importing: Schema.NullOr(Schema.Struct({ token: Schema.Number, name: Schema.String })),
     exporting: Schema.NullOr(Schema.Struct({ area: ExportArea, transparent: Schema.Boolean, warn: Schema.NullOr(IdNames) })),
     issues: Schema.NullOr(Schema.Number),
-    assigning: Schema.Boolean,
+    assign: Schema.NullOr(Schema.Struct({ run: Schema.Number, open: Schema.Boolean })),
     panel: Schema.Boolean,
     reveal: Schema.NullOr(Schema.Number),
     seq: Schema.Number,
@@ -461,7 +462,7 @@ export const AppNoDeps = AppDef.make({
       importing: null,
       exporting: null,
       issues: null,
-      assigning: false,
+      assign: null,
       panel: $.props.initialPanel,
       reveal: null,
       seq: 0,
@@ -495,11 +496,19 @@ export const AppNoDeps = AppDef.make({
     FinishedTool: ($) => $.model.toolLock ? $.evolve({}) : $.evolve({ tool: "select" }),
     Noticed: ($, { text, tone, undo }) => $.combine(showToast(text, tone, undo)),
     RequestedAssignKeys: ($) =>
-      $.evolve({ assigning: true, screen: "canvas", menu: null }).run(run(EngineAction.PreviewKeys({ order: "view", start: 1 }))),
-    ClosedAssignKeys: ($, { text }) => text === null
-        ? $.evolve({ assigning: false })
-        : $.evolve({ assigning: false, toast: toastOf($.model.seq + 1, text, "ok", assignLabel), seq: (n) => n + 1 })
-          .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 })),
+      $.evolve({
+        assign: (assign) => assign === null ? { run: 0, open: true } : assign.open ? assign : { run: assign.run + 1, open: true },
+        screen: "canvas",
+        menu: null
+      }).run(run(EngineAction.PreviewKeys({ order: "view", start: 1 }))),
+    ClosedAssignKeys: ($, { text }) => {
+      const closed = $.evolve({ assign: (assign) => assign === null ? null : { run: assign.run, open: false } })
+      return text === null
+        ? closed
+        : closed.evolve({ toast: toastOf($.model.seq + 1, text, "ok", assignLabel), seq: (n) => n + 1 })
+          .run(WaitBeforeDismissal.make({ id: $.model.seq + 1 }))
+    },
+    ExitedAssignKeys: ($) => $.model.assign !== null && !$.model.assign.open ? $.evolve({ assign: null }) : $.model,
     PickedTool: ($, { tool }) => $.evolve({ tool, toolLock: false, screen: "canvas" }).run(run(EngineAction.ExitPoints())),
     RequestedScreen: ($, { screen }) => $.model.screen === screen ? $.model : $.evolve({ screen, menu: null }),
     ToggledScreen: ($) => $.evolve({ screen: $.model.screen === "canvas" ? "names" : "canvas", menu: null }),
@@ -660,7 +669,7 @@ export const AppNoDeps = AppDef.make({
     const exportWarn = model.exporting?.warn ?? null
     const imageSelected = selected !== null && selected.size === 1 && selected.types[0] === "image" && selected.primary !== null
     const selectionBar = selected !== null && selected.size > 0 && !imageSelected && points === null && !readOnly &&
-      tool === "select" && model.toast === null && !model.assigning && model.phase === "ready"
+      tool === "select" && model.toast === null && model.assign === null && model.phase === "ready"
     const helpNeedle = model.helpQuery.trim().toLowerCase()
     const helpGroups = shortcutGroups
       .map((group) => ({
@@ -863,8 +872,19 @@ export const AppNoDeps = AppDef.make({
                   .children(Icon(h, entry.icon))
               ])
             ),
-          model.assigning && model.screen === "canvas" && model.phase === "ready" &&
-            AssignKeys(h, { key: "assign-keys", props: { readOnly }, onEmit: { Closed: ({ text }) => AppMessage.ClosedAssignKeys({ text }) } }),
+          model.assign !== null && model.screen === "canvas" && model.phase === "ready" &&
+            h.div
+              .key(`assign-${model.assign.run}`)
+              .class("assign-keys-slot", !model.assign.open && "is-closed")
+              .attrs(model.assign.open ? {} : { inert: "" })
+              .onMount(AwaitExit({ open: model.assign.open }).pipe(Mount.map(() => AppMessage.ExitedAssignKeys())))
+              .children(
+                AssignKeys(h, {
+                  key: `assign-keys-${model.assign.run}`,
+                  props: { readOnly },
+                  onEmit: { Closed: ({ text }) => AppMessage.ClosedAssignKeys({ text }) }
+                })
+              ),
           model.screen === "names" && model.phase === "ready" &&
             h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
               NamesView(h, {

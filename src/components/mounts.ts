@@ -146,6 +146,7 @@ export const RowMenu = Mount.makeStream(
             const spot = placeMenu(at, box, { width: window.innerWidth, height: window.innerHeight }, row?.top ?? at.y)
             node.style.left = `${spot.left}px`
             node.style.top = `${spot.top}px`
+            node.style.transformOrigin = `${Math.min(Math.max(at.x - spot.left, 0), box.width)}px ${spot.top < at.y ? box.height : 0}px`
             node.style.visibility = "visible"
           }
           place()
@@ -183,6 +184,28 @@ export const RowMenu = Mount.makeStream(
             else focusQuietly(main)
           })
       )
+    )
+)
+
+const nextFrame = Effect.callback<void>((resume) => {
+  const id = requestAnimationFrame(() => resume(Effect.void))
+  return Effect.sync(() => cancelAnimationFrame(id))
+})
+
+const transitionsEnd = (node: HTMLElement) =>
+  Effect.promise(() =>
+    Promise.allSettled(
+      node.getAnimations({ subtree: true }).filter((animation) => animation instanceof CSSTransition).map((animation) => animation.finished)
+    )
+  )
+
+export const AwaitExit = Mount.makeStream(
+  "AwaitExit",
+  { args: { open: Schema.Boolean } },
+  (node: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.switchMap(({ open }) => open ? Stream.empty : Stream.fromEffect(nextFrame.pipe(Effect.andThen(transitionsEnd(node))))),
+      Stream.as("exited" as const)
     )
 )
 

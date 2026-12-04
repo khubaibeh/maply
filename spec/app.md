@@ -16,7 +16,7 @@ The shell is one CSS grid with five areas:
 
 The stage sits in a card with a 1 px border and 10 px corners, 6 px in from the side panels. The tool rail floats inside that card, on its right edge and centred top to bottom. It shows at 60% strength and at full strength on hover or focus. The rail shows only on the Canvas tab.
 
-The panel button at the right end of the top strip hides and shows the right panel. While hidden, the stage takes its width. The `SavePanel` command keeps a hidden panel in `localStorage` under `mappd:panel` and removes the key when the panel shows again. `main.ts` reads the key before the first render, so a reload keeps the choice.
+The panel button at the right end of the top strip hides and shows the right panel. While hidden, the stage takes its width. The panel slides over the stage, and the stage width changes once, under the panel. See Motion. The `SavePanel` command keeps a hidden panel in `localStorage` under `mappd:panel` and removes the key when the panel shows again. `main.ts` reads the key before the first render, so a reload keeps the choice.
 
 The shell turns off text selection. Inputs, text areas and the text editor keep it. A press on the stage clears any page selection.
 
@@ -496,7 +496,7 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 - A toast for one undo step, such as "Imported N rows." or "Assigned N keys.", shows an Undo button. The button shows only while that step is still on top of the undo stack. It runs one undo and closes the toast.
 - The help dialog is a native modal. It keeps focus inside and gives it back on close.
 - Muted text meets 4.5:1 contrast on both panel colours in both themes.
-- `prefers-reduced-motion` cuts every animation to 1 ms.
+- `prefers-reduced-motion` drops slides and scales. Fades and loaders stay. See Motion.
 
 ## Screens and notices
 
@@ -508,6 +508,27 @@ The Layout section shows a Rotation field in degrees only for exactly one rect, 
 - A file drag over the stage shows "Drop to import".
 - The bottom strip shows the pointer spot on the canvas as `(x, y)`, with a true minus sign.
 - The bottom strip count reads "Empty" when the canvas holds no elements.
+
+## Motion
+
+Motion shows only where it tells the user something. The tokens sit on `:root`: `--ease`, `--ease-in-out`, `--ease-drawer` and the `--dur-*` times.
+
+| Surface | Motion |
+| --- | --- |
+| Project and scheme menus | Fade and scale from 0.96 at the trigger. 180 ms in, 125 ms out. The kit `Menu` keeps the popup until its transitions end |
+| Fix menus and the color picker | The same fade and scale on open, from `@starting-style`. They unmount on close, so they close at once. `RowMenu` and `PlacePicker` set the transform origin on the mark or the chip |
+| Canvas, layer and point menus, key list | No motion |
+| Segments and screen tabs | A `::before` pill slides to the pressed button in 180 ms. `:has()` picks its place, so the markup has no extra element. The buttons in a tray have equal widths |
+| Switches | The track ink fades and the knob slides 12 px in 120 ms. The registered `--ka` and `--kb` colors let the knob color fade |
+| Right panel | It lies over the stage. It slides in from the right edge in 300 ms and out in 200 ms. The shell column changes once: at once on close, after the slide on open |
+| Names side list | It slides over the grid in the same way. The grid narrows after the slide |
+| Assign keys panel | It rises from the bottom edge of the stage card, with the same times |
+
+- The Names side list and the Assign keys panel stay mounted while they close. `AwaitExit` in `src/components/mounts.ts` waits for their CSS transitions and reports the end. `NamesView` then sets `unbound` to `closed`, and the App sets `assign` to `null`.
+- A reopen during the exit gives the Assign keys panel a new key, so it starts fresh.
+- `watchInputKind` in `src/ui/inputKind.ts` sets `data-input` on the root to `pointer` or `key`. A modifier key alone keeps the old value.
+- Under `data-input="key"`, the transitions above are off. A change from a key shows at once.
+- Under `prefers-reduced-motion`, menus, drawers and switches keep their fades and lose their slides and scales. The pill jumps. Floating bars, toasts and dialogs fade in. Spinners, the progress bar and the save pulse still loop.
 
 ## Theme
 

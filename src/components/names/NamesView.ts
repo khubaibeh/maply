@@ -10,7 +10,7 @@ import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, 
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { kindIcons } from "../panels/kinds.ts"
-import { FocusEnd, FocusGrid, FocusInput, ResizeColumn, RowMenu } from "../mounts.ts"
+import { AwaitExit, FocusEnd, FocusGrid, FocusInput, ResizeColumn, RowMenu } from "../mounts.ts"
 import { followedRow, GridOpArgs, planGridOp } from "./gridOps.ts"
 import { ImportNoDeps } from "./ImportDialog.ts"
 import { importLayer, ImportRead, ReadImport } from "./importCommands.ts"
@@ -58,6 +58,7 @@ export const NamesMessage = UiSchema.TaggedEnum({
   ClickedAddElement: { id: Schema.String },
   CompletedSelectForCanvas: {},
   ToggledUnbound: {},
+  ExitedUnboundSide: {},
   ClickedAddUnbound: {},
   ClickedDismissProblem: {},
   RequestedLocate: { index: Schema.Number },
@@ -155,7 +156,7 @@ const NamesModel = Schema.Struct({
   anchor: Spot,
   editing: Schema.NullOr(Schema.Struct({ row: Schema.Number, col: Schema.Number, draft: Schema.String, typed: Schema.Boolean })),
   header: Schema.NullOr(Schema.Struct({ col: Schema.Number, draft: Schema.String })),
-  unbound: Schema.Boolean,
+  unbound: Schema.Literals(["closed", "open", "closing"]),
   drag: Schema.NullOr(Schema.Literals(["cells", "rows"])),
   widths: Schema.Record(Schema.String, Schema.Number),
   refocus: Schema.Number,
@@ -200,7 +201,7 @@ const NamesDef = Html.component({
     },
     unboundRows: {
       query: ElementRows,
-      args: ({ model }) => model.unbound ? { search: "", types: [], issuesOnly: false, unboundOnly: true, page: 0 } : undefined
+      args: ({ model }) => model.unbound === "closed" ? undefined : { search: "", types: [], issuesOnly: false, unboundOnly: true, page: 0 }
     }
   }
 })
@@ -289,7 +290,7 @@ export const NamesNoDeps = NamesDef.make({
     sortDir: "asc",
     ...resetView,
     header: null,
-    unbound: false,
+    unbound: "closed",
     drag: null,
     widths: {},
     refocus: 0,
@@ -423,7 +424,8 @@ export const NamesNoDeps = NamesDef.make({
     ClickedShowHolders: ($, { key }) => $.evolve({}).run(showOnCanvas(EngineAction.SelectKey({ key }))),
     ClickedShowElement: ($, { id }) => $.evolve({}).run(showOnCanvas(EngineAction.SelectSet({ ids: [id] }))),
     CompletedSelectForCanvas: ($) => $.evolve({}).emit(NamesEvents.ShowedElements()),
-    ToggledUnbound: ($) => $.evolve({ unbound: !$.model.unbound }),
+    ToggledUnbound: ($) => $.evolve({ unbound: $.model.unbound === "open" ? "closing" : "open" }),
+    ExitedUnboundSide: ($) => $.model.unbound === "closing" ? $.evolve({ unbound: "closed" }) : $.model,
     ClickedAddUnbound: ($) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.AddElementRows({ ids: null }))),
     ClickedAddElement: ($, { id }) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.AddElementRows({ ids: [id] }))),
     ClickedDismissProblem: ($) => $.evolve({}).run(run(EngineAction.ClearGridProblem())),
@@ -787,7 +789,7 @@ export const NamesNoDeps = NamesDef.make({
               .class("btn small outline unbound")
               .attrs({
                 type: "button",
-                "aria-pressed": model.unbound ? "true" : "false",
+                "aria-pressed": model.unbound === "open" ? "true" : "false",
                 "aria-label": `Elements without a row, ${unboundCount}`,
                 "data-tip": "Bindable elements whose name has no row"
               })
@@ -879,39 +881,43 @@ export const NamesNoDeps = NamesDef.make({
               .on("click", NamesMessage.ClickedFilter({ filter: "issues" })).children("Show")
           )
       ),
-      model.unbound &&
-        h.aside.class("names-side").attrs({ "aria-label": "Elements without a row" }).children(
-          h.div.class("names-side-head").children(
-            h.h3("Without a row"),
-            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Close", "data-tip": "Close", "data-tip-side": "down-end" })
-              .on("click", NamesMessage.ToggledUnbound())
-              .children(Icon(h, "close"))
-          ),
-          h.p.class("names-side-text").children("Bindable elements whose name matches no row. Names with errors stay out."),
-          h.button.class("btn solid block").attr("type", "button")
-            .disabled(readOnly || unboundCount === 0)
-            .on("click", NamesMessage.ClickedAddUnbound())
-            .children(Icon(h, "plus"), "Add as rows"),
-          h.ul.class("names-side-list").children(
-            (unboundPage?.rows ?? []).map((row) =>
-              h.li.key(row.id).class("names-side-item").children(
-                Icon(h, kindIcons[row.type]),
-                h.span.class("names-side-name").children(row.name || "Unnamed"),
-                h.span.class("names-side-tools").children(
-                  h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row" })
-                    .disabled(readOnly)
-                    .on("click", NamesMessage.ClickedAddElement({ id: row.id }))
-                    .children(Icon(h, "plus")),
-                  h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Show ${row.name || "Unnamed"} on canvas`, "data-tip": "Show on canvas", "data-tip-side": "down-end" })
-                    .on("click", NamesMessage.ClickedShowElement({ id: row.id }))
-                    .children(Icon(h, "crosshair"))
+      model.unbound !== "closed" &&
+        h.aside
+          .class("names-side", model.unbound === "closing" && "is-closed")
+          .attrs({ "aria-label": "Elements without a row", ...(model.unbound === "closing" ? { inert: "" } : {}) })
+          .onMount(AwaitExit({ open: model.unbound === "open" }).pipe(Mount.map(() => NamesMessage.ExitedUnboundSide())))
+          .children(
+            h.div.class("names-side-head").children(
+              h.h3("Without a row"),
+              h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Close", "data-tip": "Close", "data-tip-side": "down-end" })
+                .on("click", NamesMessage.ToggledUnbound())
+                .children(Icon(h, "close"))
+            ),
+            h.p.class("names-side-text").children("Bindable elements whose name matches no row. Names with errors stay out."),
+            h.button.class("btn solid block").attr("type", "button")
+              .disabled(readOnly || unboundCount === 0)
+              .on("click", NamesMessage.ClickedAddUnbound())
+              .children(Icon(h, "plus"), "Add as rows"),
+            h.ul.class("names-side-list").children(
+              (unboundPage?.rows ?? []).map((row) =>
+                h.li.key(row.id).class("names-side-item").children(
+                  Icon(h, kindIcons[row.type]),
+                  h.span.class("names-side-name").children(row.name || "Unnamed"),
+                  h.span.class("names-side-tools").children(
+                    h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row" })
+                      .disabled(readOnly)
+                      .on("click", NamesMessage.ClickedAddElement({ id: row.id }))
+                      .children(Icon(h, "plus")),
+                    h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Show ${row.name || "Unnamed"} on canvas`, "data-tip": "Show on canvas", "data-tip-side": "down-end" })
+                      .on("click", NamesMessage.ClickedShowElement({ id: row.id }))
+                      .children(Icon(h, "crosshair"))
+                  )
                 )
               )
-            )
+            ),
+            unboundCount > (unboundPage?.rows.length ?? 0) &&
+              h.p.class("names-side-text").children(`and ${(unboundCount - (unboundPage?.rows.length ?? 0)).toLocaleString("en")} more`)
           ),
-          unboundCount > (unboundPage?.rows.length ?? 0) &&
-            h.p.class("names-side-text").children(`and ${(unboundCount - (unboundPage?.rows.length ?? 0)).toLocaleString("en")} more`)
-        ),
       model.dropping &&
         h.div.class("drop-overlay").attr("aria-hidden", "true").children(
           Icon(h, "sheet"),

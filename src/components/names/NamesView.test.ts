@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { GridInfo, GridPage } from "../../queries/views.ts"
 import { EngineAction } from "../engineAction.ts"
-import { FocusEnd, FocusGrid, ResizeColumn } from "../mounts.ts"
+import { AwaitExit, FocusEnd, FocusGrid, ResizeColumn } from "../mounts.ts"
 import { NamesEvents, NamesMessage, NamesNoDeps, problemText, RunGridOp, RunNamesAction } from "./NamesView.ts"
 
 const info: GridInfo = {
@@ -266,6 +266,7 @@ describe("NamesView scene", () => {
     Effect.gen(function*() {
       const s = shown(yield* HtmlScene.make(NamesNoDeps, props))
       s.click(HtmlLocator.role("button", { name: "Elements without a row, 2" }))
+        .expectMount(AwaitExit({ open: true }))
         .loaded("unboundRows", {
           generation: 1,
           total: 2,

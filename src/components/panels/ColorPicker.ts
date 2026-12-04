@@ -79,6 +79,7 @@ export const PlacePicker = Mount.makeStream(
             const top = Math.max(pickerGap, Math.min(box.top - 12, window.innerHeight - height - pickerGap))
             node.style.left = `${left}px`
             node.style.top = `${top}px`
+            node.style.transformOrigin = `${width}px ${Math.min(Math.max(box.top + box.height / 2 - top, 0), height)}px`
             node.style.visibility = "visible"
           }
           place()
