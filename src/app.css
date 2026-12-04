@@ -771,7 +771,9 @@ button {
 }
 
 .project-input {
-  width: 240px;
+  field-sizing: content;
+  min-width: 48px;
+  max-width: 320px;
   height: 24px;
   padding: 0 5px;
   border: 1px solid var(--ff-line);
