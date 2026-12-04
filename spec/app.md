@@ -275,7 +275,8 @@ While a reader catches up, the stage shows a pill, "Other tab is updating", with
 
 - `tintOf` picks the tile colour from the project id, out of 7 colours. With no project, the tile is pink. Two projects can share a colour.
 - `tabIcon` tilts the sticker by 8° and gives it a hard shadow. The `ShowTab` mount sets it as the tab icon and sets the page title. `public/logo.svg` is the pink tab icon, for the first paint.
-- `markIcon` is the flat sticker for the top strip. CSS tilts it by 8° and adds the shadow. On hover it turns almost straight, lifts, and its bottom-right corner peels back. With reduced motion, the change has no transition.
+- `Sticker` draws the same shapes as inline SVG in the top strip, so the edge stays sharp at 22 px. CSS tilts it by 8°. On hover it turns almost straight, lifts, and its bottom-right corner peels back. With reduced motion, the change has no transition.
+- The white edge is 38 of 512 units wide. The inner corner radius is the outer one less the edge, so the edge keeps one width all round.
 - The title reads "name · mappd", or "mappd" while a project opens.
 - In `owner` or `none`, the tile is solid. In any other lock state, the tile fades to 28% and the bolt takes the tile colour. A second tab on the same project shows this faded look.
 

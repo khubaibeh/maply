@@ -730,49 +730,47 @@ button {
   margin-right: -4px;
 }
 
-.brand-sticker {
-  position: relative;
+.brand-mark {
   display: block;
   width: 22px;
   height: 22px;
-  transform: rotate(-8deg);
-  filter: drop-shadow(0.5px 1px 0 rgb(0 0 0 / 0.3));
-  transition: transform var(--dur-pop) var(--ease), filter var(--dur-pop) var(--ease);
+  overflow: visible;
 }
 
-.brand-sticker::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 36%;
-  height: 36%;
-  background: linear-gradient(315deg, #f7f7f7 30%, #d6d6d6);
-  clip-path: polygon(0 0, 100% 0, 0 100%);
-  transform: scale(0);
-  transform-origin: 100% 100%;
+.brand-turn {
+  transform: rotate(-8deg);
+  transform-origin: 256px 256px;
   transition: transform var(--dur-pop) var(--ease);
 }
 
-.brand-mark {
-  display: block;
-  width: 100%;
-  height: 100%;
+.brand-face,
+.brand-shadow {
   clip-path: polygon(0 0, 100% 0, 100% 100%, 100% 100%, 0 100%);
-  transition: clip-path var(--dur-pop) var(--ease);
+  transition: clip-path var(--dur-pop) var(--ease), transform var(--dur-pop) var(--ease), opacity var(--dur-pop) var(--ease);
 }
 
-.brand-sticker:hover {
-  transform: rotate(-2deg) translateY(-1px) scale(1.08);
-  filter: drop-shadow(1px 2.5px 1px rgb(0 0 0 / 0.28));
+.brand-flap {
+  transform: scale(0);
+  transform-origin: 512px 512px;
+  transition: transform var(--dur-pop) var(--ease);
 }
 
-.brand-sticker:hover::after {
-  transform: scale(1);
+.brand-mark:hover .brand-turn {
+  transform: translateY(-23px) rotate(-2deg) scale(1.08);
 }
 
-.brand-sticker:hover .brand-mark {
+.brand-mark:hover .brand-face,
+.brand-mark:hover .brand-shadow {
   clip-path: polygon(0 0, 100% 0, 100% 64%, 64% 100%, 0 100%);
+}
+
+.brand-mark:hover .brand-shadow {
+  transform: translate(24px, 58px);
+  opacity: 0.8;
+}
+
+.brand-mark:hover .brand-flap {
+  transform: scale(1);
 }
 
 .project {
@@ -5005,9 +5003,10 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .brand-sticker,
-  .brand-sticker::after,
-  .brand-mark {
+  .brand-turn,
+  .brand-face,
+  .brand-shadow,
+  .brand-flap {
     transition: none;
   }
 

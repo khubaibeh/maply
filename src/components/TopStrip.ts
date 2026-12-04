@@ -6,7 +6,7 @@ import { Persistence } from "../persistence/service.ts"
 import { DocView, LockState } from "../queries/views.ts"
 import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon, type IconName } from "./Icon.ts"
-import { markIcon, ShowTab, tabIcon } from "./brand.ts"
+import { ShowTab, Sticker, tabIcon } from "./brand.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
 import { FocusInput } from "./mounts.ts"
 import { ago } from "./projects/projects.ts"
@@ -210,7 +210,7 @@ export const TopStripNoDeps = TopStripDef.make({
     const redoLabel = info?.redo ?? null
     return h.header.class("top").attr("aria-label", "Project").children(
       h.div.class("brand").onMount(ShowTab({ title: tabTitle, icon: tabIcon(props.project, access) })).children(
-        h.span.class("brand-sticker").children(h.img.class("brand-mark").attrs({ src: markIcon(props.project, access), alt: "mappd" }))
+        Sticker(h, props.project, access)
       ),
       h.div.class("project").children(
         model.editing
