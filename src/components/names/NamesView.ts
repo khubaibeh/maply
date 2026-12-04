@@ -209,7 +209,7 @@ const NamesDef = Html.component({
 const pagesFor = (first: number, last: number): ReadonlyArray<number> => {
   const from = Math.max(0, Math.floor(first / gridPageSize))
   const to = Math.max(from, Math.floor(Math.max(first, last) / gridPageSize))
-  const pages: Array<number> = []
+  const pages: Array<number> = from > 1 ? [0] : []
   for (let page = Math.max(0, from - 1); page <= to + 1; page++) pages.push(page)
   return pages
 }

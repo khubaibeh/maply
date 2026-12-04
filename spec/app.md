@@ -39,7 +39,7 @@ Panels never hold engine state. Each panel reads one of the views in `src/querie
 | `GridRows` | grid, doc for one query and page | Names view rows |
 | `BindingView` | grid, rows, doc, selection | Right panel Row line |
 
-`ElementRows` reads pages of 64 rows. The list asks only for the pages that cover the visible rows. A page key is its page number, because the last page clamps its start. `GridRows` pages the name grid the same way. Its args hold the search, the filter, the sort column and the sort direction.
+`ElementRows` reads pages of 64 rows. The list asks for the pages that cover the visible rows, plus the first page. The first page keeps the row count known while a far jump loads its pages, so a scrollbar drag holds its place. A page key is its page number, because the last page clamps its start. `GridRows` pages the name grid the same way. Its args hold the search, the filter, the sort column and the sort direction.
 
 Panels send edits as `EngineAction` values to `applyAction` in `src/engine/actions.ts`. The engine holds the action cases as plain `effect` schemas; `src/components/engineAction.ts` builds the UI constructors from them, so the engine never imports `@effect/ui`. The same file holds `EngineActions`, one service that runs an action with the system clipboard. Each component keeps its own command and calls `EngineActions.run`. The engine gates each call, so edits do nothing unless the mode is `ready`. Selection and snap still work in read-only mode. Copy and cut go through a `ClipPort` that the shell passes in; `systemClip` in `src/stage/input/clipboard.ts` writes the system clipboard.
 

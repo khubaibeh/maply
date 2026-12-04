@@ -1,4 +1,5 @@
 import { Component } from "@effect/ui"
+import { VirtualList } from "@effect/ui-kit"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
@@ -226,6 +227,17 @@ describe("NamesView scene", () => {
         .expect(HtmlLocator.role("button", { name: "Missing, 1" })).toHaveAttributes({ "aria-pressed": "false" })
         .expect(HtmlLocator.role("button", { name: "Show 2 elements named wall on the canvas" })).toExist()
         .expect(HtmlLocator.role("button", { name: "Columns" })).toHaveAttributes({ disabled: "" })
+    }))
+
+  it.effect("a far scroll keeps the row count while the pages there load", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(NamesNoDeps, props))
+        .loaded("pages", { ...query, page: 0 }, { ...page, total: 5000 })
+        .loaded("pages", { ...query, page: 1 }, { ...empty, total: 5000 })
+      s.expect(grid).toHaveAttributes({ "aria-rowcount": "5001" })
+        .childEmit(VirtualList, { _tag: "Scrolled", first: 3000, last: 3020, atStart: false, atEnd: false, offset: 90000, height: 600, length: 150000, scrolling: true })
+        .keepPending("pages")
+        .expect(grid).toHaveAttributes({ "aria-rowcount": "5001" })
     }))
 
   it.effect("typing on the grid opens an editor at the end of the text, and Enter writes", () =>
