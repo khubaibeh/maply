@@ -53,6 +53,7 @@ export type Shortcut =
   | { readonly kind: "help" }
   | { readonly kind: "tool"; readonly tool: StageTool }
   | { readonly kind: "screen" }
+  | { readonly kind: "search" }
 
 export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): Shortcut | null => {
   const lower = layoutKey(key, code)
@@ -73,6 +74,7 @@ export const shortcut = ({ key, code, mod, shift, alt }: KeyPress): Shortcut | n
     return null
   }
   if (key === "?") return { kind: "help" }
+  if (key === "/" && !shift) return { kind: "search" }
   if (key === "Delete" || key === "Backspace") return edit(EngineAction.Remove())
   if (key === "]") return edit(EngineAction.Reorder({ where: "forward" }))
   if (key === "[") return edit(EngineAction.Reorder({ where: "backward" }))

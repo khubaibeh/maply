@@ -1,11 +1,12 @@
 import { Component } from "@effect/ui"
+import { VirtualList } from "@effect/ui-kit"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { GridInfo, GridPage } from "../../queries/views.ts"
 import { EngineAction } from "../engineAction.ts"
-import { FocusEnd, FocusGrid, ResizeColumn } from "../mounts.ts"
+import { AwaitExit, FocusEnd, FocusGrid, ResizeColumn } from "../mounts.ts"
 import { NamesEvents, NamesMessage, NamesNoDeps, problemText, RunGridOp, RunNamesAction } from "./NamesView.ts"
 
 const info: GridInfo = {
@@ -228,6 +229,17 @@ describe("NamesView scene", () => {
         .expect(HtmlLocator.role("button", { name: "Columns" })).toHaveAttributes({ disabled: "" })
     }))
 
+  it.effect("a far scroll keeps the row count while the pages there load", () =>
+    Effect.gen(function*() {
+      const s = shown(yield* HtmlScene.make(NamesNoDeps, props))
+        .loaded("pages", { ...query, page: 0 }, { ...page, total: 5000 })
+        .loaded("pages", { ...query, page: 1 }, { ...empty, total: 5000 })
+      s.expect(grid).toHaveAttributes({ "aria-rowcount": "5001" })
+        .childEmit(VirtualList, { _tag: "Scrolled", first: 3000, last: 3020, atStart: false, atEnd: false, offset: 90000, height: 600, length: 150000, scrolling: true })
+        .keepPending("pages")
+        .expect(grid).toHaveAttributes({ "aria-rowcount": "5001" })
+    }))
+
   it.effect("typing on the grid opens an editor at the end of the text, and Enter writes", () =>
     Effect.gen(function*() {
       const s = shown(yield* HtmlScene.make(NamesNoDeps, props))
@@ -254,8 +266,8 @@ describe("NamesView scene", () => {
 
   it.effect("a grid limit shows an alert that can be dismissed", () =>
     Effect.gen(function*() {
-      const s = shown((yield* HtmlScene.make(NamesNoDeps, props)).expectMount(ResizeColumn({ col: 0, min: 60 })), { ...info, problem: "rows" })
-      s.expect(HtmlLocator.role("alert")).toHaveText(problemText.rows)
+      const s = shown((yield* HtmlScene.make(NamesNoDeps, props)).expectMount(ResizeColumn({ col: 0, min: 60 })), { ...info, problem: "cells" })
+      s.expect(HtmlLocator.role("alert")).toHaveText(problemText.cells)
         .click(HtmlLocator.role("button", { name: "Dismiss" }))
         .expectExact(RunNamesAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.ClearGridProblem() })
@@ -266,6 +278,7 @@ describe("NamesView scene", () => {
     Effect.gen(function*() {
       const s = shown(yield* HtmlScene.make(NamesNoDeps, props))
       s.click(HtmlLocator.role("button", { name: "Elements without a row, 2" }))
+        .expectMount(AwaitExit({ open: true }))
         .loaded("unboundRows", {
           generation: 1,
           total: 2,
@@ -276,7 +289,7 @@ describe("NamesView scene", () => {
           ]
         })
         .expect(HtmlLocator.role("complementary", { name: "Elements without a row" })).toExist()
-        .expect(HtmlLocator.role("button", { name: "stair" })).toExist()
+        .expect(HtmlLocator.role("button", { name: "Show stair on canvas" })).toExist()
         .click(HtmlLocator.role("button", { name: "Add as rows" }))
         .expectExact(RunNamesAction)
       assert.deepStrictEqual(s.pending[0]!.command.args, { action: EngineAction.AddElementRows({ ids: null }) })

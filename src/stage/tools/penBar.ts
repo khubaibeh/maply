@@ -26,6 +26,7 @@ export class PenBar {
     const button = (text: string, run: () => void) => {
       const node = document.createElement("button")
       node.type = "button"
+      node.className = "btn small"
       node.textContent = text
       node.addEventListener("pointerdown", (event) => event.stopPropagation())
       node.addEventListener("click", () => {
@@ -36,7 +37,7 @@ export class PenBar {
       return node
     }
     this.finish = button("Finish", () => tools.finishDraft())
-    this.finish.className = "stage-points-done"
+    this.finish.className = "btn small solid stage-points-done"
     this.close = button("Close", () => tools.closeDraft())
     this.free = button("Independent", () => tools.setIndependent(!tools.independent))
     this.fresh = button("New path", () => tools.newPath())

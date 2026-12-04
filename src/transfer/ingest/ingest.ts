@@ -3,7 +3,7 @@ import { gridLimits } from "../../domain/grid.ts"
 import { decodeText, type TextEncoding } from "./decode.ts"
 import { type IngestSheet, readWorkbook } from "./workbook.ts"
 
-export const ingestLimits = { fileBytes: 20 * 1024 * 1024, rows: gridLimits.rows + 1, columns: gridLimits.columns } as const
+export const ingestLimits = { fileBytes: 20 * 1024 * 1024, rows: gridLimits.cells + 1, columns: gridLimits.columns } as const
 
 export const ingestTypes: ReadonlyArray<string> = [".csv", ".tsv", ".txt", ".xlsx", ".xls"]
 

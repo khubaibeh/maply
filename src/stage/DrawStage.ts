@@ -61,7 +61,7 @@ const noOpenEnd = "Select one open end to continue the path"
 
 export type StageReport =
   | { readonly kind: "tool-done" }
-  | { readonly kind: "notice"; readonly text: string }
+  | { readonly kind: "notice"; readonly text: string; readonly tone?: "info" | "bad" }
   | { readonly kind: "menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
   | { readonly kind: "open-file"; readonly file: File }
 
@@ -69,9 +69,11 @@ const readTheme = (): StageTheme => {
   const style = getComputedStyle(document.documentElement)
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   return {
-    background: token("--canvas", defaultTheme.background),
-    marks: token("--fr", defaultTheme.marks),
-    edge: token("--rule", defaultTheme.edge)
+    background: token("--stage", defaultTheme.background),
+    dot: token("--stage-dot", defaultTheme.dot),
+    marks: token("--muted", defaultTheme.marks),
+    edge: token("--paper-edge", defaultTheme.edge),
+    shadow: token("--paper-shadow", defaultTheme.shadow)
   }
 }
 
@@ -128,6 +130,7 @@ export const DrawStage = Mount.makeStream(
   {
     args: {
       tool: StageTool,
+      hint: Schema.Boolean,
       view: Schema.NullOr(ViewRequest),
       replace: Schema.NullOr(ReplaceRequest),
       paste: Schema.NullOr(PasteRequest),
@@ -169,9 +172,9 @@ export const DrawStage = Mount.makeStream(
         clipboard.remember(id, bytes, type)
         return { id, ...natural }
       })
-      const notice = (text: string) => Queue.offerUnsafe(queue, { kind: "notice", text })
+      const notice = (text: string, tone: "info" | "bad" = "info") => Queue.offerUnsafe(queue, { kind: "notice", text, tone })
       const failed = (error: ImageUnreadable | StorageError) =>
-        notice(error.message !== "" ? error.message : "This image could not be read.")
+        notice(error.message !== "" ? error.message : "This image could not be read.", "bad")
       const room = (): Rect => {
         const view = core.camera
         const box = node.getBoundingClientRect()
@@ -214,7 +217,7 @@ export const DrawStage = Mount.makeStream(
               if (project !== null && project === restored) saver.note(project, view)
             },
             onEvent: (event) => {
-              if (event.kind === "tool-done" || event.kind === "notice") Queue.offerUnsafe(queue, event)
+              if (event.kind === "notice") Queue.offerUnsafe(queue, event)
               else if (event.kind === "context-menu") Queue.offerUnsafe(queue, { kind: "menu", x: event.x, y: event.y, width: event.width, height: event.height })
               else run(pickImage.pipe(Effect.flatMap((file) => file === null ? Effect.void : insert([file], event.rect, event.at))))
             }
@@ -368,7 +371,7 @@ export const DrawStage = Mount.makeStream(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
-              : Effect.andThen(Effect.logError("paste failed", cause), Effect.sync(() => notice("This paste could not be read.")))
+              : Effect.andThen(Effect.logError("paste failed", cause), Effect.sync(() => notice("This paste could not be read.", "bad")))
           )
         ))
       }
@@ -385,7 +388,7 @@ export const DrawStage = Mount.makeStream(
         const read = readClipData(data)
         if (read.kind !== "none") {
           event.preventDefault()
-          if (read.kind === "bad") notice(read.notice)
+          if (read.kind === "bad") notice(read.notice, "bad")
           else pastePayload(read.payload, null)
           return
         }
@@ -410,7 +413,7 @@ export const DrawStage = Mount.makeStream(
           const html = yield* readType(items, "text/html")
           const read = html === null ? null : readClipHtml(yield* readText(html))
           if (read !== null && read.kind !== "none") {
-            if (read.kind === "bad") notice(read.notice)
+            if (read.kind === "bad") notice(read.notice, "bad")
             else pastePayload(read.payload, at)
             return
           }
@@ -446,7 +449,7 @@ export const DrawStage = Mount.makeStream(
       let dropId = -1
       let pickId = -1
       let fileId = -1
-      yield* Stream.runForEach(changes, ({ tool, view, replace, paste, pen, drop, pick, file }) =>
+      yield* Stream.runForEach(changes, ({ tool, hint, view, replace, paste, pen, drop, pick, file }) =>
         Effect.sync(() => {
           if (file !== null && file.id !== fileId) {
             fileId = file.id
@@ -473,6 +476,7 @@ export const DrawStage = Mount.makeStream(
           if (pen !== null) penId = pen.id
           const end = asked ? stage.input.continueEnd() : null
           stage.input.setTool(tool)
+          stage.showHint(hint)
           if (asked && (end === null || !stage.input.continuePath(end))) notice(noOpenEnd)
           if (view !== null && view.id !== viewId) {
             viewId = view.id

@@ -27,7 +27,7 @@ export type InvalidReason =
   | { readonly kind: "no-room" }
   | { readonly kind: "no-turn" }
   | { readonly kind: "grid-range" }
-  | { readonly kind: "grid-limit"; readonly limit: "rows" | "columns" | "cells" }
+  | { readonly kind: "grid-limit"; readonly limit: "columns" | "cells" }
   | { readonly kind: "key-column" }
   | { readonly kind: "scale"; readonly problem: ScaleProblem }
   | { readonly kind: "payload"; readonly bytes: number }

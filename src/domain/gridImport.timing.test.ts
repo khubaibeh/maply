@@ -20,7 +20,7 @@ describe("import at scale", () => {
     const isName = (key: string) => names.has(key)
     let rows: Array<Array<string>> = []
     const read = timed("read 100k rows", () => {
-      rows = readTable(text, ";", { rows: gridLimits.rows + 1, columns: gridLimits.columns }).rows
+      rows = readTable(text, ";", { rows: gridLimits.cells + 1, columns: gridLimits.columns }).rows
     })
     let keyCol = -1
     const guess = timed("guess header and key", () => {

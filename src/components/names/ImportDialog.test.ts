@@ -35,12 +35,12 @@ describe("ImportDialog story", () => {
       s.send(ImportMessage.ToggledHeader()).expectExact(PreviewImport)
       assert.deepStrictEqual(s.pending[0]!.command.args, { id: 7, sheet: 0, header: false, keyCol: null, mode: "replace" })
       s.resolve(PreviewImport, preview(false))
-      s.send(ImportMessage.ChoseKey({ col: 0 })).expectExact(PreviewImport)
+      s.send(ImportMessage.PickedKey({ col: 0 })).expectExact(PreviewImport)
       assert.deepStrictEqual(s.pending[0]!.command.args, { id: 7, sheet: 0, header: false, keyCol: 0, mode: "replace" })
       s.resolve(PreviewImport, { ...preview(false), keyCol: 0 })
       s.send(ImportMessage.ClickedApply()).expectExact(ApplyImport)
       assert.deepStrictEqual(s.pending[0]!.command.args, { id: 7, sheet: 0, header: false, keyCol: 0, mode: "replace" })
-      s.resolve(ApplyImport, { _tag: "Applied", rows: 2, mode: "replace" }).emitted(ImportEvents.Imported({ text: "Imported 2 rows." }))
+      s.resolve(ApplyImport, { _tag: "Applied", rows: 2, mode: "replace" }).emitted(ImportEvents.Imported({ text: "Imported 2 rows.", undo: "Import names" }))
     }))
 
   it.effect("starts in Merge when the grid has rows and drops a stale preview", () =>
@@ -62,5 +62,24 @@ describe("ImportDialog story", () => {
       assert.strictEqual(s.model.phase, "choose")
       assert.strictEqual(s.model.error, "That file is over 20 MB.")
       s.send(ImportMessage.ClickedClose()).emitted(ImportEvents.Closed())
+    }))
+
+  it.effect("a sheet pick previews that sheet with a fresh key, and Start over closes an open list", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(ImportNoDeps, props)
+      const sheets = [{ name: "Doors", rows: 3 }, { name: "Walls", rows: 2 }]
+      s.send(ImportMessage.ReadFile({ read: { ...read, name: "plan.xlsx", sheets } })).expectExact(PreviewImport)
+      s.resolve(PreviewImport, preview(true))
+      s.send(ImportMessage.RequestedOpenSheetSelect())
+      assert.strictEqual(s.model.openSelect, "sheet")
+      s.send(ImportMessage.RequestedCloseKeySelect())
+      assert.strictEqual(s.model.openSelect, "sheet")
+      s.send(ImportMessage.PickedSheet({ sheet: 1 })).expectExact(PreviewImport)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { id: 7, sheet: 1, header: null, keyCol: null, mode: "replace" })
+      s.resolve(PreviewImport, { ...preview(true), sheet: 1 })
+      s.send(ImportMessage.RequestedCloseSheetSelect())
+      assert.isNull(s.model.openSelect)
+      s.send(ImportMessage.RequestedOpenKeySelect()).send(ImportMessage.ClickedStartOver())
+      assert.isNull(s.model.openSelect)
     }))
 })

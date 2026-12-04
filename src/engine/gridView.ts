@@ -59,7 +59,7 @@ export interface Binding {
   readonly row: number
 }
 
-export type GridProblem = "rows" | "columns" | "cells" | "key-column" | "range"
+export type GridProblem = "columns" | "cells" | "key-column" | "range"
 
 export const gridProblem = (error: EditError): GridProblem | null => {
   if (error.kind !== "invalid") return null

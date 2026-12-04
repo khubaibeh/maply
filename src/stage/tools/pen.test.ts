@@ -386,7 +386,7 @@ const openPath = (): PathElement => ({
   bindable: true
 })
 
-describe("pen tool", () => {
+describe("draw tools", () => {
   let win: Window
   const saved: Record<string, unknown> = {}
 
@@ -409,7 +409,6 @@ describe("pen tool", () => {
     const svg = win.document.createElementNS("http://www.w3.org/2000/svg", "svg") as unknown as SVGSVGElement
     const events: Array<string> = []
     const tools = new Tools(host, svg, engine, {
-      finished: () => events.push("finished"),
       notice: (text) => events.push(`notice:${text}`),
       placeImage: () => {},
       startText: () => {}
@@ -423,17 +422,32 @@ describe("pen tool", () => {
 
   const history = (engine: EngineCore) => engine.history.undo.length
 
-  it("draws a path, selects it and hands the tool back", () => {
+  it("draws a path, selects it and keeps the pen for the next one", () => {
     const { engine, tools, events } = setup()
     tools.set("path")
     press(tools, 10, 10)
     press(tools, 60, 10)
     expect(tools.key("Enter")).toBe(true)
-    expect(events).toEqual(["finished"])
+    expect(events).toEqual([])
     expect(engine.document.order.length).toBe(1)
     const id = engine.document.order[0]!
     expect(engine.session.selection.primary).toBe(id)
     expect(engine.document.byId.get(id)!.type).toBe("path")
+    expect(tools.tool).toBe("path")
+    press(tools, 10, 200)
+    press(tools, 60, 200)
+    expect(tools.key("Enter")).toBe(true)
+    expect(engine.document.order.length).toBe(2)
+  })
+
+  it("keeps the rect tool after each click", () => {
+    const { engine, tools, events } = setup()
+    tools.set("rect")
+    press(tools, 10, 10)
+    press(tools, 200, 10)
+    expect(engine.document.order.length).toBe(2)
+    expect(tools.tool).toBe("rect")
+    expect(events).toEqual([])
   })
 
   it("adds nothing for a one-knot draft and leaves no history", () => {

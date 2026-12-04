@@ -9,8 +9,11 @@ import {
   OpenFile,
   OpenWorkspace,
   ReloadPage,
+  FocusSearch,
+  HoldBoot,
   RunAppAction,
   SaveNow,
+  SavePanel,
   TakeOver,
   WaitBeforeDismissal
 } from "./App.ts"
@@ -50,12 +53,15 @@ const appLayer = Layer.mergeAll(
   OpenFile.layer,
   RunAppAction.layer,
   ApplyTheme.layer,
+  SavePanel.layer,
   WaitBeforeDismissal.layer,
   SaveNow.layer,
   CheckExportNames.layer,
   TakeOver.layer,
   CancelTakeover.layer,
   ReloadPage.layer,
+  FocusSearch.layer,
+  HoldBoot.layer,
   ...viewLayers
 ).pipe(Layer.provideMerge(services))
 

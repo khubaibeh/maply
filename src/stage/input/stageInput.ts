@@ -20,7 +20,6 @@ import { contentStyle, type Tools, uniqueName } from "../tools/tools.ts"
 import { textSpot } from "./clipboard.ts"
 
 export type StageEvent =
-  | { readonly kind: "tool-done" }
   | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "place-image"; readonly rect: Rect | null; readonly at: Point }
   | { readonly kind: "context-menu"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly target: Id | null }
@@ -302,7 +301,7 @@ export class StageInput {
     if (this.pointer !== null || this.deferred !== null) return
     if (
       event.target === this.textEditor.node || event.target === this.frameLabel.node || this.chip.owns(event.target) ||
-      this.penBar.owns(event.target)
+      this.penBar.owns(event.target) || this.cropper.owns(event.target)
     ) return
     const selected = document.getSelection()
     if (selected !== null && selected.rangeCount > 0 && !selected.isCollapsed) selected.removeAllRanges()
@@ -545,9 +544,7 @@ export class StageInput {
 
   private cropKey(event: KeyboardEvent): boolean {
     if (event.key === "Escape") {
-      if (this.pointer?.kind === "crop") this.pointer = null
-      this.cropper.close()
-      this.stage.dirtyOverlay()
+      this.cancelCrop()
       return true
     }
     if (event.key === "Enter") {
@@ -556,6 +553,12 @@ export class StageInput {
       return true
     }
     return event.key.startsWith("Arrow") || event.key === "Delete" || event.key === "Backspace"
+  }
+
+  cancelCrop(): void {
+    if (this.pointer?.kind === "crop") this.pointer = null
+    this.cropper.close()
+    this.stage.dirtyOverlay()
   }
 
   finishCrop(): void {
@@ -887,7 +890,7 @@ export class StageInput {
       }
       if (event.key === "Tab") return
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && this.pointer === null) {
+    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && this.pointer === null && !this.tools.creating) {
       const selection = engine.session.selection
       if (selection.size === 1 && selection.primary !== null && this.editShape(selection.primary)) event.preventDefault()
     }

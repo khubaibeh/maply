@@ -2,7 +2,7 @@ import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, 
 import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type View } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { Preview } from "../engine/session.ts"
-import { clampView, fitRect, nextZoom, unionRect, zoomAt } from "./camera/camera.ts"
+import { clampView, fitRect, nextZoom, sameView, unionRect, zoomAt } from "./camera/camera.ts"
 import { type Pointer, type StageEvent, StageInput, viewKeyOf } from "./input/stageInput.ts"
 import { beginDraw, drawElement, noAssets } from "./raster/draw.ts"
 import { Overlay } from "./overlays/overlay.ts"
@@ -16,6 +16,7 @@ import { Cropper } from "./tools/cropper.ts"
 import { installCursors, resizeCursor, turnCursor } from "./cursors/cursors.ts"
 import { turnHandle } from "../engine/steps.ts"
 import type { AssetSource } from "./assets.ts"
+import { EmptyHint } from "./overlays/emptyHint.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
 import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
@@ -26,8 +27,10 @@ import { bucketFor, shiftBoxes, TileCache, type VisibleRange, visibleRange } fro
 
 export interface StageTheme {
   readonly background: string
+  readonly dot: string
   readonly marks: string
   readonly edge: string
+  readonly shadow: string
 }
 
 export interface StageOptions {
@@ -59,7 +62,7 @@ const previewKey = (preview: Preview): string => {
 
 const outsideDim = 0.55
 
-export const defaultTheme: StageTheme = { background: "#ececec", marks: "#8a8a8a", edge: "#d9d9d9" }
+export const defaultTheme: StageTheme = { background: "#f7f7f7", dot: "#e3e3e3", marks: "#8a8a8a", edge: "rgba(0, 0, 0, 0.08)", shadow: "rgba(0, 0, 0, 0.06)" }
 
 const idleFrameLimit = 2
 
@@ -116,6 +119,8 @@ export class Stage {
   private readonly tiles = new TileCache()
   private readonly cleanups: Array<() => void> = []
   private theme: StageTheme
+  private checker: { readonly cell: number; readonly pattern: CanvasPattern } | null = null
+  private dots: { readonly cell: number; readonly pattern: CanvasPattern } | null = null
   private readonly tools: Tools
   private toolKey = ""
   private readonly onPointer: ((at: Point | null) => void) | null
@@ -124,6 +129,8 @@ export class Stage {
   private readonly assets: AssetSource | null
   private width = 1
   private height = 1
+  private sized = false
+  private windowSize = { width: 0, height: 0 }
   private dpr = 1
   private raf = 0
   private pumpTimer: ReturnType<typeof setTimeout> | null = null
@@ -153,6 +160,8 @@ export class Stage {
   private readonly textEditor: TextEditor
   private readonly cropper: Cropper
   private readonly frameLabel: FrameLabel
+  private readonly emptyHint: EmptyHint
+  private hintShown = false
   private readonly chip: PointChip
   private readonly penBar: PenBar
   private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
@@ -187,14 +196,24 @@ export class Stage {
     const onEvent = options.onEvent ?? (() => {})
     installCursors(host)
     this.textEditor = new TextEditor(host, (result) => this.input.textDone(result), () => engine.document.canvas)
-    this.cropper = new Cropper(host, this.assets)
+    this.cropper = new Cropper(host, this.assets, {
+      apply: () => {
+        this.input.finishCrop()
+        this.wake()
+      },
+      cancel: () => {
+        this.input.cancelCrop()
+        this.wake()
+      },
+      changed: () => this.wake()
+    })
     this.chip = new PointChip(host, engine, () => this.wake())
     this.frameLabel = new FrameLabel(host, () => {
       if (this.cropper.open) this.input.finishCrop()
       engine.select({ kind: "none" })
     })
+    this.emptyHint = new EmptyHint(host)
     this.tools = new Tools(host, this.overlay.svg, engine, {
-      finished: () => onEvent({ kind: "tool-done" }),
       notice: (text) => onEvent({ kind: "notice", text }),
       placeImage: (rect, at) => onEvent({ kind: "place-image", rect, at }),
       startText: (at, width) =>
@@ -288,7 +307,9 @@ export class Stage {
     }))
     this.sync.mirror.snapshot()
     this.tiles.reset(engine.document.generation, engine.document.revision)
-    const resize = new ResizeObserver(() => this.measure())
+    const resize = new ResizeObserver(() => {
+      if (this.measure()) this.paintNow()
+    })
     resize.observe(this.host)
     this.cleanups.push(() => resize.disconnect())
     this.measure()
@@ -345,16 +366,46 @@ export class Stage {
     return ++this.idleFrames < idleFrameLimit
   }
 
-  private measure(): void {
+  private measure(): boolean {
     const rect = this.host.getBoundingClientRect()
-    this.width = Math.max(1, rect.width)
-    this.height = Math.max(1, rect.height)
-    this.dpr = currentDpr()
-    this.canvas.width = Math.round(this.width * this.dpr)
-    this.canvas.height = Math.round(this.height * this.dpr)
+    if (this.sized && (rect.width === 0 || rect.height === 0)) return false
+    const width = Math.max(1, rect.width)
+    const height = Math.max(1, rect.height)
+    const dpr = currentDpr()
+    const pixelWidth = Math.round(width * dpr)
+    const pixelHeight = Math.round(height * dpr)
+    if (this.sized && width === this.width && height === this.height && pixelWidth === this.canvas.width && pixelHeight === this.canvas.height) {
+      return false
+    }
+    const windowSize = { width: window.innerWidth, height: window.innerHeight }
+    const windowChanged = windowSize.width !== this.windowSize.width || windowSize.height !== this.windowSize.height
+    this.windowSize = windowSize
+    const resized = this.sized && windowChanged && (width !== this.width || height !== this.height)
+    const camera = this.engine.camera
+    const fitted = resized && sameView(camera, fitRect(this.worldBox(), this.width, this.height, 1.1, 64))
+    const shift = { x: (this.width - width) / 2 / camera.zoom, y: (this.height - height) / 2 / camera.zoom }
+    this.width = width
+    this.height = height
+    this.dpr = dpr
+    this.sized = true
+    this.canvas.width = pixelWidth
+    this.canvas.height = pixelHeight
     this.overlayKey = ""
     this.composeParts = []
+    if (fitted) this.fit()
+    else if (resized) this.moveView({ x: camera.x + shift.x, y: camera.y + shift.y, zoom: camera.zoom })
     this.wake()
+    return true
+  }
+
+  private paintNow(): void {
+    if (this.closed) return
+    if (this.raf !== 0) {
+      cancelAnimationFrame(this.raf)
+      this.raf = 0
+    }
+    this.frame(this.now())
+    if (this.busy()) this.schedule()
   }
 
   private schedule(): void {
@@ -426,7 +477,49 @@ export class Stage {
 
   setTheme(theme: StageTheme): void {
     this.theme = theme
+    this.checker = null
+    this.dots = null
     this.wake()
+  }
+
+  private backdrop(): string | CanvasPattern {
+    const cell = Math.max(2, Math.round(16 * this.dpr))
+    if (this.dots !== null && this.dots.cell === cell) return this.dots.pattern
+    const tile = document.createElement("canvas")
+    tile.width = cell
+    tile.height = cell
+    const ctx = tile.getContext("2d")
+    if (ctx === null) return this.theme.background
+    ctx.fillStyle = this.theme.background
+    ctx.fillRect(0, 0, cell, cell)
+    ctx.fillStyle = this.theme.dot
+    ctx.beginPath()
+    ctx.arc(cell / 2, cell / 2, this.dpr, 0, Math.PI * 2)
+    ctx.fill()
+    const pattern = this.ctx.createPattern(tile, "repeat")
+    if (pattern === null) return this.theme.background
+    this.dots = { cell, pattern }
+    return pattern
+  }
+
+  private paper(color: string): string | CanvasPattern {
+    if (color !== "none") return color
+    const cell = Math.max(1, Math.round(6 * this.dpr))
+    if (this.checker !== null && this.checker.cell === cell) return this.checker.pattern
+    const tile = document.createElement("canvas")
+    tile.width = cell * 2
+    tile.height = cell * 2
+    const ctx = tile.getContext("2d")
+    if (ctx === null) return this.theme.background
+    ctx.fillStyle = this.theme.background
+    ctx.fillRect(0, 0, cell * 2, cell * 2)
+    ctx.fillStyle = this.theme.edge
+    ctx.fillRect(0, 0, cell, cell)
+    ctx.fillRect(cell, cell, cell, cell)
+    const pattern = this.ctx.createPattern(tile, "repeat")
+    if (pattern === null) return this.theme.background
+    this.checker = { cell, pattern }
+    return pattern
   }
 
   zoomStep(direction: 1 | -1): void {
@@ -802,6 +895,7 @@ export class Stage {
     this.chip.render(engine, this.pointHint() || (this.overlay.pointsCrowded ? crowdedHint : ""))
     this.penBar.render(this.tools)
     this.frameLabel.render(this.frameNow(), view)
+    this.emptyHint.render(this.hintShown, this.frameNow(), view)
     const elapsed = this.now() - start
     this.stats.frames++
     this.stats.composeMs = elapsed
@@ -1005,14 +1099,14 @@ export class Stage {
     const k = view.zoom * dpr
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.imageSmoothingEnabled = true
-    ctx.fillStyle = this.theme.background
+    ctx.fillStyle = this.backdrop()
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
     const frame = this.frameNow()
     const fx = Math.round((frame.x - view.x) * k)
     const fy = Math.round((frame.y - view.y) * k)
     const fw = Math.round((frame.x + frame.width - view.x) * k) - fx
     const fh = Math.round((frame.y + frame.height - view.y) * k) - fy
-    ctx.fillStyle = frame.color
+    ctx.fillStyle = this.paper(frame.color)
     ctx.fillRect(fx, fy, fw, fh)
     const range = visibleRange(view, this.width, this.height, dpr)
     const revision = engine.document.revision
@@ -1174,9 +1268,9 @@ export class Stage {
     }
     ctx.clip()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.fillStyle = this.theme.background
+    ctx.fillStyle = this.backdrop()
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    ctx.fillStyle = color
+    ctx.fillStyle = this.paper(color)
     ctx.fillRect(fx, fy, fw, fh)
     if (cover.under !== null && this.liveReady(cover.under)) {
       world()
@@ -1218,24 +1312,20 @@ export class Stage {
     const line = Math.max(1, Math.round(dpr))
     const half = line / 2
     ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, 0, this.canvas.width, this.canvas.height)
+    ctx.rect(x, y, width, height)
+    ctx.clip("evenodd")
+    ctx.shadowColor = this.theme.shadow
+    ctx.shadowBlur = 3 * dpr
+    ctx.shadowOffsetY = dpr
+    ctx.fillStyle = this.theme.background
+    ctx.fillRect(x, y, width, height)
+    ctx.restore()
+    ctx.save()
     ctx.lineWidth = line
     ctx.strokeStyle = this.theme.edge
     ctx.strokeRect(x - half, y - half, width + line, height + line)
-    const gap = Math.round(6 * dpr)
-    const reach = Math.round(16 * dpr)
-    ctx.strokeStyle = this.theme.marks
-    ctx.beginPath()
-    for (const [cx, sx] of [[x, -1], [x + width, 1]] as const) {
-      for (const [cy, sy] of [[y, -1], [y + height, 1]] as const) {
-        const lx = cx - sx * half
-        const ly = cy - sy * half
-        ctx.moveTo(cx + sx * gap, ly)
-        ctx.lineTo(cx + sx * (gap + reach), ly)
-        ctx.moveTo(lx, cy + sy * gap)
-        ctx.lineTo(lx, cy + sy * (gap + reach))
-      }
-    }
-    ctx.stroke()
     ctx.restore()
   }
 
@@ -1320,6 +1410,12 @@ export class Stage {
     this.moveView(view)
   }
 
+  showHint(shown: boolean): void {
+    if (shown === this.hintShown) return
+    this.hintShown = shown
+    this.wake()
+  }
+
   fit(): void {
     this.engine.moveCamera(fitRect(this.worldBox(), this.width, this.height, 1.1, 64))
   }
@@ -1345,6 +1441,7 @@ export class Stage {
     this.textEditor.remove()
     this.cropper.remove()
     this.frameLabel.remove()
+    this.emptyHint.remove()
     this.chip.remove()
     this.penBar.remove()
     this.overlay.remove()

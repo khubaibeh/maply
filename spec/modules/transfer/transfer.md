@@ -32,13 +32,13 @@ Paths are under `src/transfer`, except where a row says otherwise.
 ## The shape codec
 
 - Both formats leave out ids and order keys. Import makes fresh ones.
-- Each shape lists every field of its type. Colours are `#rrggbb` or `none`.
+- Each shape lists every field of its type. Colours are `#rrggbb`, `#rrggbbaa` or `none`.
 - The reader rejects sizes below 0, a font size of 0 or less, crop parts outside 0 to 1, and bad paths.
 - Rect, text and image may carry `rotation`, the angle in degrees about the centre of the box. A shape without an angle leaves it out. The reader rejects an angle that is not a finite number, and an angle on a circle or a path. It keeps the angle in (−180, 180], rounds it to 0.01° and drops 0.
 - The clip writes version 3 only when it holds a turned shape, else version 2. The reader takes versions 1, 2 and 3. An older build shows "newer version" for a version 3 clip.
 - The reader repairs point types that do not match their handles. The app then shows "Fixed N point types".
 - A shape over 32 MB stops the import with a notice. The notice names the shape, its size and the limit.
-- The reader passes the grid through `coerceGrid` and `normalizeGrid` in `src/domain/grid.ts`. A grid that is not an object of arrays resets to the empty grid. Cells that are not text become text. The grid then keeps the limits: 50 columns, 100,000 rows and 1,000,000 cells. Rows pad or cut to the header count, keys go through `cleanName`, and a blank first header reads `name`. Each change adds a note to the open toast.
+- The reader passes the grid through `coerceGrid` and `normalizeGrid` in `src/domain/grid.ts`. A grid that is not an object of arrays resets to the empty grid. Cells that are not text become text. The grid then keeps the limits: 50 columns and 1,000,000 cells. Rows pad or cut to the header count, keys go through `cleanName`, and a blank first header reads `name`. Each change adds a note to the open toast.
 - The reader runs every name through `cleanName`. A shape with no name, or a name that is not text, still loads. `nameMissing` gives it the next free default name, such as `rect_1`, and the app shows "Named N shapes that had no name.".
 
 ## Project file
@@ -115,10 +115,12 @@ Export SVG opens a dialog:
 - Area: the canvas frame (default), the selection, or all content.
 - A switch for a transparent background.
 
-The Export button first runs `idProblems` from `svgExport.ts`. It counts the exported bindable shapes that `takesId` turns down, per issue: empty, spaces, reserved, repeated and invalid. With a count above 0, the dialog lists the counts and shows two buttons:
+The Export button first runs `idProblemNames` from `svgExport.ts`. It collects the names of exported bindable shapes that `takesId` turns down, with a count per name. With any name, the dialog shows a warning:
 
+- The text reads "N names have problems. They go out as they are."
+- Chips list up to 8 names. A shared name shows "×N". An empty name shows "no name". Extra names fold into a "+N more" chip.
 - "Export anyway" writes the file. Those shapes go out with `data-name` and no `id`.
-- "Show them" closes the dialog, goes to the canvas and turns on the Issues filter in the element list.
+- "Fix names" closes the dialog, goes to the canvas and turns on the Issues filter in the element list.
 
 The download follows the project download steps.
 
@@ -161,7 +163,7 @@ The name grid comes in from a CSV, TSV, text or Excel file, or from pasted rows.
 | Excel | `xlsx` (SheetJS) loads through `import()` on the first Excel file. Each cell gives its shown text, so `1.5` with two decimals reads `1.50`. Formulas, styles and macros stay unread |
 | Used cells | The reader walks the cells that hold data. It ignores the `!ref` box, so a sheet that claims a huge range still reads fast |
 | Sheets | Empty sheets drop. With more than one sheet left, the dialog shows a sheet pick |
-| Caps | 100,001 rows with the header and 50 columns. Cells past the caps drop, and the dialog counts the filled ones as cut |
+| Caps | 1,000,001 rows with the header and 50 columns. The grid's cell cap still applies to the result. Cells past the caps drop, and the dialog counts the filled ones as cut |
 
 ### Preview
 

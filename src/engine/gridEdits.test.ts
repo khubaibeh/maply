@@ -174,6 +174,13 @@ describe("grid edits", () => {
     })
   })
 
+  it("holds rows past 100k while the cells fit", () => {
+    const engine = loadedEngine(shapes(["a"]))
+    expect(engine.run(insertBlankRows(0, 150_000)).kind).toBe("applied")
+    expect(grid(engine).rows).toHaveLength(150_000)
+    expect(normalizeGrid({ headers: ["name"], rows: Array.from({ length: 150_000 }, (_, i) => [`k${i}`]) }).notices).toEqual([])
+  })
+
   it("normalizes grids at the import boundary", () => {
     const engine = loadedEngine(shapes(["a"]))
     engine.run(replaceGrid({ headers: [" ", "x"], rows: [[" a "], ["b", "1", "lost"]] }))

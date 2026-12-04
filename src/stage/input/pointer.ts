@@ -26,22 +26,22 @@ export class PointerFeed extends Context.Service<PointerFeed, Feed>()("mappd/Poi
   static readonly layer = Layer.sync(PointerFeed, () => new Feed())
 }
 
-const format = (value: number): string => String(Math.round(value))
+const format = (value: number): string => {
+  const whole = Math.round(value)
+  return whole < 0 ? `\u2212${-whole}` : String(Math.abs(whole))
+}
 
 export const ShowCursor = Mount.make(
   "ShowCursor",
   {},
   (node: HTMLElement) =>
     Effect.acquireRelease(
-      Effect.map(PointerFeed, (pointerFeed) => {
-        const x = node.querySelector<HTMLElement>("[data-axis=x]")
-        const y = node.querySelector<HTMLElement>("[data-axis=y]")
-        return pointerFeed.subscribe((at) => {
+      Effect.map(PointerFeed, (pointerFeed) =>
+        pointerFeed.subscribe((at) => {
           node.dataset["idle"] = at === null ? "true" : "false"
-          if (x !== null) x.textContent = at === null ? "–" : format(at.x)
-          if (y !== null) y.textContent = at === null ? "–" : format(at.y)
+          node.textContent = at === null ? "–" : `(${format(at.x)}, ${format(at.y)})`
         })
-      }),
+      ),
       (off) => Effect.sync(off)
     ).pipe(Effect.andThen(Effect.never))
 )

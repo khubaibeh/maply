@@ -87,6 +87,7 @@ export const engineActionCases = {
   InsertRows: { at: Schema.Int, count: Schema.Int },
   AddKeyRows: { keys: Schema.Array(Schema.String) },
   AddElementRows: { ids: Schema.NullOr(Schema.Array(Schema.String)) },
+  AddSelectionRows: {},
   RemoveRows: { indexes: Schema.Array(Schema.Int) },
   MoveRows: { from: Schema.Int, count: Schema.Int, to: Schema.Int },
   InsertColumns: { at: Schema.Int, headers: Schema.Array(Schema.String) },
@@ -282,6 +283,9 @@ export const applyAction = (core: EngineCore, action: EngineAction, clip: ClipPo
       return
     case "AddElementRows":
       core.runGrid(addElementRows(action.ids))
+      return
+    case "AddSelectionRows":
+      core.runGrid(addElementRows(core.session.selection.ids))
       return
     case "RemoveRows":
       core.runGrid(removeRows(action.indexes))

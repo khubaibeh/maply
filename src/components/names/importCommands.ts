@@ -20,6 +20,8 @@ export class ImportStage extends Context.Service<ImportStage, StagedImport>()("n
 
 export const ImportMode = Schema.Literals(["replace", "merge"])
 
+export const importLabel = (mode: typeof ImportMode.Type): string => mode === "replace" ? "Import names" : "Merge names"
+
 export const ImportFailure = Schema.Literals(["too-big", "type", "unreadable", "empty"])
 
 export const ImportRead = Schema.Union([
@@ -211,7 +213,7 @@ export class ApplyImport extends Command.Service<ApplyImport>()("names/ApplyImpo
         const found = plan(stage.table, core.document.grid, isNameIn(core), args)
         if (found === null) return { _tag: "Stale" }
         core.settle()
-        core.runGrid(replaceGrid(found.result, args.mode === "replace" ? "Import names" : "Merge names"))
+        core.runGrid(replaceGrid(found.result, importLabel(args.mode)))
         stage.table = null
         return { _tag: "Applied", rows: found.incoming.rows.length, mode: args.mode }
       })

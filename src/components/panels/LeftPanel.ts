@@ -3,6 +3,7 @@ import { Html, HtmlFiles } from "@effect/ui/html"
 import { VirtualList } from "@effect/ui-kit"
 import { Effect, Schema, Stream } from "effect"
 import { cleanName, hasNameError, issueLevel, nameLimit, nameIssues } from "../../domain/names.ts"
+import { shortCount } from "../../ui/text.ts"
 import type { NameIssue } from "../../domain/model.ts"
 import {
   DocView,
@@ -18,6 +19,7 @@ import {
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { KeyChips } from "../KeyChips.ts"
+import { dangerItems, MenuGlyph } from "../menuIcons.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
 import { altKey, deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
@@ -134,6 +136,7 @@ export const LeftPanelMessage = UiSchema.TaggedEnum({
   BlurredRename: {},
   ClickedVisibility: { id: Schema.String, visible: Schema.Boolean },
   ClickedLock: { id: Schema.String, locked: Schema.Boolean },
+  ClickedAddRow: { id: Schema.String },
   ScrolledList: { first: Schema.Number, last: Schema.Number },
   DroppedRows: { id: Schema.String, target: Schema.String, side: Schema.Literals(["above", "below"]) },
   ChangedReveal: { id: Schema.Number },
@@ -173,6 +176,12 @@ const RenameState = Schema.Struct({ id: Schema.String, name: Schema.String, draf
 const FixState = Schema.Struct({ id: Schema.String, name: Schema.String, issues: Schema.Array(Schema.String) })
 
 const run = (action: EngineAction) => RunListAction.make({ action })
+
+const marked = <M>(h: Html.H<M>, name: string, search: string) => {
+  const needle = search.trim().toLowerCase()
+  const at = needle === "" ? -1 : name.toLowerCase().indexOf(needle)
+  return at < 0 ? name : [name.slice(0, at), h.strong.class("row-match").children(name.slice(at, at + needle.length)), name.slice(at + needle.length)]
+}
 
 const pagesFor = (first: number, last: number): ReadonlyArray<number> => {
   const from = Math.max(0, Math.floor(first / rowsPageSize))
@@ -355,7 +364,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         types: (types) => types.length === 1 && types[0] === kind ? [] : [kind],
         ...resetScroll
       }),
-    ClickedAllKinds: ($) => $.evolve({ types: [], ...resetScroll }),
+    ClickedAllKinds: ($) => $.evolve({ types: [], issuesOnly: false, unboundOnly: false, ...resetScroll }),
     ToggledIssues: ($) => $.evolve({ issuesOnly: (on) => !on, ...resetScroll }),
     ToggledUnbound: ($) => $.evolve({ unboundOnly: (on) => !on, ...resetScroll }),
     ClickedRow: ($, { id, shift, mod }) =>
@@ -421,6 +430,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       $.props.readOnly
         ? $.model
         : $.evolve({}).run(run(EngineAction.Patch({ ids: [id], patch: { visible }, label: visible ? "Show" : "Hide" }))),
+    ClickedAddRow: ($, { id }) => $.props.readOnly ? $.model : $.evolve({}).run(run(EngineAction.AddElementRows({ ids: [id] }))),
     ClickedLock: ($, { id, locked }) =>
       $.props.readOnly
         ? $.model
@@ -486,6 +496,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     const count = total ?? 0
     const filtering = model.search !== "" || model.types.length > 0 || model.issuesOnly || model.unboundOnly
     const allTotal = info?.total ?? 0
+    const issueCount = info?.issueCount ?? 0
+    const unboundCount = info?.unbound ?? 0
     const readOnly = h.props.readOnly
     const suggestionResult = h.queries.suggestion
     const suggested = suggestionResult._tag === "Success" ? suggestionResult.value.name : null
@@ -540,7 +552,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         })
         .children(
           h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
-          h.span.class("row-name").children(row.name === "" ? "—" : row.name),
+          h.span.class("row-name").children(row.name === "" ? "—" : marked(h, row.name, model.search)),
           row.bind === "bound"
             ? h.span.class("row-bound").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link"))
             : row.bind === "off"
@@ -614,6 +626,13 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             ? main.onMount(FocusElement().pipe(Mount.map(() => LeftPanelMessage.FocusedRevealedRow())))
             : main,
           renaming === null && mark,
+          renaming === null && model.unboundOnly &&
+            h.button
+              .class("btn small quiet row-add")
+              .attrs({ type: "button", tabindex: "-1", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row", "data-tip-side": "left" })
+              .disabled(readOnly)
+              .on("click", LeftPanelMessage.ClickedAddRow({ id: row.id }))
+              .children(Icon(h, "plus"), "Row"),
           h.button
             .class("row-tool", !row.visible && "kept")
             .attrs({
@@ -635,7 +654,12 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             })
             .disabled(readOnly)
             .on("click", LeftPanelMessage.ClickedLock({ id: row.id, locked: !row.locked }))
-            .children(Icon(h, row.locked ? "lock" : "unlock"))
+            .children(Icon(h, row.locked ? "lock" : "unlock")),
+          h.button
+            .class("row-tool")
+            .attrs({ type: "button", tabindex: "-1", "aria-label": `Actions for ${row.name || "Unnamed"}`, "data-tip": "More" })
+            .on("click", ({ x, y }) => LeftPanelMessage.OpenedRowMenu({ ...state, x, y }))
+            .children(Icon(h, "more"))
         )
     }
     const empty = total !== null && count === 0
@@ -654,11 +678,11 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             ...group.map((entry) =>
               h.button
                 .key(entry.item)
-                .class("menu-item")
+                .class("menu-item", dangerItems.has(entry.item) && "danger")
                 .attrs({ type: "button", role: "menuitem" })
                 .disabled(readOnly && editsOnly.has(entry.item))
                 .on("click", LeftPanelMessage.ClickedMenuItem({ item: entry.item }))
-                .children(h.span(entry.label), KeyChips(h, entry.keys))
+                .children(MenuGlyph(h, entry.item, entry.label), h.span(entry.label), KeyChips(h, entry.keys))
             )
           ])
         )
@@ -684,7 +708,12 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .attrs({ type: "button", role: "menuitem" })
             .disabled(readOnly || suggested === null)
             .on("click", LeftPanelMessage.ClickedApplySuggestion({ id: fix.id, draft: null }))
-            .children(Icon(h, "check"), h.span.class("fix-apply").children(suggested === null ? "No suggestion" : `Rename to ${suggested}`)),
+            .children(
+              Icon(h, "wand"),
+              suggested === null
+                ? h.span.class("fix-apply").children("No suggestion")
+                : h.span.class("fix-apply").children("Rename to ", h.strong(suggested))
+            ),
           h.button
             .key("rename")
             .class("menu-item")
@@ -693,27 +722,21 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedRenameFromFix())
             .children(Icon(h, "pencil"), h.span("Rename…"))
         )
-    const errorCount = info?.issueCount ?? 0
     const issuesBar = model.issuesOnly &&
       h.div.class("issues-bar").children(
         h.span.class("issues-note").attr("aria-live", "polite").children(
-          errorCount === 0 ? "No names need a fix" : `${errorCount.toLocaleString("en")} ${errorCount === 1 ? "name needs" : "names need"} a fix`
+          issueCount === 0 ? "No names need a fix" : `${issueCount.toLocaleString("en")} ${issueCount === 1 ? "name needs" : "names need"} a fix`
         ),
         h.button
           .class("btn small")
           .attrs({ type: "button", "data-tip": "Fix every name with an error in one step" })
-          .disabled(readOnly || errorCount === 0)
+          .disabled(readOnly || issueCount === 0)
           .on("click", LeftPanelMessage.ClickedFixNames())
           .children("Fix names")
       )
     return h.aside.class("panel panel-left").attr("aria-label", "Elements").children(
       h.div.class("panel-head").children(
-        h.h2.class("panel-title").attr("style", "margin:0;font-size:13px").children("Elements"),
-        h.span.class("panel-count num").attr("aria-live", "polite").children(
-          filtering && total !== null
-            ? `${count.toLocaleString("en")} of ${allTotal.toLocaleString("en")}`
-            : allTotal.toLocaleString("en")
-        ),
+        h.h2.class("panel-title").children("Elements"),
         h.button
           .class("btn small icon-only quiet")
           .attrs({
@@ -735,6 +758,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("keydown", ({ key }) => key === "Escape" && model.search !== "" ? LeftPanelMessage.ClickedClearSearch() : undefined, {
             preventDefault: true
           }),
+        model.search === "" && h.span.class("kbd search-key").attr("aria-hidden", "true").children("/"),
         model.search !== "" &&
           h.button
             .class("btn small icon-only quiet clear")
@@ -745,7 +769,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       h.div.class("filters").attr("role", "group").attr("aria-label", "Filter by type").children(
         h.button
           .class("chip")
-          .attrs({ type: "button", "aria-pressed": model.types.length === 0 ? "true" : "false" })
+          .attrs({ type: "button", "aria-pressed": model.types.length === 0 && !model.issuesOnly && !model.unboundOnly ? "true" : "false" })
           .on("click", LeftPanelMessage.ClickedAllKinds())
           .children("All"),
         ...kinds.filter((kind) => (info?.types[kind] ?? 0) > 0 || model.types.includes(kind)).map((kind) => {
@@ -762,29 +786,30 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedKind({ kind }))
             .children(Icon(h, kindIcons[kind]))
         }),
-        h.span.class("grow"),
-        ((info?.issueCount ?? 0) > 0 || model.issuesOnly) && h.button
-          .class("chip issues")
-          .attrs({
-            type: "button",
-            "aria-pressed": model.issuesOnly ? "true" : "false",
-            "aria-label": `Only names with errors, ${info?.issueCount ?? 0}`,
-            "data-tip": "Names with errors",
-            "data-tip-side": "down-end"
-          })
-          .on("click", LeftPanelMessage.ToggledIssues())
-          .children(Icon(h, "warn"), h.span.class("n").children((info?.issueCount ?? 0).toLocaleString("en"))),
-        ((info?.unbound ?? 0) > 0 || model.unboundOnly) && h.button
-          .class("chip unbound")
-          .attrs({
-            type: "button",
-            "aria-pressed": model.unboundOnly ? "true" : "false",
-            "aria-label": `Only bindable elements without a row, ${info?.unbound ?? 0}`,
-            "data-tip": "Bindable, without a row",
-            "data-tip-side": "down-end"
-          })
-          .on("click", LeftPanelMessage.ToggledUnbound())
-          .children(Icon(h, "unlink"), h.span.class("n").children((info?.unbound ?? 0).toLocaleString("en")))
+        h.span.class("filter-counts").children(
+          (issueCount > 0 || model.issuesOnly) && h.button
+            .class("chip issues")
+            .attrs({
+              type: "button",
+              "aria-pressed": model.issuesOnly ? "true" : "false",
+              "aria-label": `Only names with errors, ${issueCount.toLocaleString("en")}`,
+              "data-tip": `Names with errors · ${issueCount.toLocaleString("en")}`,
+              "data-tip-side": "down-end"
+            })
+            .on("click", LeftPanelMessage.ToggledIssues())
+            .children(Icon(h, "warn"), h.span.class("n").children(shortCount(issueCount))),
+          (unboundCount > 0 || model.unboundOnly) && h.button
+            .class("chip unbound")
+            .attrs({
+              type: "button",
+              "aria-pressed": model.unboundOnly ? "true" : "false",
+              "aria-label": `Only bindable elements without a row, ${unboundCount.toLocaleString("en")}`,
+              "data-tip": `Bindable, without a row · ${unboundCount.toLocaleString("en")}`,
+              "data-tip-side": "down-end"
+            })
+            .on("click", LeftPanelMessage.ToggledUnbound())
+            .children(Icon(h, "unlink"), h.span.class("n").children(shortCount(unboundCount)))
+        )
       ),
       issuesBar,
       h.div.class("list-wrap").onMount(
@@ -792,9 +817,17 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       ).children(
         empty
           ? h.div.class("list-empty").children(
-            Icon(h, filtering ? "search" : "rect"),
-            h.strong(filtering ? "No matches" : "No elements yet"),
-            h.span(filtering ? "Try another name or type." : "Pick a shape from the tool rail and draw on the canvas.")
+            !filtering && h.span.class("empty-icon").children(Icon(h, "shapes")),
+            h.strong(model.search !== "" ? "No match" : filtering ? "No matches" : "No elements yet"),
+            h.span(
+              model.search !== ""
+                ? `No element name holds “${model.search}”.`
+                : filtering
+                ? "Try another type or filter."
+                : "Draw with the tools on the right, or drop an SVG on the canvas."
+            ),
+            model.search !== "" &&
+              h.button.class("btn small outline").attr("type", "button").on("click", LeftPanelMessage.ClickedClearSearch()).children("Clear search")
           )
           : VirtualList(h, {
             props: {

@@ -39,7 +39,7 @@ export class AllProjects extends Query.StreamService<AllProjects>()("views/AllPr
   }))
 }
 
-const Target = Schema.Struct({ project: Schema.String, name: Schema.String })
+const Target = Schema.Struct({ project: Schema.String, name: Schema.String, count: Schema.NullOr(Schema.Number) })
 
 export const ProjectsDialogMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
@@ -48,10 +48,12 @@ export const ProjectsDialogMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
   PressedDraftKey: { key: Schema.String },
   BlurredDraft: {},
-  ClickedDelete: { project: Schema.String, name: Schema.String },
+  ClickedDelete: { project: Schema.String, name: Schema.String, count: Schema.NullOr(Schema.Number) },
   ClickedCancelDelete: {},
   ClickedConfirmDelete: {},
   Closed: {},
+  ClickedNew: {},
+  ClickedOpenFile: {},
   FinishedRename: { ok: Schema.Boolean },
   FinishedDelete: { name: Schema.String, current: Schema.Boolean, ok: Schema.Boolean }
 })
@@ -59,8 +61,10 @@ export const ProjectsDialogMessage = UiSchema.TaggedEnum({
 export const ProjectsDialogEvents = UiSchema.TaggedEnum({
   RequestedClose: {},
   RequestedOpen: { project: Schema.String },
+  RequestedNew: {},
+  RequestedOpenFile: {},
   DeletedOpenProject: { name: Schema.String },
-  Noticed: { text: Schema.String }
+  Noticed: { text: Schema.String, tone: Schema.Literals(["ok", "bad"]) }
 })
 
 export const ProjectsDialogProps = Schema.Struct({
@@ -146,7 +150,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
     UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
     PressedDraftKey: ($, { key }) => key === "Enter" ? $.combine(commitRename) : $.evolve({ renaming: null }),
     BlurredDraft: ($) => $.model.renaming === null ? $.model : $.combine(commitRename),
-    ClickedDelete: ($, { project, name }) => $.evolve({ confirm: { project, name }, renaming: null }),
+    ClickedDelete: ($, { project, name, count }) => $.evolve({ confirm: { project, name, count }, renaming: null }),
     ClickedCancelDelete: ($) =>
       $.props.open === "delete" ? $.evolve(reset).emit(ProjectsDialogEvents.RequestedClose()) : $.evolve({ confirm: null }),
     ClickedConfirmDelete: ($) => {
@@ -155,17 +159,19 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
       return $.evolve({ busy: true }).run(run(ProjectOp.Delete(target)))
     },
     Closed: ($) => $.evolve(reset).emit(ProjectsDialogEvents.RequestedClose()),
+    ClickedNew: ($) => $.evolve(reset).emit(ProjectsDialogEvents.RequestedNew()),
+    ClickedOpenFile: ($) => $.evolve(reset).emit(ProjectsDialogEvents.RequestedOpenFile()),
     FinishedRename: ($, { ok }) => {
       const step = $.evolve({ version: (n) => n + 1 })
-      return ok ? step : step.emit(ProjectsDialogEvents.Noticed({ text: "The project could not be renamed." }))
+      return ok ? step : step.emit(ProjectsDialogEvents.Noticed({ text: "The project could not be renamed.", tone: "bad" }))
     },
     FinishedDelete: ($, { name, current, ok }) => {
       if (!ok) {
-        return $.evolve({ busy: false }).emit(ProjectsDialogEvents.Noticed({ text: "The project could not be deleted." }))
+        return $.evolve({ busy: false }).emit(ProjectsDialogEvents.Noticed({ text: "The project could not be deleted.", tone: "bad" }))
       }
       const step = $.evolve({ confirm: null, busy: false, version: (n) => n + 1 })
       if (current) return step.evolve(reset).emit(ProjectsDialogEvents.DeletedOpenProject({ name }))
-      const notice = step.emit(ProjectsDialogEvents.Noticed({ text: `Deleted “${name}”.` }))
+      const notice = step.emit(ProjectsDialogEvents.Noticed({ text: `Deleted “${name}”.`, tone: "ok" }))
       return $.props.open === "delete" ? notice.evolve(reset).emit(ProjectsDialogEvents.RequestedClose()) : notice
     }
   },
@@ -188,8 +194,12 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
             h.div.class("dialog-head").children(
               h.h2.attr("id", "projects-title").children(`Delete “${target.name}”?`)
             ),
-            h.p.class("confirm-text").attr("id", "projects-warning").children(
-              "This removes the project and all its shapes from this browser. You cannot undo it."
+            h.div.class("dialog-body").children(
+              h.p.class("confirm-text").attr("id", "projects-warning").children(
+                `This removes the project${
+                  target.count === null ? " and all its shapes" : target.count === 0 ? "" : ` and its ${shapeCount(target.count)}`
+                } from this browser. You cannot undo it.`
+              )
             ),
             h.div.class("confirm-actions").children(
               h.button.class("btn outline").attrs({ type: "button", autofocus: "" })
@@ -198,7 +208,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
               h.button.class("btn solid danger").attr("type", "button")
                 .disabled(model.busy)
                 .on("click", ProjectsDialogMessage.ClickedConfirmDelete())
-                .children("Delete project")
+                .children("Delete")
             )
           )
           : h.div.class("projects").children(
@@ -210,57 +220,81 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                 .on("click", ProjectsDialogMessage.Closed())
                 .children(Icon(h, "close"))
             ),
-            h.div.class("search projects-search").attr("role", "search").children(
-              Icon(h, "search"),
-              h.input
-                .attrs({ type: "search", placeholder: "Search projects", "aria-label": "Search projects", spellcheck: "false", autofocus: "" })
-                .value(model.search)
-                .on("input", ({ value }) => ProjectsDialogMessage.UpdatedSearch({ value }))
-            ),
-            h.p.class("projects-count").attr("aria-live", "polite").children(
-              projectCount(shown.length, all.length)
-            ),
-            h.ul.class("projects-list").attr("aria-label", "Projects").children(
-              shown.map((row) =>
-                h.li.key(row.project).class("project-row", row.current && "current").children(
-                  model.renaming === row.project
-                    ? h.input
-                      .class("project-input")
-                      .attrs({ type: "text", "aria-label": `New name for ${row.name}`, spellcheck: "false", maxlength: "120" })
-                      .value(model.draft)
-                      .on("input", ({ value }) => ProjectsDialogMessage.UpdatedDraft({ value }))
-                      .on("keydown", ({ key }) =>
-                        key === "Enter" || key === "Escape" ? ProjectsDialogMessage.PressedDraftKey({ key }) : undefined, {
-                        preventDefault: true
-                      })
-                      .on("blur", ProjectsDialogMessage.BlurredDraft())
-                      .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
-                    : h.button
-                      .class("btn project-open")
-                      .attrs({ type: "button", "aria-label": `Open ${row.name}` })
-                      .disabled(row.current)
-                      .on("click", ProjectsDialogMessage.ClickedOpen({ project: row.project }))
-                      .children(
-                        h.span.class("project-title").children(row.name),
-                        h.span.class("project-meta").children(
-                          row.current ? `Open now · ${shapeCount(row.count)}` : `${shapeCount(row.count)} · ${ago(row.savedAt)}`
-                        )
-                      ),
+            h.div.class("dialog-body projects-body").children(
+              h.div.class("search projects-search").attr("role", "search").children(
+                Icon(h, "search"),
+                h.input
+                  .attrs({ type: "search", placeholder: "Search projects", "aria-label": "Search projects", spellcheck: "false", autofocus: "" })
+                  .value(model.search)
+                  .on("input", ({ value }) => ProjectsDialogMessage.UpdatedSearch({ value })),
+                model.search !== "" &&
                   h.button
-                    .class("btn small icon-only quiet")
-                    .attrs({ type: "button", "aria-label": `Rename ${row.name}`, "data-tip": "Rename" })
-                    .disabled(row.current && props.readOnly)
-                    .on("click", ProjectsDialogMessage.ClickedRename({ project: row.project, name: row.name }))
-                    .children(Icon(h, "pencil")),
-                  h.button
-                    .class("btn small icon-only quiet")
-                    .attrs({ type: "button", "aria-label": `Delete ${row.name}`, "data-tip": "Delete" })
-                    .on("click", ProjectsDialogMessage.ClickedDelete({ project: row.project, name: row.name }))
-                    .children(Icon(h, "trash"))
+                    .class("btn small icon-only clear")
+                    .attrs({ type: "button", "aria-label": "Clear search" })
+                    .on("click", ProjectsDialogMessage.UpdatedSearch({ value: "" }))
+                    .children(Icon(h, "close"))
+              ),
+              h.p.class("projects-count").attr("aria-live", "polite").children(
+                projectCount(shown.length, all.length)
+              ),
+              h.ul.class("projects-list").attr("aria-label", "Projects").children(
+                shown.map((row) =>
+                  h.li.key(row.project).class("project-row", row.current && "current").children(
+                    h.span.class("project-icon").attr("aria-hidden", "true").children(Icon(h, row.current ? "file" : "map")),
+                    model.renaming === row.project
+                      ? h.input
+                        .class("project-input")
+                        .attrs({ type: "text", "aria-label": `New name for ${row.name}`, spellcheck: "false", maxlength: "120" })
+                        .value(model.draft)
+                        .on("input", ({ value }) => ProjectsDialogMessage.UpdatedDraft({ value }))
+                        .on("keydown", ({ key }) =>
+                          key === "Enter" || key === "Escape" ? ProjectsDialogMessage.PressedDraftKey({ key }) : undefined, {
+                          preventDefault: true
+                        })
+                        .on("blur", ProjectsDialogMessage.BlurredDraft())
+                        .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
+                      : h.button
+                        .class("btn project-open")
+                        .attrs({ type: "button", "aria-label": `Open ${row.name}` })
+                        .disabled(row.current)
+                        .on("click", ProjectsDialogMessage.ClickedOpen({ project: row.project }))
+                        .children(
+                          h.span.class("project-title").children(row.name),
+                          row.current
+                            ? h.span.class("project-meta").children(h.span.class("project-now").children("Open now"), ` · ${shapeCount(row.count)}`)
+                            : h.span.class("project-meta").children(`${shapeCount(row.count)} · ${ago(row.savedAt)}`)
+                        ),
+                    h.button
+                      .class("btn small icon-only quiet")
+                      .attrs({ type: "button", "aria-label": `Rename ${row.name}`, "data-tip": "Rename" })
+                      .disabled(row.current && props.readOnly)
+                      .on("click", ProjectsDialogMessage.ClickedRename({ project: row.project, name: row.name }))
+                      .children(Icon(h, "pencil")),
+                    h.button
+                      .class("btn small icon-only danger")
+                      .attrs({ type: "button", "aria-label": `Delete ${row.name}`, "data-tip": "Delete" })
+                      .on("click", ProjectsDialogMessage.ClickedDelete({ project: row.project, name: row.name, count: row.count }))
+                      .children(Icon(h, "trash"))
+                  )
                 )
-              )
+              ),
+              shown.length === 0 &&
+                h.div.class("list-empty projects-empty").children(
+                  all.length === 0
+                    ? h.strong("No projects yet")
+                    : h.strong(`No project matches “${model.search}”`),
+                  all.length > 0 &&
+                    h.button.class("btn small outline").attr("type", "button")
+                      .on("click", ProjectsDialogMessage.UpdatedSearch({ value: "" })).children("Clear search")
+                )
             ),
-            shown.length === 0 && h.p.class("projects-empty").children(all.length === 0 ? "No projects yet." : "No project matches.")
+            h.div.class("dialog-foot").children(
+              h.button.class("btn small").attr("type", "button")
+                .on("click", ProjectsDialogMessage.ClickedOpenFile()).children(Icon(h, "upload"), "Open a file"),
+              h.span.class("grow"),
+              h.button.class("btn small solid").attr("type", "button")
+                .on("click", ProjectsDialogMessage.ClickedNew()).children(Icon(h, "plus"), "New project")
+            )
           )
       )
   }

@@ -28,7 +28,6 @@ const ns = "http://www.w3.org/2000/svg"
 type Draft = Element extends infer E ? E extends Element ? Omit<E, "id" | "orderKey"> : never : never
 
 export interface ToolCallbacks {
-  readonly finished: () => void
   readonly notice: (text: string) => void
   readonly placeImage: (rect: Rect | null, at: Point) => void
   readonly startText: (at: Point, width: number | null) => void
@@ -238,7 +237,7 @@ export class Tools {
     if (tool === this.tool) return
     if (this.tool === "path") {
       this.pen?.cancelPress()
-      if (this.pen?.canFinish === true) this.finishPen(false)
+      if (this.pen?.canFinish === true) this.finishPen()
       this.dropPen()
       this.rings = null
       this.finishedHere.clear()
@@ -287,7 +286,7 @@ export class Tools {
     const pen = this.pen
     if (pen === null) return false
     pen.cancelPress()
-    if (pen.canFinish) this.finishPen(true)
+    if (pen.canFinish) this.finishPen()
     else this.dropPen()
     return true
   }
@@ -295,7 +294,7 @@ export class Tools {
   closeDraft(): boolean {
     const pen = this.pen
     if (pen === null || !pen.close()) return false
-    this.finishPen(true)
+    this.finishPen()
     return true
   }
 
@@ -482,7 +481,7 @@ export class Tools {
     const outcome = pen.down(this.penInput(at, mods), double)
     this.revision++
     if (outcome.kind === "finish") {
-      this.finishPen(true)
+      this.finishPen()
       return false
     }
     return outcome.kind !== "ignored"
@@ -521,7 +520,7 @@ export class Tools {
       if (pen === null || !this.validPen()) return
       const outcome = pen.up()
       this.revision++
-      if (outcome.kind === "close") this.finishPen(true)
+      if (outcome.kind === "close") this.finishPen()
       return
     }
     const drag = this.drag
@@ -533,13 +532,11 @@ export class Tools {
     const rect = drag.moved ? this.rectOf(drag) : null
     if (tool === "image") {
       this.callbacks.placeImage(rect, { x: drag.x0, y: drag.y0 })
-      this.callbacks.finished()
       return
     }
     if (tool === "text") {
       if (rect !== null && rect.width >= 8) this.callbacks.startText({ x: rect.x, y: rect.y }, rect.width)
       else this.callbacks.startText({ x: Math.round(drag.x0), y: drag.y0 }, null)
-      this.callbacks.finished()
       return
     }
     const size = defaults[tool]
@@ -550,7 +547,6 @@ export class Tools {
       height: size.height
     }
     this.engine.run(addElements([this.draftFor(tool, box)], "Add"))
-    this.callbacks.finished()
   }
 
   draft(): DraftView | null {
@@ -601,7 +597,7 @@ export class Tools {
     return false
   }
 
-  private finishPen(done: boolean): void {
+  private finishPen(): void {
     const pen = this.pen
     const base = this.penBase
     this.dropPen()
@@ -629,7 +625,6 @@ export class Tools {
       if (engine.run(replacePath(element, result.path, pen.state.closed ? "Close path" : "Continue path")).kind !== "applied") return
       this.finishedHere.add(element.id)
     }
-    if (done) this.callbacks.finished()
   }
 
   private rectOf(drag: Drag): Rect {

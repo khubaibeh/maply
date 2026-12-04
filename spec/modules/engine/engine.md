@@ -228,7 +228,7 @@ The engine checks the gesture id before the mode, so an old call always gets `st
     - `gridEdits.ts` builds each edit as one change set with one `GridChange`. A paste that adds columns and rows is one `batch` entry. A delete of scattered rows is one `batch` of row runs, last run first.
     - Column 0 holds the keys. `insertColumns` and `removeColumns` refuse it with `key-column`. A blank header 0 reads as `name`.
     - A key cell runs `cleanName`. Any other cell keeps its spaces and cuts at 32,767 characters with `cleanCell`.
-    - The grid holds at most 100k rows, 50 columns and 1M cells. An edit past a limit gets `invalid` with `grid-limit`. An index out of range gets `grid-range`.
+    - The grid holds at most 50 columns and 1M cells. Rows have no cap of their own, so a one-column grid holds 1M rows. The cell cap also keeps an `.xlsx` export under Excel's row limit. An edit past a limit gets `invalid` with `grid-limit`. An index out of range gets `grid-range`.
     - `replaceGrid` and every load, import and remote patch run `normalizeGrid` first. It pads or cuts rows to the header width, cleans keys and cuts past the limits. It returns the same grid when nothing changed.
     - `runGrid` runs a grid command and keeps its problem: a limit, `key-column` or `range`. The grid slice shows it until the next grid edit or `ClearGridProblem`.
     - `addElementRows` adds one row per bindable element with no row, in stack order. It skips blank names and names with an error.

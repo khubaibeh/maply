@@ -10,6 +10,8 @@ import { evalNumber, Field, fieldDefaults, type FieldProps } from "./Field.ts"
 import { Icon, type IconName } from "../Icon.ts"
 import { combo, deleteKey, modKey } from "../../ui/keys.ts"
 import { kindIcons, kindNames } from "./kinds.ts"
+import { ColorPicker } from "./ColorPicker.ts"
+import { swatches } from "./color.ts"
 
 export class RunPanelAction extends Command.Service<RunPanelAction>()("app/RunPanelAction", {
   args: { action: EngineAction },
@@ -29,25 +31,6 @@ export class FocusStage extends Command.Service<FocusStage>()("app/FocusStage", 
     })
   ))
 }
-
-export const swatches = [
-  "#000000",
-  "#111111",
-  "#3d3d3d",
-  "#707070",
-  "#a3a3a3",
-  "#d4d4d4",
-  "#f0f0f0",
-  "#ffffff",
-  "#b3261e",
-  "#c2410c",
-  "#a16207",
-  "#4d7c0f",
-  "#0f766e",
-  "#1d4ed8",
-  "#6d28d9",
-  "#be185d"
-] as const
 
 const Target = Schema.Literals([
   "x",
@@ -70,6 +53,9 @@ const Target = Schema.Literals([
   "rotation"
 ])
 type Target = typeof Target.Type
+
+const ColorTarget = Schema.Literals(["fill", "stroke", "canvasColor"])
+type ColorTarget = typeof ColorTarget.Type
 
 const Alignment = Schema.Literals(["left", "center", "right", "top", "middle", "bottom"])
 
@@ -97,15 +83,15 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   RequestedUndoField: {},
   RequestedRedoField: {},
   RequestedLeaveField: {},
-  PickedColor: { target: Schema.Literals(["fill", "stroke", "canvasColor"]), value: Schema.String },
+  PickedColor: { target: ColorTarget, value: Schema.String, session: Schema.Number },
+  ClickedColorChip: { target: ColorTarget },
+  ClosedPicker: {},
   ClickedSwatch: { color: Schema.String, stroke: Schema.Boolean },
   ClickedAlign: { to: Alignment },
   ClickedOrder: { where: Schema.Literals(["front", "back", "forward", "backward"]) },
   ClickedLockSelection: { locked: Schema.Boolean },
   ClickedVisibilitySelection: { visible: Schema.Boolean },
-  ClickedDuplicate: {},
   ClickedDelete: {},
-  ClickedSelectSame: { by: Schema.Literals(["type", "fill"]) },
   ClickedEditPoints: {},
   ClickedDonePoints: {},
   ClickedPointAction: { name: PointEditAction },
@@ -118,6 +104,10 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
   ClickedBindable: { bindable: Schema.Boolean },
   ClickedShowRow: { index: Schema.Number },
   ClickedAddRow: { id: Schema.String },
+  ClickedAddRows: {},
+  ClickedSuggestion: { name: Schema.String },
+  ClickedReplaceImage: { element: Schema.String },
+  ClickedCropImage: { element: Schema.String },
   DraftedField: { target: Schema.String, value: Schema.String },
   PickedField: { target: Schema.String, value: Schema.String },
   ClickedAssignKeys: {}
@@ -126,8 +116,17 @@ export const RightPanelMessage = UiSchema.TaggedEnum({
 export const RightPanelEvents = UiSchema.TaggedEnum({
   RequestedContinue: {},
   RequestedRow: { index: Schema.Number },
-  RequestedAssignKeys: {}
+  RequestedAssignKeys: {},
+  RequestedReplaceImage: { element: Schema.String },
+  RequestedCropImage: { element: Schema.String }
 })
+
+const nameErrorText: Record<string, string> = {
+  empty: "A name is needed.",
+  spaces: "No spaces.",
+  duplicate: "Another element has this name.",
+  reserved: "Names that start with mappd- are kept for the app."
+}
 
 const run = (action: EngineAction) => RunPanelAction.make({ action })
 
@@ -137,6 +136,7 @@ export const parseColor = (raw: string): string | null => {
   const hex = value.startsWith("#") ? value.slice(1) : value
   if (/^[0-9a-f]{3}$/.test(hex)) return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`
   if (/^[0-9a-f]{6}$/.test(hex)) return `#${hex}`
+  if (/^[0-9a-f]{8}$/.test(hex)) return hex.endsWith("ff") ? `#${hex.slice(0, 6)}` : `#${hex}`
   return null
 }
 
@@ -170,9 +170,7 @@ const commit = (target: Target, raw: string, coalesce?: string): EngineAction | 
     case "canvasColor": {
       const color = parseColor(raw)
       if (color === null) return null
-      if (target === "canvasColor") {
-        return color === "none" ? null : EngineAction.Canvas({ width: null, height: null, color })
-      }
+      if (target === "canvasColor") return EngineAction.Canvas({ width: null, height: null, color })
       return EngineAction.Patch({ ids: null, patch: { [target]: color }, label: target === "fill" ? "Fill" : "Stroke" })
     }
     default: {
@@ -294,7 +292,11 @@ const alignments: ReadonlyArray<{ readonly to: typeof Alignment.Type; readonly i
 const RightPanelDef = Html.component({
   name: "RightPanel",
   props: Schema.Struct({ readOnly: Schema.Boolean }),
-  model: Schema.Struct({ draft: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })) }),
+  model: Schema.Struct({
+    draft: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
+    picker: Schema.NullOr(ColorTarget),
+    opens: Schema.Number
+  }),
   message: RightPanelMessage,
   events: RightPanelEvents,
   queries: {
@@ -311,7 +313,7 @@ const RightPanelDef = Html.component({
 })
 
 export const RightPanelNoDeps = RightPanelDef.make({
-  init: () => ({ draft: null }),
+  init: () => ({ draft: null, picker: null, opens: 0 }),
   update: {
     CommittedField: ($, { target, value }) => {
       const action = commit(target, value)
@@ -325,22 +327,23 @@ export const RightPanelNoDeps = RightPanelDef.make({
       const action = commit(target, value, `scrub-${target}-${session}`)
       return action === null || $.props.readOnly ? $.model : $.set($.model).run(run(action))
     },
-    PickedColor: ($, { target, value }) => {
+    PickedColor: ($, { target, value, session }) => {
       if ($.props.readOnly) return $.model
       if (target === "canvasColor") return $.set($.model).run(run(EngineAction.Canvas({ width: null, height: null, color: value })))
       return $.set($.model).run(run(EngineAction.Patch({
         ids: null,
         patch: { [target]: value },
         label: target === "fill" ? "Fill" : "Stroke",
-        coalesce: `color-${target}`
+        ...(session < 0 ? {} : { coalesce: `color-${target}-${$.model.opens}-${session}` })
       })))
     },
+    ClickedColorChip: ($, { target }) =>
+      $.model.picker === target ? $.evolve({ picker: null }) : $.evolve({ picker: target, opens: (n) => n + 1 }),
+    ClosedPicker: ($) => $.model.picker === null ? $.model : $.evolve({ picker: null }),
     ClickedSwatch: ($, { color, stroke }) => {
       if ($.props.readOnly) return $.model
       const selection = $.queries.selection
-      if (selection._tag !== "Success" || selection.value.size === 0) {
-        return $.set($.model).run(run(EngineAction.Canvas({ width: null, height: null, color })))
-      }
+      if (selection._tag !== "Success" || selection.value.size === 0) return $.model
       const fields = selection.value.fields
       const useStroke = stroke && fields["stroke"] !== undefined
       const target = useStroke || fields["fill"] === undefined ? "stroke" : "fill"
@@ -352,9 +355,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Patch({ ids: null, patch: { locked }, label: locked ? "Lock" : "Unlock" }))),
     ClickedVisibilitySelection: ($, { visible }) =>
       $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Patch({ ids: null, patch: { visible }, label: visible ? "Show" : "Hide" }))),
-    ClickedDuplicate: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Duplicate())),
     ClickedDelete: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.Remove())),
-    ClickedSelectSame: ($, { by }) => $.set($.model).run(run(EngineAction.SelectSame({ by }))),
     ClickedEditPoints: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.EnterPoints({ id: null }))),
     ClickedDonePoints: ($) => $.set($.model).run(run(EngineAction.ExitPoints())),
     ClickedPointAction: ($, { name }) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.PointEdit({ name }))),
@@ -380,7 +381,14 @@ export const RightPanelNoDeps = RightPanelDef.make({
       const step = $.evolve({ draft: null })
       return target !== "name" || draft === null || $.props.readOnly ? step : step.run(run(EngineAction.RenameTo({ id: draft.id, name: value })))
     },
-    ClickedAssignKeys: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedAssignKeys())
+    ClickedAssignKeys: ($) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedAssignKeys()),
+    ClickedAddRows: ($) => $.props.readOnly ? $.model : $.set($.model).run(run(EngineAction.AddSelectionRows())),
+    ClickedSuggestion: ($, { name }) => {
+      const action = commit("name", name)
+      return $.props.readOnly || action === null ? $.model : $.evolve({ draft: null }).run(run(action))
+    },
+    ClickedReplaceImage: ($, { element }) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedReplaceImage({ element })),
+    ClickedCropImage: ($, { element }) => $.props.readOnly ? $.model : $.set($.model).emit(RightPanelEvents.RequestedCropImage({ element }))
   },
   view: (h, model) => {
     const readOnly = h.props.readOnly
@@ -408,27 +416,42 @@ export const RightPanelNoDeps = RightPanelDef.make({
           Picked: ({ value }) => RightPanelMessage.PickedField({ target, value })
         }
       })
-    const colorRow = (key: string, target: "fill" | "stroke" | "canvasColor", label: string, value: string | null, mixed: boolean, disabled: boolean) =>
-      h.div.class("row-line color-row").children(
-        h.label
+    const colorRow = (key: string, target: ColorTarget, label: string, value: string | null, mixed: boolean, disabled: boolean, wideTag = true) => {
+      const open = model.picker === target && !disabled
+      const chip = `chip-${target}`
+      return h.div.class("row-line color-row", open && "open").children(
+        h.button
           .class("color-chip", mixed && "mixed", value === "none" && "none")
-          .attrs({ style: value !== null && value !== "none" ? `background:${value}` : "", "data-tip": `Pick ${label.toLowerCase()}` })
-          .children(
-            h.input
-              .attrs({ type: "color", "aria-label": `Pick ${label.toLowerCase()}`, tabindex: "-1" })
-              .value(value !== null && value !== "none" ? value : "#000000")
-              .disabled(disabled)
-              .on("input", ({ value }) => RightPanelMessage.PickedColor({ target, value }))
-          ),
+          .attrs({
+            id: chip,
+            type: "button",
+            style: value !== null && value !== "none" ? `--chip:${value}` : "",
+            "aria-label": `Pick ${label.toLowerCase()}`,
+            "aria-haspopup": "dialog",
+            "aria-expanded": open ? "true" : "false"
+          })
+          .attr("data-tip", open ? undefined : `Pick ${label.toLowerCase()}`)
+          .disabled(disabled)
+          .on("click", RightPanelMessage.ClickedColorChip({ target })),
+        open &&
+          ColorPicker(h, {
+            key: `picker-${target}`,
+            props: { value: mixed ? null : value, allowNone: target === "canvasColor" || value === "none", disabled, anchor: chip, label },
+            onEmit: {
+              Picked: ({ value, session }) => RightPanelMessage.PickedColor({ target, value, session }),
+              RequestedClose: () => RightPanelMessage.ClosedPicker()
+            }
+          }),
         field(key, target, {
           value: mixed ? "" : value ?? "",
           placeholder: mixed ? "Mixed" : "#000000",
           label,
           tag: label,
-          wideTag: true,
+          wideTag,
           disabled
         })
       )
+    }
     const swatchGrid = (current: string | null, disabled: boolean, both = false) =>
       h.div.class("swatches").attr("role", "group").attr("aria-label", "Swatches").children(
         swatches.map((color) =>
@@ -447,15 +470,14 @@ export const RightPanelNoDeps = RightPanelDef.make({
         )
       )
     if (info === null || selection === null) {
-      return h.aside.class("panel panel-right").attr("aria-label", "Properties")
+      return h.aside.class("panel panel-right").attrs({ id: "properties-panel", "aria-label": "Properties" })
     }
     if (selection.size === 0) {
       const canvas = info.canvas
-      return h.aside.class("panel panel-right").attr("aria-label", "Properties").children(
+      return h.aside.class("panel panel-right").attrs({ id: "properties-panel", "aria-label": "Properties" }).children(
         h.section.class("section").attr("aria-labelledby", "canvas-title").children(
           h.div.class("section-head").children(
-            h.h2.class("section-title").attrs({ id: "canvas-title", style: "margin:0;font-size:13px" }).children("Canvas"),
-            h.span.class("section-note num").children(`${shown(canvas.width)} × ${shown(canvas.height)}`)
+            h.h2.class("section-title").attrs({ id: "canvas-title" }).children("Canvas")
           ),
           h.div.class("stack").children(
             h.div.class("grid2").children(
@@ -481,14 +503,12 @@ export const RightPanelNoDeps = RightPanelDef.make({
           (info.minWidth > 0 || info.minHeight > 0) &&
             h.p.class("hint-text").children(`Content needs at least ${shown(info.minWidth)} × ${shown(info.minHeight)}.`)
         ),
-        h.section.class("section").attr("aria-label", "Canvas swatches").children(
-          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Swatches")),
-          swatchGrid(canvas.color, readOnly),
-          h.p.class("hint-text").children("Sets the canvas color.")
-        ),
-        h.div.class("empty-panel").children(
-          h.strong("Nothing selected"),
-          h.span("Click an element on the canvas or in the list to edit it.")
+        h.section.class("section").children(
+          h.div.class("list-empty panel-empty").children(
+            h.span.class("empty-icon").attr("aria-hidden", "true").children(Icon(h, "select")),
+            h.strong("Nothing selected"),
+            h.span("Click an element on the canvas or in the list to edit it.")
+          )
         )
       )
     }
@@ -544,12 +564,29 @@ export const RightPanelNoDeps = RightPanelDef.make({
       const handle = info.handle
       const several = info.point === null && info.box !== null
       const empty = info.anchors === 0 && info.segments === 0
+      const anchorGrid = anchorAt !== null &&
+        h.div.class("grid2").children(
+          field("px", "pointX", {
+            value: shown(anchorAt.x),
+            tag: "X",
+            kind: "number",
+            label: several ? "Points box X" : "Point X",
+            disabled: readOnly
+          }),
+          field("py", "pointY", {
+            value: shown(anchorAt.y),
+            tag: "Y",
+            kind: "number",
+            label: several ? "Points box Y" : "Point Y",
+            disabled: readOnly
+          })
+        )
       return h.section.class("section").attr("aria-label", "Points").children(
         h.div.class("section-head").children(
-          h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Points"),
+          h.h2.class("section-title").children("Points"),
           h.span.class("section-note").children(info.summary),
           !info.fit.open && h.button
-            .class("btn small outline")
+            .class("btn small solid")
             .attrs({ type: "button", "data-tip": "Finish editing points  Esc", "data-tip-side": "down-end" })
             .on("click", RightPanelMessage.ClickedDonePoints())
             .children("Done")
@@ -580,23 +617,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
             )
           )
           : h.div.class("stack").children(
-          anchorAt !== null &&
-            h.div.class("grid2").children(
-              field("px", "pointX", {
-                value: shown(anchorAt.x),
-                tag: "X",
-                kind: "number",
-                label: several ? "Points box X" : "Point X",
-                disabled: readOnly
-              }),
-              field("py", "pointY", {
-                value: shown(anchorAt.y),
-                tag: "Y",
-                kind: "number",
-                label: several ? "Points box Y" : "Point Y",
-                disabled: readOnly
-              })
-            ),
+          !empty && anchorGrid,
           handle !== null &&
             h.div.class("pt-handle").children(
               h.span.class("pt-caption").children(handle.side === "in" ? "In-handle" : "Out-handle"),
@@ -605,7 +626,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 field("hy", "handleY", { value: shown(handle.y), tag: "Y", kind: "number", label: "Handle Y", disabled: readOnly })
               )
             ),
-          empty && h.p.class("hint-text").children("Click a point or segment. Drag across empty space to select several."),
+          empty && h.p.class("hint-text").children("Click a point or segment. Drag across empty space to pick several."),
           !empty && info.disabled.corner === null &&
             h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point type").children(
               h.span.class("pt-caption").children("Point"),
@@ -647,124 +668,204 @@ export const RightPanelNoDeps = RightPanelDef.make({
           h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point options").children(
             h.span.class("pt-caption").children("Options"),
             h.div.class("pt-toggles").children(pointToggles.map((entry) => toggleRow(entry, info)))
-          )
+          ),
+          empty && anchorGrid
         )
       )
     }
-    return h.aside.class("panel panel-right").attr("aria-label", "Properties").children(
-      h.section.class("section").attr("aria-label", "Selection").children(
-        h.div.class("sel-head").children(
-          h.span.class("sel-badge").attr("aria-hidden", "true").children(Icon(h, kind === null ? "copy" : kindIcons[kind])),
-          h.div.class("sel-meta").children(
-            h.strong(single && kind !== null ? kindNames[kind] : `${selection.size.toLocaleString("en")} selected`),
-            !single &&
-              h.span(kind === null ? selection.types.map((type) => kindNames[type]).join(", ") : `All ${kindNames[kind].toLowerCase()}s`)
-          ),
-          h.button
-            .class("btn icon-only small", locked && "on")
-            .attrs({ type: "button", "aria-label": locked ? "Unlock" : "Lock", "aria-pressed": locked ? "true" : "false", "data-tip": locked ? "Unlock" : "Lock", "data-tip-side": "down-end" })
-            .disabled(readOnly)
-            .on("click", RightPanelMessage.ClickedLockSelection({ locked: !locked }))
-            .children(Icon(h, locked ? "lock" : "unlock")),
-          h.button
-            .class("btn icon-only small", hidden && "on")
-            .attrs({ type: "button", "aria-label": hidden ? "Show" : "Hide", "aria-pressed": hidden ? "true" : "false", "data-tip": hidden ? "Show" : "Hide", "data-tip-side": "down-end" })
-            .disabled(readOnly)
-            .on("click", RightPanelMessage.ClickedVisibilitySelection({ visible: hidden }))
-            .children(Icon(h, hidden ? "eyeOff" : "eye"))
-        ),
-        h.div.attr("style", "margin-top:10px").children(
-          field(single ? `name-${primaryKey}` : `names-${selection.revision}`, "name", {
-            value: name,
-            tag: "Name",
-            wideTag: true,
-            label: single ? "Element name" : "Name for the selected elements",
-            tip: single ? "" : "Type a base name to rename them base_1, base_2 and so on, in reading order",
-            placeholder: nameMixed ? "Mixed" : "Unnamed",
-            maxLength: nameLimit,
-            disabled: readOnly,
-            ...(single ? { listId: "name-keys", options: model.draft !== null && model.draft.id === selection.primary ? keyOptions : [] } : {})
+    const textOnly = kind === "text"
+    const sizeField = fontSize !== undefined &&
+      field("fs", "fontSize", {
+        value: fieldText(fontSize),
+        placeholder: "Mixed",
+        tag: "Size",
+        wideTag: !textOnly,
+        kind: "number",
+        unit: "px",
+        label: "Font size",
+        disabled: frozen
+      })
+    const nameErrors = single && !locked && binding !== null && binding.id === selection.primary
+      ? binding.issues.flatMap((issue) => nameErrorText[issue] ?? [])
+      : []
+    const suggestions = nameErrors.length > 0 && binding !== null ? binding.suggestions : []
+    const bindKinds = selection.types.some((type) => type === "rect" || type === "circle" || type === "path")
+    const allBindable = bindOn && !bindMixed
+    const lockButton = h.button
+      .class("btn icon-only small", locked && "on")
+      .attrs({ type: "button", "aria-label": locked ? "Unlock" : "Lock", "aria-pressed": locked ? "true" : "false", "data-tip": locked ? "Unlock" : "Lock", "data-tip-side": "down-end" })
+      .disabled(readOnly)
+      .on("click", RightPanelMessage.ClickedLockSelection({ locked: !locked }))
+      .children(Icon(h, locked ? "lock" : "unlock"))
+    const headSide = !single
+      ? h.span.class("section-note").children(`${selection.bindable.toLocaleString("en")} bindable`)
+      : locked
+      ? h.div.class("section-tools").children(lockButton)
+      : nameErrors.length > 0
+      ? h.span.class("badge warn").children(Icon(h, "warn"), "Name")
+      : h.div.class("section-tools").children(
+        lockButton,
+        h.button
+          .class("btn icon-only small", hidden && "on")
+          .attrs({ type: "button", "aria-label": hidden ? "Show" : "Hide", "aria-pressed": hidden ? "true" : "false", "data-tip": hidden ? "Show" : "Hide", "data-tip-side": "down-end" })
+          .disabled(readOnly)
+          .on("click", RightPanelMessage.ClickedVisibilitySelection({ visible: hidden }))
+          .children(Icon(h, hidden ? "eyeOff" : "eye")),
+        h.button
+          .class("btn icon-only small danger")
+          .attrs({ type: "button", "aria-label": "Delete", "data-tip": `Delete  ${deleteKey}`, "data-tip-side": "down-end" })
+          .disabled(readOnly)
+          .on("click", RightPanelMessage.ClickedDelete())
+          .children(Icon(h, "trash"))
+      )
+    const nameField = field(single ? `name-${primaryKey}` : `names-${selection.revision}`, "name", {
+      value: name,
+      tag: "Name",
+      wideTag: true,
+      label: single ? "Element name" : "Name for the selected elements",
+      tip: single ? "" : "Type a base name to rename them base_1, base_2 and so on, in reading order",
+      placeholder: nameMixed ? "Mixed" : "Unnamed",
+      maxLength: nameLimit,
+      disabled: readOnly,
+      invalid: nameErrors.length > 0,
+      ...(single ? { listId: "name-keys", options: model.draft !== null && model.draft.id === selection.primary ? keyOptions : [] } : {})
+    })
+    const lockNotice = h.div.class("notice lock-notice").children(
+      Icon(h, "lock"),
+      h.span.class("grow").children("Locked. Unlock to edit."),
+      h.button.class("btn small outline").attr("type", "button").disabled(readOnly)
+        .on("click", RightPanelMessage.ClickedLockSelection({ locked: false })).children("Unlock")
+    )
+    const bindToggle = bindable !== undefined &&
+      h.button
+        .class("pt-toggle bind-toggle")
+        .attrs({
+          type: "button",
+          role: "checkbox",
+          "aria-checked": bindMixed ? "mixed" : bindOn ? "true" : "false",
+          "aria-disabled": readOnly ? "true" : "false",
+          "data-tip": "Bindable elements take the grid row whose key equals their name",
+          "data-tip-side": "left"
+        })
+        .on("click", () => readOnly ? undefined : RightPanelMessage.ClickedBindable({ bindable: !bindOn }))
+        .children(h.span.children("Bindable"), h.span.class("switch").attr("aria-hidden", "true"))
+    const multiBody = [
+      h.div.class("row-line multi-actions").children(
+        bindKinds &&
+          h.button.class("btn small outline").attrs({
+            type: "button",
+            "data-tip": allBindable ? "Stop these elements binding to rows" : "Let these elements bind to rows by name"
           })
-        ),
-        bindable !== undefined &&
-          h.button
-            .class("pt-toggle bind-toggle")
-            .attrs({
-              type: "button",
-              role: "checkbox",
-              "aria-checked": bindMixed ? "mixed" : bindOn ? "true" : "false",
-              "aria-disabled": readOnly ? "true" : "false",
-              "data-tip": "Bindable elements take the grid row whose key equals their name",
-              "data-tip-side": "left"
-            })
-            .on("click", () => readOnly ? undefined : RightPanelMessage.ClickedBindable({ bindable: !bindOn }))
-            .children(h.span.children(bindMixed ? "Bindable (mixed)" : "Bindable"), h.span.class("switch").attr("aria-hidden", "true")),
-        !single && (bindOn || bindMixed) &&
-          h.button
-            .class("btn small outline assign-keys")
-            .attrs({ type: "button", "data-tip": "Give the selected shapes free keys from the grid, in reading order" })
             .disabled(readOnly)
-            .on("click", RightPanelMessage.ClickedAssignKeys())
-            .children(Icon(h, "link"), "Assign keys…"),
-        binding !== null && (binding.status === "bound" || binding.status === "unbound") &&
-          h.div.class("bind-row").attrs({ role: "group", "aria-label": "Row" }).children(
-            h.span.class("label").children("Row"),
-            binding.status === "bound"
-              ? h.span.class("bind-row-text").children(Icon(h, "link"), h.span.class("num").children(String(binding.row + 1)))
-              : h.span.class("bind-row-text muted").children("No row"),
-            binding.status === "bound"
-              ? h.button.class("btn small").attrs({ type: "button", "data-tip": "Open this row in Names" })
-                .on("click", RightPanelMessage.ClickedShowRow({ index: binding.row }))
-                .children("Show row")
-              : h.button.class("btn small").attrs({
-                type: "button",
-                "data-tip": hasNameError(nameIssues(binding.name)) ? "Fix the name first" : "Add a row with this name"
-              })
-                .disabled(readOnly || hasNameError(nameIssues(binding.name)))
-                .on("click", RightPanelMessage.ClickedAddRow({ id: binding.id }))
-                .children(Icon(h, "plus"), "Add as row")
-          ),
-        h.div.class("row-line").attr("style", "margin-top:8px").children(
-          h.button
-            .class("btn small outline")
-            .attrs({ type: "button", "data-tip": `Duplicate  ${combo(modKey, "D")}` })
-            .disabled(readOnly)
-            .on("click", RightPanelMessage.ClickedDuplicate())
-            .children(Icon(h, "copy"), "Duplicate"),
-          h.button
-            .class("btn small outline")
-            .attrs({ type: "button", "data-tip": "Select all of this type" })
-            .disabled(kind === null)
-            .on("click", RightPanelMessage.ClickedSelectSame({ by: "type" }))
-            .children(Icon(h, "select"), "Same type"),
-          h.span.class("grow").attr("style", "flex:1"),
-          h.button
-            .class("btn small icon-only quiet")
-            .attrs({ type: "button", "aria-label": "Delete", "data-tip": `Delete  ${deleteKey}`, "data-tip-side": "down-end" })
-            .disabled(readOnly || locked)
-            .on("click", RightPanelMessage.ClickedDelete())
-            .children(Icon(h, "trash"))
-        ),
-        canEditPoints &&
-          h.div.class("row-line").attr("style", "margin-top:6px").children(
-            h.button
-              .class("btn small outline")
-              .attrs({
-                type: "button",
-                "data-tip": pointBlock({ locked, visible: !hidden }) ?? "Edit points  Enter",
-                style: "flex:1;justify-content:center"
-              })
-              .disabled(frozen || hidden)
-              .on("click", RightPanelMessage.ClickedEditPoints())
-              .children(Icon(h, "path"), "Edit points")
-          )
+            .on("click", RightPanelMessage.ClickedBindable({ bindable: !allBindable }))
+            .children(Icon(h, allBindable ? "unlink" : "link"), allBindable ? "Make not bindable" : "Make bindable"),
+        bindKinds &&
+          h.button.class("btn small outline").attrs({
+            type: "button",
+            "data-tip": selection.rowless > 0 ? `Add ${selection.rowless.toLocaleString("en")} ${selection.rowless === 1 ? "row" : "rows"} named after them` : "No bindable element here lacks a row"
+          })
+            .disabled(readOnly || selection.rowless === 0)
+            .on("click", RightPanelMessage.ClickedAddRows())
+            .children(Icon(h, "plus"), "Add as rows")
       ),
+      nameField,
+      (bindOn || bindMixed) &&
+        h.button
+          .class("btn small outline assign-keys")
+          .attrs({ type: "button", "data-tip": "Give the selected shapes free keys from the grid, in reading order" })
+          .disabled(readOnly)
+          .on("click", RightPanelMessage.ClickedAssignKeys())
+          .children(Icon(h, "link"), "Assign keys…")
+    ]
+    const singleBody = [
+      nameField,
+      nameErrors.length > 0 &&
+        h.p.class("field-error").attr("role", "alert").children(`${nameErrors.join(" ")}${suggestions.length > 0 ? " Try one of these:" : ""}`),
+      suggestions.length > 0 &&
+        h.div.class("suggest").attrs({ role: "group", "aria-label": "Name suggestions" }).children(
+          suggestions.map((suggestion) =>
+            h.button.key(suggestion).class("suggest-chip").attrs({ type: "button", "data-tip": `Rename to ${suggestion}` })
+              .disabled(readOnly)
+              .on("click", RightPanelMessage.ClickedSuggestion({ name: suggestion }))
+              .children(suggestion)
+          )
+        ),
+      bindToggle,
+      binding !== null && binding.status === "bound" &&
+        h.div.class("bind-row").attrs({ role: "group", "aria-label": "Row" }).children(
+          h.span.class("bind-icon").attrs({ tabindex: "0", "aria-label": `Bound to row ${binding.row + 1}`, "data-tip": `Bound to row ${binding.row + 1}` })
+            .children(Icon(h, "link")),
+          h.span.class("bind-row-text num").children(`Row ${binding.row + 1}`),
+          h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": "Show row in Names", "data-tip": "Show row in Names", "data-tip-side": "down-end" })
+            .on("click", RightPanelMessage.ClickedShowRow({ index: binding.row }))
+            .children(Icon(h, "grid"))
+        ),
+      binding !== null && binding.status === "unbound" &&
+        h.div.class("bind-row").children(
+          h.button.class("btn small add-row").attrs({
+            type: "button",
+            "data-tip": hasNameError(nameIssues(binding.name)) ? "Fix the name first" : "Add a row with this name"
+          })
+            .disabled(readOnly || hasNameError(nameIssues(binding.name)))
+            .on("click", RightPanelMessage.ClickedAddRow({ id: binding.id }))
+            .children(Icon(h, "plus"), "Add as row")
+        ),
+      kind === "image" && selection.primary !== null &&
+        h.div.class("row-line image-actions").children(
+          h.button.class("btn small outline").attrs({ type: "button", "data-tip": "Pick another image file" })
+            .disabled(frozen)
+            .on("click", RightPanelMessage.ClickedReplaceImage({ element: selection.primary }))
+            .children(Icon(h, "refresh"), "Replace"),
+          h.button.class("btn small outline").attrs({ type: "button", "data-tip": "Crop the image" })
+            .disabled(frozen)
+            .on("click", RightPanelMessage.ClickedCropImage({ element: selection.primary }))
+            .children(Icon(h, "crop"), "Crop")
+        ),
+      canEditPoints &&
+        h.button
+          .class("btn small outline block")
+          .attrs({
+            type: "button",
+            "data-tip": pointBlock({ locked, visible: !hidden }) ?? "Edit points  Enter"
+          })
+          .disabled(frozen || hidden)
+          .on("click", RightPanelMessage.ClickedEditPoints())
+          .children(Icon(h, "path"), "Edit points")
+    ]
+    return h.aside.class("panel panel-right").attrs({ id: "properties-panel", "aria-label": "Properties" }).children(
+      h.section.class("section").attr("aria-label", "Selection").children(
+        h.div.class("section-head").children(
+          h.span.class("kind-badge").attr("aria-hidden", "true").children(Icon(h, single && kind !== null ? kindIcons[kind] : "layers")),
+          h.h2.class("section-title").children(single && kind !== null ? kindNames[kind] : `${selection.size.toLocaleString("en")} elements`),
+          headSide
+        ),
+        h.div.class("stack").children(locked ? [lockNotice] : single ? singleBody : multiBody)
+      ),
+      (text !== undefined || fontSize !== undefined) &&
+        h.section.class("section").attr("aria-label", "Text").children(
+          h.div.class("section-head").children(h.h2.class("section-title").children("Text")),
+          h.div.class("stack").children(
+            text !== undefined &&
+              field(`text-${primaryKey}`, "text", {
+                value: fieldText(text),
+                kind: "area",
+                label: "Text content",
+                placeholder: text.kind === "mixed" ? "Mixed" : "Text",
+                disabled: frozen
+              }),
+            textOnly && fill !== undefined && stroke === undefined
+              ? h.div.class("grid2").children(
+                sizeField,
+                colorRow("fill", "fill", "Fill", fieldColor(fill), fill.kind === "mixed", frozen, false)
+              )
+              : sizeField
+          )
+        ),
       points !== null && pointsSection(points),
       box !== null &&
         h.section.class("section").attr("aria-label", "Layout").children(
           h.div.class("section-head").children(
-            h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children(points === null ? "Layout" : "Path"),
-            locked && h.span.class("section-note").children("Locked")
+            h.h2.class("section-title").children(points === null ? "Layout" : "Path")
           ),
           h.div.class("grid2").children(
             field(`x`, "x", { value: shown(box.x), tag: "X", kind: "number", label: "X position", disabled: frozen }),
@@ -773,24 +874,22 @@ export const RightPanelNoDeps = RightPanelDef.make({
             field(`h`, "height", { value: shown(selection.own?.height ?? box.height), tag: "H", kind: "number", label: "Height", disabled: frozen })
           ),
           selection.angle !== null && points === null &&
-            h.div.class("row-line").attr("style", "margin-top:6px").children(
-              h.div.attr("style", "flex:1").children(
-                field(`r`, "rotation", { value: shown(selection.angle), tag: "R", unit: "°", kind: "number", label: "Rotation", disabled: frozen })
-              ),
+            h.div.class("turn-row").children(
+              field(`r`, "rotation", { value: shown(selection.angle), tag: "R", unit: "°", kind: "number", label: "Rotation", disabled: frozen }),
               h.button
-                .class("btn small icon-only quiet")
+                .class("btn icon-only")
                 .attrs({ type: "button", "aria-label": "Reset rotation", "data-tip": "Reset rotation" })
                 .disabled(frozen || selection.angle === 0)
                 .on("click", RightPanelMessage.ClickedResetRotation())
-                .children(Icon(h, "undo"))
+                .children(Icon(h, "rotateBack"))
             )
         ),
       h.section.class("section").attr("aria-label", "Align and order").children(
         h.div.class("section-head").children(
-          h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Arrange")
+          h.h2.class("section-title").children("Arrange")
         ),
         h.div.class("stack").children(
-          h.div.class("seg").attr("role", "group").attr("aria-label", "Align").children(
+          h.div.class("arr").attr("role", "group").attr("aria-label", "Align").children(
             alignments.map((entry) =>
               h.button
                 .key(entry.to)
@@ -805,7 +904,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 .children(Icon(h, entry.icon))
             )
           ),
-          h.div.class("seg").attr("role", "group").attr("aria-label", "Order").children(
+          h.div.class("arr").attr("role", "group").attr("aria-label", "Order").children(
             orderButtons.map((entry) =>
               h.button
                 .key(entry.where)
@@ -818,34 +917,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
           )
         )
       ),
-      (text !== undefined || fontSize !== undefined) &&
-        h.section.class("section").attr("aria-label", "Text").children(
-          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Text")),
-          h.div.class("stack").children(
-            text !== undefined &&
-              field(`text-${primaryKey}`, "text", {
-                value: fieldText(text),
-                kind: "area",
-                label: "Text content",
-                placeholder: text.kind === "mixed" ? "Mixed" : "Text",
-                disabled: frozen
-              }),
-            fontSize !== undefined &&
-              field("fs", "fontSize", {
-                value: fieldText(fontSize),
-                placeholder: "Mixed",
-                tag: "Size",
-                wideTag: true,
-                kind: "number",
-                unit: "px",
-                label: "Font size",
-                disabled: frozen
-              })
-          )
-        ),
-      (fill !== undefined || stroke !== undefined) &&
+      (fill !== undefined || stroke !== undefined) && !(textOnly && stroke === undefined) &&
         h.section.class("section").attr("aria-label", "Appearance").children(
-          h.div.class("section-head").children(h.h2.class("section-title").attr("style", "margin:0;font-size:13px").children("Appearance")),
+          h.div.class("section-head").children(h.h2.class("section-title").children("Appearance")),
           h.div.class("stack").children(
             fill !== undefined && colorRow("fill", "fill", "Fill", fieldColor(fill), fill.kind === "mixed", frozen),
             stroke !== undefined && colorRow("stroke", "stroke", "Stroke", fieldColor(stroke), stroke.kind === "mixed", frozen),

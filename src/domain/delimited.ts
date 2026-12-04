@@ -2,7 +2,7 @@ import { gridLimits } from "./grid.ts"
 
 export type Delimiter = "," | "\t" | ";"
 
-export type DelimitedProblem = "rows" | "columns" | "cells"
+export type DelimitedProblem = "columns" | "cells"
 
 export type Parsed =
   | { readonly kind: "ok"; readonly rows: Array<Array<string>> }
@@ -87,7 +87,6 @@ export const detectDelimiter = (text: string): Delimiter => {
 }
 
 export interface DelimitedLimits {
-  readonly rows: number
   readonly columns: number
   readonly cells: number
 }
@@ -168,7 +167,6 @@ export const parseDelimited = (raw: string, delimiter: Delimiter, limits: Delimi
   let problem: DelimitedProblem | null = null
   scanRecords(raw, delimiter, (row) => {
     if (row.length > limits.columns) problem = "columns"
-    else if (rows.length >= limits.rows) problem = "rows"
     else if ((cells += row.length) > limits.cells) problem = "cells"
     if (problem !== null) return false
     if (row.length > width) width = row.length

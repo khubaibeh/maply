@@ -1,7 +1,7 @@
 import type { NameGrid } from "./model.ts"
 import { cleanName } from "./names.ts"
 
-export const gridLimits = { rows: 100_000, columns: 50, cells: 1_000_000 } as const
+export const gridLimits = { columns: 50, cells: 1_000_000 } as const
 
 export const keyHeader = "name"
 
@@ -52,7 +52,7 @@ export const normalizeGrid = (grid: NameGrid): NormalGrid => {
     headers.push(header)
   }
   if (columns !== source.length) changed = true
-  const rowCap = Math.min(gridLimits.rows, Math.floor(gridLimits.cells / columns))
+  const rowCap = Math.floor(gridLimits.cells / columns)
   const kept = Math.min(grid.rows.length, rowCap)
   if (grid.rows.length > kept) {
     notices.push({ kind: "rows-cut", count: grid.rows.length - kept })

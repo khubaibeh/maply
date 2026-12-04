@@ -212,9 +212,11 @@ const curveGates = async (page: Page, at: At, dragTo: DragTo, settle: () => Prom
   gate(
     "pen drag makes a curve through knots on one line",
     `${drawn.total - start.total} new, H ${height}`,
-    drawn.total === start.total + 1 && drawn.selected === 1 && height > 1 && (await pressedTool(page, "Select (V)"))
+    drawn.total === start.total + 1 && drawn.selected === 1 && height > 1 && (await pressedTool(page, "Path (P)"))
   )
 
+  await page.keyboard.press("v")
+  await settle()
   await page.keyboard.press("Enter")
   await settle()
   await page.mouse.click(at(500, 420).x, at(500, 420).y)
@@ -250,6 +252,8 @@ const curveGates = async (page: Page, at: At, dragTo: DragTo, settle: () => Prom
     penOn && continued.total === start.total + 1 && continued.selected === 1 && grownW > width
   )
 
+  await page.keyboard.press("v")
+  await settle()
   await page.keyboard.press("Enter")
   await settle()
   const inPoints = (await pointsNote(page)) !== ""
@@ -440,6 +444,8 @@ const pointEntryGates = async (page: Page, at: At, settle: () => Promise<void>) 
     await page.mouse.click(at(500, y).x, at(500, y).y)
     await page.keyboard.press("Enter")
     await settle()
+    await page.keyboard.press("v")
+    await settle()
   }
   const selectedName = async () => String(await page.evaluate("document.querySelector('.row.selected .row-name')?.textContent ?? ''"))
   await draw(300)
@@ -610,6 +616,7 @@ const interactionGates = async (page: Page) => {
     `top ${snapped.y} to ${first.y}, bottom ${snapped.y + snapped.h} to ${first.y + first.h}`,
     snapped.y === first.y && snapped.y + snapped.h === first.y + first.h
   )
+  await page.keyboard.press("v")
   await page.mouse.move(at(465, 250).x, at(465, 250).y)
   await page.mouse.down()
   await page.mouse.move(at(485, 262).x, at(485, 262).y, { steps: 4 })
@@ -651,6 +658,7 @@ const interactionGates = async (page: Page) => {
     await page.keyboard.press("r")
     await dragTo(at(300, 200), at(420, 260))
     await settle()
+    await page.keyboard.press("v")
     const plain = { w: await field(page, "Width"), h: await field(page, "Height") }
     await page.keyboard.press("Shift+R")
     await settle()
@@ -685,6 +693,7 @@ const interactionGates = async (page: Page) => {
     await page.keyboard.press("r")
     await dragTo(at(300, 200), at(420, 260))
     await settle()
+    await page.keyboard.press("v")
     await page.mouse.move(at(431, 271).x, at(431, 271).y)
     await settle()
     const turnCorner = async () => String(await page.evaluate(`(() => {
@@ -726,6 +735,7 @@ const interactionGates = async (page: Page) => {
     await page.keyboard.press("r")
     await dragTo(at(300, 200), at(420, 260))
     await settle()
+    await page.keyboard.press("v")
     await page.click("[aria-label='Rotation']")
     await page.fill("[aria-label='Rotation']", "30")
     await page.keyboard.press("Enter")
@@ -770,6 +780,7 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("r")
   await dragTo(at(500, 450), at(506, 456), 4)
   await settle()
+  await page.keyboard.press("v")
   const tinyBefore = { x: await field(page, "X position"), w: await field(page, "Width") }
   await dragTo(at(503, 453), at(553, 453))
   await settle()
@@ -788,6 +799,7 @@ const interactionGates = async (page: Page) => {
   await page.keyboard.press("r")
   await dragTo(at(300, 450), at(340, 490))
   await settle()
+  await page.keyboard.press("v")
   await page.keyboard.press("Escape")
   await page.mouse.move(at(280, 430).x, at(280, 430).y)
   await page.mouse.down()
@@ -818,8 +830,9 @@ const interactionGates = async (page: Page) => {
   await page.mouse.dblclick(at(450, 210).x, at(450, 210).y)
   await settle()
   const path = await counts(page)
-  const backToSelect = await pressedTool(page, "Select (V)")
-  gate("double-click finishes a path", `${before.total} to ${path.total}, select tool ${backToSelect}`, path.total === before.total + 1 && backToSelect)
+  const penKept = await pressedTool(page, "Path (P)")
+  gate("double-click finishes a path and keeps the pen", `${before.total} to ${path.total}, pen ${penKept}`, path.total === before.total + 1 && penKept)
+  await page.keyboard.press("v")
   await page.keyboard.press("Escape")
   await curveGates(page, at, dragTo, settle)
   await pointKeyGates(page, at, dragTo, settle)
@@ -896,21 +909,20 @@ const interactionGates = async (page: Page) => {
     await page.keyboard.press("Escape")
   }
 
-  const lockStart = await counts(page)
-  await page.click("[aria-label='Rectangle (R)']", { modifiers: ["Shift"] })
+  const keepStart = await counts(page)
+  await page.click("[aria-label='Rectangle (R)']")
   await dragTo(at(60, 500), at(110, 540))
   await dragTo(at(130, 500), at(180, 540))
   await settle()
-  const lockKept = await pressedTool(page, "Rectangle (R)")
-  const lockDot = await page.evaluate("document.querySelector(\"[aria-label='Rectangle (R)']\")?.classList.contains('locked') === true")
+  const rectKept = await pressedTool(page, "Rectangle (R)")
   await page.keyboard.press("Escape")
   await settle()
-  const lockFreed = await pressedTool(page, "Select (V)")
-  const lockEnd = await counts(page)
+  const selectBack = await pressedTool(page, "Select (V)")
+  const keepEnd = await counts(page)
   gate(
-    "tool lock keeps the tool",
-    `${lockEnd.total - lockStart.total} drawn, kept ${lockKept}, dot ${lockDot}, select after Escape ${lockFreed}`,
-    lockEnd.total === lockStart.total + 2 && lockKept && lockDot === true && lockFreed
+    "a draw tool stays on after each draft",
+    `${keepEnd.total - keepStart.total} drawn, kept ${rectKept}, select after Escape ${selectBack}`,
+    keepEnd.total === keepStart.total + 2 && rectKept && selectBack
   )
   const labelBefore = await counts(page)
   const labelText = String(await page.textContent(".stage-frame-label"))
@@ -943,6 +955,7 @@ const interactionGates = async (page: Page) => {
   await (await chooser).setFiles({ name: "crop.png", mimeType: "image/png", buffer: png })
   await waitFor(page, `(${countsText}).startsWith("${imageStart.total + 1}")`)
   await settle()
+  await page.keyboard.press("v")
   const image = { x: await field(page, "X position"), w: await field(page, "Width") }
   const cropOpen = "document.querySelector('.stage-crop')?.hidden === false"
   const cropWindow = async () => (await page.locator(".stage-crop .crop-window").boundingBox())!
@@ -1066,6 +1079,7 @@ const releaseGates = async (page: Page) => {
     await page.mouse.move(to.x, to.y, { steps: 4 })
     await page.mouse.up()
     await settle()
+    await page.keyboard.press("v")
     await page.keyboard.press("Escape")
     await settle()
   }
@@ -1174,6 +1188,7 @@ const listDragGates = async (page: Page) => {
     await page.mouse.move(stage.x + 100 + i * 30, stage.y + 110, { steps: 3 })
     await page.mouse.up()
     await settle()
+    await page.keyboard.press("v")
     await page.keyboard.press("Escape")
     await settle()
   }
@@ -1235,6 +1250,7 @@ const raceGates = async (page: Page) => {
     await page.mouse.move(at(220, 200).x, at(220, 200).y, { steps: 4 })
     await page.mouse.up()
     await settle()
+    await page.keyboard.press("v")
     await page.keyboard.press("Escape")
     await settle()
   }
@@ -1862,6 +1878,7 @@ const textEdgeGates = async (page: Page) => {
   const typed = await page.evaluate<Box>(natural)
   await page.keyboard.press("Escape")
   await settle()
+  await page.keyboard.press("v")
   const height = await field(page, "Height")
   const x = await field(page, "X position")
   const width = await field(page, "Width")
@@ -1989,7 +2006,8 @@ const appGates = async (browser: Browser, port: number) => {
   gate("size notice below 1100 × 660", small && large ? "shown below, hidden above" : `small ${small}, large ${large}`, small === true && large === true)
 
   const before = await page.evaluate("document.documentElement.dataset.theme ?? ''")
-  await page.click("[aria-label='Use dark theme'], [aria-label='Use light theme']")
+  await page.click("[aria-label='Color scheme']")
+  await page.getByRole("menuitemradio", { name: before === "dark" ? "Light" : "Dark" }).click()
   await waitFor(page, `(document.documentElement.dataset.theme ?? '') !== ${JSON.stringify(before)}`, 2000).catch(() => 0)
   const flipped = await page.evaluate("document.documentElement.dataset.theme ?? ''")
   await page.reload()

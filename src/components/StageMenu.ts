@@ -4,7 +4,9 @@ import { EngineAction } from "./engineAction.ts"
 import type { PointsInfo } from "../queries/views.ts"
 import { altKey, deleteKey, modKey, shiftKey } from "../ui/keys.ts"
 import { TrackStageMenu } from "./mounts.ts"
+import { Icon } from "./Icon.ts"
 import { KeyChips } from "./KeyChips.ts"
+import { dangerItems, MenuGlyph } from "./menuIcons.ts"
 
 export const menuActions: Record<string, EngineAction> = {
   cut: EngineAction.Cut(),
@@ -16,6 +18,7 @@ export const menuActions: Record<string, EngineAction> = {
   backward: EngineAction.Reorder({ where: "backward" }),
   back: EngineAction.Reorder({ where: "back" }),
   selectAll: EngineAction.SelectAll(),
+  selectType: EngineAction.SelectSame({ by: "type" }),
   rotateRight: EngineAction.Rotate({ by: 90, to: null, coalesce: null }),
   rotateLeft: EngineAction.Rotate({ by: -90, to: null, coalesce: null }),
   resetRotation: EngineAction.Rotate({ by: null, to: 0, coalesce: null }),
@@ -68,39 +71,40 @@ const pointMenuShape: ReadonlyArray<ReadonlyArray<{ readonly name: keyof PointsI
     { name: "close", label: "Close path", keys: [], always: false },
     { name: "continue", label: "Continue path", keys: [], always: false },
     { name: "delete-segments", label: "Delete segment", keys: [], always: false }
-  ],
-  [
-    { name: "delete", label: "Delete", keys: [deleteKey], always: true },
-    { name: "delete-fit", label: "Delete and fit…", keys: [shiftKey, deleteKey], always: true }
   ]
 ]
 
+const pointDeleteShape: ReadonlyArray<{ readonly name: keyof PointsInfo["disabled"]; readonly label: string; readonly keys: ReadonlyArray<string>; readonly always: boolean }> = [
+  { name: "delete", label: "Delete", keys: [deleteKey], always: true },
+  { name: "delete-fit", label: "Delete and fit…", keys: [shiftKey, deleteKey], always: true }
+]
+
+const pointEntries = (points: PointsInfo, group: typeof pointDeleteShape): ReadonlyArray<MenuEntry> =>
+  group
+    .filter((entry) => entry.always || points.disabled[entry.name] === null)
+    .map((entry) => ({
+      item: entry.name === "delete-fit" ? "deleteFit" : `pt-${entry.name}`,
+      label: entry.name === "open" && points.breaks ? "Break path" : entry.label,
+      keys: entry.keys,
+      edits: true,
+      reason: points.disabled[entry.name],
+      ...(entry.name === "corner" || entry.name === "smooth" || entry.name === "symmetric"
+        ? { checked: points.mode === entry.name }
+        : {})
+    }))
+
 const pointMenuGroups = (points: PointsInfo): ReadonlyArray<ReadonlyArray<MenuEntry>> => [
-  ...pointMenuShape
-    .map((group) =>
-      group
-        .filter((entry) => entry.always || points.disabled[entry.name] === null)
-        .map((entry) => ({
-          item: entry.name === "delete-fit" ? "deleteFit" : `pt-${entry.name}`,
-          label: entry.name === "open" && points.breaks ? "Break path" : entry.label,
-          keys: entry.keys,
-          edits: true,
-          reason: points.disabled[entry.name],
-          ...(entry.name === "corner" || entry.name === "smooth" || entry.name === "symmetric"
-            ? { checked: points.mode === entry.name }
-            : {})
-        }))
-    )
-    .filter((group) => group.length > 0),
+  ...pointMenuShape.map((group) => pointEntries(points, group)).filter((group) => group.length > 0),
   [
     { item: "copyPath", label: "Copy path", keys: [modKey, "C"], edits: false },
     { item: "cutPath", label: "Cut path", keys: [], edits: true },
     { item: "duplicatePath", label: "Duplicate path", keys: [], edits: true }
   ],
+  pointEntries(points, pointDeleteShape),
   [{ item: "done", label: "Done", keys: ["Esc"], edits: false }]
 ]
 
-const menuWidth = 232
+const menuWidth = 256
 
 export const StageMenu = <M>(
   h: Html.H<M>,
@@ -149,8 +153,7 @@ export const StageMenu = <M>(
         { item: "cut", label: "Cut", keys: [modKey, "X"], edits: true },
         { item: "copy", label: "Copy", keys: [modKey, "C"], edits: false },
         { item: "paste", label: "Paste", keys: [modKey, "V"], edits: true },
-        { item: "duplicate", label: "Duplicate", keys: [modKey, "D"], edits: true },
-        { item: "delete", label: "Delete", keys: [deleteKey], edits: true }
+        { item: "duplicate", label: "Duplicate", keys: [modKey, "D"], edits: true }
       ],
       [
         { item: "front", label: "Bring to front", keys: [modKey, "]"], edits: true },
@@ -158,13 +161,17 @@ export const StageMenu = <M>(
         { item: "backward", label: "Send backward", keys: ["["], edits: true },
         { item: "back", label: "Send to back", keys: [modKey, "["], edits: true }
       ],
-      ...(turns.length > 0 ? [turns] : []),
       [
+        ...turns,
         { item: "lock", label: isLocked ? "Unlock" : "Lock", keys: [shiftKey, modKey, "L"], edits: true },
-        { item: "hide", label: "Hide", keys: [shiftKey, modKey, "H"], edits: true },
+        { item: "hide", label: "Hide", keys: [shiftKey, modKey, "H"], edits: true }
+      ],
+      [
         { item: "zoom", label: "Zoom to selection", keys: [shiftKey, "2"], edits: false },
+        { item: "selectType", label: "Select same type", keys: [], edits: false },
         { item: "reveal", label: "Focus in sidebar", keys: [], edits: false }
-      ]
+      ],
+      [{ item: "delete", label: "Delete", keys: [deleteKey], edits: true }]
     ]
     : [
       [
@@ -173,8 +180,9 @@ export const StageMenu = <M>(
         { item: "fit", label: "Fit canvas", keys: [shiftKey, "1"], edits: false }
       ]
     ]
+  const title = points !== null ? "Point" : size > 0 ? null : "Canvas"
   const items = groups.reduce((sum, group) => sum + group.length, 0)
-  const tall = items * 30 + (groups.length - 1) * 9 + 8
+  const tall = items * 28 + (groups.length - 1) * 9 + 10 + (title === null ? 0 : 24)
   const left = Math.max(8, Math.min(at.x, at.width - menuWidth - 8))
   const top = at.y + tall + 8 > at.height ? Math.max(8, at.y - tall) : at.y
   return h.div
@@ -183,12 +191,13 @@ export const StageMenu = <M>(
     .onMount(TrackStageMenu().pipe(Mount.map(() => outside)))
     .style({ left: `${left}px`, top: `${top}px` })
     .children(
+      title !== null && h.div.key("title").class("menu-label").attr("role", "presentation").children(title),
       groups.flatMap((group, index) => [
         ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
         ...group.map((entry) =>
           h.button
             .key(entry.item)
-            .class("menu-item")
+            .class("menu-item", dangerItems.has(entry.item) && "danger")
             .attrs({
               type: "button",
               role: entry.checked === undefined ? "menuitem" : "menuitemradio",
@@ -198,7 +207,9 @@ export const StageMenu = <M>(
             .disabled((entry.edits && readOnly) || (entry.reason !== undefined && entry.reason !== null))
             .on("click", pick(entry.item))
             .children(
-              entry.checked !== undefined && h.span.class("menu-check").attr("aria-hidden", "true").children(entry.checked ? "✓" : ""),
+              entry.checked !== undefined
+                ? h.span.class("menu-check").attr("aria-hidden", "true").children(entry.checked && Icon(h, "check"))
+                : MenuGlyph(h, entry.item, entry.label),
               h.span(entry.label),
               KeyChips(h, entry.keys)
             )
