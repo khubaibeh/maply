@@ -3,7 +3,7 @@ import type { Session } from "../browser.ts"
 import { check } from "../report.ts"
 import type { Box, Tab } from "../tab.ts"
 import { pause } from "../time.ts"
-import { clearAll, clickStageCorner, counts, countsText, cursorAt, openMenu, ready, stageOf, Strings, toastText } from "./ui.ts"
+import { clearAll, clickStageCorner, counts, countsText, cursorAt, empty, openMenu, ready, stageOf, Strings, toastText } from "./ui.ts"
 
 const settle = pause(120)
 
@@ -200,7 +200,7 @@ export const clipboardChecks = (session: Session, tab: Tab, url: string) =>
       yield* other.waitFor(ready, 30_000)
       yield* openMenu(other, /New project/)
       yield* other.waitFor(
-        `${ready} && (${countsText}).startsWith("0 ") && document.querySelector("[aria-label='Rectangle (R)']")?.disabled === false`,
+        `${ready} && ${empty} && document.querySelector("[aria-label='Rectangle (R)']")?.disabled === false`,
         30_000
       )
       const fresh = yield* other.text("document.querySelector('.top .project-name')?.textContent ?? ''")

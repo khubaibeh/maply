@@ -3,7 +3,7 @@ import type { Session } from "../browser.ts"
 import { check } from "../report.ts"
 import type { Tab } from "../tab.ts"
 import { measure, pause } from "../time.ts"
-import { clickStageCorner, countsText, dragRow, listNames, rowCount, Strings } from "./ui.ts"
+import { clickStageCorner, countsText, empty, dragRow, listNames, rowCount, Strings } from "./ui.ts"
 
 const takeOver = "(document.querySelector('.top-center')?.textContent ?? '').includes('Take over')"
 
@@ -57,7 +57,7 @@ const selectChecks = (tab: Tab) =>
     const selectMs = yield* measure(Effect.gen(function*() {
       yield* tab.press("Control+a")
       yield* tab.waitFor(
-        `(${countsText}).includes("50,000 selected") && (document.querySelector('.panel-right')?.textContent ?? '').includes("50,000 selected")`
+        `(${countsText}).includes("50,000 selected") && (document.querySelector('.panel-right')?.textContent ?? '').includes("50,000 elements")`
       )
     }))
     yield* check("select all reaches every panel at 50k", selectMs, selectMs <= 500)
@@ -74,11 +74,11 @@ const nameRowChecks = (tab: Tab) =>
     const namesMs = yield* measure(Effect.gen(function*() {
       yield* tab.press("n")
       yield* tab.waitFor(
-        "document.querySelector('.names-grid') !== null && /[1-9]/.test(document.querySelector('.names-tools .chip.unbound .n')?.textContent ?? '')"
+        "document.querySelector('.names-grid') !== null && /[1-9]/.test(document.querySelector('.names-tools .unbound .n')?.textContent ?? '')"
       )
     }))
     yield* check("Names opens at 50k", namesMs, namesMs <= 500)
-    yield* tab.clickOn(".names-tools .chip.unbound")
+    yield* tab.clickOn(".names-tools .unbound")
     yield* tab.waitFor("document.querySelector('.names-side') !== null")
     const addMs = yield* measure(Effect.gen(function*() {
       yield* tab.use("click Add as rows", (page) => page.getByRole("button", { name: "Add as rows" }).click())
@@ -115,7 +115,7 @@ const readerChecks = (session: Session, tab: Tab, url: string) =>
     yield* tab.waitFor(`(${countsText}).includes("50,000 selected")`)
     const followMs = yield* measure(Effect.gen(function*() {
       yield* tab.press("Delete")
-      yield* reader.waitFor(`(${countsText}).startsWith("0 ")`, 30_000)
+      yield* reader.waitFor(empty, 30_000)
     }))
     yield* check("reader follows a 50k delete", followMs, followMs <= 3000)
 

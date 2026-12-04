@@ -6,6 +6,8 @@ export const ready = "document.querySelector('.bottom .counts') !== null && docu
 
 export const countsText = "document.querySelector('.bottom .counts')?.textContent ?? ''"
 
+export const empty = `(${countsText}) === "Empty"`
+
 export const toastText = "document.querySelector('.toast')?.textContent ?? ''"
 
 export const Strings = Schema.Array(Schema.String)
@@ -24,15 +26,17 @@ export const clickStageCorner = (tab: Tab) =>
 export const counts = (tab: Tab) =>
   tab.text(countsText).pipe(Effect.map((raw) => {
     const text = raw.replace(/,/g, "")
-    return { total: Number(/^(\d+)/.exec(text)?.[1] ?? -1), selected: Number(/(\d+) selected/.exec(text)?.[1] ?? 0) }
+    const total = text === "Empty" ? 0 : Number(/^(\d+)/.exec(text)?.[1] ?? -1)
+    return { total, selected: Number(/(\d+) selected/.exec(text)?.[1] ?? 0) }
   }))
 
+const axis = (part: string | undefined) => Number((part ?? "NaN").replace("\u2212", "-"))
+
 export const cursorAt = (tab: Tab) =>
-  Effect.gen(function*() {
-    const x = yield* tab.textContent(".bottom .cursor [data-axis=x]")
-    const y = yield* tab.textContent(".bottom .cursor [data-axis=y]")
-    return { x: Number(x), y: Number(y) }
-  })
+  tab.textContent(".bottom .cursor").pipe(Effect.map((raw) => {
+    const found = /^\((\S+), (\S+)\)$/.exec(raw ?? "")
+    return { x: axis(found?.[1]), y: axis(found?.[2]) }
+  }))
 
 export const pressedTool = (tab: Tab, label: string) =>
   tab.attribute(`[aria-label='${label}']`, "aria-pressed").pipe(Effect.map((pressed) => pressed === "true"))
@@ -76,7 +80,11 @@ export const clearStage = (tab: Tab) =>
     yield* clickStageCorner(tab)
     yield* tab.press("Escape")
     yield* tab.use("unlock every layer", async (page) => {
-      for (const unlock of await page.locator(".panel-left [aria-label^='Unlock ']").all()) await unlock.click({ force: true })
+      const unlocks = page.locator(".panel-left [aria-label^='Unlock ']")
+      for (let left = await unlocks.count(); left > 0; left--) {
+        await unlocks.first().hover()
+        await unlocks.first().click()
+      }
     })
     yield* clickStageCorner(tab)
     if ((yield* counts(tab)).total > 0) {

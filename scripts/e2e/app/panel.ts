@@ -137,8 +137,11 @@ const staleTipCheck = (tab: Tab) =>
     yield* tab.move(at(260, 260), 3)
     yield* tab.up
     yield* settle
-    yield* tab.use("hover the first Hide button", (page) =>
-      page.locator(".panel-left li.row").first().locator(".row-tool[aria-label^='Hide ']").hover({ force: true }))
+    yield* tab.use("hover the first Hide button", async (page) => {
+      const row = page.locator(".panel-left li.row").first()
+      await row.hover()
+      await row.locator(".row-tool[aria-label^='Hide ']").hover()
+    })
     yield* pause(700)
     const shownTip = yield* tipBox(tab)
     yield* tab.press("Delete")

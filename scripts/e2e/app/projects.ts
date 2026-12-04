@@ -20,6 +20,10 @@ const titled = (name: string) =>
 
 const allProjects = (tab: Tab) => openMenu(tab, /All projects/)
 
+const confirmDelete = (tab: Tab) =>
+  tab.use("confirm the delete", (page) =>
+    page.locator(".projects-dialog .confirm-actions").getByRole("button", { name: "Delete", exact: true }).click())
+
 const openFromList = (tab: Tab, name: string) =>
   Effect.gen(function*() {
     if (!(yield* tab.flag(dialogOpen))) yield* allProjects(tab)
@@ -130,7 +134,7 @@ const deleteChecks = (tab: Tab, ownName: string) =>
   Effect.gen(function*() {
     yield* tab.clickOn("[aria-label='Delete renamed_project']")
     const asked = yield* tab.text("document.querySelector('.projects-dialog h2')?.textContent ?? ''")
-    yield* tab.use("click Delete project", (page) => page.getByRole("button", { name: "Delete project" }).click())
+    yield* confirmDelete(tab)
     yield* tab.waitFor(
       `(() => { const names = Array.from(document.querySelectorAll('.projects-dialog .project-title')).map((node) => node.textContent); return names.includes(${
         JSON.stringify(ownName)
@@ -151,7 +155,7 @@ const deleteChecks = (tab: Tab, ownName: string) =>
     yield* settle
     const confirm = yield* tab.text("document.querySelector('.projects-dialog h2')?.textContent ?? ''")
     const warned = yield* tab.text("document.querySelector('.projects-dialog .confirm-text')?.textContent ?? ''")
-    yield* tab.use("click Delete project", (page) => page.getByRole("button", { name: "Delete project" }).click())
+    yield* confirmDelete(tab)
     yield* tab.waitFor(`${ready} && (document.querySelector('.toast')?.textContent ?? '').includes('Deleted')`, 10_000).pipe(Effect.ignore)
     yield* settle
     const next = yield* title(tab)

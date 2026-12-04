@@ -24,8 +24,11 @@ export const listDragChecks = (tab: Tab) =>
     yield* tab.waitFor("document.querySelectorAll('.panel-left li.row').length === 6")
     const start = yield* listNames(tab)
 
-    yield* tab.use("lock row 3", (page) =>
-      page.locator(".panel-left li.row[data-index='3'] .row-tool[aria-label^='Lock ']").click({ force: true }))
+    yield* tab.use("lock row 3", async (page) => {
+      const row = page.locator(".panel-left li.row[data-index='3']")
+      await row.hover()
+      await row.locator(".row-tool[aria-label^='Lock ']").click()
+    })
     yield* tab.waitFor("document.querySelector(\".panel-left li.row[data-index='3'] [aria-label^='Unlock ']\") !== null")
     const top = yield* rowBox(tab, 0)
     const single = yield* dragRow(tab, 3, { x: top.x + 60, y: top.y + 4 })
