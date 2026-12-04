@@ -9,13 +9,14 @@
     "preview": "vite preview",
     "check": "tsc && tsc -p worker && tsc -p tsconfig.node.json",
     "test": "vitest",
-    "gates": "node scripts/gates.ts",
+    "e2e": "node scripts/e2e/main.ts",
     "deploy": "cf deploy",
     "prepare": "effect-tsgo patch --typescript --no-oxlint"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.7",
     "@cloudflare/workers-types": "^5.20261125.1",
+    "@effect/platform-node": "4.1.6",
     "@effect/tsgo": "0.74.1",
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@22128c6",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
