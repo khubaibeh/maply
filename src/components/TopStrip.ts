@@ -210,10 +210,8 @@ export const TopStripNoDeps = TopStripDef.make({
     const redoLabel = info?.redo ?? null
     return h.header.class("top").attr("aria-label", "Project").children(
       h.div.class("brand").onMount(ShowTab({ title: tabTitle, icon: tabIcon(props.project, access) })).children(
-        h.span.class("brand-sticker").children(h.img.class("brand-mark").attrs({ src: markIcon(props.project, access), alt: "" })),
-        "mappd"
+        h.span.class("brand-sticker").children(h.img.class("brand-mark").attrs({ src: markIcon(props.project, access), alt: "mappd" }))
       ),
-      h.span.class("crumb").attr("aria-hidden", "true").children("/"),
       h.div.class("project").children(
         model.editing
           ? h.input

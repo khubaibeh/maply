@@ -727,8 +727,7 @@ button {
 .brand {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 500;
+  margin-right: -4px;
 }
 
 .brand-sticker {
@@ -774,11 +773,6 @@ button {
 
 .brand-sticker:hover .brand-mark {
   clip-path: polygon(0 0, 100% 0, 100% 64%, 64% 100%, 0 100%);
-}
-
-.crumb {
-  margin: 0 -4px;
-  color: var(--faint);
 }
 
 .project {
