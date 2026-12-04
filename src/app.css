@@ -731,16 +731,49 @@ button {
   font-weight: 500;
 }
 
+.brand-sticker {
+  position: relative;
+  display: block;
+  width: 22px;
+  height: 22px;
+  transform: rotate(-8deg);
+  filter: drop-shadow(0.5px 1px 0 rgb(0 0 0 / 0.3));
+  transition: transform var(--dur-pop) var(--ease), filter var(--dur-pop) var(--ease);
+}
+
+.brand-sticker::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 36%;
+  height: 36%;
+  background: linear-gradient(315deg, #f7f7f7 30%, #d6d6d6);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  transform: scale(0);
+  transform-origin: 100% 100%;
+  transition: transform var(--dur-pop) var(--ease);
+}
+
 .brand-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--ink);
-  color: var(--ink-text);
-  font: 600 11px/1 var(--sans);
+  display: block;
+  width: 100%;
+  height: 100%;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 100% 100%, 0 100%);
+  transition: clip-path var(--dur-pop) var(--ease);
+}
+
+.brand-sticker:hover {
+  transform: rotate(-2deg) translateY(-1px) scale(1.08);
+  filter: drop-shadow(1px 2.5px 1px rgb(0 0 0 / 0.28));
+}
+
+.brand-sticker:hover::after {
+  transform: scale(1);
+}
+
+.brand-sticker:hover .brand-mark {
+  clip-path: polygon(0 0, 100% 0, 100% 64%, 64% 100%, 0 100%);
 }
 
 .crumb {
@@ -4976,6 +5009,12 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .brand-sticker,
+  .brand-sticker::after,
+  .brand-mark {
+    transition: none;
+  }
+
   .menu-positioner > .menu-popup[data-starting-style],
   .menu-positioner > .menu-popup[data-ending-style] {
     transform: none;

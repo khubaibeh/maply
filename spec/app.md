@@ -269,6 +269,16 @@ Controls name their tooltip in `data-tip`, and `data-tip-side` picks the side. `
 
 While a reader catches up, the stage shows a pill, "Other tab is updating", with a spinner. It appears only after 250 ms, so short catch-ups do not flash. In any state but `owner`, the draw tools turn off and fields turn read-only.
 
+## Tab icon and title
+
+`src/components/brand.ts` draws the mark as a sticker: a white die-cut edge around a rounded tile with a white bolt.
+
+- `tintOf` picks the tile colour from the project id, out of 7 colours. With no project, the tile is pink. Two projects can share a colour.
+- `tabIcon` tilts the sticker by 8° and gives it a hard shadow. The `ShowTab` mount sets it as the tab icon and sets the page title. `public/logo.svg` is the pink tab icon, for the first paint.
+- `markIcon` is the flat sticker for the top strip. CSS tilts it by 8° and adds the shadow. On hover it turns almost straight, lifts, and its bottom-right corner peels back. With reduced motion, the change has no transition.
+- The title reads "name · mappd", or "mappd" while a project opens.
+- In `owner` or `none`, the tile is solid. In any other lock state, the tile fades to 28% and the bolt takes the tile colour. A second tab on the same project shows this faded look.
+
 ## Projects
 
 The project menu holds New project, Rename, New 50k demo, Starry Night demo, All projects, Open file, Import SVG, Download project, Export SVG, Delete project and the 8 newest other projects under Recent. Recent leaves out the open project.
