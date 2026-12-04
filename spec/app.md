@@ -542,6 +542,7 @@ Colours live as CSS tokens on `:root`. The dark set repeats under `prefers-color
 - Pressed toggles and tabs in a tray use `--seg-on`, `--seg-on-border` and `--seg-on-shadow`.
 - Menus, dialogs, toasts, floating bars and the Assign keys panel use a gradient border from `--pop-top` to `--pop-bot`.
 - Fields use a gradient border from `--f-top` to `--f-bot`. Focus swaps it for `--ff-line` with a `--ff-ring` halo.
+- Selected text shows a `--select` tint, a see-through accent. One `::selection` rule owns it, and it sets no `color`, so the text keeps its own color. A `::selection` with `color: inherit` reads the parent's highlight in Chrome, not the field's text color, so no field sets its own.
 - In dark mode, the solid and outline button looks apply only to enabled buttons, so a disabled button always looks off.
 - Scrollbars take their look from the `::-webkit-scrollbar` rules in `src/app.css`. In Chrome, an element with `scrollbar-width` or `scrollbar-color` drops those rules and shows the native bar. So only `.panel-right` sets `scrollbar-width`, to `none`. Browsers without the webkit rules get a thin bar.
 

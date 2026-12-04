@@ -18,6 +18,7 @@
   --faint: #b5b5b5;
   --accent: #2f6bf0;
   --accent-soft: rgba(47, 107, 240, 0.1);
+  --select: rgba(47, 107, 240, 0.22);
   --on-accent: #ffffff;
   --sw-edge: rgba(0, 0, 0, 0.08);
   --sw-shine: rgba(255, 255, 255, 0.2);
@@ -119,6 +120,7 @@
     --faint: #555555;
     --accent: #7aa2ff;
     --accent-soft: rgba(122, 162, 255, 0.12);
+    --select: rgba(122, 162, 255, 0.32);
     --on-accent: #0f1a33;
     --sw-edge: rgba(255, 255, 255, 0.1);
     --sw-shine: rgba(255, 255, 255, 0.12);
@@ -198,6 +200,7 @@
   --faint: #555555;
   --accent: #7aa2ff;
   --accent-soft: rgba(122, 162, 255, 0.12);
+  --select: rgba(122, 162, 255, 0.32);
   --on-accent: #0f1a33;
   --sw-edge: rgba(255, 255, 255, 0.1);
   --sw-shine: rgba(255, 255, 255, 0.12);
@@ -286,8 +289,7 @@ button {
 }
 
 ::selection {
-  background: var(--text);
-  color: var(--ink-text);
+  background: var(--select);
 }
 
 :focus-visible {
@@ -778,11 +780,6 @@ button {
   background: var(--fface);
   box-shadow: 0 0 0 3px var(--ff-ring);
   font-weight: 500;
-}
-
-.project-input::selection {
-  background: var(--accent-soft);
-  color: inherit;
 }
 
 .btn.project-trigger {
@@ -1397,11 +1394,6 @@ button {
   background: var(--fface);
   box-shadow: 0 0 0 3px var(--ff-ring);
   color: var(--text);
-}
-
-.row-input::selection {
-  background: var(--accent-soft);
-  color: inherit;
 }
 
 .row-input[aria-invalid="true"] {
