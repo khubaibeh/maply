@@ -158,9 +158,11 @@ export class OpenFile extends Command.Service<OpenFile>()("app/OpenFile", {
       const hasImage = (hash: string) => persistence.getBlob(hash).pipe(Effect.map((record) => record !== null))
       return ({ file, token }) =>
         readProjectFile(file, hasImage).pipe(
-          Effect.flatMap((parsed) =>
-            Effect.uninterruptible(adopt(parsed)).pipe(
-              Effect.map((opened) => AppMessage.SucceededOpenFile({ token, ...opened, repaired: parsed.repaired, notes: loadNotes(parsed.named, parsed.gridNotices) })),
+          Effect.flatMap((parsed) => {
+            const repaired = parsed.repaired
+            const notes = loadNotes(parsed.named, parsed.gridNotices)
+            return Effect.uninterruptible(adopt(parsed)).pipe(
+              Effect.map((opened) => AppMessage.SucceededOpenFile({ token, ...opened, repaired, notes })),
               Effect.catch((error) =>
                 Effect.succeed(
                   error.reason === "not-created"
@@ -169,7 +171,7 @@ export class OpenFile extends Command.Service<OpenFile>()("app/OpenFile", {
                 )
               )
             )
-          ),
+          }),
           Effect.catch((error) => Effect.succeed(AppMessage.FailedOpenFile({ token, reason: transferText(error) })))
         )
     })

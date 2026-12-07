@@ -210,19 +210,31 @@ export const checkImage = (bytes: Bytes, type: ImageType | null): string | null 
   return null
 }
 
-const parseLines = (bytes: Bytes, count: number) =>
+const decodeText = (bytes: Bytes) =>
+  Effect.try({ try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes), catch: () => broken("shapes are not text") })
+
+const lineCount = (text: string): number => {
+  let count = 0
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) count++
+  return text.length === 0 || text.endsWith("\n") ? count : count + 1
+}
+
+const parseLines = (text: string, count: number) =>
   Effect.gen(function*() {
-    const text = yield* Effect.try({ try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes), catch: () => broken("shapes are not text") })
-    const lines = text.split("\n")
-    if (lines[lines.length - 1] === "") lines.pop()
-    if (lines.length !== count) return yield* broken(`${lines.length} shapes, header says ${count}`)
-    const shapes: Array<Shape> = []
+    const lines = lineCount(text)
+    if (lines !== count) return yield* broken(`${lines} shapes, header says ${count}`)
+    const keys = sequentialKeys(count)
+    const elements: Array<Element> = []
     let repaired = 0
-    for (let i = 0; i < lines.length; i++) {
+    let start = 0
+    for (let i = 0; i < count; i++) {
       if (i > 0 && i % sliceSize === 0) yield* nextTask
+      const end = text.indexOf("\n", start)
+      const line = text.slice(start, end === -1 ? text.length : end)
+      start = end + 1
       let value: unknown
       try {
-        value = JSON.parse(lines[i]!)
+        value = JSON.parse(line)
       } catch {
         return yield* broken(`shape ${i + 1} is not JSON`)
       }
@@ -232,10 +244,10 @@ const parseLines = (bytes: Bytes, count: number) =>
       const big = oversized(fixed.shape)
       if (big !== null) return yield* big
       repaired += fixed.repaired
-      shapes.push(fixed.shape)
+      elements.push({ ...fixed.shape, id: `e${i}`, orderKey: keys[i]! })
     }
-    const named = nameMissing(shapes)
-    return { shapes: named.shapes, repaired, named: named.named }
+    const named = nameMissing(elements)
+    return { elements: named.shapes, repaired, named: named.named }
   })
 
 export interface ParsedProject {
@@ -254,7 +266,7 @@ export const withIds = (shapes: ReadonlyArray<Shape>): Array<Element> => {
   return shapes.map((shape, i) => ({ ...shape, id: `e${i}`, orderKey: keys[i]! }))
 }
 
-export const relink = <E>(shapes: ReadonlyArray<Shape>, held: ReadonlySet<string>, hasImage: HasImage<E>) =>
+export const relink = <S extends Shape, E>(shapes: ReadonlyArray<S>, held: ReadonlySet<string>, hasImage: HasImage<E>) =>
   Effect.gen(function*() {
     const kept = new Set(held)
     for (const hash of imageHashes(shapes)) if (!kept.has(hash) && (yield* hasImage(hash))) kept.add(hash)
@@ -285,10 +297,11 @@ export const parseProjectFile = <E>(
       if (problem !== null) return yield* broken(`${image.hash} ${problem}`)
       images.push({ hash: image.hash, type: image.type, bytes: data })
     }
-    const { shapes, repaired, named } = yield* parseLines(yield* read(elementsName), manifest.shapes)
-    const linked = yield* relink(shapes, new Set(images.map((image) => image.hash)), hasImage)
+    const text = yield* decodeText(yield* read(elementsName))
+    const { elements, repaired, named } = yield* parseLines(text, manifest.shapes)
+    const linked = yield* relink(elements, new Set(images.map((image) => image.hash)), hasImage)
     return {
-      project: { name: manifest.name, canvas: manifest.canvas, grid: manifest.grid, elements: withIds(linked) },
+      project: { name: manifest.name, canvas: manifest.canvas, grid: manifest.grid, elements: linked },
       camera: manifest.camera,
       images,
       repaired,
