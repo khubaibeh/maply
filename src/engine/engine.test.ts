@@ -146,6 +146,7 @@ describe("engine", () => {
       for (let i = want.length - 1; i >= 0; i -= 7) expect(list.indexOf(want[i]!)).toBe(i)
       expect(list.slice(3, 40)).toEqual(want.slice(3, 40))
       expect([...list]).toEqual(want)
+      for (let i = 0; i < want.length; i++) expect(list.indexOf(want[i]!)).toBe(i)
       expect(list.indexOf("missing")).toBe(-1)
     }
     engine.run(rename(engine.document.order[5]!, "wall_0"))

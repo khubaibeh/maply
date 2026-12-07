@@ -1,5 +1,5 @@
-import { isTranslation, placeElement, shapeRect } from "../../domain/geometry.ts"
-import { changeAfter, changeBefore, changeId, type Element, type Rect, type SlotMove } from "../../domain/model.ts"
+import { shapeRect } from "../../domain/geometry.ts"
+import { changeAfter, changeBefore, changeId, type Element, type Rect } from "../../domain/model.ts"
 import type { DocumentRead } from "../../engine/document.ts"
 import type { SceneChange } from "../../engine/publisher.ts"
 
@@ -36,7 +36,6 @@ export class ContentBounds {
   private revision = -1
   private edges: Edges | null = null
   private shown: Rect | null = null
-  private readonly at = new Float64Array(2)
 
   rect(document: DocumentRead): Rect | null {
     if (this.generation !== document.generation || this.revision !== document.revision) this.scan(document)
@@ -53,21 +52,14 @@ export class ContentBounds {
     }
     const changeSet = change.kind === "commit" ? change.commit.changeSet : change.changeSet
     const forward = change.kind === "remote" || change.commit.direction === "forward"
-    const moves = changeSet.moves ?? []
     this.revision = document.revision
-    if (
-      moves.length > 1 ||
-      (moves.length === 1 && (changeSet.elements.length > 0 || (changeSet.transform !== undefined && !isTranslation(changeSet.transform.matrix))))
-    ) {
+    if (changeSet.moves !== undefined && changeSet.moves.length > 0) {
       this.generation = -1
       return
     }
     for (const item of changeSet.elements) {
       const before = edgesOf(forward ? changeBefore(item) : changeAfter(item))
       if (!this.place(before, edgesOf(document.byId.get(changeId(item))))) return
-    }
-    for (const move of moves) {
-      if (!this.shift(move, forward ? 1 : -1, document)) return
     }
   }
 
@@ -81,28 +73,6 @@ export class ContentBounds {
       this.shown = null
     }
     return true
-  }
-
-  private shift(move: SlotMove, sign: number, document: DocumentRead): boolean {
-    let group: Edges | null = null
-    for (const id of move.ids) {
-      const element = document.placed(id, this.at, 0)
-      const edges = edgesOf(element === undefined ? null : placeElement(element, this.at[0]!, this.at[1]!))
-      if (edges !== null) group = grow(group, edges)
-    }
-    const edges = this.edges
-    if (group === null || edges === null) return this.place(null, group)
-    const dx = move.dx * sign
-    const dy = move.dy * sign
-    const slack = 1e-9 * (1 + Math.abs(edges.x0) + Math.abs(edges.y0) + Math.abs(edges.x1) + Math.abs(edges.y1) + Math.abs(dx) + Math.abs(dy))
-    if (
-      (dx > 0 && group.x0 - dx <= edges.x0 + slack) || (dy > 0 && group.y0 - dy <= edges.y0 + slack) ||
-      (dx < 0 && group.x1 - dx >= edges.x1 - slack) || (dy < 0 && group.y1 - dy >= edges.y1 - slack)
-    ) {
-      this.generation = -1
-      return false
-    }
-    return this.place(null, group)
   }
 
   private scan(document: DocumentRead): void {

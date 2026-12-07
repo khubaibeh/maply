@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { translation } from "../../domain/geometry.ts"
 import type { Affine, View } from "../../domain/model.ts"
-import { layerCovers, type LayerWindow, layerWindow } from "./layers.ts"
+import { layerCovers, layerOffset, type LayerWindow, layerWindow } from "./layers.ts"
 
 const box = { x: 0, y: 0, width: 10_000, height: 10_000 }
 const width = 1000
@@ -42,5 +42,12 @@ describe("selection layer cover", () => {
     expect(layerCovers(layer, windowAt(start, near), start, width, height, near)).toBe(true)
     const away = translation(-1500, 0)
     expect(layerCovers(layer, windowAt(start, away), start, width, height, away)).toBe(false)
+  })
+
+  it("checks a copy drag at the offset the layer draws at", () => {
+    const view = { x: 300, y: 0, zoom: 1 }
+    const copy = { matrix: translation(-900, 0), copy: true, moves: true }
+    expect(layerCovers(layer, windowAt(view), view, width, height, null)).toBe(true)
+    expect(layerCovers(layer, windowAt(view), view, width, height, layerOffset(copy, null))).toBe(false)
   })
 })

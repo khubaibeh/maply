@@ -37,9 +37,7 @@ describe("content bounds", () => {
     engine.select({ kind: "set", ids: Array.from(engine.document.byId.keys()).filter((id) => id !== edge.id && id !== hidden.id) })
     expect(engine.run(moveBy(300, 200)).kind).toBe("applied")
     expect(engine.indexes.core.driftCount).toBeGreaterThan(0)
-    const pending = bounds.rect(engine.document)
-    expect(engine.indexes.core.driftCount).toBeGreaterThan(0)
-    expect(pending).toEqual(fullScan(engine))
+    check()
 
     engine.undo()
     check()

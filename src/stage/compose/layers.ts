@@ -82,9 +82,12 @@ const liftWanted = (input: ComposeInput): boolean => {
     (edited !== null && liftIds?.has(edited) === true)
 }
 
+export const layerOffset = (transform: TransformPreview | null, hold: Hold | null): Affine | null =>
+  transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
+
 const chooseLift = (input: ComposeInput): Composition => {
   const { transform, hold, live, edited, layer, liftVariant } = input
-  const offset = transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
+  const offset = layerOffset(transform, hold)
   if (live !== null && (hold === null || hold.live)) return { kind: "lift-live", live, matrix: transform?.matrix ?? null, edited }
   if (offset !== null && layer !== null && layer.variant === liftVariant && edited === null) {
     return { kind: "lift-layer", layer, offset }
@@ -175,11 +178,11 @@ export const layerCovers = (
   view: View,
   width: number,
   height: number,
-  drag: Affine | null
+  offset: Affine | null
 ): boolean => {
   if (layer.scale !== area.scale) return false
-  const left = view.x - (drag?.e ?? 0)
-  const top = view.y - (drag?.f ?? 0)
+  const left = view.x - (offset?.e ?? 0)
+  const top = view.y - (offset?.f ?? 0)
   const x0 = Math.max(area.x0, left)
   const y0 = Math.max(area.y0, top)
   const x1 = Math.min(area.x1, left + width / view.zoom)

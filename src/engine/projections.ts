@@ -273,6 +273,7 @@ class SlotList implements RowList {
     const key = scoreOf(name, this.search) * this.width + name.length
     const from = this.starts[key]!
     const to = this.starts[key + 1]!
+    if (this.sorted[key] === 1) return from + rank.subarray(from, to).indexOf(position)
     let before = 0
     for (let r = from; r < to; r++) {
       const other = rank[r]!

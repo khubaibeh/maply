@@ -49,7 +49,7 @@ export const makeScheduler = (
   timing: SchedulerTiming
 ) => {
   const { db, core, state, lock, now, wall, post, touch } = shared
-  let idle: { readonly locator: Locator; readonly seq: number } | null = null
+  const idleSeq = new WeakMap<Locator, number>()
 
   const writeOnce = (project: OpenProject) =>
     Effect.gen(function*() {
@@ -106,7 +106,7 @@ export const makeScheduler = (
     if (project === null || !project.owner || project.dirty.any) return Effect.succeed(null)
     const plan = planCompaction(project.locator)
     if (plan === null) {
-      idle = { locator: project.locator, seq: project.head.seq }
+      idleSeq.set(project.locator, project.head.seq)
       return Effect.succeed(null)
     }
     return Effect.callback<SaveResult>((resume) => {
@@ -140,7 +140,7 @@ export const makeScheduler = (
     if (!project.owner || state.saving) return Effect.void
     if (project.dirty.due(at) && !core.gestureActive()) return Effect.asVoid(save)
     if (project.dirty.any || at - project.dirty.lastAt < timing.quietMs) return Effect.void
-    if (idle !== null && idle.locator === project.locator && idle.seq === project.head.seq) return Effect.void
+    if (idleSeq.get(project.locator) === project.head.seq) return Effect.void
     return Effect.asVoid(maintain)
   })
 

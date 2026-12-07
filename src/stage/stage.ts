@@ -20,7 +20,7 @@ import { EmptyHint } from "./overlays/emptyHint.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
 import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
-import { chooseComposition, type Cover, type Hold, type Layer, layerCovers, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
+import { chooseComposition, type Cover, type Hold, type Layer, layerCovers, layerOffset, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
 import { ContentBounds } from "./camera/contentBounds.ts"
@@ -773,7 +773,7 @@ export class Stage {
     const layer = this.layer
     if (
       layer !== null && layer.variant === this.liftVariant && layer.revision === engine.document.revision &&
-      layerCovers(layer, area, view, this.width, this.height, drag)
+      layerCovers(layer, area, view, this.width, this.height, layerOffset(this.transformPreview(), this.hold))
     ) return
     const key = `${this.liftVariant}|${engine.document.revision}|${area.key}`
     if (key === this.layerAskedFor) return
