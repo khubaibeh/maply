@@ -782,7 +782,7 @@ export class Stage {
   private requestLayer(): void {
     if (this.plan !== "lift") return
     const engine = this.engine
-    const box = engine.view().selection.box
+    const box = engine.projections.get("selection").box
     if (box === null) return
     const view = engine.camera
     const preview = engine.session.gesture?.preview
@@ -861,7 +861,7 @@ export class Stage {
           const handle = selecting ? engine.pickHandle(point) : null
           const turn = selecting && handle === null ? engine.pickTurn(point) : null
           const edge = handle === null && turn === null ? this.input.canvasEdgeAt(point) : null
-          const selection = engine.view().selection
+          const selection = engine.projections.get("selection")
           const box = selection.frame?.box ?? selection.box
           this.host.style.cursor = handle !== null
             ? resizeCursor(turnHandle(handle, selection.frame?.angle ?? 0))
@@ -923,9 +923,10 @@ export class Stage {
     const view = engine.camera
     const editing = this.textEditor.target?.id ?? null
     const cropping = this.cropper.target?.id ?? null
+    const gesture = engine.projections.get("gesture")
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${engine.session.hovered}|${
-      engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
-    }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
+      engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${gesture.revision}:${previewKey(engine.session.gesture.preview)}`
+    }|${view.x}|${view.y}|${view.zoom}|${gesture.box?.x}|${gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
     }|${engine.mode()}|${engine.keyRevision}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
       this.input.framePreview === null ? "" : `${this.input.framePreview.x},${this.input.framePreview.y},${this.input.framePreview.width},${this.input.framePreview.height}`

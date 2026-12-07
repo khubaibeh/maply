@@ -99,7 +99,7 @@ export class PointChip {
   }
 
   render(engine: EngineCore, extra: string): void {
-    const info = engine.view().points
+    const info = engine.projections.get("points")
     const fit = info.fit
     const key = `${info.active}|${info.summary}|${fit.open}|${fit.fallback}|${this.hint}|${extra}|${info.deleteNote}|${info.focus}`
     if (key === this.key) return
