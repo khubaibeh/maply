@@ -197,4 +197,20 @@ describe("engine", () => {
         .toBe(true)
     }
   })
+
+  it("lists each id once when a patch prepares over several slices", () => {
+    const engine = loadedEngine(makeElements(5000, 8))
+    engine.setMode("read-only")
+    const changed = { ...engine.document.byId.get("e1")!, name: "changed" }
+    const patch = { elements: [changed], removed: ["e3"] }
+    const prepared = engine.prepare({ kind: "patch", expectedGeneration: engine.document.generation, patch }, "session")
+    let slices = 0
+    while (!prepared.step(0)) slices++
+    expect(slices).toBeGreaterThan(1)
+    expect(typeof engine.install(prepared)).toBe("number")
+    const order = engine.document.order
+    expect(new Set(order).size).toBe(order.length)
+    expect(order.length).toBe(4999)
+    expect(engine.document.byId.get("e1")?.name).toBe("changed")
+  })
 })
