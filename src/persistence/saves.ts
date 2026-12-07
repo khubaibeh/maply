@@ -449,8 +449,8 @@ export const writeTarget = (
         return pages.delete([project, incarnation, page])
       })
     }
-    if (target.grid !== null) {
-      const blocks = gridBlocks(target.grid)
+    const blocks = target.grid === null ? null : gridBlocks(target.grid)
+    if (blocks !== null) {
       const grid = run.tx.objectStore(stores.grid)
       blocks.forEach((rows, block) => {
         tasks.push(() => {
@@ -466,7 +466,7 @@ export const writeTarget = (
       })
     }
     if (target.meta !== null) {
-      const meta = target.grid === null ? target.meta : { ...target.meta, blocks: gridBlocks(target.grid).length }
+      const meta = blocks === null ? target.meta : { ...target.meta, blocks: blocks.length }
       tasks.push(() => {
         run.keys.push({ kind: "meta", bytes: 256 })
         run.records++

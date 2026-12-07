@@ -239,7 +239,9 @@ export const textPayload = (text: string): boolean => text.length * 2 > pageLimi
 
 export const encodePage = (members: ReadonlyArray<Element>, texts: TextVersions, at?: Float64Array): ArrayBuffer => {
   const table = strings(members)
-  const out = new Bytes(4096)
+  let bound = 64 + members.length * 4
+  for (const element of members) bound += elementBound(element)
+  const out = new Bytes(bound)
   out.u32(pageMagic)
   out.u8(format)
   out.u8(0)
