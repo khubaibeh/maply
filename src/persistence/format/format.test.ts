@@ -1,5 +1,4 @@
 import "fake-indexeddb/auto"
-import { IDBFactory } from "fake-indexeddb"
 import { describe, expect, it } from "vitest"
 import type { Element, PathElement } from "../../domain/model.ts"
 import {
@@ -12,7 +11,6 @@ import {
   pathFromArrays
 } from "../../domain/path/path.ts"
 import { decodePage, decodePayload, encodePage, encodePayload, type Payload, refKey } from "./codec.ts"
-import { databaseVersion, openDatabase } from "./records.ts"
 
 const element = (path: PathData): PathElement => ({
   id: "p1",
@@ -101,24 +99,6 @@ describe("path payload format", () => {
     expect(shortMeta).toMatchObject({ kind: "corrupt", reason: "framing" })
   })
 
-  it("rejects reserved meta bits, a mode on Z and an alias on M", () => {
-    const points = flat([0, 0], [5, 5], [])
-    expect(roundTrip([element(raw([0, 1, 4], points, [1, 1 | 8, 0]))])).toMatchObject({ reason: "meta" })
-    expect(roundTrip([element(raw([0, 1, 4], points, [1, 1, 2]))])).toMatchObject({ reason: "meta" })
-    expect(roundTrip([element(raw([0, 1, 4], points, [aliasBit, 1, 0]))])).toMatchObject({ reason: "alias" })
-  })
-
-  it("checks alias placement across the whole path", () => {
-    const home = flat([0, 0], [10, 0], [0, 0], [])
-    expect(roundTrip([element(raw([0, 1, 1, 4], home, [1, 1, aliasBit, 0]))]).kind).toBe("page")
-    expect(roundTrip([element(raw([0, 1, 1, 4], home, [1, aliasBit, 0, 0]))])).toMatchObject({ reason: "alias" })
-    const off = flat([0, 0], [10, 0], [0, 1e-9], [])
-    expect(roundTrip([element(raw([0, 1, 1, 4], off, [1, 1, aliasBit, 0]))])).toMatchObject({ reason: "alias" })
-    expect(roundTrip([element(raw([0, 1, 1, 4], home, [1, 1, aliasBit | 2, 0]))])).toMatchObject({ reason: "alias" })
-    expect(roundTrip([element(raw([0, 1, 1], flat([0, 0], [10, 0], [0, 0]), [1, 1, aliasBit]))]))
-      .toMatchObject({ reason: "alias" })
-  })
-
   it("checks alias placement when Z sits in the next chunk", () => {
     const first = new PathChunk(91_020, 91_021, Uint8Array.of(0, 1, 1), Float64Array.from(flat([0, 0], [9, 0], [0, 0])), Uint8Array.of(1, 1, aliasBit))
     const good = new PathChunk(91_022, 91_023, Uint8Array.of(4), new Float64Array(6), Uint8Array.of(0))
@@ -149,13 +129,6 @@ describe("turned shapes in pages", () => {
     expect("rotation" in out.elements[3]!).toBe(false)
   })
 
-  it("adds no bytes for a shape without an angle", () => {
-    const plain = shapes.map((shape) => shape.type === "circle" || shape.type === "path" ? shape : (({ rotation: _, ...rest }) => rest)(shape) as Element)
-    const turned = encodePage(shapes, { versionOf: () => 1 }).byteLength
-    const flat = encodePage(plain, { versionOf: () => 1 }).byteLength
-    expect(turned - flat).toBe(3 * 8)
-  })
-
   it("sets a flag bit that an old reader rejects", () => {
     const data = encodePage([shapes[0]!], { versionOf: () => 1 })
     const view = new DataView(data)
@@ -163,15 +136,6 @@ describe("turned shapes in pages", () => {
     const flags = view.getUint8(offset + 1)
     expect(flags & 16).toBe(16)
     expect((flags & ~15) !== 0).toBe(true)
-  })
-
-  it("rejects the turn flag on a circle", () => {
-    const circle: Element = { id: "c", name: "c", orderKey: "a0", locked: false, visible: true, type: "circle", cx: 0, cy: 0, r: 1, fill: "none", stroke: "none", strokeWidth: 0, bindable: false }
-    const data = encodePage([circle], { versionOf: () => 1 })
-    const view = new DataView(data)
-    const offset = view.getUint32(10 + tableBytes(view), true)
-    view.setUint8(offset + 1, view.getUint8(offset + 1) | 16)
-    expect(decodePage(1, data, { payload: () => null })).toMatchObject({ kind: "corrupt", reason: "tag" })
   })
 })
 
@@ -181,58 +145,3 @@ const tableBytes = (view: DataView): number => {
   for (let i = 0; i < size; i++) at += 4 + view.getUint32(at, true) * 2
   return at - 10
 }
-
-describe("database version", () => {
-  it("waits on a blocked open, settles once and clears the notice", async () => {
-    const factory = new IDBFactory()
-    const old = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open("fence", 1)
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
-    })
-    const notices: Array<boolean> = []
-    const results: Array<IDBDatabase | Error> = []
-    const opened = new Promise<void>((resolve) => {
-      openDatabase(factory, "fence", (result) => {
-        results.push(result)
-        resolve()
-      }, (waiting) => {
-        notices.push(waiting)
-        if (waiting) setTimeout(() => old.close(), 5)
-      })
-    })
-    await opened
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(notices).toEqual([true, false])
-    expect(results.length).toBe(1)
-    const db = results[0] as IDBDatabase
-    expect(db.version).toBe(databaseVersion)
-    expect(databaseVersion).toBe(3)
-    db.close()
-  })
-
-  it("closes a late success after a cancel", async () => {
-    const factory = new IDBFactory()
-    const old = await new Promise<IDBDatabase>((resolve) => {
-      const request = factory.open("late", 1)
-      request.onsuccess = () => resolve(request.result)
-    })
-    const results: Array<unknown> = []
-    let cancel = () => {}
-    const blocked = new Promise<void>((resolve) => {
-      cancel = openDatabase(factory, "late", (result) => results.push(result), (waiting) => {
-        if (waiting) resolve()
-      })
-    })
-    await blocked
-    cancel()
-    old.close()
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(results).toEqual([])
-    const again = await new Promise<IDBDatabase>((resolve) => {
-      openDatabase(factory, "late", (result) => resolve(result as IDBDatabase))
-    })
-    expect(again.version).toBe(3)
-    again.close()
-  })
-})

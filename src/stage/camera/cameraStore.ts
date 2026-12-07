@@ -4,9 +4,9 @@ import { clampZoom } from "./camera.ts"
 
 export const cameraKey = (project: string): string => `mappd:camera:${project}`
 
-export const cameraSaveMs = 500
+const cameraSaveMs = 500
 
-export interface KeyStore {
+interface KeyStore {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
 }

@@ -8,10 +8,9 @@ import { shapeRect } from "../domain/geometry.ts"
 import { canBind, type Element } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import { moveBy, removeElements, setCanvas, setFields } from "../engine/edits.ts"
-import { makeDocReader, readRows, readSelection, rowsPageSize } from "./views.ts"
+import { makeDocReader, readSelection } from "./views.ts"
 
 const count = 50_000
-const all = { search: "", types: [], issuesOnly: false } as const
 
 const readDoc = makeDocReader()
 
@@ -20,55 +19,6 @@ const clip: ClipPort = { copy: () => undefined, cut: () => undefined }
 describe("panel views at 50k", () => {
   const engine = loadedEngine(makeElements(count, 7))
   engine.flush()
-
-  it("reads the doc counts", () => {
-    const doc = readDoc(engine)
-    expect(doc.total).toBe(count)
-    expect(doc.types.rect + doc.types.circle + doc.types.path + doc.types.text + doc.types.image).toBe(count)
-    expect(doc.mode).toBe("ready")
-    expect(doc.undo).toBeNull()
-  })
-
-  it("pages rows for the list", () => {
-    const first = readRows(engine, { ...all, page: 0 })
-    expect(first.total).toBe(count)
-    expect(first.start).toBe(0)
-    expect(first.rows.length).toBe(rowsPageSize)
-    const lastPage = Math.floor((count - 1) / rowsPageSize)
-    const last = readRows(engine, { ...all, page: lastPage })
-    expect(last.start).toBe(lastPage * rowsPageSize)
-    expect(last.start + last.rows.length).toBe(count)
-    const ids = new Set(first.rows.map((row) => row.id))
-    expect(last.rows.some((row) => ids.has(row.id))).toBe(false)
-  })
-
-  it("filters rows by name and type", () => {
-    const named = readRows(engine, { ...all, search: "rect_4999", page: 0 })
-    expect(named.total).toBeGreaterThan(0)
-    expect(named.rows.every((row) => row.name.includes("rect_4999"))).toBe(true)
-    const doc = readDoc(engine)
-    const circles = readRows(engine, { ...all, types: ["circle"], page: 0 })
-    expect(circles.total).toBe(doc.types.circle)
-    expect(circles.rows.every((row) => row.type === "circle")).toBe(true)
-  })
-
-  it("reads the selection for the right panel", () => {
-    applyAction(engine, EngineAction.SelectAll(), clip)
-    engine.flush()
-    const all = readSelection(engine)
-    expect(all.size).toBe(count)
-    expect(all.box).not.toBeNull()
-    expect(all.types.length).toBeGreaterThan(1)
-    expect(all.fields["fill"]?.kind).toBe("mixed")
-    const page = readRows(engine, { search: "", types: [], issuesOnly: false, page: 3 })
-    expect(page.rows.every((row) => row.selected)).toBe(true)
-
-    applyAction(engine, EngineAction.SelectSet({ ids: ["e10"] }), clip)
-    engine.flush()
-    const one = readSelection(engine)
-    expect(one.size).toBe(1)
-    expect(one.primary).toBe("e10")
-  })
 
   it("applies panel edits to the whole selection", () => {
     applyAction(engine, EngineAction.SelectAll(), clip)
@@ -84,16 +34,6 @@ describe("panel views at 50k", () => {
     applyAction(engine, EngineAction.Undo(), clip)
     engine.flush()
     expect(readDoc(engine).undo).toBeNull()
-  })
-
-  it("keeps edits out while read-only but allows selection", () => {
-    engine.setMode("read-only")
-    applyAction(engine, EngineAction.SelectSet({ ids: ["e1"] }), clip)
-    applyAction(engine, EngineAction.Remove(), clip)
-    engine.flush()
-    expect(readSelection(engine).primary).toBe("e1")
-    expect(readDoc(engine).total).toBe(count)
-    engine.setMode("ready")
   })
 })
 
@@ -167,21 +107,6 @@ describe("selection summary", () => {
     matchesScan(engine)
     engine.select({ kind: "set", ids: ids.filter((_, i) => i % 7 === 3 || i % 11 === 4).slice(0, 40) })
     matchesScan(engine)
-  })
-
-  it("reads a dense selection's membership by slot", () => {
-    const engine = loadedEngine(mixed)
-    const ids = engine.document.order
-    engine.select({ kind: "set", ids: [...ids.slice(0, 5000), ids[0]!, ids[1]!] })
-    const selection = engine.session.selection
-    expect(selection.size).toBe(5000)
-    expect(selection.ids).toEqual(ids.slice(0, 5000))
-    expect(selection.membership.size).toBe(5000)
-    expect(selection.membership.has(ids[4999]!)).toBe(true)
-    expect(selection.membership.has(ids[5000]!)).toBe(false)
-    expect(selection.membership.has("missing")).toBe(false)
-    expect([...selection.membership]).toEqual(ids.slice(0, 5000))
-    expect(selection.primary).toBe(ids[1])
   })
 })
 

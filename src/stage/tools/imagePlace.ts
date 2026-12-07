@@ -20,7 +20,7 @@ export const roomOf = (canvas: Rect, view: Rect, margin: number): Rect => {
   return { x: x0 + mx, y: y0 + my, width: x1 - x0 - 2 * mx, height: y1 - y0 - 2 * my }
 }
 
-export const containIn = (size: Size, box: Rect): Rect => {
+const containIn = (size: Size, box: Rect): Rect => {
   const s = Math.min(box.width / size.width, box.height / size.height)
   const width = Math.max(1, Math.round(size.width * s))
   const height = Math.max(1, Math.round(size.height * s))

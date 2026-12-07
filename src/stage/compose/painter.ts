@@ -151,7 +151,7 @@ export const planSet = (
   return { revision, ops, full: false, gaps: left.length }
 }
 
-export interface Canvas2D {
+interface Canvas2D {
   save(): void
   restore(): void
   beginPath(): void

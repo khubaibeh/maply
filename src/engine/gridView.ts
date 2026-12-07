@@ -36,7 +36,7 @@ export interface GridRow {
   readonly suggestion: string | null
 }
 
-export const keySuggestion = (key: string, issues: ReadonlyArray<RowIssue>, taken: TakenNames): string | null => {
+const keySuggestion = (key: string, issues: ReadonlyArray<RowIssue>, taken: TakenNames): string | null => {
   if (key === "" || issues.length === 0) return null
   const name = nextFreeName(sanitizeName(key, "row"), taken)
   return name === key ? null : name

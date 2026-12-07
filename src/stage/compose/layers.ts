@@ -62,7 +62,7 @@ export type Composition =
   | { readonly kind: "tiles-live"; readonly live: ReadonlyArray<Element>; readonly matrix: Affine }
   | { readonly kind: "tiles" }
 
-export interface ComposeInput {
+interface ComposeInput {
   readonly plan: Plan
   readonly liftVariant: number
   readonly liftIds: ReadonlySet<Id> | null

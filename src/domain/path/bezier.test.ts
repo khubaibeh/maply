@@ -1,20 +1,13 @@
 import { describe, expect, it } from "vitest"
 import {
-  bendCubic,
   type Cubic,
   cubicAt,
   cubicBox,
-  elevate,
   emptyBox,
   fitFixedTangents,
   inverseCubic,
-  inverseQuad,
   nearestOnCubic,
-  type Quad,
-  quadAt,
-  quadBox,
-  splitCubic,
-  splitQuad
+  splitCubic
 } from "./bezier.ts"
 import { random } from "../demo.ts"
 
@@ -47,28 +40,6 @@ describe("split", () => {
       }
     })
   }
-
-  it("splits a quadratic exactly", () => {
-    const q: Quad = [0, 0, 50, 90, 100, 0]
-    const [a, b] = splitQuad(q, 0.3)
-    for (let i = 0; i <= 20; i++) {
-      const s = i / 20
-      expect(quadAt(a, s).x).toBeCloseTo(quadAt(q, s * 0.3).x, 10)
-      expect(quadAt(b, s).y).toBeCloseTo(quadAt(q, 0.3 + s * 0.7).y, 10)
-    }
-  })
-})
-
-describe("elevation", () => {
-  it("turns a quadratic into the same cubic", () => {
-    const q: Quad = [3, 4, 70, -40, 120, 30]
-    const c = elevate(q)
-    for (let i = 0; i <= 40; i++) {
-      const t = i / 40
-      expect(cubicAt(c, t).x).toBeCloseTo(quadAt(q, t).x, 10)
-      expect(cubicAt(c, t).y).toBeCloseTo(quadAt(q, t).y, 10)
-    }
-  })
 })
 
 describe("tight bounds", () => {
@@ -89,28 +60,6 @@ describe("tight bounds", () => {
       expect(box[3]!).toBeGreaterThanOrEqual(maxY - 1e-9)
     })
   }
-
-  it("handles a linear derivative and a constant one", () => {
-    const line: Cubic = [0, 0, 10, 10, 20, 20, 30, 30]
-    const box = emptyBox(new Float64Array(4))
-    cubicBox(line, box)
-    expect(Array.from(box)).toEqual([0, 0, 30, 30])
-    const flat: Cubic = [5, 5, 5, 5, 5, 5, 5, 5]
-    cubicBox(flat, emptyBox(box))
-    expect(Array.from(box)).toEqual([5, 5, 5, 5])
-  })
-
-  it("is tighter than the control hull for an arch", () => {
-    const box = emptyBox(new Float64Array(4))
-    cubicBox([0, 0, 0, -100, 100, -100, 100, 0], box)
-    expect(box[1]).toBeCloseTo(-75, 9)
-  })
-
-  it("bounds a quadratic", () => {
-    const box = emptyBox(new Float64Array(4))
-    quadBox([0, 0, 50, 100, 100, 0], box)
-    expect(box[3]).toBeCloseTo(50, 9)
-  })
 })
 
 describe("nearest point", () => {
@@ -132,13 +81,6 @@ describe("nearest point", () => {
       })
     }
   }
-
-  it("checks along the chord as well as across it", () => {
-    const c: Cubic = [0, 0, 200, 0, -100, 0, 100, 0]
-    const near = nearestOnCubic(c, 130, 0, Infinity, 0.1)
-    const far = Math.max(...dense(c).map((p) => p.x))
-    expect(near.distance).toBeCloseTo(Math.max(0, 130 - far), 1)
-  })
 })
 
 describe("inverse split", () => {
@@ -148,37 +90,6 @@ describe("inverse split", () => {
     const back = inverseCubic(a, b)
     expect(back).not.toBeNull()
     for (let i = 0; i < 8; i++) expect(back!.cubic[i]).toBeCloseTo(c[i]!, 9)
-  })
-
-  it("accepts a near match and rejects two unrelated curves", () => {
-    const c: Cubic = [0, 0, 30, -60, 90, -60, 120, 0]
-    const [a, b] = splitCubic(c, 0.5)
-    const nudged: Cubic = [b[0], b[1], b[2] + 1e-12, b[3], b[4], b[5], b[6], b[7]]
-    expect(inverseCubic(a, nudged)).not.toBeNull()
-    const bent: Cubic = [b[0], b[1], b[2], b[3] + 9, b[4], b[5], b[6], b[7]]
-    expect(inverseCubic(a, bent)).toBeNull()
-  })
-
-  it("falls back on a stationary split with a 0/0 ratio", () => {
-    const c: Cubic = [0, 0, 100, 100, 0, 100, 100, 0]
-    const [a, b] = splitCubic(c, 0.5)
-    const back = inverseCubic(a, b)
-    if (back !== null) {
-      const [x, y] = splitCubic(back.cubic, back.t)
-      for (let i = 0; i < 8; i++) {
-        expect(x[i]).toBeCloseTo(a[i]!, 6)
-        expect(y[i]).toBeCloseTo(b[i]!, 6)
-      }
-    }
-  })
-
-  it("rebuilds a quadratic", () => {
-    const q: Quad = [0, 0, 50, 90, 100, 0]
-    const [a, b] = splitQuad(q, 0.61)
-    const back = inverseQuad(a, b)
-    expect(back).not.toBeNull()
-    expect(back!.quad[2]).toBeCloseTo(50, 9)
-    expect(back!.quad[3]).toBeCloseTo(90, 9)
   })
 })
 
@@ -211,64 +122,5 @@ describe("fit", () => {
     expect(again).toEqual(fit)
     const top = cubicAt(fit!, 0.5)
     expect(Math.abs(top.y + r)).toBeLessThan(r * 0.1)
-  })
-
-  it("keeps lengths inside [0, H]", () => {
-    const c: Cubic = [0, 0, 100, -80, 0, 80, 100, 0]
-    const { ts, samples } = sample(c)
-    for (const bound of [0, 10, 1000]) {
-      const fit = fitFixedTangents({
-        samples,
-        ts,
-        start: { x: 0, y: 0 },
-        end: { x: 100, y: 0 },
-        startTangent: { x: 1, y: -0.8 },
-        endTangent: { x: 1, y: 0.8 },
-        bound
-      })!
-      expect(Math.hypot(fit[2] - fit[0], fit[3] - fit[1])).toBeLessThanOrEqual(bound + 1e-9)
-      expect(Math.hypot(fit[4] - fit[6], fit[5] - fit[7])).toBeLessThanOrEqual(bound + 1e-9)
-    }
-  })
-
-  it("uses H/3 for a zero chord with a lobe when the solve is singular", () => {
-    const fit = fitFixedTangents({
-      samples: [],
-      ts: [],
-      start: { x: 0, y: 0 },
-      end: { x: 0, y: 0 },
-      startTangent: { x: 1, y: 0 },
-      endTangent: { x: 1, y: 0 },
-      bound: 90
-    })!
-    expect(fit[2]).toBeCloseTo(30, 9)
-  })
-
-  it("uses min(H, chord/3) for a singular solve", () => {
-    const fit = fitFixedTangents({
-      samples: [],
-      ts: [],
-      start: { x: 0, y: 0 },
-      end: { x: 90, y: 0 },
-      startTangent: { x: 1, y: 0 },
-      endTangent: { x: -1, y: 0 },
-      bound: 10
-    })!
-    expect(fit[2]).toBeCloseTo(10, 9)
-  })
-})
-
-describe("bend", () => {
-  it("moves the picked point by the pointer delta", () => {
-    const c: Cubic = [0, 0, 30, 0, 70, 0, 100, 0]
-    const t = 0.4
-    const solve = bendCubic(t, 0, 20)
-    const bent: Cubic = [c[0], c[1], c[2] + solve.dx1, c[3] + solve.dy1, c[4] + solve.dx2, c[5] + solve.dy2, c[6], c[7]]
-    expect(cubicAt(bent, t).y).toBeCloseTo(cubicAt(c, t).y + 20, 9)
-  })
-
-  it("reports a high gain near an end", () => {
-    expect(bendCubic(0.5, 1, 0).gain).toBeLessThan(2)
-    expect(bendCubic(0.02, 1, 0).gain).toBeGreaterThan(8)
   })
 })

@@ -4,7 +4,7 @@ import type { CommandContext } from "./commands.ts"
 import type { IndexCore } from "./indexes/indexCore.ts"
 import { readingIds, takenBesides } from "./nameEdits.ts"
 
-export interface KeyList {
+interface KeyList {
   readonly keys: ReadonlyArray<string>
   readonly lower: ReadonlyArray<string>
 }

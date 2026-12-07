@@ -242,7 +242,7 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
   }
 }
 
-export const readRows = (core: EngineCore, args: RowsArgs): RowsPage => {
+const readRows = (core: EngineCore, args: RowsArgs): RowsPage => {
   const filter: RowFilter = { search: args.search, types: args.types, issuesOnly: args.issuesOnly, unboundOnly: args.unboundOnly === true }
   const window = core.projections.rows({
     generation: core.document.generation,
@@ -520,7 +520,7 @@ export const gridQueryOf = (args: { readonly search: string; readonly filter: Gr
   sort: args.sortCol < 0 ? null : { col: args.sortCol, dir: args.sortDir }
 })
 
-export const readGridPage = (core: EngineCore, args: GridRowsArgs): GridPage => {
+const readGridPage = (core: EngineCore, args: GridRowsArgs): GridPage => {
   const generation = core.document.generation
   const window = core.projections.gridRows({
     generation,
@@ -583,7 +583,7 @@ const nameSuggestions = (core: EngineCore, id: string, name: string, fallback: s
   return out
 }
 
-export const readBinding = (core: EngineCore): BindingInfo => {
+const readBinding = (core: EngineCore): BindingInfo => {
   const selection = core.session.selection
   const id = selection.size === 1 ? selection.primary : null
   const element = id === null ? undefined : core.document.byId.get(id)
@@ -672,7 +672,7 @@ const lockOf = (status: PersistenceStatus): typeof LockState.Type => {
   }
 }
 
-export const readProject = (status: PersistenceStatus): ProjectInfo => ({
+const readProject = (status: PersistenceStatus): ProjectInfo => ({
   lock: lockOf(status),
   updating: status.updating,
   id: status.project

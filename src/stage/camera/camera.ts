@@ -1,9 +1,9 @@
 import type { Rect, View } from "../../domain/model.ts"
 
-export const zoomMin = 0.02
-export const zoomMax = 64
+const zoomMin = 0.02
+const zoomMax = 64
 
-export const zoomLadder: ReadonlyArray<number> = [
+const zoomLadder: ReadonlyArray<number> = [
   0.02,
   0.05,
   0.1,

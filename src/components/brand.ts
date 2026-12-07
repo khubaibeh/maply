@@ -13,7 +13,7 @@ const bolt =
 
 const flap = "M512 327.7 H455.7 A128 128 0 0 0 327.7 455.7 V512 Z"
 
-export const tintOf = (project: string | null): string => {
+const tintOf = (project: string | null): string => {
   if (project === null) return tints[0]
   let hash = 2166136261
   for (let i = 0; i < project.length; i++) hash = Math.imul(hash ^ project.charCodeAt(i), 16777619)

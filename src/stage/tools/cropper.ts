@@ -24,13 +24,13 @@ export interface CropDraft {
   readonly full: Rect
 }
 
-export const fullRect = (box: Rect, crop: Rect): Rect => {
+const fullRect = (box: Rect, crop: Rect): Rect => {
   const width = box.width / Math.max(crop.width, 1e-6)
   const height = box.height / Math.max(crop.height, 1e-6)
   return { x: box.x - crop.x * width, y: box.y - crop.y * height, width, height }
 }
 
-export const cropOf = (draft: CropDraft): Rect => {
+const cropOf = (draft: CropDraft): Rect => {
   const { box, full } = draft
   return {
     x: (box.x - full.x) / full.width,
@@ -48,7 +48,7 @@ const inner = (lo: number, hi: number): { lo: number; hi: number } => {
   return a <= b ? { lo: a, hi: b } : { lo, hi }
 }
 
-export const resizeCrop = (start: CropDraft, handle: Handle, dx: number, dy: number): CropDraft => {
+const resizeCrop = (start: CropDraft, handle: Handle, dx: number, dy: number): CropDraft => {
   const { box, full } = start
   const min = Math.min(cropMin, full.width, full.height)
   const xs = inner(full.x, full.x + full.width)
@@ -64,7 +64,7 @@ export const resizeCrop = (start: CropDraft, handle: Handle, dx: number, dy: num
   return { box: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, full }
 }
 
-export const panCrop = (start: CropDraft, dx: number, dy: number): CropDraft => {
+const panCrop = (start: CropDraft, dx: number, dy: number): CropDraft => {
   const { box, full } = start
   return {
     box,
@@ -96,10 +96,10 @@ export interface CropFrame {
   readonly centre: Point
 }
 
-export const cropLocal = (frame: CropFrame, at: Point): Point =>
+const cropLocal = (frame: CropFrame, at: Point): Point =>
   frame.angle === 0 ? at : turnPoint(-frame.angle, frame.centre.x, frame.centre.y, at.x, at.y)
 
-export const cropPlaced = (frame: CropFrame, box: Rect): Rect => {
+const cropPlaced = (frame: CropFrame, box: Rect): Rect => {
   if (frame.angle === 0) return box
   const middle = centreOf(box)
   const world = turnPoint(frame.angle, frame.centre.x, frame.centre.y, middle.x, middle.y)

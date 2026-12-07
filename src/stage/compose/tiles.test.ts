@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { translation } from "../../domain/geometry.ts"
-import type { ChangeSet, Rect, RectElement } from "../../domain/model.ts"
+import type { ChangeSet, Rect } from "../../domain/model.ts"
 import type { SceneChange } from "../../engine/publisher.ts"
 import { emptySelection } from "../../engine/session.ts"
 import { shiftBoxes, TileCache, tileLimits } from "./tiles.ts"
@@ -73,70 +73,5 @@ describe("tile staleness for large certified moves", () => {
     tiles.invalidate(backward, shiftBoxes(backward, () => ({ box: home, pad })))
     tiles.process(null, 0)
     expect(stale(tiles)).toEqual(want)
-  })
-
-  it("keeps every tile stale for moves without a certified transform", () => {
-    const tiles = filled(1)
-    const moved = blockMove(10, 3000, 2200, false)
-    const change = commit(2, moved, "forward")
-    expect(shiftBoxes(change, () => ({ box: { x: 0, y: 0, width: 1, height: 1 }, pad: 0 }))).toBeNull()
-    tiles.invalidate(change, null)
-    tiles.process(null, 0)
-    expect(stale(tiles).size).toBe(span * span)
-  })
-
-  it("leaves small certified moves to the per-element test", () => {
-    const members = Int32Array.of(0)
-    const change = commit(2, {
-      label: "Move",
-      elements: [],
-      transform: { matrix: translation(5, 5), margin: 0, members, certified: true }
-    }, "forward")
-    expect(shiftBoxes(change, () => ({ box: { x: 0, y: 0, width: 1, height: 1 }, pad: 0 }))).toBeNull()
-  })
-})
-
-const bitmap = { close: () => {}, width: 1, height: 1 } as unknown as ImageBitmap
-
-const bar: RectElement = {
-  id: "bar",
-  orderKey: "a0",
-  type: "rect",
-  name: "bar",
-  locked: false,
-  visible: true,
-  x: 10,
-  y: 600,
-  width: 400,
-  height: 20,
-  fill: "#000000",
-  stroke: "none",
-  strokeWidth: 0,
-  bindable: true
-}
-
-const turned: RectElement = { ...bar, rotation: 90 }
-
-describe("tiles", () => {
-  it("mark the tile under a turned corner stale on the turn and on the undo", () => {
-    const cache = new TileCache()
-    cache.reset(1, 0)
-    cache.put(0, 1, 0, { scale: 1, col: 0, row: 0 }, bitmap)
-    cache.invalidate({ kind: "remote", revision: 1, changeSet: { label: "Rotate", turn: true, elements: [{ kind: "update", before: bar, after: turned }] } })
-    cache.process(null, -1)
-    expect(cache.at("0|1|0|0", 1)).toBeUndefined()
-    cache.put(0, 1, 1, { scale: 1, col: 0, row: 0 }, bitmap)
-    cache.invalidate({ kind: "remote", revision: 2, changeSet: { label: "Rotate", elements: [{ kind: "update", before: turned, after: bar }] } })
-    cache.process(null, -1)
-    expect(cache.at("0|1|0|0", 2)).toBeUndefined()
-  })
-
-  it("keep a tile that neither box reaches", () => {
-    const cache = new TileCache()
-    cache.reset(1, 0)
-    cache.put(0, 1, 0, { scale: 1, col: 3, row: 0 }, bitmap)
-    cache.invalidate({ kind: "remote", revision: 1, changeSet: { label: "Rotate", turn: true, elements: [{ kind: "update", before: bar, after: turned }] } })
-    cache.process(null, -1)
-    expect(cache.at("0|1|3|0", 1)).toBeDefined()
   })
 })

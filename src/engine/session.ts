@@ -188,7 +188,7 @@ export const ownResize = (own: OwnStart, handle: Handle, at: Point, sample: Gest
 export const turnStep = 15
 export const turnPull = 3
 
-export const turnTotal = (base: number, delta: number, step: boolean, pull: boolean): number => {
+const turnTotal = (base: number, delta: number, step: boolean, pull: boolean): number => {
   let total = base + delta
   if (step) total = Math.round(total / turnStep) * turnStep
   else if (pull) {

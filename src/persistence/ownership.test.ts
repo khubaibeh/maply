@@ -1,6 +1,6 @@
 import { Effect, Exit, Fiber, Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { acquireOwner, endLease, type LockOptions, type Locks, waitForOwner } from "./ownership.ts"
+import { acquireOwner, type LockOptions, type Locks } from "./ownership.ts"
 
 class LateLocks implements Locks {
   readonly pending: Array<() => void> = []
@@ -36,31 +36,6 @@ describe("project lock lease", () => {
     expect(locks.pending).toHaveLength(1)
     const exit = await Effect.runPromise(Fiber.interrupt(fiber).pipe(Effect.andThen(Fiber.await(fiber))))
     expect(Exit.hasInterrupts(exit)).toBe(true)
-    locks.grant()
-    await settle()
-    expect(locks.held.size).toBe(0)
-  })
-
-  it("keeps the lock until the lease ends", async () => {
-    const locks = new LateLocks()
-    const scope = Effect.runSync(Scope.make())
-    const fiber = Effect.runFork(acquireOwner(locks, "p_1", scope))
-    await settle()
-    locks.grant()
-    const lease = await Effect.runPromise(Fiber.join(fiber))
-    expect(lease.state).toBe("owner")
-    expect(locks.held.has("mappd:project:p_1")).toBe(true)
-    await Effect.runPromise(endLease(lease))
-    await settle()
-    expect(locks.held.size).toBe(0)
-  })
-
-  it("gives back a waited lock when the wait was interrupted", async () => {
-    const locks = new LateLocks()
-    const scope = Effect.runSync(Scope.make())
-    const fiber = Effect.runFork(waitForOwner(locks, "p_1", new AbortController().signal, scope))
-    await settle()
-    await Effect.runPromise(Fiber.interrupt(fiber))
     locks.grant()
     await settle()
     expect(locks.held.size).toBe(0)

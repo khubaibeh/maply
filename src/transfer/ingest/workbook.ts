@@ -23,7 +23,7 @@ const cellText = (cell: SheetCell | undefined): string => {
   return cell.v === undefined || cell.v === null ? "" : String(cell.v)
 }
 
-export const sheetRows = (data: ReadonlyArray<ReadonlyArray<SheetCell | undefined> | undefined>, limits: TableLimits): { rows: Array<Array<string>>; cut: number } => {
+const sheetRows = (data: ReadonlyArray<ReadonlyArray<SheetCell | undefined> | undefined>, limits: TableLimits): { rows: Array<Array<string>>; cut: number } => {
   const rows: Array<Array<string>> = []
   let cut = 0
   for (let r = 0; r < data.length; r++) {

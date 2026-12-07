@@ -2,8 +2,8 @@ import { Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Cause, Clock, Effect, FiberHandle, Queue, Schema, Stream } from "effect"
 
-export const tipGap = 6
-export const tipMargin = 8
+const tipGap = 6
+const tipMargin = 8
 export const tipDelay = 450
 export const tipWarm = 300
 
@@ -18,7 +18,7 @@ const TipAnchor = Schema.Struct({
   width: Schema.Number,
   height: Schema.Number
 })
-export type TipAnchor = typeof TipAnchor.Type
+type TipAnchor = typeof TipAnchor.Type
 
 interface Size {
   readonly width: number
@@ -35,7 +35,7 @@ const clamp = (value: number, lo: number, hi: number): number => hi < lo ? lo : 
 
 export const sideOf = (raw: string | undefined): TipSide => TipSide.literals.find((side) => side === raw) ?? "down"
 
-export const placeTip = (anchor: Omit<TipAnchor, "text">, size: Size, room: Size): TipSpot => {
+const placeTip = (anchor: Omit<TipAnchor, "text">, size: Size, room: Size): TipSpot => {
   const [main, align] = anchor.side.split("-") as ["down" | "up" | "left" | "right", "start" | "end" | undefined]
   const below = anchor.y + anchor.height + tipGap
   const above = anchor.y - tipGap - size.height

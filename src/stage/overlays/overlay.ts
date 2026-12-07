@@ -33,7 +33,7 @@ const pillChar = 6.7
 const pillPad = 14
 const pointReach = 5
 
-export const pillSpot = (
+const pillSpot = (
   text: string,
   box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
   width: number,
@@ -50,12 +50,12 @@ export const pillSpot = (
   }
 }
 
-export const pillText = (kind: "move" | "size", box: Rect): string =>
+const pillText = (kind: "move" | "size", box: Rect): string =>
   kind === "move"
     ? `${Math.round(box.x)}, ${Math.round(box.y)}`
     : `${Math.round(box.width)} × ${Math.round(box.height)}`
 
-export const angleText = (angle: number): string => `${angle === 0 ? 0 : angle}°`
+const angleText = (angle: number): string => `${angle === 0 ? 0 : angle}°`
 
 const make = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
   const node = document.createElementNS(ns, tag)
@@ -77,7 +77,7 @@ const place = (node: SVGRectElement, rect: Rect | null, view: View): void => {
 
 const fmt = (value: number): string => String(Math.round(value * 100) / 100)
 
-export const shapeOutline = (element: Element, view: View): string => {
+const shapeOutline = (element: Element, view: View): string => {
   const zoom = view.zoom
   const sx = (x: number) => fmt((x - view.x) * zoom)
   const sy = (y: number) => fmt((y - view.y) * zoom)

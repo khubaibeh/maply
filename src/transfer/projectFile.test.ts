@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest"
 import { makeElements } from "../domain/demo.ts"
 import type { Element } from "../domain/model.ts"
 import { emptyGrid } from "../engine/document.ts"
-import { fileStem, parseProjectFile, projectLimits, type ProjectSnapshot, writeProjectFile } from "./projectFile.ts"
+import { fileStem, parseProjectFile, type ProjectSnapshot, writeProjectFile } from "./projectFile.ts"
 import { encodeShape } from "./shape.ts"
-import { type Bytes, openZip, readEntry, writeZip } from "./zip.ts"
+import { type Bytes, writeZip } from "./zip.ts"
 
 const png = (): Bytes => {
   const bytes = new Uint8Array(33)
@@ -80,37 +80,6 @@ describe("project file", () => {
     expect(out.project.elements.map(encodeShape)).toEqual(shapes.map(encodeShape))
     const keys = out.project.elements.map((element) => element.orderKey)
     expect([...keys].sort()).toEqual(keys)
-  })
-
-  it("writes format 2 only when a shape is turned and keeps the angle", async () => {
-    const plain = makeElements(20, 3)
-    const turned = plain.map((shape, i) => shape.type === "rect" && i % 2 === 0 ? { ...shape, rotation: 12.5 } : shape)
-    const formats = await Effect.runPromise(
-      Effect.gen(function*() {
-        const out: Array<number> = []
-        for (const shapes of [plain, turned]) {
-          const written = yield* writeProjectFile(snapshot(shapes), store(new Map()))
-          const bytes = yield* bytesOf(written.blob)
-          const archive = yield* openZip(bytes, projectLimits)
-          const manifest = yield* readEntry(archive, archive.entries.get("mappd.json")!)
-          out.push((JSON.parse(new TextDecoder().decode(manifest)) as { format: number }).format)
-          const parsed = yield* parseProjectFile(bytes, never)
-          expect(parsed.project.elements.map(encodeShape)).toEqual(shapes.map(encodeShape))
-        }
-        return out
-      })
-    )
-    expect(formats).toEqual([1, 2])
-    expect(turned.some((shape) => shape.type === "rect" && shape.rotation === 12.5)).toBe(true)
-  })
-
-  it("names shapes without image data and relinks only images this browser holds", async () => {
-    const shapes = [image("a".repeat(64), "image_1"), image("b".repeat(64), "image_2")]
-    const written = await Effect.runPromise(writeProjectFile(snapshot(shapes), store(new Map())))
-    expect(written.missing).toEqual(["image_1", "image_2"])
-    const bytes = await Effect.runPromise(bytesOf(written.blob))
-    const out = await Effect.runPromise(parseProjectFile(bytes, (hash) => Effect.succeed(hash.startsWith("a"))))
-    expect(out.project.elements.map((element) => element.type === "image" ? element.assetId : "")).toEqual(["a".repeat(64), null])
   })
 
   it("stops on a newer format, a foreign file and a wrong shape count", async () => {

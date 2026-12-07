@@ -4,7 +4,7 @@ const labelGap = 6
 const labelHeight = 16
 const labelInset = -2
 
-export const frameLabelText = (frame: Rect): string => `Canvas · ${Math.round(frame.width)} × ${Math.round(frame.height)}`
+const frameLabelText = (frame: Rect): string => `Canvas · ${Math.round(frame.width)} × ${Math.round(frame.height)}`
 
 export class FrameLabel {
   readonly node: HTMLButtonElement

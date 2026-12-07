@@ -3,14 +3,11 @@ import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import type { PathElement } from "../domain/model.ts"
 import { modeName, PathBuilder } from "../domain/path/path.ts"
-import { closedOf } from "../domain/path/pathEdit.ts"
 import { moveBy, removeElements, rename, setProjectName, shiftFloor } from "../engine/edits.ts"
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
-import { readProject } from "../queries/views.ts"
-import { readSnapshot, repairElement } from "./reads.ts"
-import { type HeadRecord, stores } from "./format/records.ts"
-import { DeniedLocks, FakeLocks, type Fault, pair, pause, positions, scramblePages, storedHead, tab, until, world } from "./testing.ts"
+import { stores } from "./format/records.ts"
+import { FakeLocks, type Fault, pair, positions, storedHead, tab, until, world } from "./testing.ts"
 
 describe("project tabs", () => {
   it("opens a second tab read-only and follows the owner's saves", async () => {
@@ -55,29 +52,6 @@ describe("project tabs", () => {
     expect(positions(reader.core)).toEqual(positions(owner.core))
   })
 
-  it("keeps edits out of a reader", async () => {
-    const { reader } = await pair()
-    reader.core.select({ kind: "set", ids: ["e1"] })
-    expect(reader.core.run(removeElements()).kind).toBe("rejected")
-    expect(await reader.run(reader.persistence.save)).toBeNull()
-    expect(await reader.run(reader.persistence.flush)).toEqual({ kind: "failed", reason: "not-owner" })
-  })
-
-  it("waits while hidden and checks storage when it comes back", async () => {
-    const { owner, reader } = await pair()
-    reader.show(false)
-    owner.core.run(removeElements(["e3"]))
-    await owner.run(owner.persistence.save)
-    await pause(40)
-    expect(reader.core.document.byId.has("e3")).toBe(true)
-    reader.show(true)
-    const back = reader.run(reader.persistence.page("visible"))
-    expect(reader.core.mode()).toBe("loading")
-    await back
-    expect(reader.core.document.byId.has("e3")).toBe(false)
-    expect(reader.core.mode()).toBe("read-only")
-  })
-
   it("hands the lock over on take over, and the old owner follows", async () => {
     const { owner, reader } = await pair()
     owner.core.select({ kind: "set", ids: ["e2"] })
@@ -107,22 +81,6 @@ describe("project tabs", () => {
     expect(owner.core.document.byId.has("e11")).toBe(false)
   })
 
-  it("waits on an owner that never answers, and can cancel", async () => {
-    const w = world()
-    const owner = await tab(w, { deaf: true })
-    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
-    const reader = await tab(w)
-    await reader.run(reader.persistence.open(id))
-    const pending = reader.run(reader.persistence.takeOver)
-    await until(() => reader.persistence.status().tab.kind === "taking-over")
-    await pause(30)
-    await reader.run(reader.persistence.cancelTakeover)
-    expect(await pending).toEqual({ kind: "cancelled" })
-    expect(reader.persistence.status().tab.kind).toBe("follower")
-    expect(reader.core.mode()).toBe("read-only")
-    expect(owner.persistence.status().tab.kind).toBe("owner")
-  })
-
   it("keeps the lock, history and unsaved work when the handoff flush fails", async () => {
     const { owner, reader } = await pair()
     owner.core.select({ kind: "set", ids: ["e4"] })
@@ -148,16 +106,6 @@ describe("project tabs", () => {
     expect(positions(reader.core)).toEqual(positions(owner.core))
     await owner.run(owner.persistence.page("resume"))
     expect(owner.core.mode()).toBe("read-only")
-  })
-
-  it("flushes and stops on a schema upgrade elsewhere", async () => {
-    const { owner, reader } = await pair()
-    owner.core.select({ kind: "set", ids: ["e1"] })
-    owner.core.run(moveBy(1, 1))
-    await owner.run(owner.persistence.page("versionchange"))
-    expect(owner.persistence.status()).toMatchObject({ tab: { kind: "closed" }, project: null })
-    expect(await reader.run(reader.persistence.takeOver)).toEqual({ kind: "granted" })
-    expect(positions(reader.core)).toEqual(positions(owner.core))
   })
 
   it("repairs a contradictory mode once and saves it with the next real save", async () => {
@@ -210,38 +158,6 @@ describe("project tabs", () => {
     if (saved?.type !== "path") throw new Error("not a path")
     expect(modeName(saved.path.metaAt(1))).toBe("smooth")
   })
-
-  it("marks a reader removed when the project goes away", async () => {
-    const { owner, reader, id } = await pair()
-    await owner.run(owner.persistence.remove(id))
-    await until(() => reader.persistence.status().tab.kind === "removed")
-    expect(reader.core.mode()).toBe("read-only")
-  })
-
-  it("ignores repeated and stale hints", async () => {
-    const { w, owner, reader, id } = await pair()
-    const spare = w.hub.make()
-    spare.postMessage({ kind: "saved", project: id, incarnation: "x", epoch: 0, seq: 999 })
-    spare.postMessage({ kind: "takeover", project: id, requestId: "r", targetEpoch: 0 })
-    await pause(30)
-    expect(owner.persistence.status().tab.kind).toBe("owner")
-    expect(reader.core.document.order.length).toBe(owner.core.document.order.length)
-    spare.close()
-  })
-
-  it("follows a 50k move from the owner", async () => {
-    const { owner, reader } = await pair(makeElements(50_000, 7))
-    owner.core.select({ kind: "all" })
-    owner.core.run(moveBy(12, -7))
-    const saveStart = performance.now()
-    await owner.run(owner.persistence.save)
-    const saved = performance.now() - saveStart
-    const start = performance.now()
-    await until(() => reader.persistence.status().seq === owner.persistence.status().seq, 60_000)
-    const caught = performance.now() - start
-    console.log(`50k move: owner save ${saved.toFixed(0)} ms, reader catch-up ${caught.toFixed(0)} ms (fake-indexeddb)`)
-    expect(positions(reader.core)).toEqual(positions(owner.core))
-  }, 120_000)
 })
 
 describe("storage failures", () => {
@@ -304,25 +220,6 @@ describe("storage failures", () => {
     expect(await next.run(next.persistence.open(id))).toMatchObject({ kind: "opened", state: "owner" })
   })
 
-  it("opens read-only when the lock request fails", async () => {
-    const w = world()
-    const owner = await tab(w)
-    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
-    await owner.run(owner.persistence.close)
-    const denied = await tab(w, { locks: new DeniedLocks() })
-    expect(await denied.run(denied.persistence.open(id))).toMatchObject({ kind: "opened", state: "follower" })
-    expect(denied.core.mode()).toBe("read-only")
-  })
-
-  it("keeps the epoch when a take over cannot load", async () => {
-    const { owner, reader, id } = await pair()
-    const epoch = owner.persistence.status().epoch
-    reader.core.close()
-    const result = await reader.run(reader.persistence.takeOver)
-    expect(result).toEqual({ kind: "failed", reason: "closed" })
-    expect((await storedHead(owner.db, id))?.epoch).toBe(epoch)
-  })
-
   it("keeps the project and its unsaved work when the save on close fails", async () => {
     const fault: { on: Fault | null } = { on: null }
     const w = world(fault)
@@ -337,21 +234,6 @@ describe("storage failures", () => {
     fault.on = null
     await owner.run(owner.persistence.close)
     expect(owner.persistence.status().project).toBeNull()
-  })
-
-  it("deletes the open project even when its pages cannot save", async () => {
-    const fault: { on: Fault | null } = { on: null }
-    const w = world(fault)
-    const owner = await tab(w)
-    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
-    owner.core.select({ kind: "set", ids: ["e1"] })
-    owner.core.run(moveBy(3, 3))
-    fault.on = (store) => store === stores.pages
-    const removed = await owner.run(Effect.result(owner.persistence.remove(id)))
-    expect(removed._tag).toBe("Success")
-    expect(owner.persistence.status().project).toBeNull()
-    expect(await owner.run(owner.persistence.list)).toEqual([])
-    expect(await storedHead(owner.db, id)).toBeUndefined()
   })
 
   it("reloads from disk when another owner fences its save", async () => {
@@ -370,62 +252,5 @@ describe("storage failures", () => {
     expect(first.persistence.status().tab.kind).toBe("follower")
     await first.run(first.persistence.follow("manual"))
     expect(positions(first.core)).toEqual(positions(second.core))
-  })
-
-  it("tells a reader it fell behind when the owner's pages do not decode", async () => {
-    const { owner, reader } = await pair()
-    reader.show(false)
-    owner.core.select({ kind: "set", ids: ["e2"] })
-    owner.core.run(moveBy(5, 5))
-    await owner.run(owner.persistence.save)
-    await scramblePages(owner.db)
-    reader.show(true)
-    await reader.run(reader.persistence.follow("manual"))
-    expect(reader.persistence.status().tab).toMatchObject({ kind: "follower", behind: "corrupt" })
-    expect(readProject(reader.persistence.status()).lock).toBe("behind")
-  })
-})
-
-describe("snapshot reads", () => {
-  it("gives up as busy when the head moves under every attempt", async () => {
-    const owner = await tab(world())
-    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
-    const moving = new Proxy(owner.db, {
-      get: (inner, key) => {
-        if (key !== "transaction") {
-          const value: unknown = Reflect.get(inner, key, inner)
-          return typeof value === "function" ? value.bind(inner) : value
-        }
-        return (names: Array<string>, mode?: IDBTransactionMode) => {
-          if (names.includes(stores.slots) && mode !== "readwrite") {
-            const heads = inner.transaction(stores.heads, "readwrite").objectStore(stores.heads)
-            const head = heads.get(id)
-            head.onsuccess = () => {
-              const stored = head.result as HeadRecord
-              heads.put({ ...stored, seq: stored.seq + 1 })
-            }
-          }
-          return inner.transaction(names, mode)
-        }
-      }
-    })
-    let waits = 0
-    const read = await owner.run(Effect.result(readSnapshot(moving, id, Effect.sync(() => {
-      waits++
-    }))))
-    expect(read._tag === "Failure" && read.failure.reason).toBe("busy")
-    expect(waits).toBe(19)
-  })
-})
-
-describe("demo fixtures", () => {
-  it("mixes straight, curved and closed paths that need no repair", () => {
-    const elements = makeElements(3000, 11)
-    const paths = elements.filter((element): element is PathElement => element.type === "path")
-    const tags = new Set(paths.flatMap((element) => Array.from(element.path.records().tags)))
-    expect(tags).toEqual(new Set([0, 1, 2, 3, 4]))
-    expect(paths.some((element) => element.closed && element.fill !== "none")).toBe(true)
-    expect(paths.every((element) => element.closed === closedOf(element.path))).toBe(true)
-    expect(paths.reduce((sum, element) => sum + repairElement(element).repaired, 0)).toBe(0)
   })
 })

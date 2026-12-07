@@ -9,15 +9,15 @@ export type DropSpot = { readonly y: number; readonly target: string; readonly s
 export type RowDrop = { readonly id: string; readonly target: string; readonly side: StackSide }
 
 export const dragStart = 4
-export const scrollEdge = 28
-export const scrollStep = 18
+const scrollEdge = 28
+const scrollStep = 18
 
 export const movingOpacity = 0.45
 
-export const movingRule = (id: string, group: boolean): string =>
+const movingRule = (id: string, group: boolean): string =>
   `.row-dragging li.row${group ? ".selected" : `[data-id="${CSS.escape(id)}"]`} { opacity: ${movingOpacity}; }`
 
-export const dropSpot = (rows: ReadonlyArray<RowBox>, y: number): DropSpot | null => {
+const dropSpot = (rows: ReadonlyArray<RowBox>, y: number): DropSpot | null => {
   if (rows.length === 0) return null
   const sorted = [...rows].sort((a, b) => a.index - b.index)
   let hit = sorted[0]!
@@ -33,7 +33,7 @@ export const dropSpot = (rows: ReadonlyArray<RowBox>, y: number): DropSpot | nul
   return null
 }
 
-export const edgeSpeed = (y: number, top: number, bottom: number): number => {
+const edgeSpeed = (y: number, top: number, bottom: number): number => {
   if (y < top + scrollEdge) return -Math.ceil(((top + scrollEdge - y) / scrollEdge) * scrollStep)
   if (y > bottom - scrollEdge) return Math.ceil(((y - bottom + scrollEdge) / scrollEdge) * scrollStep)
   return 0

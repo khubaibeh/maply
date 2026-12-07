@@ -102,7 +102,7 @@ export const stores = {
 
 export const saveStores = [stores.heads, stores.meta, stores.pages, stores.payloads, stores.slots, stores.grid]
 
-export const databaseVersion = 3
+const databaseVersion = 3
 
 export const upgrade = (db: IDBDatabase): void => {
   const names = db.objectStoreNames

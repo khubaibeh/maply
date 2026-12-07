@@ -10,7 +10,7 @@ export interface AssetFeedOptions {
   readonly now: () => number
 }
 
-export const assetRetryMs = 5000
+const assetRetryMs = 5000
 
 export class AssetFeed {
   private readonly sent = new Set<string>()
