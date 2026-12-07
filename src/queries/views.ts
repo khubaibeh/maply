@@ -207,13 +207,20 @@ const readDocWith = (
   snap: core.snapOn()
 })
 
-export const readSelection = (core: EngineCore): SelectionInfo => {
-  const selection = core.projections.get("selection")
-  const summary = core.projections.get("summary")
+const bySelection = <T>(compute: (core: EngineCore) => T): (core: EngineCore) => T => {
+  const cache = new WeakMap<EngineCore, { readonly key: string; readonly value: T }>()
+  return (core) => {
+    const key = `${core.document.generation}|${core.session.selection.revision}|${core.indexes.core.rowsRevision}|${core.indexes.core.bindRevision}`
+    const hit = cache.get(core)
+    if (hit !== undefined && hit.key === key) return hit.value
+    const value = compute(core)
+    cache.set(core, { key, value })
+    return value
+  }
+}
+
+const countBindable = bySelection((core) => {
   const ref = core.session.selection
-  const only = ref.size === 1 ? core.document.byId.get(ref.ids[0]!) : undefined
-  const asset = only !== undefined && only.type === "image" ? only.assetId : null
-  const turned = only !== undefined && only.type !== "circle" && only.type !== "path" ? only : null
   let bindable = 0
   let rowless = 0
   if (ref.size > 1) {
@@ -225,6 +232,17 @@ export const readSelection = (core: EngineCore): SelectionInfo => {
       if (element.name !== "" && (keyRows.get(element.name) ?? 0) === 0 && !hasNameError(nameIssues(element.name))) rowless++
     }
   }
+  return { bindable, rowless }
+})
+
+export const readSelection = (core: EngineCore): SelectionInfo => {
+  const selection = core.projections.get("selection")
+  const summary = core.projections.get("summary")
+  const ref = core.session.selection
+  const only = ref.size === 1 ? core.document.byId.get(ref.ids[0]!) : undefined
+  const asset = only !== undefined && only.type === "image" ? only.assetId : null
+  const turned = only !== undefined && only.type !== "circle" && only.type !== "path" ? only : null
+  const { bindable, rowless } = countBindable(core)
   return {
     generation: selection.generation,
     revision: selection.selectionRevision,
@@ -331,7 +349,7 @@ export const readSelectedRow = (core: EngineCore, args: typeof FilterArgs.Type):
   return { revision: ref.revision, index: order.indexOf(ref.primary), errors: countSelectionErrors(core), size: ref.size }
 }
 
-export const countSelectionErrors = (core: EngineCore): number => {
+export const countSelectionErrors = bySelection((core) => {
   const issues = core.indexes.core.withIssues
   const selection = core.session.selection
   if (issues.size === 0 || selection.size === 0) return 0
@@ -340,7 +358,7 @@ export const countSelectionErrors = (core: EngineCore): number => {
     for (const id of issues) if (selection.membership.has(id)) count++
   } else for (const id of selection.ids) if (issues.has(id)) count++
   return count
-}
+})
 
 export class SelectedRowView extends Query.StreamService<SelectedRowView>()("views/SelectedRowView", {
   args: FilterArgs,
