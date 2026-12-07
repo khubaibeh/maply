@@ -92,7 +92,10 @@ export class WorkerSync {
     if (this.closed) return
     const engine = this.host.engine
     const start = this.host.now()
-    this.mirror.encode(budgetMs, (message) => this.port.send(message))
+    this.mirror.encode(budgetMs, (message) => {
+      if (message.kind === "reset") this.assetFeed?.forget()
+      this.port.send(message)
+    })
     if (this.indexJob === 0 && engine.indexDue()) {
       const input = engine.indexInput()
       this.indexJob = this.job++
@@ -230,7 +233,6 @@ export class WorkerSync {
       }
       case "resync":
         this.mirror.snapshot()
-        this.assetFeed?.forget()
         this.requested.clear()
         this.indexJob = 0
         this.snapJob = 0
