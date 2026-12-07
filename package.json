@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsrs && cf build",
+    "build": "effect-tsgo tsrs && cf build",
     "preview": "vite preview",
-    "check": "tsrs && tsrs -p worker && tsrs -p tsconfig.node.json",
+    "check": "effect-tsgo tsrs && effect-tsgo tsrs -p worker && effect-tsgo tsrs -p tsconfig.node.json",
     "test": "vitest",
     "e2e": "node scripts/e2e/main.ts",
     "deploy": "cf deploy"
@@ -16,6 +16,7 @@
     "@cloudflare/vite-plugin": "2.0.0-rc.7",
     "@cloudflare/workers-types": "^5.20261125.1",
     "@effect/platform-node": "4.1.6",
+    "@effect/tsgo": "0.76.0",
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@22128c6",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
     "@effect/vitest": "^4.1.6",
@@ -24,7 +25,6 @@
     "fake-indexeddb": "^6.2.8",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.65.1",
-    "tsrs": "7.1.0-rc.1",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
