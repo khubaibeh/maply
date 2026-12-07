@@ -7,7 +7,8 @@ import { holds } from "../domain/bounds.ts"
 import { shapeRect } from "../domain/geometry.ts"
 import { canBind, type Element } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
-import { moveBy, removeElements, setCanvas, setFields } from "../engine/edits.ts"
+import { moveBy, removeElements, rename, setCanvas, setFields } from "../engine/edits.ts"
+import { hasNameError, nameIssues } from "../domain/names.ts"
 import { makeDocReader, readSelection } from "./views.ts"
 
 const count = 50_000
@@ -62,10 +63,22 @@ const scanned = (engine: EngineCore) => {
       else if (prior.kind === "same" && prior.value !== value) fields[key] = { kind: "mixed" }
     }
   }
+  let bindable = 0
+  let rowless = 0
+  if (engine.session.selection.size > 1) {
+    for (const id of engine.session.selection.ids) {
+      const element = engine.document.byId.get(id)
+      if (element === undefined || !element.bindable) continue
+      bindable++
+      if (element.name !== "" && engine.indexes.core.bindStatus(element) === "unbound" && !hasNameError(nameIssues(element.name))) rowless++
+    }
+  }
   return {
     fields,
     types: [...types].sort(),
     locked,
+    bindable,
+    rowless,
     box: box === null ? null : { x: box.x0, y: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }
   }
 }
@@ -78,6 +91,7 @@ const matchesScan = (engine: EngineCore) => {
   expect([...read.types].sort()).toEqual(scan.types)
   expect(read.locked).toBe(scan.locked)
   expect(read.box).toEqual(scan.box)
+  expect({ bindable: read.bindable, rowless: read.rowless }).toEqual({ bindable: scan.bindable, rowless: scan.rowless })
 }
 
 describe("selection summary", () => {
@@ -95,6 +109,12 @@ describe("selection summary", () => {
     engine.undo()
     matchesScan(engine)
     engine.run(setFields([ids[0]!, ids[1]!], { locked: true, fill: "#123456" }, { label: "Lock" }))
+    matchesScan(engine)
+    engine.run(setFields([ids[2]!, ids[5]!], { bindable: false }, { label: "Unbind" }))
+    matchesScan(engine)
+    engine.run(rename(ids[6]!, "bad name"))
+    matchesScan(engine)
+    engine.undo()
     matchesScan(engine)
     engine.select({ kind: "set", ids: ids.slice(0, 5000) })
     matchesScan(engine)

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { addElements, moveBy, removeElements, rename, reorder, setFields } from "./edits.ts"
 import { loadedEngine, project, testEngine } from "./testing.ts"
 import { makeElements } from "../domain/demo.ts"
+import { sizeOf } from "../domain/geometry.ts"
 
 const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod: true })
 
@@ -121,7 +122,7 @@ describe("engine", () => {
   })
 
   it("ranks a search by match, length, name and stack, however its rows are read", () => {
-    const names = ["Wall", "wall", "wall_2", "Wall_10", "door", "a_wall", "wall", "WALL_2", "x", "wall_b", "big_wall"]
+    const names = ["Wall", "wall", "wall_2", "Wall_10", "door", "a_wall", "wall", "WALL_2", "x", "wall_b", "big_wall", "İwall", "wallİ", "WALLİ_2", "Straße"]
     const elements = makeElements(300, 9).map((element, i) => ({ ...element, name: names[i % names.length]! }))
     const ranked = (engine: ReturnType<typeof loadedEngine>, search: string) => {
       const lower = search.toLowerCase()
@@ -137,7 +138,7 @@ describe("engine", () => {
         .map((row) => row.id)
     }
     const engine = loadedEngine(elements)
-    for (const search of ["WALL", "wall_", "a", "wall_1"]) {
+    for (const search of ["WALL", "wall_", "a", "wall_1", "İ", "wallİ", "ß"]) {
       const want = ranked(engine, search)
       const filter = { search, types: [], issuesOnly: false }
       const list = engine.projections.order(filter)
@@ -145,6 +146,7 @@ describe("engine", () => {
       for (let i = want.length - 1; i >= 0; i -= 7) expect(list.indexOf(want[i]!)).toBe(i)
       expect(list.slice(3, 40)).toEqual(want.slice(3, 40))
       expect([...list]).toEqual(want)
+      for (let i = 0; i < want.length; i++) expect(list.indexOf(want[i]!)).toBe(i)
       expect(list.indexOf("missing")).toBe(-1)
     }
     engine.run(rename(engine.document.order[5]!, "wall_0"))
@@ -196,5 +198,41 @@ describe("engine", () => {
       expect(engine.document.byId.get(order[i - 1]!)!.orderKey <= engine.document.byId.get(order[i]!)!.orderKey)
         .toBe(true)
     }
+  })
+
+  it("lists each id once when a patch prepares over several slices", () => {
+    const engine = loadedEngine(makeElements(5000, 8))
+    engine.setMode("read-only")
+    const changed = { ...engine.document.byId.get("e1")!, name: "changed" }
+    const patch = { elements: [changed], removed: ["e3"] }
+    const prepared = engine.prepare({ kind: "patch", expectedGeneration: engine.document.generation, patch }, "session")
+    let slices = 0
+    while (!prepared.step(0)) slices++
+    expect(slices).toBeGreaterThan(1)
+    expect(typeof engine.install(prepared)).toBe("number")
+    const order = engine.document.order
+    expect(new Set(order).size).toBe(order.length)
+    expect(order.length).toBe(4999)
+    expect(engine.document.byId.get("e1")?.name).toBe("changed")
+  })
+
+  it("keeps the largest element size after load and after edits", () => {
+    const engine = loadedEngine(makeElements(3000, 4))
+    const check = () => {
+      let width = 0
+      let height = 0
+      for (const element of engine.document.byId.values()) {
+        const size = sizeOf(element)
+        width = Math.max(width, size.width)
+        height = Math.max(height, size.height)
+      }
+      expect(engine.slice({ generation: engine.document.generation, topic: "doc" })?.minSize).toEqual({ width, height })
+    }
+    check()
+    const widest = [...engine.document.byId.values()].reduce((a, b) => sizeOf(a).width >= sizeOf(b).width ? a : b)
+    engine.run(removeElements([widest.id]))
+    check()
+    engine.undo()
+    check()
   })
 })

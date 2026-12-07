@@ -70,7 +70,9 @@ export interface CompactPlan {
 export const saveTiming = {
   idleMs: 300,
   maxMs: 2000,
-  sliceMs: 1
+  sliceMs: 1,
+  batch: 32,
+  stepMs: 16
 } as const
 
 export class Dirty {
@@ -255,7 +257,6 @@ export interface WriteContext {
   readonly row: HeadRow
   readonly locator: Locator
   readonly now: () => number
-  readonly sliceMs: number
 }
 
 type Task = () => IDBRequest
@@ -309,9 +310,11 @@ const feed = (
   const step = (): void => {
     const start = ctx.now()
     let last: IDBRequest | null = null
+    let issued = 0
     while (at < tasks.length) {
       last = tasks[at++]!()
-      if (ctx.now() - start >= ctx.sliceMs) break
+      const spent = ctx.now() - start
+      if (spent >= saveTiming.stepMs || (++issued >= saveTiming.batch && spent >= saveTiming.sliceMs)) break
     }
     if (last === null) finish()
     else last.onsuccess = at < tasks.length ? step : finish
@@ -446,8 +449,8 @@ export const writeTarget = (
         return pages.delete([project, incarnation, page])
       })
     }
-    if (target.grid !== null) {
-      const blocks = gridBlocks(target.grid)
+    const blocks = target.grid === null ? null : gridBlocks(target.grid)
+    if (blocks !== null) {
       const grid = run.tx.objectStore(stores.grid)
       blocks.forEach((rows, block) => {
         tasks.push(() => {
@@ -463,7 +466,7 @@ export const writeTarget = (
       })
     }
     if (target.meta !== null) {
-      const meta = target.grid === null ? target.meta : { ...target.meta, blocks: gridBlocks(target.grid).length }
+      const meta = blocks === null ? target.meta : { ...target.meta, blocks: blocks.length }
       tasks.push(() => {
         run.keys.push({ kind: "meta", bytes: 256 })
         run.records++

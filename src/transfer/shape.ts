@@ -142,12 +142,10 @@ export const loadName = (name: string, type: Shape["type"]): string => name === 
 
 export const nameMissing = <S extends Shape>(shapes: ReadonlyArray<S>): { readonly shapes: ReadonlyArray<S>; readonly named: number } => {
   let missing = 0
-  const taken = new Set<string>()
-  for (const shape of shapes) {
-    if (shape.name === nameless) missing++
-    else taken.add(shape.name)
-  }
+  for (const shape of shapes) if (shape.name === nameless) missing++
   if (missing === 0) return { shapes, named: 0 }
+  const taken = new Set<string>()
+  for (const shape of shapes) if (shape.name !== nameless) taken.add(shape.name)
   const pass = new NamePass(taken)
   return { shapes: shapes.map((shape) => shape.name === nameless ? { ...shape, name: pass.take(defaultName(shape.type)) } : shape), named: missing }
 }

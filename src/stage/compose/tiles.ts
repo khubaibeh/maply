@@ -277,12 +277,12 @@ export class TileCache {
     this.dropPrevious(null)
     if (this.entries.size <= limit) return
     const sorted = Array.from(this.entries.values()).sort((a, b) => a.used - b.used)
-    this.edits++
     for (const entry of sorted) {
       if (this.entries.size <= limit) break
       if (keep.has(entry.key)) continue
       entry.bitmap.close()
       this.entries.delete(entry.key)
+      this.edits++
     }
   }
 

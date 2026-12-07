@@ -142,6 +142,7 @@ export class StageInput {
   canvasDrag: { readonly side: Side; readonly start: CanvasFrame; readonly at: Point; readonly held: Rect | null; readonly key: string } | null = null
   framePreview: CanvasFrame | null = null
   private client: { x: number; y: number } | null = null
+  private rect: DOMRect | null = null
   private overStage = false
   private lastDown: PressMark | null = null
   private deferTimer: ReturnType<typeof setTimeout> | null = null
@@ -180,7 +181,17 @@ export class StageInput {
   }
 
   pointerEnter(): void {
+    this.rect = null
     this.overStage = true
+  }
+
+  forgetRect(): void {
+    this.rect = null
+  }
+
+  private stageRect(): DOMRect {
+    this.rect ??= this.canvas.getBoundingClientRect()
+    return this.rect
   }
 
   pointerLeave(): void {
@@ -209,7 +220,7 @@ export class StageInput {
   }
 
   private worldAt(event: { clientX: number; clientY: number }): { x: number; y: number } {
-    const rect = this.canvas.getBoundingClientRect()
+    const rect = this.stageRect()
     const view = this.engine.camera
     return { x: view.x + (event.clientX - rect.left) / view.zoom, y: view.y + (event.clientY - rect.top) / view.zoom }
   }
@@ -297,6 +308,7 @@ export class StageInput {
   }
 
   pointerDown(event: PointerEvent): void {
+    this.rect = null
     this.settle()
     if (this.pointer !== null || this.deferred !== null) return
     if (
@@ -657,7 +669,7 @@ export class StageInput {
     const pointer = this.pointer
     this.stats.lastInputAt = event.timeStamp
     const at = this.worldAt(event)
-    const rect = this.canvas.getBoundingClientRect()
+    const rect = this.stageRect()
     this.client = { x: event.clientX - rect.left, y: event.clientY - rect.top }
     this.onPointer?.(at)
     if (pointer === null) {
@@ -842,12 +854,13 @@ export class StageInput {
   }
 
   wheel(event: WheelEvent): void {
+    this.rect = null
     event.preventDefault()
     const view = this.engine.camera
     const dx = wheelPixels(event.deltaX, event.deltaMode, this.stage.width())
     const dy = wheelPixels(event.deltaY, event.deltaMode, this.stage.height())
     if (event.ctrlKey || event.metaKey) {
-      const rect = this.canvas.getBoundingClientRect()
+      const rect = this.stageRect()
       this.stage.zoomAround(view.zoom * wheelZoomFactor(dy), event.clientX - rect.left, event.clientY - rect.top)
       return
     }
@@ -975,7 +988,7 @@ export class StageInput {
       const gesture = this.engine.session.gesture
       if (gesture === null || !gesture.moved || gesture.intent.kind === "style") return
     } else if (!this.tools.busy) return
-    const rect = this.host.getBoundingClientRect()
+    const rect = this.stageRect()
     const push = edgePan(pointer.lastX - rect.left, pointer.lastY - rect.top, rect.width, rect.height)
     if (push.dx === 0 && push.dy === 0) return
     const view = this.engine.camera

@@ -8,6 +8,7 @@ import { loadedEngine } from "../../engine/testing.ts"
 import { makeElements } from "../../domain/demo.ts"
 import { DocView, ElementRows, KeySuggestions, NameSuggestion, SelectedRowView } from "../../queries/views.ts"
 import { ClipboardStore } from "../../stage/input/clipboard.ts"
+import { rename } from "../../engine/edits.ts"
 import { EngineActions } from "../engineAction.ts"
 import { LeftPanel } from "./LeftPanel.ts"
 
@@ -80,5 +81,25 @@ it.layer(layer, { buildPerTest: true })("LeftPanel as a Play", (it) => {
       yield* flushed
       assert.strictEqual(engine.document.byId.get("e0")?.name, "door_1")
       yield* play.expect(door).toExist()
+    }))
+
+  it.effect("a search closed and opened again shows the current names", () =>
+    Effect.gen(function*() {
+      const engine = yield* EngineInstance
+      const play = yield* HtmlPlay.make(LeftPanel, { readOnly: false, reveal: null, issues: null })
+      const search = HtmlLocator.role("searchbox", { name: "Search element names" })
+      yield* play.type(search, "wall")
+      yield* flushed
+      yield* play.expect(wall).toExist()
+      yield* play.expect(door).toBeAbsent()
+      yield* play.click(HtmlLocator.role("button", { name: "Clear search" }))
+      yield* flushed
+      yield* play.expect(door).toExist()
+      engine.run(rename("e0", "wall_2"))
+      yield* flushed
+      yield* play.type(search, "wall")
+      yield* flushed
+      yield* play.expect(wall).toExist()
+      yield* play.expect(HtmlLocator.role("button", { name: "wall_2, Rectangle" })).toExist()
     }))
 })

@@ -18,6 +18,7 @@ const maxLayerPx = 4096
 export class RasterCore {
   readonly scene = new RasterScene()
   private readonly assets = new Map<string, LoadedAsset>()
+  private assetEpoch = 0
   private lift: { readonly variant: number; readonly ids: ReadonlySet<Id> } = { variant: 0, ids: new Set() }
   private split: { readonly variant: number; readonly key: string; readonly id: Id } | null = null
   private snapBuilt: { readonly build: number; readonly excluded: ReadonlySet<Id>; clean: boolean } | null = null
@@ -104,6 +105,9 @@ export class RasterCore {
       case "reset":
         scene.reset(message.generation, message.revision)
         this.snapBuilt = null
+        this.assetEpoch++
+        for (const asset of this.assets.values()) asset.bitmap.close()
+        this.assets.clear()
         return
       case "apply": {
         if (message.generation !== scene.generation) {
@@ -268,8 +272,13 @@ export class RasterCore {
       }
       case "asset": {
         const id = message.id
+        const epoch = this.assetEpoch
         createImageBitmap(new Blob([message.bytes], { type: message.type })).then(
           (bitmap) => {
+            if (epoch !== this.assetEpoch) {
+              bitmap.close()
+              return
+            }
             this.assets.get(id)?.bitmap.close()
             this.assets.set(id, { bitmap, width: bitmap.width, height: bitmap.height })
             this.post({ kind: "asset", id }, [])

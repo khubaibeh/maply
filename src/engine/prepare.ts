@@ -33,6 +33,8 @@ export class PreparedLoad implements Prepared {
   private phase: Phase = "collect"
   private elements: Array<Element> = []
   private iterator: Iterator<Element> | null = null
+  private removed: ReadonlySet<Id> = new Set()
+  private replaced = new Map<Id, Element>()
   private cursor = 0
   private core = new IndexCore()
   private byId = new Map<Id, Element>()
@@ -49,12 +51,10 @@ export class PreparedLoad implements Prepared {
   private canvas: CanvasFrame
   private grid: NameGrid
 
-  private readonly from: PrepareSource
   readonly kept: SessionKeep | null
   private readonly now: () => number
 
   constructor(from: PrepareSource, base: DocumentRead, kept: SessionKeep | null, now: () => number) {
-    this.from = from
     this.kept = kept
     this.now = now
     this.source = from.kind
@@ -69,6 +69,8 @@ export class PreparedLoad implements Prepared {
       this.allocate()
     } else {
       this.iterator = base.byId.values()
+      this.removed = new Set(from.patch.removed)
+      this.replaced = new Map(from.patch.elements.map((element) => [element.id, element]))
       this.name = from.patch.name ?? base.name
       this.canvas = from.patch.canvas ?? base.canvas
       this.grid = from.patch.grid === undefined ? base.grid : normalizeGrid(from.patch.grid).grid
@@ -135,24 +137,25 @@ export class PreparedLoad implements Prepared {
 
   private collect(end: number): boolean {
     const iterator = this.iterator!
-    const patch = this.from.kind === "patch" ? this.from.patch : null
-    const removed = patch === null ? null : new Set(patch.removed)
-    const replaced = patch === null ? null : new Map(patch.elements.map((element) => [element.id, element]))
+    const removed = this.removed
+    const replaced = this.replaced
     let count = 0
     for (;;) {
       const next = iterator.next()
       if (next.done === true) break
       const element = next.value
-      if (removed?.has(element.id) === true) continue
-      const swapped = replaced?.get(element.id)
+      if (removed.has(element.id)) continue
+      const swapped = replaced.get(element.id)
       if (swapped !== undefined) {
-        replaced!.delete(element.id)
+        replaced.delete(element.id)
         this.elements.push(swapped)
       } else this.elements.push(element)
       if ((++count & 1023) === 0 && this.now() >= end) return false
     }
-    if (replaced !== null) for (const element of replaced.values()) this.elements.push(element)
+    for (const element of replaced.values()) this.elements.push(element)
     this.iterator = null
+    this.removed = new Set()
+    this.replaced = new Map()
     this.allocate()
     this.phase = "core"
     return true
@@ -164,7 +167,7 @@ export class PreparedLoad implements Prepared {
     while (this.cursor < elements.length) {
       const i = this.cursor++
       const element = elements[i]!
-      core.add(element)
+      core.load(element)
       this.byId.set(element.id, element)
       this.slots[i] = i
       paintBounds(element, this.boxes, i * 4)

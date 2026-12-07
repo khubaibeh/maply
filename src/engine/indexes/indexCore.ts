@@ -416,7 +416,9 @@ export class IndexCore {
     while (all.length < this.idOf.length) all.push(undefined)
     let lower = all[slot]
     if (lower === undefined) {
-      lower = this.items[slot]!.name.toLowerCase()
+      const name = this.items[slot]!.name
+      lower = name.toLowerCase()
+      if (lower === name) lower = name
       this.lowerAt[slot] = lower
     }
     return lower
@@ -622,6 +624,22 @@ export class IndexCore {
   }
 
   add(element: Element): number {
+    const slot = this.enter(element)
+    const size = sizeOf(element)
+    this.minSize.width.set(slot, size.width)
+    this.minSize.height.set(slot, size.height)
+    return slot
+  }
+
+  load(element: Element): number {
+    const slot = this.enter(element)
+    const size = sizeOf(element)
+    this.minSize.width.append(slot, size.width)
+    this.minSize.height.append(slot, size.height)
+    return slot
+  }
+
+  private enter(element: Element): number {
     this.contentVersion++
     const slot = this.slot(element.id)
     this.calm(slot)
@@ -638,9 +656,6 @@ export class IndexCore {
       this.fact(slot, element)
       this.hold(slot)
     }
-    const size = sizeOf(element)
-    this.minSize.width.set(slot, size.width)
-    this.minSize.height.set(slot, size.height)
     this.rowsRevision++
     return slot
   }

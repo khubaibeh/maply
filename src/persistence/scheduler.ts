@@ -1,12 +1,12 @@
 import type { View } from "../domain/model.ts"
 import { Effect } from "effect"
+import type { Locator } from "./format/locator.ts"
 import type { ProjectId } from "./format/records.ts"
 import { storeLimits } from "./format/records.ts"
 import {
   type MetaSource,
   planCompaction,
   type SaveResult,
-  saveTiming,
   settleCompaction,
   settleSave,
   writeCompaction,
@@ -49,6 +49,7 @@ export const makeScheduler = (
   timing: SchedulerTiming
 ) => {
   const { db, core, state, lock, now, wall, post, touch } = shared
+  const idleSeq = new WeakMap<Locator, number>()
 
   const writeOnce = (project: OpenProject) =>
     Effect.gen(function*() {
@@ -57,7 +58,7 @@ export const makeScheduler = (
       touch()
       const result = yield* Effect.callback<SaveResult>((resume) => {
         const abort = writeTarget(
-          { db, head: project.head, row: project.row, locator: project.locator, now, sliceMs: saveTiming.sliceMs },
+          { db, head: project.head, row: project.row, locator: project.locator, now },
           target,
           (outcome) => resume(Effect.succeed(outcome))
         )
@@ -104,10 +105,13 @@ export const makeScheduler = (
     const project = state.current
     if (project === null || !project.owner || project.dirty.any) return Effect.succeed(null)
     const plan = planCompaction(project.locator)
-    if (plan === null) return Effect.succeed(null)
+    if (plan === null) {
+      idleSeq.set(project.locator, project.head.seq)
+      return Effect.succeed(null)
+    }
     return Effect.callback<SaveResult>((resume) => {
       const abort = writeCompaction(
-        { db, head: project.head, row: project.row, locator: project.locator, now, sliceMs: saveTiming.sliceMs },
+        { db, head: project.head, row: project.row, locator: project.locator, now },
         plan,
         (outcome) => resume(Effect.succeed(outcome))
       )
@@ -135,9 +139,10 @@ export const makeScheduler = (
     }
     if (!project.owner || state.saving) return Effect.void
     if (project.dirty.due(at) && !core.gestureActive()) return Effect.asVoid(save)
-    if (!project.dirty.any && at - project.dirty.lastAt >= timing.quietMs) return Effect.asVoid(maintain)
-    return Effect.void
+    if (project.dirty.any || at - project.dirty.lastAt < timing.quietMs) return Effect.void
+    if (idleSeq.get(project.locator) === project.head.seq) return Effect.void
+    return Effect.asVoid(maintain)
   })
 
-  return { writeOnce, saveNow, save, flushNow, flush, maintain, tick }
+  return { writeOnce, save, flushNow, flush, maintain, tick }
 }

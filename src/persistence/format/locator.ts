@@ -129,11 +129,13 @@ export class Locator {
   }
 }
 
+const noPayloads: ReadonlyArray<string> = Object.freeze([])
+
 export const elementPayloads = (
   element: Element,
   versionOf: (id: Id, text: string) => number,
   out: Array<readonly [PayloadRef, Payload]> | null
-): Array<string> => {
+): ReadonlyArray<string> => {
   if (element.type === "path") {
     const keys: Array<string> = []
     for (const chunk of element.path.chunks) {
@@ -148,5 +150,5 @@ export const elementPayloads = (
     out?.push([{ element: element.id, chunk: 0, version }, element.text])
     return [payloadKey(element.id, 0, version)]
   }
-  return []
+  return noPayloads
 }

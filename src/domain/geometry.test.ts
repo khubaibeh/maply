@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { scaleProblem, shapeRect, transformElement } from "./geometry.ts"
+import { hitElement, pickBudget, scaleProblem, shapeRect, transformElement } from "./geometry.ts"
 import type { Element, PathElement } from "./model.ts"
 import { chunkSegments, PathBuilder, PathData } from "./path/path.ts"
 
@@ -50,5 +50,16 @@ describe("transform", () => {
     expect(scaleProblem({ a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 }, false)).toBe("reflection")
     expect(() => transformElement(pathOf(path), { a: 1, b: 0.2, c: 0, d: 1, e: 0, f: 0 })).not.toThrow()
     expect(() => transformElement(rect, { a: 1, b: 0.2, c: 0, d: 1, e: 0, f: 0 })).toThrow()
+  })
+})
+
+describe("path hit", () => {
+  it("hits the last curve of a stroked path with more curves than the pick budget", () => {
+    const builder = new PathBuilder().moveTo(0, 0)
+    const curves = pickBudget + 5000
+    for (let i = 0; i < curves; i++) builder.cubicTo(i + 0.3, 1, i + 0.6, 1, i + 1, 0)
+    const element = pathOf(builder.build())
+    expect(hitElement(element, curves - 0.5, 0.75, 1)).toBe(true)
+    expect(hitElement(element, curves - 0.5, 10, 1)).toBe(false)
   })
 })

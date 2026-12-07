@@ -18,6 +18,7 @@ export class AssetFeed {
   private readonly failedAt = new Map<string, number>()
   private readonly options: AssetFeedOptions
   private closed = false
+  private epoch = 0
 
   constructor(options: AssetFeedOptions) {
     this.options = options
@@ -32,26 +33,29 @@ export class AssetFeed {
       if (failed !== undefined && at - failed < assetRetryMs) continue
       this.loading.add(id)
       const { source } = this.options
+      const epoch = this.epoch
       source.fork(source.load(id).pipe(Effect.matchCause({
-        onSuccess: (asset) => this.settle(id, asset === null ? "missing" : asset),
+        onSuccess: (asset) => this.settle(id, epoch, asset === null ? "missing" : asset),
         onFailure: (cause) => {
-          if (!Cause.hasInterruptsOnly(cause)) this.settle(id, "unreadable")
+          if (!Cause.hasInterruptsOnly(cause)) this.settle(id, epoch, "unreadable")
         }
       })))
     }
   }
 
   forget(): void {
+    this.epoch++
     this.sent.clear()
+    this.loading.clear()
   }
 
   close(): void {
     this.closed = true
   }
 
-  private settle(id: string, outcome: LoadedAsset | AssetProblem): void {
+  private settle(id: string, epoch: number, outcome: LoadedAsset | AssetProblem): void {
+    if (this.closed || epoch !== this.epoch) return
     this.loading.delete(id)
-    if (this.closed) return
     if (typeof outcome !== "string") {
       this.failedAt.delete(id)
       this.sent.add(id)

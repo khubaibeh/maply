@@ -82,9 +82,12 @@ const liftWanted = (input: ComposeInput): boolean => {
     (edited !== null && liftIds?.has(edited) === true)
 }
 
+export const layerOffset = (transform: TransformPreview | null, hold: Hold | null): Affine | null =>
+  transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
+
 const chooseLift = (input: ComposeInput): Composition => {
   const { transform, hold, live, edited, layer, liftVariant } = input
-  const offset = transform !== null && transform.moves ? transform.matrix : hold !== null && !hold.live ? translation(hold.dx, hold.dy) : null
+  const offset = layerOffset(transform, hold)
   if (live !== null && (hold === null || hold.live)) return { kind: "lift-live", live, matrix: transform?.matrix ?? null, edited }
   if (offset !== null && layer !== null && layer.variant === liftVariant && edited === null) {
     return { kind: "lift-layer", layer, offset }
@@ -160,4 +163,30 @@ export const layerWindow = (
   while ((x1 - x0) * s > layerSide || (y1 - y0) * s > layerSide) s /= 2
   const key = `${s}|${Math.round(x0)}|${Math.round(y0)}|${Math.round(x1)}|${Math.round(y1)}`
   return { x0, y0, x1, y1, scale: s, key }
+}
+
+export interface LayerExtent {
+  readonly x: number
+  readonly y: number
+  readonly scale: number
+  readonly bitmap: { readonly width: number; readonly height: number }
+}
+
+export const layerCovers = (
+  layer: LayerExtent,
+  area: LayerWindow,
+  view: View,
+  width: number,
+  height: number,
+  offset: Affine | null
+): boolean => {
+  if (layer.scale !== area.scale) return false
+  const left = view.x - (offset?.e ?? 0)
+  const top = view.y - (offset?.f ?? 0)
+  const x0 = Math.max(area.x0, left)
+  const y0 = Math.max(area.y0, top)
+  const x1 = Math.min(area.x1, left + width / view.zoom)
+  const y1 = Math.min(area.y1, top + height / view.zoom)
+  return layer.x <= x0 && layer.y <= y0 && layer.x + layer.bitmap.width / layer.scale >= x1 &&
+    layer.y + layer.bitmap.height / layer.scale >= y1
 }

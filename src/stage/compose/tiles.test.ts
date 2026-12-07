@@ -75,3 +75,18 @@ describe("tile staleness for large certified moves", () => {
     expect(stale(tiles)).toEqual(want)
   })
 })
+
+describe("tile trim", () => {
+  it("counts a trim as a change only when it deletes a tile", () => {
+    const tiles = new TileCache()
+    tiles.reset(1, 1)
+    for (let col = 0; col < 200; col++) tiles.put(0, 1, 1, { scale, col, row: 0 }, fakeBitmap())
+    const edits = tiles.edits
+    tiles.trim(new Set(tiles.entries.keys()))
+    expect(tiles.entries.size).toBe(200)
+    expect(tiles.edits).toBe(edits)
+    tiles.trim(new Set())
+    expect(tiles.entries.size).toBeLessThan(200)
+    expect(tiles.edits).not.toBe(edits)
+  })
+})

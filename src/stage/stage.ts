@@ -1,4 +1,4 @@
-import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, turnElement } from "../domain/geometry.ts"
+import { isTranslation, paintBounds, resizeMember, transformElement, turnElement } from "../domain/geometry.ts"
 import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type View } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { Preview } from "../engine/session.ts"
@@ -20,9 +20,10 @@ import { EmptyHint } from "./overlays/emptyHint.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
 import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
-import { chooseComposition, type Cover, type Hold, type Layer, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
+import { chooseComposition, type Cover, type Hold, type Layer, layerCovers, layerOffset, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
+import { ContentBounds } from "./camera/contentBounds.ts"
 import { bucketFor, shiftBoxes, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
 
 export interface StageTheme {
@@ -64,7 +65,7 @@ const outsideDim = 0.55
 
 export const defaultTheme: StageTheme = { background: "#f7f7f7", dot: "#e3e3e3", marks: "#8a8a8a", edge: "rgba(0, 0, 0, 0.08)", shadow: "rgba(0, 0, 0, 0.06)" }
 
-const idleFrameLimit = 2
+const idleFrameLimit = 1
 
 const currentDpr = (): number => Math.min(3, Math.max(1, window.devicePixelRatio || 1))
 
@@ -164,7 +165,7 @@ export class Stage {
   private hintShown = false
   private readonly chip: PointChip
   private readonly penBar: PenBar
-  private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
+  private readonly bounds = new ContentBounds()
   private overlayKey = ""
   private closed = false
   private idleFrames = 0
@@ -299,6 +300,7 @@ export class Stage {
     this.cleanups.push(engine.attachStage(() => this.wake(), () => this.input.settle()))
     this.cleanups.push(engine.onScene((change) => {
       this.sync.mirror.enqueue(change)
+      this.bounds.apply(change, engine.document)
       this.tiles.invalidate(change, shiftBoxes(change, (slots) => engine.indexes.core.measure(slots)))
       if (change.kind === "load") this.resetLift()
       else this.holdLive(change)
@@ -308,6 +310,7 @@ export class Stage {
     this.sync.mirror.snapshot()
     this.tiles.reset(engine.document.generation, engine.document.revision)
     const resize = new ResizeObserver(() => {
+      this.input.forgetRect()
       if (this.measure()) this.paintNow()
     })
     resize.observe(this.host)
@@ -328,6 +331,11 @@ export class Stage {
     this.listen(window, "keydown", (event) => this.input.routeKey(event as KeyboardEvent), { capture: true })
     this.listen(window, "keyup", (event) => this.input.spaceKey(event as KeyboardEvent, false), { capture: true })
     this.listen(window, "blur", () => this.input.releaseSpace())
+    const forgetRect = () => this.input.forgetRect()
+    for (const type of ["resize", "scroll", "keydown"]) {
+      window.addEventListener(type, forgetRect, { capture: true, passive: true })
+      this.cleanups.push(() => window.removeEventListener(type, forgetRect, { capture: true }))
+    }
     this.listen(document, "visibilitychange", () => {
       if (document.visibilityState !== "visible") this.input.releaseSpace()
     })
@@ -352,8 +360,7 @@ export class Stage {
   private busy(): boolean {
     const engine = this.engine
     const active = this.input.pointer !== null || this.input.deferred !== null || this.hold !== null ||
-      engine.session.gesture !== null || engine.framesPending() || this.sync.port.inFlight > 0 ||
-      !this.tiles.settled || this.input.hoverPoint !== null
+      engine.session.gesture !== null || engine.framesPending() || !this.tiles.settled || this.input.hoverPoint !== null
     const view = engine.camera
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${view.x}|${view.y}|${view.zoom}|${
       this.overlayKey
@@ -446,29 +453,8 @@ export class Stage {
     return this.input.framePreview ?? this.engine.document.canvas
   }
 
-  private contentBounds(): Rect | null {
-    const document = this.engine.document
-    const cache = this.boundsCache
-    if (cache !== null && cache.generation === document.generation && cache.revision === document.revision) return cache.rect
-    let x0 = Infinity
-    let y0 = Infinity
-    let x1 = -Infinity
-    let y1 = -Infinity
-    for (const element of document.byId.values()) {
-      if (!element.visible) continue
-      const rect = shapeRect(element)
-      if (rect.x < x0) x0 = rect.x
-      if (rect.y < y0) y0 = rect.y
-      if (rect.x + rect.width > x1) x1 = rect.x + rect.width
-      if (rect.y + rect.height > y1) y1 = rect.y + rect.height
-    }
-    const rect = x0 === Infinity ? null : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
-    this.boundsCache = { generation: document.generation, revision: document.revision, rect }
-    return rect
-  }
-
   private worldBox(): Rect {
-    return unionRect(this.frameNow(), this.contentBounds())
+    return unionRect(this.frameNow(), this.bounds.rect(this.engine.document))
   }
 
   private moveView(view: View): void {
@@ -777,13 +763,18 @@ export class Stage {
   private requestLayer(): void {
     if (this.plan !== "lift") return
     const engine = this.engine
-    const box = engine.view().selection.box
+    const box = engine.projections.get("selection").box
     if (box === null) return
     const view = engine.camera
     const preview = engine.session.gesture?.preview
     const drag = preview?.kind === "transform" && !preview.copy && isTranslation(preview.matrix) ? preview.matrix : null
     const area = layerWindow(box, view, this.width, this.height, bucketFor(view.zoom, this.dpr), drag)
     if (area === null) return
+    const layer = this.layer
+    if (
+      layer !== null && layer.variant === this.liftVariant && layer.revision === engine.document.revision &&
+      layerCovers(layer, area, view, this.width, this.height, layerOffset(this.transformPreview(), this.hold))
+    ) return
     const key = `${this.liftVariant}|${engine.document.revision}|${area.key}`
     if (key === this.layerAskedFor) return
     this.layerAskedFor = key
@@ -851,7 +842,7 @@ export class Stage {
           const handle = selecting ? engine.pickHandle(point) : null
           const turn = selecting && handle === null ? engine.pickTurn(point) : null
           const edge = handle === null && turn === null ? this.input.canvasEdgeAt(point) : null
-          const selection = engine.view().selection
+          const selection = engine.projections.get("selection")
           const box = selection.frame?.box ?? selection.box
           this.host.style.cursor = handle !== null
             ? resizeCursor(turnHandle(handle, selection.frame?.angle ?? 0))
@@ -913,9 +904,10 @@ export class Stage {
     const view = engine.camera
     const editing = this.textEditor.target?.id ?? null
     const cropping = this.cropper.target?.id ?? null
+    const gesture = engine.projections.get("gesture")
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${engine.session.hovered}|${
-      engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${engine.view().gesture.revision}:${previewKey(engine.session.gesture.preview)}`
-    }|${view.x}|${view.y}|${view.zoom}|${engine.view().gesture.box?.x}|${engine.view().gesture.box?.y}|${editing}|${engine.session.points.revision}|${
+      engine.session.gesture === null ? "-" : `${engine.session.gesture.id}:${gesture.revision}:${previewKey(engine.session.gesture.preview)}`
+    }|${view.x}|${view.y}|${view.zoom}|${gesture.box?.x}|${gesture.box?.y}|${editing}|${engine.session.points.revision}|${
       this.textEditor.open
     }|${engine.mode()}|${engine.keyRevision}|${this.tools.revision}|${this.tools.tool}|${cropping}|${this.stats.shown}|${
       this.input.framePreview === null ? "" : `${this.input.framePreview.x},${this.input.framePreview.y},${this.input.framePreview.width},${this.input.framePreview.height}`

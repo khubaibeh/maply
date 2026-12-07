@@ -549,7 +549,10 @@ const crossCubic = (c: Cubic): void => {
 
 const edgeCubic = (c: Cubic): void => {
   const reach = Math.max(pick.stroke ? pick.reach : 0, pick.fill ? pick.fillReach : 0)
-  const near = nearestOnCubic(c, pick.px, pick.py, reach, pick.tolerance, pick.budget)
+  const { px, py } = pick
+  if (px < Math.min(c[0], c[2], c[4], c[6]) - reach || px > Math.max(c[0], c[2], c[4], c[6]) + reach) return
+  if (py < Math.min(c[1], c[3], c[5], c[7]) - reach || py > Math.max(c[1], c[3], c[5], c[7]) + reach) return
+  const near = nearestOnCubic(c, px, py, reach, pick.tolerance, pick.budget)
   if (!near.resolved) pick.unresolved = true
   if (pick.stroke && near.distance <= pick.reach) pick.hit = true
   if (pick.fill && near.distance <= pick.fillReach) pick.hit = true
