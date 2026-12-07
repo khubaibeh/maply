@@ -1,4 +1,4 @@
-import { isTranslation, paintBounds, resizeMember, shapeRect, transformElement, turnElement } from "../domain/geometry.ts"
+import { isTranslation, paintBounds, resizeMember, transformElement, turnElement } from "../domain/geometry.ts"
 import { type Affine, type CanvasFrame, changeAfter, changeBefore, changeId, type Element, type Id, type PathElement, type Point, type Rect, type View } from "../domain/model.ts"
 import type { EngineCore } from "../engine/engine.ts"
 import type { Preview } from "../engine/session.ts"
@@ -23,6 +23,7 @@ import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
 import { chooseComposition, type Cover, type Hold, type Layer, layerCovers, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
+import { ContentBounds } from "./camera/contentBounds.ts"
 import { bucketFor, shiftBoxes, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
 
 export interface StageTheme {
@@ -164,7 +165,7 @@ export class Stage {
   private hintShown = false
   private readonly chip: PointChip
   private readonly penBar: PenBar
-  private boundsCache: { generation: number; revision: number; rect: Rect | null } | null = null
+  private readonly bounds = new ContentBounds()
   private overlayKey = ""
   private closed = false
   private idleFrames = 0
@@ -299,6 +300,7 @@ export class Stage {
     this.cleanups.push(engine.attachStage(() => this.wake(), () => this.input.settle()))
     this.cleanups.push(engine.onScene((change) => {
       this.sync.mirror.enqueue(change)
+      this.bounds.apply(change, engine.document)
       this.tiles.invalidate(change, shiftBoxes(change, (slots) => engine.indexes.core.measure(slots)))
       if (change.kind === "load") this.resetLift()
       else this.holdLive(change)
@@ -451,29 +453,8 @@ export class Stage {
     return this.input.framePreview ?? this.engine.document.canvas
   }
 
-  private contentBounds(): Rect | null {
-    const document = this.engine.document
-    const cache = this.boundsCache
-    if (cache !== null && cache.generation === document.generation && cache.revision === document.revision) return cache.rect
-    let x0 = Infinity
-    let y0 = Infinity
-    let x1 = -Infinity
-    let y1 = -Infinity
-    for (const element of document.byId.values()) {
-      if (!element.visible) continue
-      const rect = shapeRect(element)
-      if (rect.x < x0) x0 = rect.x
-      if (rect.y < y0) y0 = rect.y
-      if (rect.x + rect.width > x1) x1 = rect.x + rect.width
-      if (rect.y + rect.height > y1) y1 = rect.y + rect.height
-    }
-    const rect = x0 === Infinity ? null : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
-    this.boundsCache = { generation: document.generation, revision: document.revision, rect }
-    return rect
-  }
-
   private worldBox(): Rect {
-    return unionRect(this.frameNow(), this.contentBounds())
+    return unionRect(this.frameNow(), this.bounds.rect(this.engine.document))
   }
 
   private moveView(view: View): void {
