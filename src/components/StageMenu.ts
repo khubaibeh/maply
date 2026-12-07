@@ -191,9 +191,9 @@ export const StageMenu = <M>(
     .onMount(TrackStageMenu().pipe(Mount.map(() => outside)))
     .style({ left: `${left}px`, top: `${top}px` })
     .children(
-      title !== null && h.div.key("title").class("menu-label").attr("role", "presentation").children(title),
+      title !== null && h.div.key("title").class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children(title),
       groups.flatMap((group, index) => [
-        ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
+        ...(index > 0 ? [h.div.key(`sep${index}`).class("h-px my-1 -mx-1 bg-border").attr("role", "separator")] : []),
         ...group.map((entry) =>
           h.button
             .key(entry.item)

@@ -208,11 +208,11 @@ export const TopStripNoDeps = TopStripDef.make({
     ]
     const undoLabel = info?.undo ?? null
     const redoLabel = info?.redo ?? null
-    return h.header.class("top").attr("aria-label", "Project").children(
-      h.div.class("brand").onMount(ShowTab({ title: tabTitle, icon: tabIcon(props.project, access) })).children(
+    return h.header.class("top [grid-area:top] flex items-center gap-2.5 min-w-0 p-[0_10px_0_12px] bg-chrome").attr("aria-label", "Project").children(
+      h.div.class("flex items-center -mr-1").onMount(ShowTab({ title: tabTitle, icon: tabIcon(props.project, access) })).children(
         Sticker(h, props.project, access)
       ),
-      h.div.class("project").children(
+      h.div.class("project flex items-center min-w-0 gap-0").children(
         model.editing
           ? h.input
             .class("project-input")
@@ -250,7 +250,7 @@ export const TopStripNoDeps = TopStripDef.make({
                 .children(Icon(h, "chevron")),
               projectMenu.positioner(h.div).class("menu-positioner").children(
                 projectMenu.popup(h.div).class("menu-popup").children(
-                  h.div.class("menu-label").attr("role", "presentation").children(name),
+                  h.div.class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children(name),
                   projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
                     Icon(h, "pencil"),
                     "Rename"
@@ -263,7 +263,7 @@ export const TopStripNoDeps = TopStripDef.make({
                     Icon(h, "folder"),
                     "All projects"
                   ),
-                  projectMenu.separator(h.div).class("menu-sep"),
+                  projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
                   projectMenu.item({ element: h.div, value: "demo" }).class("menu-item").children(
                     Icon(h, "shapes"),
                     "New 50k demo",
@@ -274,7 +274,7 @@ export const TopStripNoDeps = TopStripDef.make({
                     "Starry Night demo",
                     h.span.class("hint").children("200,000")
                   ),
-                  projectMenu.separator(h.div).class("menu-sep"),
+                  projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
                   projectMenu.item({ element: h.div, value: "open-file" }).class("menu-item").children(
                     Icon(h, "upload"),
                     "Open file",
@@ -292,13 +292,13 @@ export const TopStripNoDeps = TopStripDef.make({
                     Icon(h, "download"),
                     "Export SVG"
                   ),
-                  projectMenu.separator(h.div).class("menu-sep"),
+                  projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
                   projectMenu.item({ element: h.div, value: "delete" }).class("menu-item danger").children(
                     Icon(h, "trash"),
                     "Delete project"
                   ),
-                  recent.length > 0 && projectMenu.separator(h.div).class("menu-sep"),
-                  recent.length > 0 && h.div.class("menu-label").attr("role", "presentation").children("Recent"),
+                  recent.length > 0 && projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
+                  recent.length > 0 && h.div.class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children("Recent"),
                   ...recent.map((entry) =>
                     projectMenu.item({ element: h.div.key(entry.project), value: `open:${entry.project}` })
                       .class("menu-item")
@@ -335,8 +335,8 @@ export const TopStripNoDeps = TopStripDef.make({
             .children(Icon(h, entry.icon), entry.label)
         )
       ),
-      h.div.class("top-gap"),
-      h.div.class("top-center").attr("aria-live", "polite").children(
+      h.div.class("flex-1"),
+      h.div.class("top-center flex items-center gap-2 min-w-0").attr("aria-live", "polite").children(
         props.lock === "reader" &&
           h.div.class("notice").attr("role", "status").children(
             Icon(h, "lock"),
@@ -380,7 +380,7 @@ export const TopStripNoDeps = TopStripDef.make({
               .children("Reload")
           )
       ),
-      h.div.class("top-gap"),
+      h.div.class("flex-1"),
       h.div.class("top-tools").children(
         h.button
           .class("btn icon-only")
@@ -433,7 +433,7 @@ export const TopStripNoDeps = TopStripDef.make({
                 .children(Icon(h, schemes.find((entry) => entry.scheme === props.theme)?.icon ?? "moon")),
               schemeMenu.positioner(h.div).class("menu-positioner").children(
                 schemeMenu.popup(h.div).class("menu-popup scheme-menu").children(
-                  h.div.class("menu-label").attr("role", "presentation").children("Color scheme"),
+                  h.div.class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children("Color scheme"),
                   ...schemes.map((entry) =>
                     schemeMenu.radioItem({ element: h.div.key(entry.scheme), value: entry.scheme })
                       .class("menu-item")

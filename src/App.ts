@@ -693,7 +693,7 @@ export const AppNoDeps = AppDef.make({
       : selected.size === 1 && selected.types[0] !== undefined
       ? kindNames[selected.types[0]]
       : `${selected.size} elements`
-    return h.div.class("root").children(
+    return h.div.class("h-full").children(
       h.div.class("shell", !model.panel && "no-right").children(
         TopStrip(h, {
           props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock, screen: model.screen, panel: model.panel },
@@ -876,7 +876,7 @@ export const AppNoDeps = AppDef.make({
                 })
               ),
           model.screen === "names" && model.phase === "ready" &&
-            h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
+            h.div.class("names-panel absolute inset-0 z-7 flex bg-bg").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
               NamesView(h, {
                 props: { readOnly, locate: model.locate },
                 onEmit: { ShowedElements: () => AppMessage.ShowedElements(), Noticed: ({ text, undo }) => AppMessage.Noticed({ text, tone: "ok", undo }) }
@@ -938,7 +938,7 @@ export const AppNoDeps = AppDef.make({
               .on("click", AppMessage.ClosedExportDialog())
               .children(Icon(h, "close"))
           ),
-          h.div.class("dialog-body export-body").children(
+          h.div.class("flex flex-col gap-3.5 min-h-0 pt-1 px-[18px] pb-4 export-body").children(
             h.span.class("label").attr("id", "export-area").children("Area"),
             h.div.class("seg wide").attrs({ role: "group", "aria-labelledby": "export-area" }).children(
               exportAreas.map((entry) =>
@@ -953,7 +953,7 @@ export const AppNoDeps = AppDef.make({
             ),
             exportWarn === null &&
               h.button
-                .class("pt-toggle export-option")
+                .class("pt-toggle export-option rounded-2xl")
                 .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
                 .on("click", AppMessage.ClickedExportBackground())
                 .children(
@@ -964,7 +964,7 @@ export const AppNoDeps = AppDef.make({
             exportWarn !== null &&
               h.div.class("export-warn").attr("role", "alert").children(
                 Icon(h, "warn"),
-                h.div.class("export-warn-text").children(
+                h.div.class("flex flex-col gap-1.5 min-w-0").children(
                   h.p.children(
                     `${exportWarn.length.toLocaleString("en")} ${exportWarn.length === 1 ? "name has a problem" : "names have problems"}. They go out as they are.`
                   ),
@@ -1019,17 +1019,17 @@ export const AppNoDeps = AppDef.make({
               .on("click", AppMessage.ClosedHelp())
               .children(Icon(h, "close"))
           ),
-          h.div.class("dialog-body keys").children(
-            helpGroups.length === 0 && h.p.class("keys-empty").children(`No shortcut matches “${model.helpQuery.trim()}”.`),
+          h.div.class("flex-col min-h-0 pt-1 px-[18px] pb-4 keys").children(
+            helpGroups.length === 0 && h.p.class("col-span-full m-[8px_0_4px] text-muted").children(`No shortcut matches “${model.helpQuery.trim()}”.`),
             helpGroups.flatMap((group) => [
               h.h3.key(group.title).children(group.title),
               ...group.rows.map((row) =>
-                h.div.key(`${group.title}:${row.label}`).class("key-row").children(
+                h.div.key(`${group.title}:${row.label}`).class("flex items-center justify-between gap-3 min-h-[30px] p-[4px_0] border-b border-b-border text-text-2 leading-[1.3]").children(
                   h.span(row.label),
-                  h.span.class("key-combo").attr("aria-label", comboLabel(row)).children(
+                  h.span.class("inline-flex flex-none items-center gap-[3px]").attr("aria-label", comboLabel(row)).children(
                     comboParts(row).map((part, index) =>
                       part === null
-                        ? h.span.key(String(index)).class("key-or").children("or")
+                        ? h.span.key(String(index)).class("m-[0_2px] text-muted text-xs").children("or")
                         : h.span.key(String(index)).class("kbd").children(part)
                     )
                   )

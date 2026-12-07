@@ -190,12 +190,12 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
       .on("close", ProjectsDialogMessage.Closed())
       .children(
         target !== null
-          ? h.div.class("confirm").attr("role", "alertdialog").attr("aria-describedby", "projects-warning").children(
+          ? h.div.class("flex flex-col").attr("role", "alertdialog").attr("aria-describedby", "projects-warning").children(
             h.div.class("dialog-head").children(
               h.h2.attr("id", "projects-title").children(`Delete “${target.name}”?`)
             ),
-            h.div.class("dialog-body").children(
-              h.p.class("confirm-text").attr("id", "projects-warning").children(
+            h.div.class("flex flex-col gap-3.5 min-h-0 pt-1 px-[18px] pb-4").children(
+              h.p.class("confirm-text m-0 text-text-2 leading-[1.5]").attr("id", "projects-warning").children(
                 `This removes the project${
                   target.count === null ? " and all its shapes" : target.count === 0 ? "" : ` and its ${shapeCount(target.count)}`
                 } from this browser. You cannot undo it.`
@@ -211,7 +211,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                 .children("Delete")
             )
           )
-          : h.div.class("projects").children(
+          : h.div.class("flex flex-col min-h-0").children(
             h.div.class("dialog-head").children(
               h.h2.attr("id", "projects-title").children("All projects"),
               h.button
@@ -220,7 +220,7 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                 .on("click", ProjectsDialogMessage.Closed())
                 .children(Icon(h, "close"))
             ),
-            h.div.class("dialog-body projects-body").children(
+            h.div.class("flex flex-col gap-2 min-h-0 pt-1 px-[18px] pb-4").children(
               h.div.class("search projects-search").attr("role", "search").children(
                 Icon(h, "search"),
                 h.input
@@ -234,10 +234,10 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                     .on("click", ProjectsDialogMessage.UpdatedSearch({ value: "" }))
                     .children(Icon(h, "close"))
               ),
-              h.p.class("projects-count").attr("aria-live", "polite").children(
+              h.p.class("projects-count m-0 text-muted text-sm [font-feature-settings:'tnum','zero','cv11']").attr("aria-live", "polite").children(
                 projectCount(shown.length, all.length)
               ),
-              h.ul.class("projects-list").attr("aria-label", "Projects").children(
+              h.ul.class("flex flex-col gap-0.5 min-h-0 max-h-[360px] overflow-auto m-[0_-8px] p-0 list-none").attr("aria-label", "Projects").children(
                 shown.map((row) =>
                   h.li.key(row.project).class("project-row", row.current && "current").children(
                     h.span.class("project-icon").attr("aria-hidden", "true").children(Icon(h, row.current ? "file" : "map")),
@@ -259,10 +259,10 @@ export const ProjectsDialogNoDeps = ProjectsDialogDef.make({
                         .disabled(row.current)
                         .on("click", ProjectsDialogMessage.ClickedOpen({ project: row.project }))
                         .children(
-                          h.span.class("project-title").children(row.name),
+                          h.span.class("project-title max-w-full truncate font-medium").children(row.name),
                           row.current
-                            ? h.span.class("project-meta").children(h.span.class("project-now").children("Open now"), ` · ${shapeCount(row.count)}`)
-                            : h.span.class("project-meta").children(`${shapeCount(row.count)} · ${ago(row.savedAt)}`)
+                            ? h.span.class("project-meta inline-flex items-center gap-1 text-muted text-sm font-normal [font-feature-settings:'tnum','zero','cv11']").children(h.span.class("project-now").children("Open now"), ` · ${shapeCount(row.count)}`)
+                            : h.span.class("project-meta inline-flex items-center gap-1 text-muted text-sm font-normal [font-feature-settings:'tnum','zero','cv11']").children(`${shapeCount(row.count)} · ${ago(row.savedAt)}`)
                         ),
                     h.button
                       .class("btn small icon-only quiet")

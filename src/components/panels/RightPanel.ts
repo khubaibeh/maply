@@ -453,7 +453,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       )
     }
     const swatchGrid = (current: string | null, disabled: boolean, both = false) =>
-      h.div.class("swatches").attr("role", "group").attr("aria-label", "Swatches").children(
+      h.div.class("grid grid-cols-[repeat(8,1fr)] gap-x-0 gap-y-2.5 justify-items-center pt-1.5 px-0 pb-0.5").attr("role", "group").attr("aria-label", "Swatches").children(
         swatches.map((color) =>
           h.button
             .key(color)
@@ -470,17 +470,17 @@ export const RightPanelNoDeps = RightPanelDef.make({
         )
       )
     if (info === null || selection === null) {
-      return h.aside.class("panel panel-right").attrs({ id: "properties-panel", "aria-label": "Properties" })
+      return h.aside.class("panel panel-right flex flex-col min-h-0 bg-chrome").attrs({ id: "properties-panel", "aria-label": "Properties" })
     }
     if (selection.size === 0) {
       const canvas = info.canvas
-      return h.aside.class("panel panel-right").attrs({ id: "properties-panel", "aria-label": "Properties" }).children(
+      return h.aside.class("panel panel-right flex flex-col min-h-0 bg-chrome").attrs({ id: "properties-panel", "aria-label": "Properties" }).children(
         h.section.class("section").attr("aria-labelledby", "canvas-title").children(
-          h.div.class("section-head").children(
-            h.h2.class("section-title").attrs({ id: "canvas-title" }).children("Canvas")
+          h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(
+            h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").attrs({ id: "canvas-title" }).children("Canvas")
           ),
-          h.div.class("stack").children(
-            h.div.class("grid2").children(
+          h.div.class("grid gap-1.5 min-w-0").children(
+            h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5").children(
               field("cw", "canvasWidth", {
                 value: shown(canvas.width),
                 tag: "W",
@@ -565,7 +565,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       const several = info.point === null && info.box !== null
       const empty = info.anchors === 0 && info.segments === 0
       const anchorGrid = anchorAt !== null &&
-        h.div.class("grid2").children(
+        h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5").children(
           field("px", "pointX", {
             value: shown(anchorAt.x),
             tag: "X",
@@ -582,9 +582,9 @@ export const RightPanelNoDeps = RightPanelDef.make({
           })
         )
       return h.section.class("section").attr("aria-label", "Points").children(
-        h.div.class("section-head").children(
-          h.h2.class("section-title").children("Points"),
-          h.span.class("section-note").children(info.summary),
+        h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(
+          h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").children("Points"),
+          h.span.class("section-note text-muted text-sm").children(info.summary),
           !info.fit.open && h.button
             .class("btn small solid")
             .attrs({ type: "button", "data-tip": "Finish editing points  Esc", "data-tip-side": "down-end" })
@@ -592,7 +592,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
             .children("Done")
         ),
         info.fit.open
-          ? h.div.class("stack").children(
+          ? h.div.class("grid gap-1.5 min-w-0").children(
             h.div.class("pt-fit").attr("role", "group").attr("aria-label", "Approximate curve fit").children(
               h.strong.children("Approximate curve fit"),
               h.span.children(
@@ -616,12 +616,12 @@ export const RightPanelNoDeps = RightPanelDef.make({
               )
             )
           )
-          : h.div.class("stack").children(
+          : h.div.class("grid gap-1.5 min-w-0").children(
           !empty && anchorGrid,
           handle !== null &&
             h.div.class("pt-handle").children(
-              h.span.class("pt-caption").children(handle.side === "in" ? "In-handle" : "Out-handle"),
-              h.div.class("grid2").children(
+              h.span.class("text-muted text-xs font-medium tracking-[0.05em] uppercase").children(handle.side === "in" ? "In-handle" : "Out-handle"),
+              h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5").children(
                 field("hx", "handleX", { value: shown(handle.x), tag: "X", kind: "number", label: "Handle X", disabled: readOnly }),
                 field("hy", "handleY", { value: shown(handle.y), tag: "Y", kind: "number", label: "Handle Y", disabled: readOnly })
               )
@@ -629,7 +629,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
           empty && h.p.class("hint-text").children("Click a point or segment. Drag across empty space to pick several."),
           !empty && info.disabled.corner === null &&
             h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point type").children(
-              h.span.class("pt-caption").children("Point"),
+              h.span.class("text-muted text-xs font-medium tracking-[0.05em] uppercase").children("Point"),
               h.div.class("seg").children(
                 modeButtons.map((entry) =>
                   h.button
@@ -651,7 +651,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
           ...(empty ? [] : pointGroups).map((group) =>
             group.actions.some((entry) => info.disabled[entry.name] === null) &&
             h.div.key(group.title).class("pt-group").attr("role", "group").attr("aria-label", group.title).children(
-              h.span.class("pt-caption").children(group.title),
+              h.span.class("text-muted text-xs font-medium tracking-[0.05em] uppercase").children(group.title),
               h.div.class("pt-actions").attr("style", `--cols:${group.actions.length === 3 ? 3 : 2}`).children(
                 group.actions.map((entry) =>
                   actionButton(
@@ -666,8 +666,8 @@ export const RightPanelNoDeps = RightPanelDef.make({
           ),
           info.deleteNote !== null && h.p.class("hint-text").children(info.deleteNote),
           h.div.class("pt-group").attr("role", "group").attr("aria-label", "Point options").children(
-            h.span.class("pt-caption").children("Options"),
-            h.div.class("pt-toggles").children(pointToggles.map((entry) => toggleRow(entry, info)))
+            h.span.class("text-muted text-xs font-medium tracking-[0.05em] uppercase").children("Options"),
+            h.div.class("grid").children(pointToggles.map((entry) => toggleRow(entry, info)))
           ),
           empty && anchorGrid
         )
@@ -698,7 +698,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       .on("click", RightPanelMessage.ClickedLockSelection({ locked: !locked }))
       .children(Icon(h, locked ? "lock" : "unlock"))
     const headSide = !single
-      ? h.span.class("section-note").children(`${selection.bindable.toLocaleString("en")} bindable`)
+      ? h.span.class("section-note text-muted text-sm").children(`${selection.bindable.toLocaleString("en")} bindable`)
       : locked
       ? h.div.class("section-tools").children(lockButton)
       : nameErrors.length > 0
@@ -750,7 +750,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         .on("click", () => readOnly ? undefined : RightPanelMessage.ClickedBindable({ bindable: !bindOn }))
         .children(h.span.children("Bindable"), h.span.class("switch").attr("aria-hidden", "true"))
     const multiBody = [
-      h.div.class("row-line multi-actions").children(
+      h.div.class("row-line flex-wrap").children(
         bindKinds &&
           h.button.class("btn small outline").attrs({
             type: "button",
@@ -771,7 +771,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
       nameField,
       (bindOn || bindMixed) &&
         h.button
-          .class("btn small outline assign-keys")
+          .class("btn small outline assign-keys mt-2 w-full")
           .attrs({ type: "button", "data-tip": "Give the selected shapes free keys from the grid, in reading order" })
           .disabled(readOnly)
           .on("click", RightPanelMessage.ClickedAssignKeys())
@@ -795,7 +795,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
         h.div.class("bind-row").attrs({ role: "group", "aria-label": "Row" }).children(
           h.span.class("bind-icon").attrs({ tabindex: "0", "aria-label": `Bound to row ${binding.row + 1}`, "data-tip": `Bound to row ${binding.row + 1}` })
             .children(Icon(h, "link")),
-          h.span.class("bind-row-text num").children(`Row ${binding.row + 1}`),
+          h.span.class("flex-1 min-w-0 num").children(`Row ${binding.row + 1}`),
           h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": "Show row in Names", "data-tip": "Show row in Names", "data-tip-side": "down-end" })
             .on("click", RightPanelMessage.ClickedShowRow({ index: binding.row }))
             .children(Icon(h, "grid"))
@@ -832,19 +832,19 @@ export const RightPanelNoDeps = RightPanelDef.make({
           .on("click", RightPanelMessage.ClickedEditPoints())
           .children(Icon(h, "path"), "Edit points")
     ]
-    return h.aside.class("panel panel-right").attrs({ id: "properties-panel", "aria-label": "Properties" }).children(
+    return h.aside.class("panel panel-right flex flex-col min-h-0 bg-chrome").attrs({ id: "properties-panel", "aria-label": "Properties" }).children(
       h.section.class("section").attr("aria-label", "Selection").children(
-        h.div.class("section-head").children(
-          h.span.class("kind-badge").attr("aria-hidden", "true").children(Icon(h, single && kind !== null ? kindIcons[kind] : "layers")),
-          h.h2.class("section-title").children(single && kind !== null ? kindNames[kind] : `${selection.size.toLocaleString("en")} elements`),
+        h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(
+          h.span.class("inline-flex flex-none items-center justify-center w-6 h-6 rounded-md bg-hover text-text").attr("aria-hidden", "true").children(Icon(h, single && kind !== null ? kindIcons[kind] : "layers")),
+          h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").children(single && kind !== null ? kindNames[kind] : `${selection.size.toLocaleString("en")} elements`),
           headSide
         ),
-        h.div.class("stack").children(locked ? [lockNotice] : single ? singleBody : multiBody)
+        h.div.class("grid gap-1.5 min-w-0").children(locked ? [lockNotice] : single ? singleBody : multiBody)
       ),
       (text !== undefined || fontSize !== undefined) &&
         h.section.class("section").attr("aria-label", "Text").children(
-          h.div.class("section-head").children(h.h2.class("section-title").children("Text")),
-          h.div.class("stack").children(
+          h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").children("Text")),
+          h.div.class("grid gap-1.5 min-w-0").children(
             text !== undefined &&
               field(`text-${primaryKey}`, "text", {
                 value: fieldText(text),
@@ -854,7 +854,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
                 disabled: frozen
               }),
             textOnly && fill !== undefined && stroke === undefined
-              ? h.div.class("grid2").children(
+              ? h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5").children(
                 sizeField,
                 colorRow("fill", "fill", "Fill", fieldColor(fill), fill.kind === "mixed", frozen, false)
               )
@@ -864,17 +864,17 @@ export const RightPanelNoDeps = RightPanelDef.make({
       points !== null && pointsSection(points),
       box !== null &&
         h.section.class("section").attr("aria-label", "Layout").children(
-          h.div.class("section-head").children(
-            h.h2.class("section-title").children(points === null ? "Layout" : "Path")
+          h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(
+            h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").children(points === null ? "Layout" : "Path")
           ),
-          h.div.class("grid2").children(
+          h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5").children(
             field(`x`, "x", { value: shown(box.x), tag: "X", kind: "number", label: "X position", disabled: frozen }),
             field(`y`, "y", { value: shown(box.y), tag: "Y", kind: "number", label: "Y position", disabled: frozen }),
             field(`w`, "width", { value: shown(selection.own?.width ?? box.width), tag: "W", kind: "number", label: "Width", disabled: frozen }),
             field(`h`, "height", { value: shown(selection.own?.height ?? box.height), tag: "H", kind: "number", label: "Height", disabled: frozen })
           ),
           selection.angle !== null && points === null &&
-            h.div.class("turn-row").children(
+            h.div.class("grid grid-cols-[minmax(0,1fr)_28px] gap-1.5 items-center mt-1.5").children(
               field(`r`, "rotation", { value: shown(selection.angle), tag: "R", unit: "°", kind: "number", label: "Rotation", disabled: frozen }),
               h.button
                 .class("btn icon-only")
@@ -885,10 +885,10 @@ export const RightPanelNoDeps = RightPanelDef.make({
             )
         ),
       h.section.class("section").attr("aria-label", "Align and order").children(
-        h.div.class("section-head").children(
-          h.h2.class("section-title").children("Arrange")
+        h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(
+          h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").children("Arrange")
         ),
-        h.div.class("stack").children(
+        h.div.class("grid gap-1.5 min-w-0").children(
           h.div.class("arr").attr("role", "group").attr("aria-label", "Align").children(
             alignments.map((entry) =>
               h.button
@@ -919,8 +919,8 @@ export const RightPanelNoDeps = RightPanelDef.make({
       ),
       (fill !== undefined || stroke !== undefined) && !(textOnly && stroke === undefined) &&
         h.section.class("section").attr("aria-label", "Appearance").children(
-          h.div.class("section-head").children(h.h2.class("section-title").children("Appearance")),
-          h.div.class("stack").children(
+          h.div.class("flex items-center gap-1.5 min-h-6 mb-2.5").children(h.h2.class("flex-1 min-w-0 m-0 overflow-hidden text-base font-semibold text-ellipsis whitespace-nowrap").children("Appearance")),
+          h.div.class("grid gap-1.5 min-w-0").children(
             fill !== undefined && colorRow("fill", "fill", "Fill", fieldColor(fill), fill.kind === "mixed", frozen),
             stroke !== undefined && colorRow("stroke", "stroke", "Stroke", fieldColor(stroke), stroke.kind === "mixed", frozen),
             strokeWidth !== undefined &&

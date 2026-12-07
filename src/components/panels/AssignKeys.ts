@@ -102,7 +102,7 @@ export const AssignKeysNoDeps = AssignDef.make({
             Icon(h, "close")
           )
         ),
-        h.div.class("assign-body").children(
+        h.div.class("flex flex-col gap-2.5 p-[4px_14px_14px]").children(
           h.div.class("seg wide").attrs({ role: "group", "aria-label": "Key order" }).children(
             order("view", "Names view order"),
             order("grid", "Grid order")
@@ -137,7 +137,7 @@ export const AssignKeysNoDeps = AssignDef.make({
             ),
           ready && model.order === "view" && viewText(plan) !== "Grid order" && h.p.class("assign-hint").children(viewText(plan))
         ),
-        h.div.class("assign-foot").children(
+        h.div.class("flex justify-end gap-1.5 p-[10px_12px] [border-top:1px_solid_var(--border)]").children(
           h.button.class("btn small outline").attrs({ type: "button" }).on("click", AssignMessage.ClickedCancel()).children("Cancel"),
           h.button
             .class("btn small solid")

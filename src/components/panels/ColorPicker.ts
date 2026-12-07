@@ -373,7 +373,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
             color !== null &&
               h.span.class("cpk-dot", model.drag === "pad" && "drag").attrs({ style: `left:${shown.s * 100}%;top:${(1 - shown.v) * 100}%` })
           ),
-        h.div.class("cpk-row").children(
+        h.div.class("flex items-center gap-2").children(
           h.button
             .class("btn icon-only", model.picking && "on")
             .attrs({
@@ -385,9 +385,9 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
             .disabled(props.disabled || !canDrop)
             .on("click", ColorPickerMessage.ClickedEyedropper())
             .children(Icon(h, "pipette")),
-          h.div.class("cpk-bars").children(
+          h.div.class("flex flex-1 flex-col gap-2.5 p-[0_6px]").children(
             h.div
-              .class("cpk-bar cpk-hue")
+              .class("cpk-bar [background:linear-gradient(to_right,#ff0000,#ffff00_16.66%,#00ff00_33.33%,#00ffff_50%,#0000ff_66.66%,#ff00ff_83.33%,#ff0000)]")
               .attrs(area("hue", `${props.label} hue`, shown.h, 360, "°"))
               .on("keydown", ({ key, shift }) => arrowKeys.has(key) ? ColorPickerMessage.PressedAreaKey({ area: "hue", key, shift }) : undefined, { preventDefault: true })
               .onMount(TrackColorDrag().pipe(Mount.map(({ x, y, phase }) => ColorPickerMessage.DraggedArea({ area: "hue", x, y, phase }))))
@@ -464,7 +464,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
             h.span.class("unit").attr("aria-hidden", "true").children("%")
           )
         ),
-        h.div.class("cpk-l").children(
+        h.div.class("flex items-center justify-between min-h-5 m-[2px_0_-4px_2px] text-muted text-xs font-medium").children(
           h.span("Swatches"),
           props.allowNone &&
             h.button
@@ -472,9 +472,9 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
               .attrs({ type: "button", "aria-pressed": none ? "true" : "false", "data-tip": "Clear the color" })
               .disabled(props.disabled)
               .on("click", ColorPickerMessage.ClickedNoColor())
-              .children(h.span.class("cpk-none").attr("aria-hidden", "true"), "No color")
+              .children(h.span.class("flex-none w-3 h-3 rounded-xs [background:linear-gradient(to_top_right,transparent_calc(50%_-_0.75px),var(--bad)_50%,transparent_calc(50%_+_0.75px)),var(--field)] [box-shadow:inset_0_0_0_1px_rgba(127,127,127,0.35)]").attr("aria-hidden", "true"), "No color")
         ),
-        h.div.class("cpk-sw").attrs({ role: "group", "aria-label": "Swatches" }).children(
+        h.div.class("grid grid-cols-[repeat(8,1fr)] gap-[10px_0] justify-items-center p-[2px_0_4px]").attrs({ role: "group", "aria-label": "Swatches" }).children(
           swatches.map((swatch) =>
             h.button
               .key(swatch)

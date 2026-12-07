@@ -1,6 +1,7 @@
 import { DevTools } from "@effect/ui-devtools"
 import { BrowserHost } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
+import "./tailwind.css"
 import "./app.css"
 import { initialPanel, initialTheme } from "./App.ts"
 import { parseDemoLink } from "./demos/starryNight.ts"

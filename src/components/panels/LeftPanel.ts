@@ -180,7 +180,7 @@ const run = (action: EngineAction) => RunListAction.make({ action })
 const marked = <M>(h: Html.H<M>, name: string, search: string) => {
   const needle = search.trim().toLowerCase()
   const at = needle === "" ? -1 : name.toLowerCase().indexOf(needle)
-  return at < 0 ? name : [name.slice(0, at), h.strong.class("row-match").children(name.slice(at, at + needle.length)), name.slice(at + needle.length)]
+  return at < 0 ? name : [name.slice(0, at), h.strong.class("text-text font-semibold").children(name.slice(at, at + needle.length)), name.slice(at + needle.length)]
 }
 
 const pagesFor = (first: number, last: number): ReadonlyArray<number> => {
@@ -577,8 +577,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("click", LeftPanelMessage.ClickedIssueMark({ id: row.id, name: row.name, issues: row.issues }))
           .children(Icon(h, "warn"))
         : notes.length > 0
-        ? quietMark.class("row-hint").attrs({ "aria-hidden": "true", "data-tip": describeIssues(notes), "data-tip-side": "left" }).children(Icon(h, "info"))
-        : quietMark.class("row-mark").attr("aria-hidden", "true")
+        ? quietMark.class("row-hint inline-flex flex-none items-center justify-center w-[22px] h-[22px] p-0 [border:0] rounded-sm bg-transparent text-muted").attrs({ "aria-hidden": "true", "data-tip": describeIssues(notes), "data-tip-side": "left" }).children(Icon(h, "info"))
+        : quietMark.class("row-mark hidden").attr("aria-hidden", "true")
       return h.li
         .key(row.id)
         .class("row", row.selected && "selected", !row.visible && "hidden-el", renaming !== null && "renaming")
@@ -674,7 +674,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedMenuEscape() : undefined, { preventDefault: true })
         .children(
           rowMenuGroups(menu, selectionErrors, selected?.size ?? 1).flatMap((group, index) => [
-            ...(index > 0 ? [h.div.key(`sep${index}`).class("menu-sep").attr("role", "separator")] : []),
+            ...(index > 0 ? [h.div.key(`sep${index}`).class("h-px my-1 -mx-1 bg-border").attr("role", "separator")] : []),
             ...group.map((entry) =>
               h.button
                 .key(entry.item)
@@ -698,10 +698,10 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedFixEscape() : undefined, { preventDefault: true })
         .children(
           h.div.class("fix-issues").children(
-            ...fixSplit.errors.map((issue) => h.p.key(issue).class("fix-error").children(describeIssues([issue]))),
+            ...fixSplit.errors.map((issue) => h.p.key(issue).class("text-warn font-medium").children(describeIssues([issue]))),
             ...fixSplit.notes.map((issue) => h.p.key(issue).class("fix-note").children(describeIssues([issue])))
           ),
-          h.div.class("menu-sep").attr("role", "separator"),
+          h.div.class("h-px my-1 -mx-1 bg-border").attr("role", "separator"),
           h.button
             .key("apply")
             .class("menu-item")
@@ -711,8 +711,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .children(
               Icon(h, "wand"),
               suggested === null
-                ? h.span.class("fix-apply").children("No suggestion")
-                : h.span.class("fix-apply").children("Rename to ", h.strong(suggested))
+                ? h.span.class("overflow-hidden text-ellipsis").children("No suggestion")
+                : h.span.class("overflow-hidden text-ellipsis").children("Rename to ", h.strong(suggested))
             ),
           h.button
             .key("rename")
@@ -723,8 +723,8 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .children(Icon(h, "pencil"), h.span("Rename…"))
         )
     const issuesBar = model.issuesOnly &&
-      h.div.class("issues-bar").children(
-        h.span.class("issues-note").attr("aria-live", "polite").children(
+      h.div.class("flex items-center gap-2 m-[0_10px_8px] p-[5px_5px_5px_10px] rounded-lg bg-warn-soft text-text text-sm").children(
+        h.span.class("flex-1 min-w-0").attr("aria-live", "polite").children(
           issueCount === 0 ? "No names need a fix" : `${issueCount.toLocaleString("en")} ${issueCount === 1 ? "name needs" : "names need"} a fix`
         ),
         h.button
@@ -734,9 +734,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("click", LeftPanelMessage.ClickedFixNames())
           .children("Fix names")
       )
-    return h.aside.class("panel panel-left").attr("aria-label", "Elements").children(
+    return h.aside.class("panel panel-left flex flex-col min-h-0 bg-chrome [grid-area:left] ml-1.5").attr("aria-label", "Elements").children(
       h.div.class("panel-head").children(
-        h.h2.class("panel-title").children("Elements"),
+        h.h2.class("panel-title m-0 text-base font-semibold").children("Elements"),
         h.button
           .class("btn small icon-only quiet")
           .attrs({
@@ -758,7 +758,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("keydown", ({ key }) => key === "Escape" && model.search !== "" ? LeftPanelMessage.ClickedClearSearch() : undefined, {
             preventDefault: true
           }),
-        model.search === "" && h.span.class("kbd search-key").attr("aria-hidden", "true").children("/"),
+        model.search === "" && h.span.class("kbd ml-auto mr-0.5 pointer-events-none").attr("aria-hidden", "true").children("/"),
         model.search !== "" &&
           h.button
             .class("btn small icon-only quiet clear")
@@ -766,7 +766,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedClearSearch())
             .children(Icon(h, "close"))
       ),
-      h.div.class("filters").attr("role", "group").attr("aria-label", "Filter by type").children(
+      h.div.class("filters flex flex-wrap items-center gap-x-0.5 gap-y-1 pt-px px-2.5 pb-[9px] flex-none").attr("role", "group").attr("aria-label", "Filter by type").children(
         h.button
           .class("chip")
           .attrs({ type: "button", "aria-pressed": model.types.length === 0 && !model.issuesOnly && !model.unboundOnly ? "true" : "false" })
@@ -786,7 +786,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedKind({ kind }))
             .children(Icon(h, kindIcons[kind]))
         }),
-        h.span.class("filter-counts").children(
+        h.span.class("filter-counts flex gap-0.5 ml-auto").children(
           (issueCount > 0 || model.issuesOnly) && h.button
             .class("chip issues")
             .attrs({
@@ -812,7 +812,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         )
       ),
       issuesBar,
-      h.div.class("list-wrap").onMount(
+      h.div.class("relative flex-1 min-h-0 border-t border-t-border").onMount(
         RowDrag({ frozen: readOnly || model.search !== "" }).pipe(Mount.map((drop) => LeftPanelMessage.DroppedRows(drop)))
       ).children(
         empty
@@ -846,7 +846,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             },
             view: (virtualList) =>
               virtualList.viewport(h.div.class("list-viewport")).children(
-                virtualList.list(h.ul.class("list").attr("aria-label", "Element list")).children(
+                virtualList.list(h.ul.class("list m-0 p-0 [list-style:none]").attr("aria-label", "Element list")).children(
                   virtualList.items.map((index) =>
                     virtualList.item({ element: rowView(index, rowAt(index)), index })
                   )

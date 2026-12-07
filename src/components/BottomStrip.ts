@@ -78,7 +78,7 @@ export const BottomStripNoDeps = BottomStripDef.make({
         .on("click", BottomStripMessage.ClickedZoom({ kind: "out" }))
         .children(Icon(h, "minus")),
       h.button
-        .class("btn zoom-value")
+        .class("btn zoom-value [font-feature-settings:'tnum','zero','cv11']")
         .attrs({ type: "button", "aria-label": `Zoom ${percent}, reset to 100%`, "data-tip": `Actual size  ${combo(shiftKey, "0")}`, "data-tip-side": "up" })
         .on("click", BottomStripMessage.ClickedZoom({ kind: "actual" }))
         .children(percent),

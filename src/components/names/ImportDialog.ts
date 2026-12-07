@@ -198,7 +198,7 @@ export const ImportNoDeps = ImportDef.make({
       .children(
         Icon(h, "upload"),
         h.strong("Drop a file here"),
-        h.span.class("import-hint").children(".csv, .tsv, .txt, .xlsx or .xls · up to 20 MB"),
+        h.span.class("m-0 text-muted text-sm").children(".csv, .tsv, .txt, .xlsx or .xls · up to 20 MB"),
         h.label.class("btn small solid import-file").children(
           Icon(h, "file"),
           "Choose file",
@@ -228,7 +228,7 @@ export const ImportNoDeps = ImportDef.make({
       )
     const keyItems = preview === null ? [] : preview.columns.map((label, col) => ({ value: String(col), label }))
     const options = preview !== null &&
-      h.div.class("import-options").children(
+      h.div.class("flex-none [border:1px_solid_var(--border)] rounded-2xl bg-surface").children(
         sheetPick,
         h.button
           .class("pt-toggle import-item")
@@ -271,14 +271,14 @@ export const ImportNoDeps = ImportDef.make({
         ])
       )
     const table = preview !== null &&
-      h.div.class("import-table-wrap").children(
+      h.div.class("flex-none max-h-60 overflow-auto [border:1px_solid_var(--border)] rounded-lg").children(
         h.table.class("import-table").attrs({ "aria-label": "First rows" }).children(
           h.thead.children(h.tr.children(preview.headers.map((name, col) => h.th.key(`h${col}`).class(col === 0 && "key").attr("scope", "col").children(name)))),
           h.tbody.children(preview.rows.map((row, r) =>
             h.tr.key(`r${r}`).children(row.map((value, col) =>
               h.td.key(`c${col}`).class(col === 0 && "key").children(
                 value,
-                col === 0 && value !== "" && hasNameError(nameIssues(value)) && h.span.class("key-bad").attrs({ role: "img", "aria-label": "Key has an error" }).children(Icon(h, "warn"))
+                col === 0 && value !== "" && hasNameError(nameIssues(value)) && h.span.class("inline-flex ml-1.5 align-[-2px]").attrs({ role: "img", "aria-label": "Key has an error" }).children(Icon(h, "warn"))
               )
             ))
           ))
@@ -291,11 +291,11 @@ export const ImportNoDeps = ImportDef.make({
       .on("cancel", ImportMessage.ClickedClose())
       .children(
         h.div.class("dialog-head").children(
-          h.h2.attr("id", "import-title").children(read === null ? "Import names" : ["Import ", h.span.class("dialog-sub").children(read.name)]),
+          h.h2.attr("id", "import-title").children(read === null ? "Import names" : ["Import ", h.span.class("text-muted font-normal").children(read.name)]),
           !applying &&
             h.button.class("btn icon-only").attrs({ type: "button", "aria-label": "Close" }).on("click", ImportMessage.ClickedClose()).children(Icon(h, "close"))
         ),
-        h.div.class("dialog-body import-body").children(
+        h.div.class("flex flex-col gap-3.5 min-h-0 pt-1 px-[18px] pb-4 overflow-auto").children(
           model.error !== null && h.p.class("import-error").attr("role", "alert").children(Icon(h, "alert"), model.error),
           read !== null && read.fallback &&
             h.p.class("import-note").attr("role", "status").children(Icon(h, "info"), "This file is not UTF-8. It was read as Windows-1252, so check accented letters."),
@@ -324,7 +324,7 @@ export const ImportNoDeps = ImportDef.make({
           !applying && stats,
           !applying && table,
           !applying && preview !== null && preview.stats.rows > preview.rows.length &&
-            h.p.class("import-hint").children(`Showing the first ${preview.rows.length} of ${preview.stats.rows.toLocaleString("en")} rows.`)
+            h.p.class("m-0 text-muted text-sm").children(`Showing the first ${preview.rows.length} of ${preview.stats.rows.toLocaleString("en")} rows.`)
         ),
         h.div.class("confirm-actions").children(
           read !== null && !applying && h.button.class("btn small lead").attr("type", "button").disabled(busy).on("click", ImportMessage.ClickedStartOver()).children(Icon(h, "file"), "Pick another"),
