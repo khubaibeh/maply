@@ -306,7 +306,7 @@ export class ZoomView extends Query.StreamService<ZoomView>()("views/ZoomView", 
 export class ElementRows extends Query.StreamService<ElementRows>()("views/ElementRows", {
   args: RowsArgs,
   success: RowsPage,
-  idleTimeToLive: "3 seconds"
+  idleTimeToLive: "0 millis"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
@@ -345,7 +345,7 @@ export const countSelectionErrors = (core: EngineCore): number => {
 export class SelectedRowView extends Query.StreamService<SelectedRowView>()("views/SelectedRowView", {
   args: FilterArgs,
   success: SelectedRow,
-  idleTimeToLive: "3 seconds"
+  idleTimeToLive: "0 millis"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
@@ -541,7 +541,7 @@ const readGridPage = (core: EngineCore, args: GridRowsArgs): GridPage => {
 export class GridRows extends Query.StreamService<GridRows>()("views/GridRows", {
   args: GridRowsArgs,
   success: GridPage,
-  idleTimeToLive: "3 seconds"
+  idleTimeToLive: "0 millis"
 }) {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const core = yield* EngineInstance
