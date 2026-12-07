@@ -269,7 +269,7 @@ const issueText: Record<string, string> = {
   "key-note": "Name has a note"
 }
 
-export const problemText: Record<NonNullable<GridInfo["problem"]>, string> = {
+const problemText: Record<NonNullable<GridInfo["problem"]>, string> = {
   columns: "The grid holds at most 50 columns.",
   cells: "The grid holds at most 1,000,000 cells.",
   "key-column": "The name column stays first and can't be deleted.",

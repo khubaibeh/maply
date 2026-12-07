@@ -320,7 +320,7 @@ const menuAction = (item: RowMenuItem, menu: typeof RowMenuState.Type): EngineAc
   }
 }
 
-export const rowMenuGroups = (
+const rowMenuGroups = (
   menu: { readonly visible: boolean; readonly locked: boolean; readonly bind: typeof RowBind.Type },
   nameErrors = 0,
   selected = 1

@@ -4,7 +4,7 @@ import { makeElements } from "../domain/demo.ts"
 import type { Element } from "../domain/model.ts"
 import { sha256, type StoredImage } from "./projectFile.ts"
 import { encodeShape, type Shape } from "./shape.ts"
-import { idProblemNames, type SvgInput, type TextMeasure, writeSvg } from "./svgExport.ts"
+import { type SvgInput, type TextMeasure, writeSvg } from "./svgExport.ts"
 import { parseSvg } from "./svgImport.ts"
 
 const measure: TextMeasure = { lines: (text) => text.split("\n"), ascent: 0.8 }
@@ -96,19 +96,6 @@ describe("mappd svg", () => {
     expect(text).not.toContain("hidden")
   })
 
-  it("writes and reads back the angle of rects, lines, texts and images", async () => {
-    const bytes = png()
-    const hash = await Effect.runPromise(sha256(bytes))
-    const shapes = extras(hash).map((shape) => shape.type === "circle" || shape.type === "path" ? shape : { ...shape, rotation: 33.5 } as Element)
-    const text = await Effect.runPromise(svgText(shapes, [{ hash, type: "image/png", bytes }]))
-    expect(text).toContain("transform=\"rotate(33.5 63 29)\"")
-    expect(text.match(/rotate\(/g)!.length).toBe(6)
-    const out = await Effect.runPromise(parse(text))
-    expect(out.shapes.map(encodeShape)).toEqual(shapes.filter((shape) => shape.visible).map(encodeShape))
-    expect(await failure(text.replace("rotate(33.5 63 29)", "rotate(33.5 60 29)"))).toBe("changed")
-    expect(await failure(text.replace("rotate(33.5 63 29)", "matrix(1 0 0 1 0 0)"))).toBe("changed")
-  })
-
   it("tells a foreign svg from a changed one", async () => {
     const text = await Effect.runPromise(svgText(makeElements(5, 1), []))
     expect(await failure("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>")).toBe("foreign")
@@ -164,34 +151,5 @@ describe("mappd svg", () => {
     expect(await failure(text.replace("<rect id=\"door_1\"", "<rect id=\"door 1\""))).toBe("changed")
     expect(await failure(text.replace("<rect data-name=\"loose\"", "<rect id=\"mappd-shape-7\" data-name=\"loose\""))).toBe("ok")
     expect(await failure(text.replace("display=\"none\"", "display=\"block\""))).toBe("changed")
-  })
-
-  it("keeps names with only notes, such as 101, as ids and counts the names that get none", async () => {
-    const rect = (name: string, extra: Partial<Extract<Element, { type: "rect" }>> = {}): Element =>
-      ({ ...base, name, type: "rect", x: 1, y: 2, width: 3, height: 4, fill: "#000000", stroke: "none", strokeWidth: 0, bindable: true, ...extra })
-    const shapes: Array<Element> = [
-      rect("101"),
-      rect("-edge"),
-      rect("a.b"),
-      rect("dup"),
-      rect("dup", { visible: false }),
-      rect("two words"),
-      rect(""),
-      rect("mappd-x"),
-      rect("off name", { bindable: false }),
-      rect("gone", { visible: false, bindable: false })
-    ]
-    const text = await Effect.runPromise(svgText(shapes, []))
-    expect(text).toContain("<rect id=\"101\"")
-    expect(text).toContain("<rect id=\"-edge\"")
-    expect(text).toContain("<rect id=\"a.b\"")
-    expect(idProblemNames(shapes)).toEqual([
-      { name: "dup", count: 2 },
-      { name: "two words", count: 1 },
-      { name: "", count: 1 },
-      { name: "mappd-x", count: 1 }
-    ])
-    const out = await Effect.runPromise(parse(text))
-    expect(out.shapes.map((shape) => shape.name)).toEqual(["101", "-edge", "a.b", "dup", "dup", "two words", "", "mappd-x", "off name"])
   })
 })

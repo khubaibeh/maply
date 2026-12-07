@@ -160,7 +160,7 @@ const strokes = (data: DataView, layout: Layout, shapes: Array<Shape>) =>
     }
   })
 
-export const parseStarryNight = (packed: Uint8Array<ArrayBuffer>): Effect.Effect<LoadedProject, DemoError> =>
+const parseStarryNight = (packed: Uint8Array<ArrayBuffer>): Effect.Effect<LoadedProject, DemoError> =>
   Effect.gen(function*() {
     const data = new DataView(yield* gunzip(packed))
     const layout = yield* readLayout(data)

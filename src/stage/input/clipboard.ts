@@ -10,7 +10,7 @@ import { topKey } from "../../engine/steps.ts"
 import { NamePass } from "../../domain/names.ts"
 import { encodeShape, isRecord, isRect, loadName, parseLegacyShape, parseShape, repairShape, turnedShape } from "../../transfer/shape.ts"
 
-export const clipType = "application/x-mappd+json"
+const clipType = "application/x-mappd+json"
 
 export const assetLimits = {
   cacheBytes: 48 * 1024 * 1024,
@@ -159,8 +159,8 @@ export const decodeClip = (json: string): ClipPayload | null => {
   }
 }
 
-export const clipUnreadable = "This clip could not be read."
-export const clipNewer = "This clip comes from a newer version of mappd. Reload to paste it."
+const clipUnreadable = "This clip could not be read."
+const clipNewer = "This clip comes from a newer version of mappd. Reload to paste it."
 
 export type ClipRead =
   | { readonly kind: "none" }

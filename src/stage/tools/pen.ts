@@ -82,7 +82,7 @@ interface Press {
   held: Point | null
 }
 
-export const emptyPen: PenState = { knots: [], fixed: [], autoOut: false, closed: false }
+const emptyPen: PenState = { knots: [], fixed: [], autoOut: false, closed: false }
 
 export const continueState = (
   knots: ReadonlyArray<Point & { readonly mode: number }>,

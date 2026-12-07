@@ -13,11 +13,11 @@ export interface Cursor {
   readonly anchor: Spot
 }
 
-export const pageRows = 20
+const pageRows = 20
 
 const clamp = (value: number, max: number): number => Math.max(0, Math.min(value, Math.max(0, max - 1)))
 
-export const clampSpot = (spot: Spot, bounds: Bounds): Spot => ({ row: clamp(spot.row, bounds.rows), col: clamp(spot.col, bounds.cols) })
+const clampSpot = (spot: Spot, bounds: Bounds): Spot => ({ row: clamp(spot.row, bounds.rows), col: clamp(spot.col, bounds.cols) })
 
 export const stepCursor = (key: string, shift: boolean, mod: boolean, cursor: Cursor, bounds: Bounds): Cursor | null => {
   const { row, col } = cursor.active

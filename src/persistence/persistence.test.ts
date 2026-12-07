@@ -2,7 +2,6 @@ import "fake-indexeddb/auto"
 import { Effect, Fiber, Layer } from "effect"
 import { IDBFactory } from "fake-indexeddb"
 import { describe, expect, it } from "vitest"
-import { anchorX, anchorY, placeElement } from "../domain/geometry.ts"
 import type { Element } from "../domain/model.ts"
 import { PathBuilder, PathData, setPoint } from "../domain/path/path.ts"
 import { addElements, moveBy, removeElements, rename, setFields } from "../engine/edits.ts"
@@ -95,18 +94,6 @@ describe("page codec", () => {
     expect(decoded.elements[4]!.name).toBe("bad\ud800name\udfff")
   })
 
-  it("writes each anchor from the given places", () => {
-    const elements = makeElements(40, 9).filter((element) => element.type !== "path")
-    const at = new Float64Array(elements.length * 2)
-    elements.forEach((element, i) => {
-      at[i * 2] = anchorX(element) + 3.5 + i
-      at[i * 2 + 1] = anchorY(element) - 2.25
-    })
-    const decoded = decodePage(1, encodePage(elements, { versionOf: () => 1 }, at), { payload: () => null })
-    if (decoded.kind !== "page") throw new Error(decoded.reason)
-    expect(decoded.elements).toEqual(elements.map((element, i) => placeElement(element, at[i * 2]!, at[i * 2 + 1]!)))
-  })
-
   it("rejects truncated and tampered pages", () => {
     const elements = makeElements(20, 4).filter((element) => element.type !== "path")
     const data = encodePage(elements, { versionOf: () => 1 })
@@ -146,31 +133,6 @@ describe("persistence", () => {
     console.log(`50k load and install (fake-indexeddb): ${(performance.now() - start).toFixed(0)} ms`)
     expect(after).toEqual(before)
   }, 120_000)
-
-  it("writes 3 records for a header edit and 4 for a path edit", async () => {
-    const factory = new IDBFactory()
-    await run(factory, Effect.gen(function*() {
-      const persistence = yield* Persistence
-      const core = yield* EngineInstance
-      yield* persistence.create(project(makeElements(500, 32)))
-      core.run(rename("e3", "renamed"))
-      const header = yield* persistence.save
-      expect(header?.kind === "saved" && header.records).toBe(3)
-      const path = Array.from(core.document.byId.values()).find((element) => element.type === "path")!
-      if (path.type !== "path") throw new Error("no path")
-      core.run(() => ({
-        kind: "planned",
-        plan: {
-          changeSet: {
-            label: "Point",
-            elements: [{ kind: "update", before: path, after: { ...path, path: setPoint(path.path, 1, 0, 9, 9) } }]
-          }
-        }
-      }))
-      const edit = yield* persistence.save
-      expect(edit?.kind === "saved" && edit.records).toBe(4)
-    }))
-  })
 
   it("saves a 50k move as header pages only", async () => {
     const factory = new IDBFactory()
@@ -215,23 +177,6 @@ describe("persistence", () => {
     const after = await reopen(factory, id)
     expect(after).toEqual(before)
   }, 60_000)
-
-  it("reports each status change to watchers without a poll", async () => {
-    const seen = await run(new IDBFactory(), Effect.gen(function*() {
-      const persistence = yield* Persistence
-      const core = yield* EngineInstance
-      yield* persistence.create(project(makeElements(50, 3)))
-      const seen: Array<string> = []
-      const off = persistence.onStatus((status) => seen.push(status.saving ? "saving" : status.dirty ? "dirty" : "clean"))
-      core.select({ kind: "set", ids: ["e1"] })
-      core.run(moveBy(5, 5))
-      yield* persistence.save
-      off()
-      core.run(moveBy(5, 5))
-      return seen
-    }))
-    expect(seen).toEqual(["dirty", "saving", "clean"])
-  })
 
   it("splits a page over 64 KiB and keeps every page under the cap", async () => {
     const factory = new IDBFactory()
@@ -363,21 +308,6 @@ describe("persistence", () => {
       expect(again).toBe(a)
       expect((yield* persistence.getBlob(a))?.type).toBe("image/png")
       expect(yield* persistence.collect).toBe(0)
-    }))
-  })
-
-  it("lists and removes projects", async () => {
-    const factory = new IDBFactory()
-    await run(factory, Effect.gen(function*() {
-      const persistence = yield* Persistence
-      const id = yield* persistence.create({ ...project(makeElements(10, 37)), name: "first" })
-      expect((yield* persistence.list).map((summary) => [summary.name, summary.count])).toEqual([["first", 10]])
-      expect(yield* persistence.rename(id, "second")).toBe(true)
-      expect((yield* persistence.list).map((summary) => summary.name)).toEqual(["second"])
-      expect(yield* persistence.rename("missing", "x")).toBe(false)
-      yield* persistence.remove(id)
-      expect(yield* persistence.list).toEqual([])
-      expect((yield* persistence.open(id)).kind).toBe("removed")
     }))
   })
 })

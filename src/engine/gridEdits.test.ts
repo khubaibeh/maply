@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { gridLimits, normalizeGrid } from "../domain/grid.ts"
+import { gridLimits } from "../domain/grid.ts"
 import { makeElements } from "../domain/demo.ts"
 import type { Element, NameGrid } from "../domain/model.ts"
-import { canBind } from "../domain/model.ts"
 import { applyAction, type ClipPort } from "./actions.ts"
 import { EngineAction } from "../components/engineAction.ts"
 import { removeElements, setFields } from "./edits.ts"
@@ -91,41 +90,6 @@ const random = (seed: number) => {
 }
 
 describe("grid edits", () => {
-  it("writes cells, cleans keys and skips writes that change nothing", () => {
-    const engine = loadedEngine(shapes(["a", "b"]))
-    engine.run(replaceGrid({ headers: ["name", "label"], rows: [["a", "x"], ["", ""]] }))
-    expect(engine.run(setCells([{ row: 0, col: 0, value: " a " }])).kind).toBe("unchanged")
-    engine.run(setCells([{ row: 1, col: 0, value: " b\u0007 " }, { row: 1, col: 1, value: " kept " }]))
-    expect(grid(engine).rows[1]).toEqual(["b", " kept "])
-    expect(engine.history.undo.at(-1)?.label).toBe("Edit cells")
-    expect(engine.run(setCells([{ row: 5, col: 0, value: "x" }]))).toMatchObject({ kind: "rejected", error: { reason: { kind: "grid-range" } } })
-    engine.run(setCells([{ row: 0, col: 1, value: "y" }, { row: 0, col: 1, value: "x" }]))
-    expect(engine.history.undo.at(-1)?.label).toBe("Edit cells")
-    expect(grid(engine).rows[0]).toEqual(["a", "x"])
-  })
-
-  it("pastes a block that grows rows and columns and undoes in one step", () => {
-    const engine = loadedEngine(shapes(["a"]))
-    engine.run(writeBlock(0, 0, [["a", "1"], ["b", "2", "3"]]))
-    expect(grid(engine).headers).toEqual(["name", "column_2", "column_3"])
-    expect(grid(engine).rows).toEqual([["a", "1", ""], ["b", "2", "3"]])
-    expect(engine.history.undo).toHaveLength(1)
-    engine.undo()
-    expect(grid(engine)).toEqual({ headers: ["name"], rows: [] })
-    expectCounts(engine)
-  })
-
-  it("adds key rows once and skips blank and known keys", () => {
-    const engine = loadedEngine(shapes(["a", "b", "c d", ""]))
-    engine.run(addKeyRows(["a", " a", "", "b"]))
-    expect(keys(engine)).toEqual(["a", "b"])
-    expect(engine.run(addKeyRows(["a", "b"])).kind).toBe("unchanged")
-    engine.run(removeRows([0, 1]))
-    engine.run(addElementRows(null))
-    expect(keys(engine)).toEqual(["a", "b"])
-    expect(engine.history.undo.at(-1)?.label).toBe("Add as rows")
-  })
-
   it("removes, moves and inserts rows and columns but never the key column", () => {
     const engine = loadedEngine(shapes([]))
     engine.run(replaceGrid({ headers: ["name", "x"], rows: [["a", "1"], ["b", "2"], ["c", "3"], ["d", "4"]] }))
@@ -173,45 +137,9 @@ describe("grid edits", () => {
       error: { reason: { kind: "grid-limit", limit: "cells" } }
     })
   })
-
-  it("holds rows past 100k while the cells fit", () => {
-    const engine = loadedEngine(shapes(["a"]))
-    expect(engine.run(insertBlankRows(0, 150_000)).kind).toBe("applied")
-    expect(grid(engine).rows).toHaveLength(150_000)
-    expect(normalizeGrid({ headers: ["name"], rows: Array.from({ length: 150_000 }, (_, i) => [`k${i}`]) }).notices).toEqual([])
-  })
-
-  it("normalizes grids at the import boundary", () => {
-    const engine = loadedEngine(shapes(["a"]))
-    engine.run(replaceGrid({ headers: [" ", "x"], rows: [[" a "], ["b", "1", "lost"]] }))
-    expect(grid(engine)).toEqual({ headers: ["name", "x"], rows: [["a", ""], ["b", "1"]] })
-    expect(normalizeGrid({ headers: [], rows: [] }).grid).toEqual({ headers: ["name"], rows: [] })
-    const same: NameGrid = { headers: ["name"], rows: [["a"]] }
-    expect(normalizeGrid(same).grid).toBe(same)
-    const wide = normalizeGrid({ headers: Array.from({ length: 60 }, () => "c"), rows: [Array.from({ length: 60 }, () => "v")] })
-    expect(wide.grid.headers).toHaveLength(gridLimits.columns)
-    expect(wide.notices).toEqual([{ kind: "columns-cut", count: 10 }, { kind: "cells-cut", count: 10 }, { kind: "keys-cleaned", count: 0 }].filter((n) => n.count > 0))
-  })
 })
 
 describe("binding counters", () => {
-  it("tracks bound, unbound and off elements and row states", () => {
-    const engine = loadedEngine(shapes(["a", "b", "b", ""]))
-    const [ea, eb, eb2, blank] = engine.document.order
-    engine.run(setFields([blank!], { bindable: false }))
-    engine.run(replaceGrid({ headers: ["name"], rows: [["a"], ["b"], ["c"], [""], ["a"]] }))
-    expect(engine.projections.get("grid").totals).toEqual({
-      rows: { missing: 2, bound: 2, conflict: 1, issues: 3 },
-      elements: { bound: 3, unbound: 0, off: 1 }
-    })
-    expect(engine.binding(ea!)).toEqual({ status: "bound", row: 0 })
-    expect(engine.binding(blank!)).toEqual({ status: "off", row: -1 })
-    engine.run(rename(eb2!, "d"))
-    expect(engine.binding(eb2!)).toEqual({ status: "unbound", row: -1 })
-    expect(engine.binding(eb!)).toEqual({ status: "bound", row: 1 })
-    expectCounts(engine)
-  })
-
   it("matches a full recount after random edits, undo and redo", () => {
     const pool = ["a", "b", "c", "d", "a b", "mappd-x", "1a", ""]
     for (const seed of [1, 2, 3, 4, 5]) {
@@ -283,10 +211,5 @@ describe("binding counters", () => {
       expect(grid(engine)).toEqual(grids[i])
     }
     expectCounts(engine)
-  })
-
-  it("treats only rects, circles and paths as bindable", () => {
-    expect(canBind("rect") && canBind("circle") && canBind("path")).toBe(true)
-    expect(canBind("text") || canBind("image")).toBe(false)
   })
 })

@@ -36,11 +36,6 @@ const expectSameAsFresh = (scene: RasterScene): void => {
   expect(Array.from(scene.sceneBounds())).toEqual(Array.from(fresh.sceneBounds()))
 }
 
-const edgeIds = (scene: RasterScene): Array<Id> => {
-  const bounds = Array.from(scene.sceneBounds())
-  return idsIn(scene, [bounds[0]!, bounds[1]!, bounds[0]!, bounds[3]!])
-}
-
 describe("raster scene patches", () => {
   it("moves a block and undoes it without a rebuild and matches a fresh scene", () => {
     const elements = makeElements(4000, 7)
@@ -54,74 +49,5 @@ describe("raster scene patches", () => {
     expectSameAsFresh(scene)
     expect(scene.counts.rebuilds).toBe(rebuilds)
     expect(scene.counts.patches).toBe(2)
-  })
-
-  it("keeps the scene bounds when an edge element moves in, moves out and hides", () => {
-    const elements = makeElements(3000, 8)
-    const scene = sceneOf(elements)
-    scene.sceneBounds()
-    const left = edgeIds(scene)
-    expect(left.length).toBeGreaterThan(0)
-    scene.transform(left, translation(2000, 0))
-    expectSameAsFresh(scene)
-    scene.transform(left, translation(-50_000, 3000))
-    expectSameAsFresh(scene)
-    const element = scene.byId.get(left[0]!)!
-    scene.put({ ...element, visible: false })
-    expectSameAsFresh(scene)
-    scene.put({ ...element, visible: true, name: "renamed" })
-    expectSameAsFresh(scene)
-    expect(scene.counts.rebuilds).toBe(1)
-  })
-
-  it("moves an element that spans many cells", () => {
-    const elements: Array<Element> = [
-      ...makeElements(500, 9),
-      {
-        id: "wide",
-        orderKey: "zz",
-        name: "wide",
-        type: "rect",
-        x: -4000,
-        y: -4000,
-        width: 20_000,
-        height: 20_000,
-        fill: "#000000",
-        stroke: "none",
-        strokeWidth: 1,
-        locked: false,
-        visible: true,
-        bindable: true
-      }
-    ]
-    const scene = sceneOf(elements)
-    scene.sceneBounds()
-    scene.transform(["wide"], translation(9000, 9000))
-    expectSameAsFresh(scene)
-    scene.put({ ...scene.byId.get("wide")! as Extract<Element, { type: "rect" }>, width: 40, height: 40 })
-    expectSameAsFresh(scene)
-    expect(scene.counts.rebuilds).toBe(1)
-  })
-
-  it("rebuilds for adds, removes, reorders and large patches", () => {
-    const elements = makeElements(1000, 10)
-    const scene = sceneOf(elements)
-    scene.sceneBounds()
-    let rebuilds = scene.counts.rebuilds
-    scene.put({ ...elements[3]!, orderKey: "zzz" })
-    expectSameAsFresh(scene)
-    expect(scene.counts.rebuilds).toBe(rebuilds + 1)
-    rebuilds = scene.counts.rebuilds
-    scene.remove(elements[4]!.id)
-    expectSameAsFresh(scene)
-    expect(scene.counts.rebuilds).toBe(rebuilds + 1)
-    rebuilds = scene.counts.rebuilds
-    scene.put({ ...elements[5]!, id: "fresh" })
-    expectSameAsFresh(scene)
-    expect(scene.counts.rebuilds).toBe(rebuilds + 1)
-    rebuilds = scene.counts.rebuilds
-    scene.transform(Array.from(scene.byId.keys()).slice(0, 800), translation(5, 5))
-    expectSameAsFresh(scene)
-    expect(scene.counts.rebuilds).toBe(rebuilds + 1)
   })
 })

@@ -36,7 +36,7 @@ export interface PartProbe {
   readonly density: HandleDensity
 }
 
-export interface PressInput extends PartProbe {
+interface PressInput extends PartProbe {
   readonly shift: boolean
   readonly alt: boolean
   readonly double: boolean

@@ -32,20 +32,20 @@ export const AssignEvents = UiSchema.TaggedEnum({
 
 const run = (action: EngineAction) => RunKeysAction.make({ action })
 
-export const startRow = (raw: string): number => {
+const startRow = (raw: string): number => {
   const value = Number.parseInt(raw.trim(), 10)
   return Number.isFinite(value) && value >= 1 ? value : 1
 }
 
 const count = (n: number, one: string, many: string): string => `${n.toLocaleString("en")} ${n === 1 ? one : many}`
 
-export const assignedText = (plan: KeyPlanInfo): string => {
+const assignedText = (plan: KeyPlanInfo): string => {
   const parts = [`Assigned ${count(plan.assigned, "key", "keys")}.`]
   if (plan.left > 0) parts.push(`${count(plan.left, "shape got", "shapes got")} no key.`)
   return parts.join(" ")
 }
 
-export const viewText = (plan: KeyPlanInfo): string => {
+const viewText = (plan: KeyPlanInfo): string => {
   const parts: Array<string> = []
   if (plan.viewSorted) parts.push("sorted")
   if (plan.viewFilter !== "all") parts.push(`${plan.viewFilter} only`)

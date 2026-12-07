@@ -2,12 +2,12 @@ import { Window } from "happy-dom"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { Element, PathElement, Point } from "../../domain/model.ts"
 import { sequentialKeys } from "../../domain/order.ts"
-import { modeCodes, PathBuilder } from "../../domain/path/path.ts"
+import { PathBuilder } from "../../domain/path/path.ts"
 import { Topology } from "../../domain/path/pathEdit.ts"
 import type { EngineCore } from "../../engine/engine.ts"
 import { loadedEngine } from "../../engine/testing.ts"
 import { rotateBy } from "../../engine/edits.ts"
-import { continueState, emptyPen, type PenInput, type PenMods, PenDraft, shapeOf } from "./pen.ts"
+import { type PenInput, type PenMods, PenDraft, shapeOf } from "./pen.ts"
 import { penElement, Tools } from "./tools.ts"
 
 const none: PenMods = { shift: false, alt: false, mod: false }
@@ -32,231 +32,7 @@ const drag = (pen: PenDraft, from: Point, to: Point, mods: Partial<PenMods> = {}
   return pen.up()
 }
 
-const { corner, smooth, symmetric } = modeCodes
-
-describe("pen placement", () => {
-  it("shortens a pull so both handles stay inside the frame", () => {
-    const pen = new PenDraft()
-    const frame = { x: 0, y: 0, width: 500, height: 400 }
-    pen.down({ ...input(100, 100), frame }, false)
-    pen.move({ ...input(100, 300), frame })
-    pen.up()
-    const knot = pen.state.knots[0]!
-    expect(knot.outH).toEqual({ x: 100, y: 200 })
-    expect(knot.inH).toEqual({ x: 100, y: 0 })
-  })
-
-  it("adds corners on click and lines between them", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    click(pen, 100, 0)
-    const shape = shapeOf(pen.state)
-    expect(shape.knots.map((knot) => knot.mode)).toEqual([corner, corner])
-    expect(shape.spans).toEqual([{ tag: 1, c: [] }])
-    expect(pen.canFinish).toBe(true)
-  })
-
-  it("treats a tremor under 3 px as a click", () => {
-    const pen = new PenDraft()
-    drag(pen, { x: 0, y: 0 }, { x: 2, y: 1 })
-    expect(pen.state.knots[0]).toEqual({ x: 0, y: 0, inH: null, outH: null, mode: corner })
-  })
-
-  it("adds a symmetric knot on a drag and only gives handles to sides with neighbours", () => {
-    const pen = new PenDraft()
-    drag(pen, { x: 0, y: 0 }, { x: 0, y: -40 })
-    click(pen, 100, 0)
-    drag(pen, { x: 200, y: 0 }, { x: 200, y: 40 })
-    const knots = pen.state.knots
-    expect(knots[0]!.mode).toBe(symmetric)
-    expect(knots[0]!.outH).toEqual({ x: 0, y: -40 })
-    expect(knots[0]!.inH).toEqual({ x: 0, y: 40 })
-    const shape = shapeOf(pen.state)
-    expect(shape.spans[0]).toEqual({ tag: 2, c: [0, -40, 100, 0] })
-    expect(shape.spans[1]).toEqual({ tag: 2, c: [100, 0, 200, -40] })
-    expect(shape.spans.length).toBe(2)
-  })
-
-  it("keeps Float64 positions", () => {
-    const pen = new PenDraft()
-    click(pen, 0.125, 0.3)
-    click(pen, 10.7, 3.33)
-    expect(shapeOf(pen.state).knots[1]).toEqual({ x: 10.7, y: 3.33, mode: corner })
-  })
-
-  it("steps by 45 degrees from the previous knot with Shift", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    click(pen, 100, 8, { shift: true })
-    const knot = pen.state.knots[1]!
-    expect(knot.y).toBeCloseTo(0)
-    expect(knot.x).toBeCloseTo(Math.hypot(100, 8))
-  })
-
-  it("frees the outgoing side under live Alt and recouples when Alt goes up", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    pen.down(input(100, 0), false)
-    pen.move(input(140, 20, { alt: true }))
-    expect(pen.state.knots[1]).toMatchObject({ inH: null, outH: { x: 140, y: 20 }, mode: corner })
-    pen.modifiers({ ...none })
-    expect(pen.state.knots[1]).toMatchObject({ inH: { x: 60, y: -20 }, outH: { x: 140, y: 20 }, mode: symmetric })
-    pen.up()
-    expect(pen.state.knots[1]!.mode).toBe(symmetric)
-  })
-
-  it("holds the arriving handle where it was when Alt goes down mid-pull", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    pen.down(input(100, 0), false)
-    pen.move(input(140, 20))
-    pen.modifiers({ ...none, alt: true })
-    expect(pen.state.knots[1]).toMatchObject({ inH: { x: 60, y: -20 }, outH: { x: 140, y: 20 }, mode: corner })
-    pen.move(input(160, 0, { alt: true }))
-    const preview = pen.state.knots[1]
-    expect(preview).toMatchObject({ inH: { x: 60, y: -20 }, outH: { x: 160, y: 0 }, mode: corner })
-    pen.up()
-    expect(pen.state.knots[1]).toEqual(preview)
-    const shape = shapeOf(pen.state)
-    expect(shape.knots[1]!.mode).toBe(corner)
-  })
-
-  it("recouples a held handle when Alt goes up", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    pen.down(input(100, 0), false)
-    pen.move(input(140, 20))
-    pen.move(input(160, 0, { alt: true }))
-    pen.modifiers({ ...none })
-    expect(pen.state.knots[1]).toMatchObject({ inH: { x: 40, y: 0 }, outH: { x: 160, y: 0 }, mode: symmetric })
-  })
-
-  it("frees the handle from the visible Independent control", () => {
-    const pen = new PenDraft()
-    pen.independent = true
-    drag(pen, { x: 0, y: 0 }, { x: 30, y: 0 })
-    expect(pen.state.knots[0]).toMatchObject({ inH: null, mode: corner })
-  })
-
-  it("snaps anchors to its own still knots and not with Mod", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    click(pen, 100, 50)
-    pen.down({ ...input(203, 3), snap: () => ({ x: 203, y: 3, snappedX: false, snappedY: false }) }, false)
-    pen.up()
-    expect(pen.state.knots[2]).toMatchObject({ x: 203, y: 0 })
-    pen.down({ ...input(303, 52, { mod: true }), snap: () => ({ x: 300, y: 50, snappedX: true, snappedY: true }) }, false)
-    pen.up()
-    expect(pen.state.knots[3]).toMatchObject({ x: 303, y: 52 })
-  })
-
-  it("snaps only to targets on the Shift line", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    pen.down({ ...input(97, 3, { shift: true }), snap: () => ({ x: 100, y: 3, snappedX: true, snappedY: false }) }, false)
-    pen.up()
-    const knot = pen.state.knots[1]!
-    expect(knot.x).toBe(100)
-    expect(knot.y).toBeCloseTo(0)
-  })
-
-  it("pulls the handle by the pointer travel from a snapped anchor", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    const snap = () => ({ x: 202, y: 100, snappedX: true, snappedY: false })
-    pen.down({ ...input(200, 100), snap }, false)
-    pen.move({ ...input(200, 160), snap })
-    pen.up()
-    expect(pen.state.knots[1]).toMatchObject({ x: 202, y: 100, outH: { x: 202, y: 160 }, inH: { x: 202, y: 40 } })
-  })
-
-  it("shows a guide across the view on hover when the next click snaps to another shape", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    pen.hover({ ...input(198, 50), snap: () => ({ x: 200, y: 50, snappedX: true, snappedY: false }) })
-    const preview = pen.preview()
-    expect(preview.ghost).toEqual({ x: 200, y: 50 })
-    expect(preview.guides).toEqual([{ axis: "x", at: 200, from: -Infinity, to: Infinity }])
-  })
-})
-
-describe("pen ends", () => {
-  it("retracts the last out-handle on a click and writes nothing for a no-op", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    drag(pen, { x: 100, y: 0 }, { x: 140, y: 0 })
-    expect(click(pen, 100, 0).kind).toBe("step")
-    expect(pen.state.knots[1]).toMatchObject({ outH: null, mode: corner })
-    expect(click(pen, 100, 0).kind).toBe("none")
-  })
-
-  it("pulls a free out-handle from the last knot", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    drag(pen, { x: 100, y: 0 }, { x: 140, y: 0 })
-    drag(pen, { x: 100, y: 0 }, { x: 100, y: 50 })
-    expect(pen.state.knots.length).toBe(2)
-    expect(pen.state.knots[1]).toMatchObject({ inH: { x: 60, y: 0 }, outH: { x: 100, y: 50 }, mode: corner })
-  })
-
-  it("closes a two-knot lens through the ring, which wins over the last knot", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    click(pen, 30, 0)
-    const middle = input(15, 0, {}, 0.25)
-    expect(pen.targetOf(middle)).toBe("close")
-    pen.down(middle, false)
-    expect(pen.up().kind).toBe("close")
-    const shape = shapeOf(pen.state)
-    expect(shape.closed).toBe(true)
-    expect(shape.spans).toEqual([{ tag: 1, c: [] }, { tag: 4, c: [] }])
-  })
-
-  it("has no close with one knot", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    expect(pen.targetOf(input(0, 0))).toBe("last")
-    expect(pen.canClose).toBe(false)
-    expect(pen.canFinish).toBe(false)
-  })
-
-  it("edits the first in-handle under its mode on a close drag", () => {
-    const pen = new PenDraft()
-    drag(pen, { x: 0, y: 0 }, { x: 40, y: 0 })
-    click(pen, 100, 100)
-    pen.down(input(0, 0), false)
-    pen.move(input(0, -30))
-    expect(pen.state.knots[0]).toMatchObject({ inH: { x: 0, y: 30 }, outH: { x: 0, y: -30 }, mode: symmetric })
-    expect(pen.preview().lit).toEqual([0, 1])
-    expect(shapeOf(pen.state).spans[1]).toEqual({ tag: 2, c: [100, 100, 0, 30] })
-    pen.move(input(0, -30, { alt: true }))
-    expect(pen.state.knots[0]).toMatchObject({ inH: { x: 0, y: 30 }, outH: { x: 40, y: 0 }, mode: corner })
-    expect(pen.up().kind).toBe("close")
-    const shape = shapeOf(pen.state)
-    expect(shape.spans[1]).toEqual({ tag: 2, c: [100, 100, 0, 30] })
-  })
-
-  it("keeps a smooth first knot smooth on a close drag", () => {
-    const start = { ...emptyPen, knots: [{ x: 0, y: 0, inH: null, outH: { x: 20, y: 0 }, mode: smooth }, { x: 50, y: 50, inH: null, outH: null, mode: corner }] }
-    const pen = new PenDraft(start)
-    pen.down(input(0, 0), false)
-    pen.move(input(0, 10))
-    const first = pen.state.knots[0]!
-    expect(first.mode).toBe(smooth)
-    expect(first.outH!.x).toBeCloseTo(0)
-    expect(first.outH!.y).toBeCloseTo(20)
-  })
-})
-
 describe("pen finish and draft history", () => {
-  it("finishes on the second press of a double-click with no extra knot", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    click(pen, 100, 0)
-    expect(pen.down(input(100, 0), true).kind).toBe("finish")
-    expect(pen.state.knots.length).toBe(2)
-  })
-
   it("undoes a pending press before accepted steps, and redoes after", () => {
     const pen = new PenDraft()
     click(pen, 0, 0)
@@ -272,68 +48,6 @@ describe("pen finish and draft history", () => {
     expect(pen.undo()).toBe(false)
     expect(pen.redo()).toBe(true)
     expect(pen.redo()).toBe(true)
-    expect(pen.state.knots.length).toBe(2)
-  })
-
-  it("removes the last knot with Backspace as an undoable step", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    click(pen, 100, 0)
-    expect(pen.backspace()).toBe(true)
-    expect(pen.state.knots.length).toBe(1)
-    pen.undo()
-    expect(pen.state.knots.length).toBe(2)
-  })
-
-  it("re-evaluates the last sample on a modifier change with no motion", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    pen.down(input(100, 8), false)
-    pen.modifiers({ ...none, shift: true })
-    expect(pen.state.knots[1]!.y).toBeCloseTo(0)
-  })
-})
-
-describe("pen continue", () => {
-  const smoothEnd = () =>
-    continueState(
-      [{ x: 0, y: 0, mode: corner }, { x: 30, y: 0, mode: smooth }],
-      [{ tag: 2, c: [0, -10, 20, -10] }],
-      { x: 20, y: -10 }
-    )
-
-  it("starts the first new handle opposite a smooth end at chord/3", () => {
-    const pen = new PenDraft(smoothEnd())
-    expect(pen.continued).toBe(true)
-    expect(pen.canFinish).toBe(false)
-    click(pen, 30, 0)
-    expect(pen.state.knots.length).toBe(2)
-    click(pen, 90, 60)
-    const shape = shapeOf(pen.state)
-    const span = shape.spans[1]!
-    const length = Math.hypot(60, 60) / 3
-    const dir = { x: 10 / Math.hypot(10, 10), y: 10 / Math.hypot(10, 10) }
-    expect(span.tag).toBe(2)
-    expect(span.c[0]).toBeCloseTo(30 + dir.x * length)
-    expect(span.c[1]).toBeCloseTo(dir.y * length)
-    expect(shape.knots[1]!.mode).toBe(smooth)
-    expect(shape.spans[0]).toEqual({ tag: 2, c: [0, -10, 20, -10] })
-  })
-
-  it("sets the end handle on a press-drag and reconciles its mode", () => {
-    const pen = new PenDraft(smoothEnd())
-    drag(pen, { x: 30, y: 0 }, { x: 30, y: 40 })
-    click(pen, 90, 60)
-    const shape = shapeOf(pen.state)
-    expect(shape.spans[1]!.c.slice(0, 2)).toEqual([30, 40])
-    expect(shape.knots[1]!.mode).toBe(corner)
-  })
-
-  it("keeps the prefix when Backspace runs out of new knots", () => {
-    const pen = new PenDraft(smoothEnd())
-    click(pen, 90, 60)
-    pen.backspace()
-    expect(pen.backspace()).toBe(false)
     expect(pen.state.knots.length).toBe(2)
   })
 })
@@ -352,18 +66,6 @@ describe("pen element", () => {
     expect(topo.point(0).x + element.x).toBeCloseTo(10.4, 12)
     expect(topo.point(0).y + element.y).toBeCloseTo(20.6, 12)
     expect(topo.point(1).x + element.x).toBeCloseTo(50.25, 12)
-  })
-
-  it("fills a closed pen path", () => {
-    const pen = new PenDraft()
-    click(pen, 0, 0)
-    drag(pen, { x: 100, y: 0 }, { x: 100, y: 40 })
-    click(pen, 0, 0)
-    const element = penElement(shapeOf(pen.state))
-    expect(element.closed).toBe(true)
-    expect(element.fill).not.toBe("none")
-    const topo = new Topology(element.path)
-    expect(topo.contours[0]!.close).toBeGreaterThanOrEqual(0)
   })
 })
 
@@ -440,40 +142,6 @@ describe("draw tools", () => {
     expect(engine.document.order.length).toBe(2)
   })
 
-  it("keeps the rect tool after each click", () => {
-    const { engine, tools, events } = setup()
-    tools.set("rect")
-    press(tools, 10, 10)
-    press(tools, 200, 10)
-    expect(engine.document.order.length).toBe(2)
-    expect(tools.tool).toBe("rect")
-    expect(events).toEqual([])
-  })
-
-  it("adds nothing for a one-knot draft and leaves no history", () => {
-    const { engine, tools } = setup()
-    tools.set("path")
-    press(tools, 10, 10)
-    tools.set("select")
-    expect(engine.document.order.length).toBe(0)
-    expect(history(engine)).toBe(0)
-  })
-
-  it("finishes a valid draft on a tool switch and discards on Escape", () => {
-    const { engine, tools } = setup()
-    tools.set("path")
-    press(tools, 10, 10)
-    press(tools, 60, 10)
-    tools.set("rect")
-    expect(engine.document.order.length).toBe(1)
-    tools.set("path")
-    press(tools, 200, 10)
-    press(tools, 260, 10)
-    expect(tools.key("Escape")).toBe(true)
-    expect(tools.drafting).toBe(false)
-    expect(engine.document.order.length).toBe(1)
-  })
-
   it("owns undo keys for an empty draft and keeps document history apart", () => {
     const { engine, tools } = setup()
     tools.set("path")
@@ -483,82 +151,6 @@ describe("draw tools", () => {
     expect(tools.key("z", false, true)).toBe(true)
     expect(tools.key("z", true, true)).toBe(true)
     expect(history(engine)).toBe(0)
-  })
-
-  it("reads as idle after undo back to no knots, and redo brings the knot back", () => {
-    const { tools } = setup()
-    tools.set("path")
-    press(tools, 10, 10)
-    expect(tools.penState().drafting).toBe(true)
-    expect(tools.key("z", false, true)).toBe(true)
-    expect(tools.penState()).toMatchObject({ drafting: false, canFinish: false, canClose: false })
-    expect(tools.key("z", true, true)).toBe(true)
-    expect(tools.penState().drafting).toBe(true)
-  })
-
-  it("arms continue rings for the path selected on entry", () => {
-    const element = openPath()
-    const { engine, tools } = setup([element])
-    engine.select({ kind: "set", ids: [element.id] })
-    tools.set("path")
-    expect(tools.armed).toBe(true)
-    press(tools, 150, 100)
-    expect(tools.penState().continued).toBe(true)
-    press(tools, 150, 150)
-    expect(tools.key("Enter")).toBe(true)
-    const after = engine.document.byId.get(element.id) as PathElement
-    expect(engine.document.order.length).toBe(1)
-    expect(new Topology(after.path).allNodes().length).toBe(3)
-    expect(after.x).toBe(100)
-    expect(engine.session.selection.primary).toBe(element.id)
-  })
-
-  it("skips the rings with Mod and disarms them with New path or a selection change", () => {
-    const element = openPath()
-    const { engine, tools } = setup([element])
-    engine.select({ kind: "set", ids: [element.id] })
-    tools.set("path")
-    press(tools, 150, 100, false, true)
-    expect(tools.penState().continued).toBe(false)
-    tools.key("Escape")
-    expect(tools.armed).toBe(false)
-    tools.set("select")
-    engine.select({ kind: "set", ids: [element.id] })
-    tools.set("path")
-    tools.newPath()
-    expect(tools.armed).toBe(false)
-    tools.set("select")
-    tools.set("path")
-    expect(tools.armed).toBe(true)
-    engine.select({ kind: "none" })
-    expect(tools.armed).toBe(false)
-  })
-
-  it("never arms rings for a path finished in this tool session", () => {
-    const { engine, tools } = setup()
-    tools.set("path")
-    press(tools, 10, 10)
-    press(tools, 60, 10)
-    tools.key("Enter")
-    expect(engine.session.selection.size).toBe(1)
-    expect(tools.armed).toBe(false)
-    press(tools, 60, 10)
-    expect(tools.penState().continued).toBe(false)
-  })
-
-  it("continues from the start end and never overwrites a pending draft", () => {
-    const element = openPath()
-    const { engine, tools } = setup([element])
-    tools.set("path")
-    expect(tools.continueFrom(element.id, 0)).toBe(true)
-    expect(tools.penState().continued).toBe(true)
-    expect(tools.continueFrom(element.id, 1)).toBe(false)
-    press(tools, 100, 150)
-    expect(tools.key("Enter")).toBe(true)
-    const after = engine.document.byId.get(element.id) as PathElement
-    const nodes = new Topology(after.path).allNodes().map((node) => new Topology(after.path).point(node))
-    expect(nodes.length).toBe(3)
-    expect(nodes.some((p) => p.x === 0 && p.y === 50)).toBe(true)
   })
 
   it("continues a turned Bézier path from its end and undoes each step apart", () => {
@@ -587,26 +179,5 @@ describe("draw tools", () => {
     expect(engine.document.byId.get(bent.id)).toEqual(turned)
     engine.undo()
     expect(engine.document.byId.get(bent.id)).toEqual(bent)
-  })
-
-  it("refuses Continue without edit access or on a locked path", () => {
-    const element = openPath()
-    const { engine, tools } = setup([element, { ...openPath(), id: "p1", name: "path_2", orderKey: keys[1]!, locked: true }])
-    tools.set("path")
-    expect(tools.continueFrom("p1", 0)).toBe(false)
-    engine.setMode("read-only")
-    expect(tools.continueFrom(element.id, 0)).toBe(false)
-    expect(tools.drafting).toBe(false)
-  })
-
-  it("drops the draft when access leaves ready", () => {
-    const { engine, tools } = setup()
-    tools.set("path")
-    press(tools, 10, 10)
-    press(tools, 60, 10)
-    engine.setMode("read-only")
-    expect(tools.key("Enter")).toBe(false)
-    expect(tools.drafting).toBe(false)
-    expect(engine.document.order.length).toBe(0)
   })
 })

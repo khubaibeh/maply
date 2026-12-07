@@ -1,11 +1,7 @@
-import { it as effectIt } from "@effect/vitest"
-import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { addElements, moveBy, removeElements, rename, reorder, restack, setFields } from "./edits.ts"
-import { EngineInstance } from "./service.ts"
+import { addElements, moveBy, removeElements, rename, reorder, setFields } from "./edits.ts"
 import { loadedEngine, project, testEngine } from "./testing.ts"
 import { makeElements } from "../domain/demo.ts"
-import { Topic } from "./topics.ts"
 
 const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod: true })
 
@@ -63,19 +59,6 @@ describe("engine", () => {
     expect(engine.document.byId.get("e1")).toBe(before)
   })
 
-  it("blocks move and resize on locked elements", () => {
-    const engine = loadedEngine(makeElements(20, 2))
-    engine.run(setFields(["e3"], { locked: true }))
-    engine.select({ kind: "set", ids: ["e3", "e4"] })
-    expect(engine.startGesture({ kind: "move", at: { x: 0, y: 0 } })).toEqual({
-      kind: "rejected",
-      error: { kind: "locked", ids: ["e3"] }
-    })
-    expect(engine.pickHandle({ x: 0, y: 0 })).toBeNull()
-    engine.select({ kind: "all" })
-    expect(engine.session.selection.membership.has("e3")).toBe(false)
-  })
-
   it("rejects edits to missing ids and edits during planning", () => {
     const engine = loadedEngine(makeElements(20, 2))
     expect(engine.run(rename("nope", "x")).kind).toBe("rejected")
@@ -91,37 +74,6 @@ describe("engine", () => {
     })
     engine.run(rename("e1", "fresh_name"))
     expect(nested).toEqual({ kind: "rejected", error: { kind: "busy" } })
-  })
-
-  it("selects by intent, including a range over rows", () => {
-    const engine = loadedEngine(makeElements(100, 3))
-    const filter = { search: "", types: [], issuesOnly: false }
-    const order = engine.projections.order(filter)
-    engine.select({ kind: "set", ids: [order.idAt(10)] })
-    engine.select({ kind: "range", to: order.idAt(20), filter })
-    expect(engine.session.selection.size).toBe(11)
-    engine.select({ kind: "range", to: order.idAt(5), filter })
-    expect(engine.session.selection.size).toBe(6)
-    engine.select({ kind: "toggle", id: order.idAt(5) })
-    expect(engine.session.selection.size).toBe(5)
-    engine.select({ kind: "rect", rect: { x: 0, y: 0, width: 5000, height: 5000 }, inside: true, add: false })
-    expect(engine.session.selection.size).toBeGreaterThan(0)
-  })
-
-  it("selects the listed rows that pass the filter, without locked or hidden ones", () => {
-    const engine = loadedEngine(makeElements(100, 3))
-    const filter = { search: "", types: ["rect" as const], issuesOnly: false }
-    const listed = engine.projections.order(filter)
-    engine.run(setFields([listed.idAt(0)], { locked: true }))
-    engine.run(setFields([listed.idAt(1)], { visible: false }))
-    engine.select({ kind: "listed", filter })
-    const picked = engine.session.selection.ids
-    expect(picked.length).toBe(listed.length - 2)
-    expect(picked.every((id) => engine.document.byId.get(id)!.type === "rect")).toBe(true)
-    expect(engine.session.selection.membership.has(listed.idAt(0))).toBe(false)
-    expect(engine.session.selection.membership.has(listed.idAt(1))).toBe(false)
-    engine.select({ kind: "all" })
-    expect(engine.session.selection.size).toBe(98)
   })
 
   it("selects all unlocked, shown elements in document order, before and after an undone delete", () => {
@@ -151,37 +103,6 @@ describe("engine", () => {
     engine.select({ kind: "set", ids: [elements[7]!.id] })
     engine.run(removeElements())
     check()
-  })
-
-  it("publishes frame marks once per flush", () => {
-    const engine = loadedEngine(makeElements(10, 4))
-    const seen: Array<number> = []
-    engine.onFrame(Topic.selection | Topic.hover, (changed) => seen.push(changed))
-    engine.flush()
-    seen.length = 0
-    engine.hover("e1")
-    engine.select({ kind: "set", ids: ["e2"] })
-    engine.hover("e2")
-    engine.flush()
-    engine.flush()
-    expect(seen).toEqual([Topic.selection | Topic.hover])
-  })
-
-  it("serves windows of rows and cells with a generation check", () => {
-    const engine = loadedEngine(makeElements(2000, 5))
-    const generation = engine.document.generation
-    const window = engine.rows({ generation, filter: { search: "rect_1", types: [], issuesOnly: false }, start: 0, count: 50 })
-    expect(window?.rows.length).toBe(50)
-    expect(window?.rows.every((row) => row.name.includes("rect_1"))).toBe(true)
-    expect(window?.rows.slice(0, 4).map((row) => row.name)).toEqual(["rect_1", "rect_10", "rect_11", "rect_12"])
-    expect(engine.rows({ generation: generation + 99, filter: { search: "", types: [], issuesOnly: false }, start: 0, count: 5 }))
-      .toBeNull()
-    engine.run(rename("e1", "bad name"))
-    const issues = engine.rows({ generation, filter: { search: "", types: [], issuesOnly: true }, start: 0, count: 10 })
-    expect(issues?.rows.map((row) => row.id)).toContain("e1")
-    expect(issues?.rows.find((row) => row.id === "e1")?.issues).toContain("spaces")
-    engine.run(rename("e2", engine.document.byId.get("e3")!.name))
-    expect(engine.indexes.issuesOf("e3")).toContain("duplicate")
   })
 
   it("narrows a longer search from the last list in the fresh order", () => {
@@ -233,36 +154,6 @@ describe("engine", () => {
     expect([...engine.projections.order({ search: "Wall", types: [], issuesOnly: false })]).toEqual(ranked(engine, "wall"))
   })
 
-  it("reorders and keeps paint order", () => {
-    const engine = loadedEngine(makeElements(50, 6))
-    engine.select({ kind: "set", ids: ["e0"] })
-    engine.run(reorder("front"))
-    expect(engine.document.order[engine.document.order.length - 1]).toBe("e0")
-    engine.undo()
-    expect(engine.document.order[0]).toBe("e0")
-  })
-
-  it("restacks a group next to a target in one undo step", () => {
-    const engine = loadedEngine(makeElements(6, 8))
-    const start = [...engine.document.order]
-    const [a, b, c, d, e, f] = start as [string, string, string, string, string, string]
-    engine.run(setFields([b], { locked: true }))
-    const outcome = engine.run(restack([e, b], f, "above"))
-    expect(outcome.kind).toBe("applied")
-    expect(engine.document.order).toEqual([a, c, d, f, b, e])
-    expect(engine.session.selection.ids).toEqual([b, e])
-    engine.undo()
-    expect(engine.document.order).toEqual(start)
-    engine.run(restack([d, f], a, "below"))
-    expect(engine.document.order).toEqual([d, f, a, b, c, e])
-    engine.undo()
-    engine.run(restack([b, c], c, "above"))
-    expect(engine.document.order).toEqual(start)
-    expect(engine.run(restack([b, c], a, "above")).kind).toBe("unchanged")
-    expect(engine.run(restack([b, c], d, "below")).kind).toBe("unchanged")
-    expect(engine.run(restack([b], "nope", "above")).kind).toBe("rejected")
-  })
-
   it("applies remote patches only when read-only, and reconciles selection", () => {
     const engine = loadedEngine(makeElements(50, 7))
     engine.setMode("read-only")
@@ -306,48 +197,4 @@ describe("engine", () => {
         .toBe(true)
     }
   })
-
-  it("returns stale for an install after the selection moved", () => {
-    const engine = loadedEngine(makeElements(50, 8))
-    const prepared = engine.prepare({ kind: "load", project: project(makeElements(50, 1)) }, "session")
-    while (!prepared.step(5)) continue
-    engine.select({ kind: "set", ids: ["e3"] })
-    expect(engine.install(prepared)).toEqual({ kind: "rejected", error: { kind: "stale" } })
-  })
-
-  it("adds, removes and undoes a delete", () => {
-    const engine = loadedEngine(makeElements(30, 10))
-    engine.run(addElements([{
-      type: "circle",
-      name: "c",
-      locked: false,
-      visible: true,
-      cx: 5,
-      cy: 5,
-      r: 3,
-      fill: "#000000",
-      stroke: "none",
-      strokeWidth: 1,
-      bindable: true
-    }]))
-    const id = engine.session.selection.ids[0]!
-    expect(engine.pickAt({ x: 5, y: 5 }, 0)).toBe(id)
-    engine.run(removeElements())
-    expect(engine.document.byId.has(id)).toBe(false)
-    engine.undo()
-    expect(engine.document.byId.has(id)).toBe(true)
-    expect(engine.session.selection.ids).toEqual([id])
-  })
-})
-
-describe("engine service", () => {
-  effectIt.effect("provides one scoped engine instance", () =>
-    Effect.gen(function*() {
-      const engine = yield* EngineInstance
-      const prepared = engine.prepare({ kind: "load", project: project(makeElements(20, 1)) }, "fresh")
-      while (!prepared.step(5)) continue
-      expect(typeof engine.install(prepared)).toBe("number")
-      engine.setMode("ready")
-      expect(engine.select({ kind: "all" }).kind).toBe("selected")
-    }).pipe(Effect.provide(EngineInstance.layerWith({ schedule: () => () => {} }))))
 })

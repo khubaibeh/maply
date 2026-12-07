@@ -558,7 +558,7 @@ const equalMeta = (a: Uint8Array | null, b: Uint8Array | null): boolean => {
   return equalBytes(a, b)
 }
 
-export const samePath = (a: PathData, b: PathData): boolean => {
+const samePath = (a: PathData, b: PathData): boolean => {
   if (a === b) return true
   if (a.count !== b.count) return false
   const ra = a.records()

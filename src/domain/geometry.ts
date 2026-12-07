@@ -426,7 +426,7 @@ export const turnElement = (element: Element, degrees: number, px: number, py: n
   }
 }
 
-export const roundElement = (element: Element): Element => {
+const roundElement = (element: Element): Element => {
   switch (element.type) {
     case "circle":
       return { ...element, cx: Math.round(element.cx), cy: Math.round(element.cy), r: Math.max(1, Math.round(element.r)) }
@@ -609,7 +609,7 @@ const pickVisitor: SpanVisitor = {
 
 export type PathPick = "hit" | "miss" | "unresolved"
 
-export const pickPath = (element: PathElement, px: number, py: number, tolerance: number, budget = pickBudget): PathPick => {
+const pickPath = (element: PathElement, px: number, py: number, tolerance: number, budget = pickBudget): PathPick => {
   const stroke = element.stroke !== "none" && element.strokeWidth > 0
   const fill = element.fill !== "none"
   if (!stroke && !fill) return "miss"

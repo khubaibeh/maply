@@ -8,7 +8,7 @@ import { EngineInstance } from "../engine/service.ts"
 import { project } from "../engine/testing.ts"
 import { makeElements } from "../domain/demo.ts"
 import type { LockOptions, Locks } from "./ownership.ts"
-import { type HeadRecord, type PageRecord, stores } from "./format/records.ts"
+import { type HeadRecord, stores } from "./format/records.ts"
 import { type Channel, Database, Persistence, type PersistenceClient } from "./service.ts"
 
 export class FakeLocks implements Locks {
@@ -65,12 +65,6 @@ export class Hub {
     }
     this.members.add(channel)
     return channel
-  }
-}
-
-export class DeniedLocks implements Locks {
-  request() {
-    return Promise.reject(new Error("denied"))
   }
 }
 
@@ -144,19 +138,6 @@ export const storedHead = (db: IDBDatabase, project: string) =>
   new Promise<HeadRecord | undefined>((resolve) => {
     const request = db.transaction(stores.heads, "readonly").objectStore(stores.heads).get(project)
     request.onsuccess = () => resolve(request.result as HeadRecord | undefined)
-  })
-
-export const scramblePages = (db: IDBDatabase) =>
-  new Promise<void>((resolve) => {
-    const tx = db.transaction(stores.pages, "readwrite")
-    const store = tx.objectStore(stores.pages)
-    const request = store.getAll()
-    request.onsuccess = () => {
-      for (const record of request.result as Array<PageRecord>) {
-        store.put({ ...record, data: new Uint8Array(record.data.byteLength).fill(7).buffer })
-      }
-    }
-    tx.oncomplete = () => resolve()
   })
 
 export const tab = async (w: World, options: { readonly deaf?: boolean; readonly locks?: Locks } = {}): Promise<Tab> => {

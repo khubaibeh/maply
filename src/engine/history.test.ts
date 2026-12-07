@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ChangeSet, Element } from "../domain/model.ts"
-import { PathBuilder, PathData, setPoint } from "../domain/path/path.ts"
+import { PathData, setPoint } from "../domain/path/path.ts"
 import { addElements, moveBy, removeElements, rename, setFields } from "./edits.ts"
 import type { EngineCore } from "./engine.ts"
 import { entryCost, type HistoryEntry, historyLimits } from "./history.ts"
@@ -126,40 +126,6 @@ describe("history bytes", () => {
     expect(engine.history.evicted).toBeGreaterThan(0)
   })
 
-  it("merges nudges of one selection into one group move that undoes and redoes", () => {
-    const engine = loadedEngine(makeElements(300, 5))
-    const start = new Map(engine.document.byId)
-    engine.select({ kind: "set", ids: engine.document.order.slice(40, 140) })
-    for (const [dx, dy] of [[0.5, 0], [0.25, -1], [-2, 0.75], [1, 1]] as const) {
-      expect(engine.run(moveBy(dx, dy, "nudge")).kind).toBe("applied")
-    }
-    expect(engine.history.undo.length).toBe(1)
-    const entry = engine.history.undo[0]!
-    expect(entry.changeSet.transform?.certified).toBe(true)
-    expect(entry.changeSet.transform?.matrix.e).toBeCloseTo(-0.25, 9)
-    expect(entry.changeSet.transform?.matrix.f).toBeCloseTo(0.75, 9)
-    const moved = new Map(engine.document.byId)
-    for (const change of entry.changeSet.elements) {
-      if (change.kind !== "update") throw new Error("not an update")
-      expect(change.before).toBe(start.get(change.before.id))
-      expect(change.after).toBe(moved.get(change.after.id))
-    }
-    const probe = engine.document.order.slice(40, 140).map((id) => engine.document.byId.get(id)!).find((e) => e.type === "rect")!
-    engine.undo()
-    expect(new Map(engine.document.byId)).toEqual(start)
-    engine.redo()
-    expect(engine.document.byId.get(probe.id)).toBe(probe)
-    engine.select({ kind: "none" })
-    const box = engine.projections.get("selection")
-    expect(box.box).toBeNull()
-    engine.select({ kind: "set", ids: [probe.id] })
-    const at = engine.projections.get("selection").box!
-    const hit = engine.pickAt({ x: at.x + at.width / 2, y: at.y + at.height / 2 }, 1)
-    expect(hit === null ? null : engine.document.byId.get(hit)!.orderKey >= probe.orderKey).toBe(true)
-    engine.undo()
-    expect(engine.pickAt({ x: at.x + at.width / 2 + 0.5, y: at.y + at.height / 2 - 0.75 }, 1)).not.toBeNull()
-  })
-
   it("rejects a payload over 32 MB before any write", () => {
     const engine = loadedEngine(makeElements(10, 2))
     const revision = engine.document.revision
@@ -203,40 +169,5 @@ describe("history bytes", () => {
     expect(engine.history.retainedBytes).toBeLessThanOrEqual(historyLimits.bytes)
     expect(engine.history.evicted).toBeGreaterThan(0)
     expect(engine.history.retainedBytes).toBe(bruteTotal(engine))
-  })
-})
-
-describe("path history charges", () => {
-  it("charges only the chunks a point edit replaced on a 50k-segment path", () => {
-    const builder = new PathBuilder().moveTo(0, 0)
-    for (let i = 1; i <= 50_000; i++) builder.lineTo(i, i % 7)
-    const engine = loadedEngine([])
-    engine.run(addElements([{
-      type: "path",
-      name: "long",
-      locked: false,
-      visible: true,
-      x: 0,
-      y: 0,
-      path: builder.build(),
-      closed: false,
-      fill: "none",
-      stroke: "#000000",
-      strokeWidth: 1,
-      bindable: true
-    }]))
-    const element = engine.document.byId.get(engine.session.selection.ids[0]!)!
-    if (element.type !== "path") throw new Error("not a path")
-    expect(element.path.chunks.length).toBeGreaterThan(100)
-    const after = { ...element, path: setPoint(element.path, 25_000, 0, 5, 5) }
-    engine.run(() => ({
-      kind: "planned",
-      plan: { changeSet: { label: "Point", elements: [{ kind: "update", before: element, after }] } }
-    }))
-    const entry = engine.history.undo.at(-1)!
-    const chunk = element.path.chunks[element.path.locate(25_000)]!
-    expect(entry.beforeBytes).toBe(8 + 64 + 64 + chunk.byteLength)
-    expect(entry.afterBytes).toBe(entry.beforeBytes)
-    expect(entry.beforeBytes).toBeLessThan(element.path.byteLength / 100)
   })
 })

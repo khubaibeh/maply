@@ -31,9 +31,6 @@ export const hasNameError = (issues: ReadonlyArray<NameIssue>): boolean => {
   return false
 }
 
-export const errorsOf = (issues: ReadonlyArray<NameIssue>): ReadonlyArray<NameIssue> =>
-  hasNameError(issues) ? issues.filter((issue) => levels[issue] === "error") : none
-
 const none: ReadonlyArray<NameIssue> = []
 const cache = new Map<string, ReadonlyArray<NameIssue>>()
 
@@ -72,8 +69,6 @@ export const nameIssues = (name: string): ReadonlyArray<NameIssue> => {
   return issues
 }
 
-export const isSafeName = (name: string): boolean => nameIssues(name).length === 0
-
 export const withDuplicate = (issues: ReadonlyArray<NameIssue>): ReadonlyArray<NameIssue> => [...issues, "duplicate"]
 
 const controls = /[\u0000-\u001f\u007f-\u009f]/g
@@ -97,7 +92,7 @@ export const sanitizeName = (raw: string, fallback: string): string => {
   return name === "" ? fallback : name
 }
 
-export const nameStem = (name: string): string => {
+const nameStem = (name: string): string => {
   const match = /^(.*?)_\d+$/.exec(name)
   const stem = match === null ? name : match[1]!
   return stem === "" ? name : stem

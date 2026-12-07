@@ -9,7 +9,7 @@ interface Held {
   failed: boolean
 }
 
-export const imageKeep = 12
+const imageKeep = 12
 
 export const imagesFit = (elements: Iterable<Element>, room = imageKeep): boolean => {
   const seen = new Set<string>()

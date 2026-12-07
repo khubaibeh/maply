@@ -13,7 +13,7 @@ const projectKey = "mappd:project"
 const demoKey = "mappd:demo:starry-night"
 const untitled = "Untitled"
 
-export const untitledName = (names: ReadonlyArray<string>): string => {
+const untitledName = (names: ReadonlyArray<string>): string => {
   const taken = new Set(names.map((name) => name.trim()))
   if (!taken.has(untitled)) return untitled
   let n = 2
