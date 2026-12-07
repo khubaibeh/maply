@@ -161,3 +161,29 @@ export const layerWindow = (
   const key = `${s}|${Math.round(x0)}|${Math.round(y0)}|${Math.round(x1)}|${Math.round(y1)}`
   return { x0, y0, x1, y1, scale: s, key }
 }
+
+export interface LayerExtent {
+  readonly x: number
+  readonly y: number
+  readonly scale: number
+  readonly bitmap: { readonly width: number; readonly height: number }
+}
+
+export const layerCovers = (
+  layer: LayerExtent,
+  area: LayerWindow,
+  view: View,
+  width: number,
+  height: number,
+  drag: Affine | null
+): boolean => {
+  if (layer.scale !== area.scale) return false
+  const left = view.x - (drag?.e ?? 0)
+  const top = view.y - (drag?.f ?? 0)
+  const x0 = Math.max(area.x0, left)
+  const y0 = Math.max(area.y0, top)
+  const x1 = Math.min(area.x1, left + width / view.zoom)
+  const y1 = Math.min(area.y1, top + height / view.zoom)
+  return layer.x <= x0 && layer.y <= y0 && layer.x + layer.bitmap.width / layer.scale >= x1 &&
+    layer.y + layer.bitmap.height / layer.scale >= y1
+}

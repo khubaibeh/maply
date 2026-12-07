@@ -20,7 +20,7 @@ import { EmptyHint } from "./overlays/emptyHint.ts"
 import { FrameLabel } from "./overlays/frameLabel.ts"
 import type { PortMode } from "./raster/port.ts"
 import { type LayerMessage, WorkerSync } from "./raster/workerSync.ts"
-import { chooseComposition, type Cover, type Hold, type Layer, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
+import { chooseComposition, type Cover, type Hold, type Layer, layerCovers, layerWindow, type Plan, planLayers } from "./compose/layers.ts"
 import { type PaintPlan, type Placement, planSet, runPlan } from "./compose/painter.ts"
 import { imagesFit, MainImages } from "./raster/mainImages.ts"
 import { bucketFor, shiftBoxes, TileCache, type VisibleRange, visibleRange } from "./compose/tiles.ts"
@@ -789,6 +789,11 @@ export class Stage {
     const drag = preview?.kind === "transform" && !preview.copy && isTranslation(preview.matrix) ? preview.matrix : null
     const area = layerWindow(box, view, this.width, this.height, bucketFor(view.zoom, this.dpr), drag)
     if (area === null) return
+    const layer = this.layer
+    if (
+      layer !== null && layer.variant === this.liftVariant && layer.revision === engine.document.revision &&
+      layerCovers(layer, area, view, this.width, this.height, drag)
+    ) return
     const key = `${this.liftVariant}|${engine.document.revision}|${area.key}`
     if (key === this.layerAskedFor) return
     this.layerAskedFor = key
