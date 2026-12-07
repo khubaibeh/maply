@@ -1,7 +1,15 @@
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { AppMessage, AppNoDeps, CheckExportNames, HoldBoot, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
+import { AppMessage, AppNoDeps, CheckExportNames, HoldBoot, OpenFile, OpenWorkspace, WaitBeforeDismissal } from "./App.ts"
+import { makeElements } from "./domain/demo.ts"
+import { moveBy } from "./engine/edits.ts"
+import { project } from "./engine/testing.ts"
+import { EngineInstance } from "./engine/service.ts"
+import { stores } from "./persistence/format/records.ts"
+import { Persistence } from "./persistence/service.ts"
+import { type Fault, tab, world } from "./persistence/testing.ts"
+import { snapshotProject, writeProjectFile } from "./transfer/projectFile.ts"
 import type { DocInfo, SelectionInfo } from "./queries/views.ts"
 import { storageText } from "./ui/text.ts"
 
@@ -79,4 +87,21 @@ describe("App story", () => {
       s.resolve(WaitBeforeDismissal, AppMessage.CompletedWaitBeforeDismissal({ id: 3 }))
       assert.isNull(s.model.toast)
     }))
+
+  it("opening a file that cannot save the open project keeps that project open", async () => {
+    const fault: { on: Fault | null } = { on: null }
+    const owner = await tab(world(fault))
+    const id = await owner.run(owner.persistence.create(project(makeElements(20, 2))))
+    const written = await Effect.runPromise(writeProjectFile(snapshotProject(owner.core.document, null), () => Effect.succeed(null)))
+    owner.core.select({ kind: "set", ids: ["e1"] })
+    owner.core.run(moveBy(3, 3))
+    fault.on = (store) => store === stores.pages
+    const message = await owner.run(OpenFile.make({ file: new File([written.blob], "copy.mappd"), token: 7 }).effect.pipe(
+      Effect.provide(OpenFile.layer),
+      Effect.provideService(Persistence, owner.persistence),
+      Effect.provideService(EngineInstance, owner.core)
+    ))
+    assert.strictEqual(message._tag, "FailedOpenFile")
+    assert.deepInclude(owner.persistence.status(), { project: id, dirty: true })
+  })
 })

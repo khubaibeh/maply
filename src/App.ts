@@ -165,7 +165,7 @@ export class OpenFile extends Command.Service<OpenFile>()("app/OpenFile", {
               Effect.map((opened) => AppMessage.SucceededOpenFile({ token, ...opened, repaired, notes })),
               Effect.catch((error) =>
                 Effect.succeed(
-                  error.reason === "not-created"
+                  error.reason === "unsaved" || error.reason === "not-created"
                     ? AppMessage.FailedOpenFile({ token, reason: storageText[error.reason] })
                     : AppMessage.LostOpenProject({ token, reason: storageText[error.reason] })
                 )

@@ -100,6 +100,8 @@ export class Database extends Context.Service<Database, IDBDatabase>()("mappd/Da
   static readonly layer = Layer.suspend(() => Database.layerWith({ factory: indexedDB, name: "mappd" }))
 }
 
+const closeRounds = 8
+
 export const makePersistence = (options: PersistenceOptions = {}) =>
   Effect.gen(function*() {
     const db = yield* Database
@@ -147,7 +149,7 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
 
     const shared: Shared = { db, core, state, lock, now, wall, sliceMs: options.prepareSliceMs ?? 4, post, touch }
     const { follow } = makeFollower(shared, visible)
-    const { writeOnce, saveNow, save, flushNow, flush, maintain, tick } = makeScheduler(shared, follow, {
+    const { writeOnce, save, flushNow, flush, maintain, tick } = makeScheduler(shared, follow, {
       quietMs: options.quietMs ?? 5000,
       pollMs: options.pollMs ?? 5000
     })
@@ -209,8 +211,11 @@ export const makePersistence = (options: PersistenceOptions = {}) =>
       stopWaiting(state, "cancelled")
       if (project.owner) {
         if (!sameView(project.savedView, core.camera)) project.dirty.markMeta(now())
-        const result = yield* saveNow
-        if (result !== null && result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "unsaved", detail: result.reason }))
+        for (let round = 0; round < closeRounds && project.owner && project.dirty.any; round++) {
+          const result = yield* writeOnce(project)
+          if (result.kind === "failed") return yield* Effect.fail(new StorageError({ reason: "unsaved", detail: result.reason }))
+        }
+        if (project.owner && project.dirty.any) return yield* Effect.fail(new StorageError({ reason: "unsaved", detail: "edits kept coming" }))
       }
       yield* release(project)
     })

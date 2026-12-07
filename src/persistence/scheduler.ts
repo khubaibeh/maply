@@ -144,5 +144,5 @@ export const makeScheduler = (
     return Effect.asVoid(maintain)
   })
 
-  return { writeOnce, saveNow, save, flushNow, flush, maintain, tick }
+  return { writeOnce, save, flushNow, flush, maintain, tick }
 }

@@ -236,6 +236,28 @@ describe("storage failures", () => {
     expect(owner.persistence.status().project).toBeNull()
   })
 
+  it("saves an edit made during the save on close", async () => {
+    const fault: { on: Fault | null } = { on: null }
+    const w = world(fault)
+    const owner = await tab(w)
+    const id = await owner.run(owner.persistence.create(project(makeElements(50, 2))))
+    owner.core.select({ kind: "set", ids: ["e1"] })
+    owner.core.run(moveBy(3, 3))
+    let expected: ReturnType<typeof positions> = []
+    fault.on = (store) => {
+      if (store !== stores.pages) return false
+      fault.on = null
+      owner.core.run(moveBy(5, 5))
+      expected = positions(owner.core)
+      return false
+    }
+    await owner.run(owner.persistence.close)
+    expect(owner.persistence.status().project).toBeNull()
+    const reader = await tab(w)
+    await reader.run(reader.persistence.open(id))
+    expect(positions(reader.core)).toEqual(expected)
+  })
+
   it("reloads from disk when another owner fences its save", async () => {
     const w = world()
     const first = await tab(w)
