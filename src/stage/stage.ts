@@ -64,7 +64,7 @@ const outsideDim = 0.55
 
 export const defaultTheme: StageTheme = { background: "#f7f7f7", dot: "#e3e3e3", marks: "#8a8a8a", edge: "rgba(0, 0, 0, 0.08)", shadow: "rgba(0, 0, 0, 0.06)" }
 
-const idleFrameLimit = 2
+const idleFrameLimit = 1
 
 const currentDpr = (): number => Math.min(3, Math.max(1, window.devicePixelRatio || 1))
 
@@ -308,6 +308,7 @@ export class Stage {
     this.sync.mirror.snapshot()
     this.tiles.reset(engine.document.generation, engine.document.revision)
     const resize = new ResizeObserver(() => {
+      this.input.forgetRect()
       if (this.measure()) this.paintNow()
     })
     resize.observe(this.host)
@@ -328,6 +329,11 @@ export class Stage {
     this.listen(window, "keydown", (event) => this.input.routeKey(event as KeyboardEvent), { capture: true })
     this.listen(window, "keyup", (event) => this.input.spaceKey(event as KeyboardEvent, false), { capture: true })
     this.listen(window, "blur", () => this.input.releaseSpace())
+    const forgetRect = () => this.input.forgetRect()
+    for (const type of ["resize", "scroll", "keydown"]) {
+      window.addEventListener(type, forgetRect, { capture: true, passive: true })
+      this.cleanups.push(() => window.removeEventListener(type, forgetRect, { capture: true }))
+    }
     this.listen(document, "visibilitychange", () => {
       if (document.visibilityState !== "visible") this.input.releaseSpace()
     })
@@ -352,8 +358,7 @@ export class Stage {
   private busy(): boolean {
     const engine = this.engine
     const active = this.input.pointer !== null || this.input.deferred !== null || this.hold !== null ||
-      engine.session.gesture !== null || engine.framesPending() || this.sync.port.inFlight > 0 ||
-      !this.tiles.settled || this.input.hoverPoint !== null
+      engine.session.gesture !== null || engine.framesPending() || !this.tiles.settled || this.input.hoverPoint !== null
     const view = engine.camera
     const key = `${engine.document.revision}|${engine.session.selection.revision}|${view.x}|${view.y}|${view.zoom}|${
       this.overlayKey
