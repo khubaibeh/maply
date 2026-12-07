@@ -416,7 +416,9 @@ export class IndexCore {
     while (all.length < this.idOf.length) all.push(undefined)
     let lower = all[slot]
     if (lower === undefined) {
-      lower = this.items[slot]!.name.toLowerCase()
+      const name = this.items[slot]!.name
+      lower = name.toLowerCase()
+      if (lower === name) lower = name
       this.lowerAt[slot] = lower
     }
     return lower

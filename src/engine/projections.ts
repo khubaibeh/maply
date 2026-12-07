@@ -190,7 +190,7 @@ class SlotList implements RowList {
   private readonly sorted: Uint8Array
   private readonly width: number
 
-  constructor(core: IndexCore, slots: Int32Array, search: string, scratch: Scratch) {
+  constructor(core: IndexCore, slots: Int32Array, search: string, lengths: Int32Array, scores: Uint8Array, longest: number) {
     this.core = core
     this.slots = slots
     this.search = search
@@ -202,15 +202,6 @@ class SlotList implements RowList {
       return
     }
     const n = slots.length
-    const lengths = scratch.lengths(n)
-    const scores = scratch.scores(n)
-    let longest = 0
-    for (let p = 0; p < n; p++) {
-      const name = core.lowerName(slots[p]!)
-      lengths[p] = name.length
-      scores[p] = scoreOf(name, search)
-      if (name.length > longest) longest = name.length
-    }
     const width = longest + 1
     const counts = new Int32Array(width * 3 + 1)
     for (let p = 0; p < n; p++) {
@@ -271,16 +262,24 @@ class SlotList implements RowList {
   }
 
   indexOf(id: Id): number {
-    const slot = this.core.slotOf.get(id)
+    const core = this.core
+    const slot = core.slotOf.get(id)
     if (slot === undefined) return -1
-    const position = this.slots.indexOf(slot)
+    const slots = this.slots
+    const position = slots.indexOf(slot)
     const rank = this.rank
     if (position < 0 || rank === null) return position
-    const name = this.core.lowerName(slot)
+    const name = core.lowerName(slot)
     const key = scoreOf(name, this.search) * this.width + name.length
-    this.ready(key)
     const from = this.starts[key]!
-    return from + rank.subarray(from, this.starts[key + 1]!).indexOf(position)
+    const to = this.starts[key + 1]!
+    let before = 0
+    for (let r = from; r < to; r++) {
+      const other = rank[r]!
+      const otherName = core.lowerName(slots[other]!)
+      if (otherName < name || (otherName === name && other < position)) before++
+    }
+    return from + before
   }
 
   slice(start: number, end: number): Array<Id> {
@@ -376,7 +375,7 @@ export interface TurnFrame {
 export type ProjectionsRead = Pick<Projections, "get" | "rows" | "gridRows" | "gridOrder" | "binding" | "firstRow" | "order" | "view">
 
 export class Projections implements RowOrder {
-  readonly limits = { rows: 500, cells: 20_000 }
+  readonly limits = { rows: 500, cells: 20_000, orderRows: 250_000 }
   private readonly gridView = new GridView()
   private cache: Array<unknown> = new Array(sliceTopics.length).fill(undefined)
   private orders: Array<CachedOrder> = []
@@ -623,37 +622,41 @@ export class Projections implements RowOrder {
       ) from = cached
     }
     const core = this.indexes.core
-    let kept: Int32Array
-    if (from !== null) {
-      const source = from.list.slots
-      const out = this.scratch.slots(source.length)
-      let n = 0
-      for (let i = 0; i < source.length; i++) {
-        const slot = source[i]!
-        if (core.lowerName(slot).includes(search)) out[n++] = slot
-      }
-      kept = out.slice(0, n)
-    } else {
-      const stack = this.stackSlots(core)
-      const idOf = core.idOf
-      const types = filter.types.length === 0 ? null : new Set(filter.types)
-      const issues = core.withIssues
-      const out = this.scratch.slots(stack.length)
-      let n = 0
-      for (let i = stack.length - 1; i >= 0; i--) {
-        const slot = stack[i]!
+    const reversed = from === null
+    const source = from === null ? this.stackSlots(core) : from.list.slots
+    const types = filter.types.length === 0 ? null : new Set(filter.types)
+    const idOf = core.idOf
+    const issues = core.withIssues
+    const out = this.scratch.slots(source.length)
+    const lengths = this.scratch.lengths(source.length)
+    const scores = this.scratch.scores(source.length)
+    let longest = 0
+    let n = 0
+    for (let i = 0; i < source.length; i++) {
+      const slot = source[reversed ? source.length - 1 - i : i]!
+      if (reversed) {
         if (types !== null && !types.has(core.raw(slot)!.type)) continue
         if (filter.issuesOnly && !issues.has(idOf[slot]!)) continue
         if (unbound && !core.unbound.has(idOf[slot]!)) continue
-        if (search !== "" && !core.lowerName(slot).includes(search)) continue
-        out[n++] = slot
       }
-      kept = out.slice(0, n)
+      if (search !== "") {
+        const name = core.lowerName(slot)
+        if (!name.includes(search)) continue
+        lengths[n] = name.length
+        scores[n] = scoreOf(name, search)
+        if (name.length > longest) longest = name.length
+      }
+      out[n++] = slot
     }
-    const list = new SlotList(core, kept, search, this.scratch)
-    this.orders = this.orders.filter((cached) => cached.revision === revision)
-    this.orders.unshift({ revision, base, search, list })
-    if (this.orders.length > 8) this.orders.length = 8
+    const list = new SlotList(core, out.slice(0, n), search, lengths, scores, longest)
+    const kept: Array<CachedOrder> = [{ revision, base, search, list }]
+    let held = list.length
+    for (const cached of this.orders) {
+      if (cached.revision !== revision || kept.length >= 8 || held + cached.list.length > this.limits.orderRows) continue
+      kept.push(cached)
+      held += cached.list.length
+    }
+    this.orders = kept
     return list
   }
 

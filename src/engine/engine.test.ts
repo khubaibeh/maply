@@ -121,7 +121,7 @@ describe("engine", () => {
   })
 
   it("ranks a search by match, length, name and stack, however its rows are read", () => {
-    const names = ["Wall", "wall", "wall_2", "Wall_10", "door", "a_wall", "wall", "WALL_2", "x", "wall_b", "big_wall"]
+    const names = ["Wall", "wall", "wall_2", "Wall_10", "door", "a_wall", "wall", "WALL_2", "x", "wall_b", "big_wall", "İwall", "wallİ", "WALLİ_2", "Straße"]
     const elements = makeElements(300, 9).map((element, i) => ({ ...element, name: names[i % names.length]! }))
     const ranked = (engine: ReturnType<typeof loadedEngine>, search: string) => {
       const lower = search.toLowerCase()
@@ -137,7 +137,7 @@ describe("engine", () => {
         .map((row) => row.id)
     }
     const engine = loadedEngine(elements)
-    for (const search of ["WALL", "wall_", "a", "wall_1"]) {
+    for (const search of ["WALL", "wall_", "a", "wall_1", "İ", "wallİ", "ß"]) {
       const want = ranked(engine, search)
       const filter = { search, types: [], issuesOnly: false }
       const list = engine.projections.order(filter)
