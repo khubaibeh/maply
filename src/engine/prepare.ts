@@ -167,7 +167,7 @@ export class PreparedLoad implements Prepared {
     while (this.cursor < elements.length) {
       const i = this.cursor++
       const element = elements[i]!
-      core.add(element)
+      core.load(element)
       this.byId.set(element.id, element)
       this.slots[i] = i
       paintBounds(element, this.boxes, i * 4)

@@ -5,6 +5,7 @@ export class MaxHeap {
   private size = 0
   private current = new Int32Array(64)
   private nextStamp = 1
+  private heaped = true
   live = 0
   stale = 0
 
@@ -67,7 +68,7 @@ export class MaxHeap {
     return this.current[this.slots[i]!] === this.stamps[i]
   }
 
-  set(slot: number, value: number): void {
+  private push(slot: number, value: number): number {
     this.ensureSlot(slot)
     if (this.current[slot] !== 0) this.stale++
     else this.live++
@@ -78,7 +79,23 @@ export class MaxHeap {
     this.values[i] = value
     this.slots[i] = slot
     this.stamps[i] = stamp
-    this.up(i)
+    return i
+  }
+
+  private heapify(): void {
+    for (let i = (this.size >> 1) - 1; i >= 0; i--) this.down(i)
+    this.heaped = true
+  }
+
+  append(slot: number, value: number): void {
+    this.push(slot, value)
+    this.heaped = false
+  }
+
+  set(slot: number, value: number): void {
+    const i = this.push(slot, value)
+    if (this.heaped) this.up(i)
+    else this.heapify()
     this.compactIfStale()
   }
 
@@ -91,6 +108,7 @@ export class MaxHeap {
   }
 
   peek(): number {
+    if (!this.heaped) this.heapify()
     while (this.size > 0 && !this.isLive(0)) {
       this.size--
       this.stale--
@@ -108,6 +126,7 @@ export class MaxHeap {
     this.size = 0
     this.live = 0
     this.stale = 0
+    this.heaped = true
     this.current.fill(0)
   }
 
@@ -123,6 +142,6 @@ export class MaxHeap {
     }
     this.size = w
     this.stale = 0
-    for (let i = (w >> 1) - 1; i >= 0; i--) this.down(i)
+    this.heapify()
   }
 }

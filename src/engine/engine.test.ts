@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { addElements, moveBy, removeElements, rename, reorder, setFields } from "./edits.ts"
 import { loadedEngine, project, testEngine } from "./testing.ts"
 import { makeElements } from "../domain/demo.ts"
+import { sizeOf } from "../domain/geometry.ts"
 
 const sample = (x: number, y: number) => ({ x, y, shift: false, alt: false, mod: true })
 
@@ -212,5 +213,25 @@ describe("engine", () => {
     expect(new Set(order).size).toBe(order.length)
     expect(order.length).toBe(4999)
     expect(engine.document.byId.get("e1")?.name).toBe("changed")
+  })
+
+  it("keeps the largest element size after load and after edits", () => {
+    const engine = loadedEngine(makeElements(3000, 4))
+    const check = () => {
+      let width = 0
+      let height = 0
+      for (const element of engine.document.byId.values()) {
+        const size = sizeOf(element)
+        width = Math.max(width, size.width)
+        height = Math.max(height, size.height)
+      }
+      expect(engine.slice({ generation: engine.document.generation, topic: "doc" })?.minSize).toEqual({ width, height })
+    }
+    check()
+    const widest = [...engine.document.byId.values()].reduce((a, b) => sizeOf(a).width >= sizeOf(b).width ? a : b)
+    engine.run(removeElements([widest.id]))
+    check()
+    engine.undo()
+    check()
   })
 })
