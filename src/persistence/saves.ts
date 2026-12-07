@@ -70,7 +70,9 @@ export interface CompactPlan {
 export const saveTiming = {
   idleMs: 300,
   maxMs: 2000,
-  sliceMs: 1
+  sliceMs: 1,
+  batch: 32,
+  stepMs: 16
 } as const
 
 export class Dirty {
@@ -255,7 +257,6 @@ export interface WriteContext {
   readonly row: HeadRow
   readonly locator: Locator
   readonly now: () => number
-  readonly sliceMs: number
 }
 
 type Task = () => IDBRequest
@@ -309,9 +310,11 @@ const feed = (
   const step = (): void => {
     const start = ctx.now()
     let last: IDBRequest | null = null
+    let issued = 0
     while (at < tasks.length) {
       last = tasks[at++]!()
-      if (ctx.now() - start >= ctx.sliceMs) break
+      const spent = ctx.now() - start
+      if (spent >= saveTiming.stepMs || (++issued >= saveTiming.batch && spent >= saveTiming.sliceMs)) break
     }
     if (last === null) finish()
     else last.onsuccess = at < tasks.length ? step : finish

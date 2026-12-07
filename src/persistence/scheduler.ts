@@ -6,7 +6,6 @@ import {
   type MetaSource,
   planCompaction,
   type SaveResult,
-  saveTiming,
   settleCompaction,
   settleSave,
   writeCompaction,
@@ -57,7 +56,7 @@ export const makeScheduler = (
       touch()
       const result = yield* Effect.callback<SaveResult>((resume) => {
         const abort = writeTarget(
-          { db, head: project.head, row: project.row, locator: project.locator, now, sliceMs: saveTiming.sliceMs },
+          { db, head: project.head, row: project.row, locator: project.locator, now },
           target,
           (outcome) => resume(Effect.succeed(outcome))
         )
@@ -107,7 +106,7 @@ export const makeScheduler = (
     if (plan === null) return Effect.succeed(null)
     return Effect.callback<SaveResult>((resume) => {
       const abort = writeCompaction(
-        { db, head: project.head, row: project.row, locator: project.locator, now, sliceMs: saveTiming.sliceMs },
+        { db, head: project.head, row: project.row, locator: project.locator, now },
         plan,
         (outcome) => resume(Effect.succeed(outcome))
       )
