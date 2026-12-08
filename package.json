@@ -20,11 +20,13 @@
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@22128c6",
     "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
     "@effect/vitest": "^4.1.6",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
     "cf": "1.0.0-rc.6",
     "fake-indexeddb": "^6.2.8",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.65.1",
+    "tailwindcss": "^4.3.5",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },

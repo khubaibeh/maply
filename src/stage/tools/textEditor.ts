@@ -92,7 +92,7 @@ export class TextEditor {
     this.onDone = onDone
     this.frame = frame
     const node = document.createElement("textarea")
-    node.className = "stage-text"
+    node.className = "stage-text absolute z-2 m-0 p-[0_2px_0_0] border-0 outline-1 outline-accent outline-offset-2 rounded-[1px] [background:transparent] resize-none overflow-hidden caret-accent [font-kerning:normal] tracking-[0] tab-4 [&[hidden]]:hidden"
     node.spellcheck = false
     node.setAttribute("aria-label", "Text on the canvas")
     node.setAttribute("autocomplete", "off")

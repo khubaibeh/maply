@@ -173,19 +173,19 @@ export class Tools {
     this.box = document.createElementNS(ns, "rect")
     this.ellipse = document.createElementNS(ns, "ellipse")
     for (const node of [this.box, this.ellipse]) {
-      node.setAttribute("class", "draft")
+      node.setAttribute("class", "draft [fill:color-mix(in_srgb,var(--accent)_7%,transparent)] stroke-accent stroke-1")
       node.setAttribute("visibility", "hidden")
     }
     this.penPath = document.createElementNS(ns, "path")
-    this.penPath.setAttribute("class", "pen-path")
+    this.penPath.setAttribute("class", "pen-path fill-none [stroke-linecap:round] [stroke-linejoin:round]")
     this.penLit = document.createElementNS(ns, "path")
-    this.penLit.setAttribute("class", "pen-lit")
+    this.penLit.setAttribute("class", "pen-lit fill-none stroke-accent stroke-2")
     this.rubber = document.createElementNS(ns, "path")
-    this.rubber.setAttribute("class", "pen-rubber")
+    this.rubber.setAttribute("class", "pen-rubber fill-none stroke-accent stroke-1")
     this.arms = document.createElementNS(ns, "path")
-    this.arms.setAttribute("class", "pen-arm")
+    this.arms.setAttribute("class", "pen-arm fill-none stroke-accent stroke-1 [stroke-opacity:0.7]")
     this.guides = document.createElementNS(ns, "path")
-    this.guides.setAttribute("class", "pen-guide")
+    this.guides.setAttribute("class", "pen-guide fill-none stroke-[#e5484d] stroke-1")
     this.anchors = document.createElementNS(ns, "g")
     this.anchors.setAttribute("class", "draft-anchors")
     this.ringNodes = document.createElementNS(ns, "g")
@@ -723,7 +723,7 @@ export class Tools {
     const rings: Array<SVGElement> = []
     const ring = (x: number, y: number, kind: string) => {
       const node = document.createElementNS(ns, "circle")
-      node.setAttribute("class", `pen-ring ${kind}`)
+      node.setAttribute("class", `pen-ring fill-none stroke-accent stroke-[1.5] [&.continue:not(.hot)]:[stroke-dasharray:3_2] [&.hot]:[stroke-dasharray:none] [&.hot]:stroke-2 ${kind}`)
       node.setAttribute("cx", sx(x))
       node.setAttribute("cy", sy(y))
       node.setAttribute("r", String(closePx))
@@ -767,7 +767,7 @@ export class Tools {
       if (h === null || (h.x === p.x && h.y === p.y)) return
       arms.push(`M${sx(p.x)} ${sy(p.y)}L${sx(h.x)} ${sy(h.y)}`)
       const knob = document.createElementNS(ns, "circle")
-      knob.setAttribute("class", "pen-knob")
+      knob.setAttribute("class", "pen-knob fill-raised stroke-accent stroke-[1.25]")
       knob.setAttribute("cx", sx(h.x))
       knob.setAttribute("cy", sy(h.y))
       knob.setAttribute("r", "3.5")
@@ -802,7 +802,7 @@ export class Tools {
     knots.forEach((knot, i) => {
       if (prefix > 0 && i > 0 && i < prefix - 1) return
       const node = document.createElementNS(ns, "rect")
-      node.setAttribute("class", i === 0 ? "draft-anchor first" : "draft-anchor")
+      node.setAttribute("class", i === 0 ? "draft-anchor first fill-accent stroke-accent stroke-[1.25]" : "draft-anchor fill-white stroke-accent stroke-[1.25]")
       node.setAttribute("x", fmt((knot.x - view.x) * z - 3.5))
       node.setAttribute("y", fmt((knot.y - view.y) * z - 3.5))
       node.setAttribute("width", "7")
@@ -811,7 +811,7 @@ export class Tools {
     })
     if (ghost !== null && n > 0 && target === "none") {
       const node = document.createElementNS(ns, "rect")
-      node.setAttribute("class", "draft-anchor ghost")
+      node.setAttribute("class", "draft-anchor ghost fill-none stroke-accent stroke-[1.25] [stroke-opacity:0.6]")
       node.setAttribute("x", fmt((ghost.x - view.x) * z - 3))
       node.setAttribute("y", fmt((ghost.y - view.y) * z - 3))
       node.setAttribute("width", "6")

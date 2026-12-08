@@ -1,6 +1,7 @@
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
+import { field } from "../../ui/styles.ts"
 import { comboAttrs, KeyOptionList, stepOption } from "./keyOptions.ts"
 
 export const FieldProps = Schema.Struct({
@@ -244,13 +245,26 @@ export const Field = Html.component({
         .on("blur", FieldMessage.BlurredInput())
         .on("input", ({ value }) => FieldMessage.UpdatedDraft({ value }))
         .on("keydown", keys, { preventDefault: true })
+    const area = props.kind === "area"
     return h.label
-      .class("field", props.kind === "area" && "area", props.disabled && "disabled", props.wideTag && "wide-tag", props.invalid && "err")
+      .class(
+        field(
+          { area },
+          {
+            color: "[&_input]:[color:inherit] [&_textarea]:[color:inherit]",
+            wide: "[&.wide-tag_.field-tag]:min-w-[42px]"
+          }
+        ),
+        area && "area",
+        props.disabled && "disabled",
+        props.wideTag && "wide-tag",
+        props.invalid && "err"
+      )
       .attr("data-tip", props.tip === "" ? props.label : props.tip)
       .children(
         props.tag !== "" && (props.kind === "number" && !props.disabled
           ? h.span
-            .class("field-tag", "scrub", model.scrub !== null && "scrubbing")
+            .class("field-tag scrub cursor-ew-resize touch-none [&.scrub:hover]:text-text [.field_&.scrubbing]:text-text", model.scrub !== null && "scrubbing")
             .attr("aria-hidden", "true")
             .on("pointerdown", ({ x, button }) => button === 0 ? FieldMessage.PressedTag({ x }) : undefined, {
               capturePointer: true,

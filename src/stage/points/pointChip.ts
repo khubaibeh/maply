@@ -1,6 +1,14 @@
 import type { EngineCore } from "../../engine/engine.ts"
+import { btn } from "../../ui/styles.ts"
 
 const hintMs = 2400
+
+const smallBtn = btn({ size: "small" })
+const smallSolidBtn = btn({ size: "small", look: "solid" })
+
+export const pointsBar = "stage-points absolute left-1/2 [transform:translateX(-50%)] z-3 flex items-center gap-0.5 p-1 border border-transparent rounded-xl [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) text-text text-sm whitespace-nowrap animate-[float-in_160ms_var(--ease)] motion-reduce:[animation-name:fade-in] [&[hidden]]:hidden [&_.btn[hidden]]:hidden"
+export const pointsLabel = "stage-points-label p-[0_8px] text-muted"
+export const pointsBarLabel = "stage-points-label inline-flex items-center p-[0_0_0_8px] text-muted after:content-[''] after:flex-none after:w-px after:h-4 after:m-[0_4px_0_8px] after:bg-border"
 
 export class PointChip {
   readonly node: HTMLDivElement
@@ -19,27 +27,27 @@ export class PointChip {
 
   constructor(host: HTMLElement, engine: EngineCore, wake: () => void) {
     this.node = document.createElement("div")
-    this.node.className = "stage-points"
+    this.node.className = `${pointsBar} top-3`
     this.node.hidden = true
     this.label = document.createElement("span")
-    this.label.className = "stage-points-label"
+    this.label.className = pointsLabel
     this.done = document.createElement("button")
     this.done.type = "button"
-    this.done.className = "btn small solid stage-points-done"
+    this.done.className = `${smallSolidBtn} stage-points-done`
     this.done.textContent = "Done"
     this.fit = document.createElement("div")
-    this.fit.className = "stage-points-fit"
+    this.fit.className = "stage-points-fit flex items-center gap-0.5 [&[hidden]]:hidden before:content-[''] before:flex-none before:w-px before:h-4 before:m-[0_4px] before:bg-border"
     this.fit.setAttribute("role", "group")
     this.fit.setAttribute("aria-label", "Approximate curve fit")
     this.fitNote = document.createElement("span")
-    this.fitNote.className = "stage-points-note"
+    this.fitNote.className = "stage-points-note p-[0_8px_0_4px] text-muted [&[hidden]]:hidden"
     this.apply = document.createElement("button")
     this.apply.type = "button"
-    this.apply.className = "btn small solid stage-points-done"
+    this.apply.className = `${smallSolidBtn} stage-points-done`
     this.apply.textContent = "Apply"
     this.cancel = document.createElement("button")
     this.cancel.type = "button"
-    this.cancel.className = "btn small"
+    this.cancel.className = smallBtn
     this.cancel.textContent = "Cancel"
     this.fit.append(this.fitNote, this.apply, this.cancel)
     this.fit.hidden = true

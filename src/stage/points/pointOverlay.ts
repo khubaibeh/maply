@@ -32,6 +32,10 @@ export interface PointScene {
 }
 
 const noReach: ReadonlyArray<number> = []
+const handleClass = "ov-handle fill-white stroke-accent stroke-[1.25] [filter:drop-shadow(0_0_1.5px_var(--ring))_drop-shadow(0_1px_1px_rgba(0,0,0,0.18))]"
+const knobClass = "ov-pt-knob fill-white stroke-accent stroke-[1.25] [&.hover:not(.focus)]:stroke-2 [&.focus]:fill-accent [&.focus]:stroke-white [&.focus]:stroke-[1.5] [&.focus]:[filter:drop-shadow(0_0_0_var(--accent))_drop-shadow(0_0_1.5px_var(--accent))]"
+const anchorClass = "ov-pt-anchor fill-white stroke-accent stroke-[1.25] [&.on]:fill-accent [&.hover:not(.focus)]:stroke-[2.25] [&.focus]:outline-none [&.focus]:stroke-[#111111] [&.focus]:stroke-[1.75]"
+const ringClass = "ov-pt-ring fill-none stroke-ink stroke-2 [filter:drop-shadow(0_0_1px_var(--raised))]"
 
 class TopologyMemo {
   #path: PathData | null = null
@@ -163,7 +167,7 @@ const focusRing = (
   if (focus === null) return []
   if (focus.kind === "segment") {
     if (!topo.isSegment(focus.segment)) return []
-    return [make("path", { class: "ov-pt-ring-seg", d: segmentPath(topo, focus.segment, ox, oy, view) })]
+    return [make("path", { class: "ov-pt-ring-seg fill-none stroke-accent [stroke-width:7] [stroke-opacity:0.25] [stroke-linecap:round]", d: segmentPath(topo, focus.segment, ox, oy, view) })]
   }
   if (!topo.isNode(focus.node)) return []
   const p = topo.point(focus.node)
@@ -171,19 +175,19 @@ const focusRing = (
   const py = sy(p.y)
   if (focus.kind === "anchor") {
     const half = anchorHalf + ringGap
-    return [make("rect", { class: "ov-pt-ring", x: fmt(px - half), y: fmt(py - half), width: fmt(half * 2), height: fmt(half * 2) })]
+    return [make("rect", { class: ringClass, x: fmt(px - half), y: fmt(py - half), width: fmt(half * 2), height: fmt(half * 2) })]
   }
   const h = handleAt(topo, focus)
   if (h !== null && (h.x !== p.x || h.y !== p.y)) {
-    return [make("circle", { class: "ov-pt-ring", cx: fmt(sx(h.x)), cy: fmt(sy(h.y)), r: fmt(handleRadius + ringGap) })]
+    return [make("circle", { class: ringClass, cx: fmt(sx(h.x)), cy: fmt(sy(h.y)), r: fmt(handleRadius + ringGap) })]
   }
   const dir = sideDirection(topo, focus.node, focus.side)
   const kx = px + dir.x * collapsedReach
   const ky = py + dir.y * collapsedReach
   return [
-    make("path", { class: "ov-pt-ring-arm", d: `M${fmt(px)} ${fmt(py)}L${fmt(kx)} ${fmt(ky)}` }),
-    make("circle", { class: "ov-pt-knob focus", cx: fmt(kx), cy: fmt(ky), r: String(handleRadius) }),
-    make("circle", { class: "ov-pt-ring", cx: fmt(kx), cy: fmt(ky), r: fmt(handleRadius + ringGap) })
+    make("path", { class: "ov-pt-ring-arm fill-none stroke-ink stroke-1 [stroke-dasharray:2_2]", d: `M${fmt(px)} ${fmt(py)}L${fmt(kx)} ${fmt(ky)}` }),
+    make("circle", { class: `${knobClass} focus`, cx: fmt(kx), cy: fmt(ky), r: String(handleRadius) }),
+    make("circle", { class: ringClass, cx: fmt(kx), cy: fmt(ky), r: fmt(handleRadius + ringGap) })
   ]
 }
 
@@ -234,16 +238,16 @@ export class PointOverlay {
 
   constructor() {
     this.root = make("g", { class: "ov-points" })
-    this.ghost = make("path", { class: "ov-pt-ghost" })
-    this.line = make("path", { class: "ov-pt-line" })
-    this.lit = make("path", { class: "ov-pt-lit" })
-    this.hoverLine = make("path", { class: "ov-pt-hover" })
-    this.arms = make("path", { class: "ov-pt-arm" })
+    this.ghost = make("path", { class: "ov-pt-ghost fill-none stroke-muted stroke-1 [stroke-dasharray:4_3] [stroke-opacity:0.8]" })
+    this.line = make("path", { class: "ov-pt-line fill-none stroke-accent stroke-1" })
+    this.lit = make("path", { class: "ov-pt-lit fill-none stroke-accent stroke-[2.5]" })
+    this.hoverLine = make("path", { class: "ov-pt-hover fill-none stroke-accent stroke-2 [stroke-opacity:0.6]" })
+    this.arms = make("path", { class: "ov-pt-arm fill-none stroke-accent stroke-1 [stroke-opacity:0.7]" })
     this.knobs = make("g", { class: "ov-pt-knobs" })
     this.anchors = make("g", { class: "ov-pt-anchors" })
-    this.box = make("rect", { class: "ov-pt-box", visibility: "hidden" })
+    this.box = make("rect", { class: "ov-pt-box fill-none stroke-accent stroke-1 [stroke-dasharray:4_3]", visibility: "hidden" })
     this.boxKnobs = make("g", { class: "ov-pt-box-knobs" })
-    this.hoverArms = make("path", { class: "ov-pt-arm" })
+    this.hoverArms = make("path", { class: "ov-pt-arm fill-none stroke-accent stroke-1 [stroke-opacity:0.7]" })
     this.hoverGlyphs = make("g", { class: "ov-pt-hovers" })
     this.ring = make("g", { class: "ov-pt-rings" })
     this.root.append(
@@ -358,7 +362,7 @@ export class PointOverlay {
       armParts.push(`M${fmt(sx(p.x))} ${fmt(sy(p.y))}L${fmt(sx(h.x))} ${fmt(sy(h.y))}`)
       const focused = focus !== null && focus.kind === "handle" && focus.node === ref.node && focus.side === ref.side
       knobs.push(make("circle", {
-        class: `ov-pt-knob${focused ? " focus" : ""}`,
+        class: `${knobClass}${focused ? " focus" : ""}`,
         cx: fmt(sx(h.x)),
         cy: fmt(sy(h.y)),
         r: String(handleRadius)
@@ -386,7 +390,7 @@ export class PointOverlay {
       const focused = focus !== null && focus.kind === "anchor" && focus.node === node
       if (crowded && !selected && !focused) continue
       squares.push(make("rect", {
-        class: `ov-pt-anchor${selected ? " on" : ""}${focused ? " focus" : ""}`,
+        class: `${anchorClass}${selected ? " on" : ""}${focused ? " focus" : ""}`,
         x: fmt(sx(p.x) - anchorHalf),
         y: fmt(sy(p.y) - anchorHalf),
         width: String(anchorHalf * 2),
@@ -408,7 +412,7 @@ export class PointOverlay {
     this.box.setAttribute("height", fmt(boxShown.rect.height * z))
     this.boxKnobs.replaceChildren(...boxShown.handles.map((h) =>
       make("rect", {
-        class: "ov-handle",
+        class: handleClass,
         x: fmt((h.x - view.x) * z - 4),
         y: fmt((h.y - view.y) * z - 4),
         width: "8",
@@ -438,7 +442,7 @@ export class PointOverlay {
       const focused = focus !== null && focus.kind === "anchor" && focus.node === node
       const hovered = hover !== null && hover.kind === "anchor" && hover.node === node
       glyphs.push(make("rect", {
-        class: `ov-pt-anchor${selected ? " on" : ""}${focused ? " focus" : ""}${hovered ? " hover" : ""}`,
+        class: `${anchorClass}${selected ? " on" : ""}${focused ? " focus" : ""}${hovered ? " hover" : ""}`,
         x: fmt(sx(p.x) - anchorHalf),
         y: fmt(sy(p.y) - anchorHalf),
         width: String(anchorHalf * 2),
@@ -453,7 +457,7 @@ export class PointOverlay {
         const p = topo.point(ref.node)
         if (h.x === p.x && h.y === p.y) continue
         armParts.push(`M${fmt(sx(p.x))} ${fmt(sy(p.y))}L${fmt(sx(h.x))} ${fmt(sy(h.y))}`)
-        glyphs.push(make("circle", { class: "ov-pt-knob", cx: fmt(sx(h.x)), cy: fmt(sy(h.y)), r: String(handleRadius) }))
+        glyphs.push(make("circle", { class: knobClass, cx: fmt(sx(h.x)), cy: fmt(sy(h.y)), r: String(handleRadius) }))
       }
       if (this.crowdedNow) {
         anchorGlyph(topo.from(hoverSegment))
@@ -467,7 +471,7 @@ export class PointOverlay {
       if (h !== null && (h.x !== p.x || h.y !== p.y)) {
         const focused = focus !== null && focus.kind === "handle" && focus.node === hover.node && focus.side === hover.side
         glyphs.push(make("circle", {
-          class: `ov-pt-knob hover${focused ? " focus" : ""}`,
+          class: `${knobClass} hover${focused ? " focus" : ""}`,
           cx: fmt(sx(h.x)),
           cy: fmt(sy(h.y)),
           r: String(handleRadius)

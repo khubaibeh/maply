@@ -10,11 +10,13 @@ import { ElementRows, type GridInfo, GridInfoView, type GridPage, gridPageSize, 
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { kindIcons } from "../panels/kinds.ts"
+import { fixMenuFx, rowMenuItem, rowMenuPopup } from "../panels/rowMenu.ts"
 import { AwaitExit, FocusEnd, FocusGrid, FocusInput, ResizeColumn, RowMenu } from "../mounts.ts"
 import { followedRow, GridOpArgs, planGridOp } from "./gridOps.ts"
 import { ImportNoDeps } from "./ImportDialog.ts"
 import { importLayer, ImportRead, ReadImport } from "./importCommands.ts"
 import { type Cursor, inRange, rangeOf, stepCursor, typedKey } from "./gridKeys.ts"
+import { btn, chip, emptyIcon, kbd, listEmpty, num, search, sep } from "../../ui/styles.ts"
 
 export const NamesMessage = UiSchema.TaggedEnum({
   UpdatedSearch: { value: Schema.String },
@@ -281,6 +283,49 @@ const countOf = (info: GridInfo | null, filter: GridFilter): number => {
   return filter === "all" ? info.rowCount : info.totals.rows[filter]
 }
 
+const rowBox = "names-row grid items-stretch h-[30px] min-w-[var(--names-width)] border-b border-border [grid-template-columns:var(--names-cols)]"
+const headBox = `names-header ${rowBox} sticky top-0 z-[2] flex-none bg-surface text-muted text-sm font-medium`
+const rowBody = `${rowBox} text-base`
+const skeletonRow = `${rowBody} skeleton [background:linear-gradient(90deg,transparent,var(--surface),transparent)]`
+const headCell = "names-head-cell relative flex items-center min-w-0 px-2.5 border-r border-border last:border-r-0"
+const statusTone: Record<GridRowInfo["status"], string> = { missing: "text-muted", bound: "text-text-2", conflict: "text-bad" }
+const statusBox = "flex items-center justify-center gap-0.5 border-r border-border"
+const issueBox = "inline-flex items-center justify-center w-[22px] h-[22px] p-0 border-0 rounded-[5px] bg-transparent text-warn hover:bg-hover aria-expanded:bg-hover"
+const cellBox = "names-cell relative flex items-center min-w-0 px-2.5 overflow-hidden border-r border-border text-text text-ellipsis whitespace-nowrap [cursor:cell] select-none has-[.names-input]:z-[1] has-[.names-input]:overflow-visible has-[.names-input]:bg-(--fface) has-[.names-input]:shadow-[inset_0_0_0_1.5px_var(--cell-line),0_0_0_3px_var(--ff-ring)]"
+const inputBox = "names-input flex-[1_1_auto] w-full min-w-0 outline-none text-text [font:inherit]"
+const cellInput = `${inputBox} h-full p-0 border-0 bg-transparent`
+const headInput = `${inputBox} h-[22px] m-[0_-6px] p-[0_6px] border border-(--ff-line) rounded-[5px] bg-(--fface)`
+const sortBox = "names-sort flex flex-1 items-center gap-1 min-w-0 h-full p-0 border-0 bg-transparent [color:inherit] [font:inherit] justify-start text-left hover:text-text has-[.names-sort-mark]:text-text"
+const edgeBox = "absolute -right-1 top-0 bottom-0 z-[1] w-[7px] cursor-col-resize touch-none after:content-[''] after:absolute after:top-1 after:bottom-1 after:left-0.5 after:w-[3px] after:rounded-[2px] after:bg-transparent hover:after:bg-(--accent) active:after:bg-(--accent)"
+const showBox = "p-0 border-0 bg-transparent text-text [font:inherit] underline [text-decoration-color:var(--border-strong)] underline-offset-[3px] cursor-pointer hover:[text-decoration-color:currentColor]"
+const countBox = "[&_.n]:text-muted [&_.n]:font-normal [&_.n]:[font-feature-settings:'tnum','zero','cv11']"
+const filterRow = "flex flex-wrap items-center gap-x-0.5 gap-y-1 flex-none"
+const searchBox = search({ m: "m-0", flex: "flex-[0_1_240px]" })
+const toolbar = "names-tools flex flex-[1_1_100%] items-center gap-0.5 min-w-0 @container/names-tools [&>*]:shrink-0"
+const smallText = btn({ size: "small" }, { color: "text-text-2" })
+const smallIcon = btn({ size: "small", icon: true })
+const smallCount = btn({ size: "small", look: "outline" }, { n: countBox })
+const divider = sep({ mx: "mx-1.5" })
+const toolLabel = "tool-label @max-[560px]/names-tools:absolute @max-[560px]/names-tools:h-px @max-[560px]/names-tools:w-px @max-[560px]/names-tools:overflow-hidden @max-[560px]/names-tools:whitespace-nowrap @max-[560px]/names-tools:[clip-path:inset(50%)]"
+const toolLabelFirst = "tool-label first @max-[700px]/names-tools:absolute @max-[700px]/names-tools:h-px @max-[700px]/names-tools:w-px @max-[700px]/names-tools:overflow-hidden @max-[700px]/names-tools:whitespace-nowrap @max-[700px]/names-tools:[clip-path:inset(50%)]"
+const gridBox = "names-grid relative flex-1 min-w-0 outline-none after:content-[''] after:absolute after:top-0 after:right-0 after:z-[3] after:w-2.5 after:h-[30px] after:border-b after:border-border after:bg-surface after:pointer-events-none"
+const viewportBox = "absolute inset-0 flex flex-col overflow-auto outline-none [&>*]:flex-none [&>.names-rest]:flex-[1_0_0] [&>.names-rest]:min-w-[var(--names-width)] [&::-webkit-scrollbar-track:vertical]:mt-[30px]"
+const emptyBox = "absolute inset-0 flex flex-col overflow-auto"
+const bannerBox = "flex-none m-[10px_12px_12px] flex items-center gap-2.5 p-[5px_5px_5px_12px] border border-transparent rounded-lg text-base"
+const bannerWarn = "bg-warn-soft text-text [&>.icon]:text-warn [.names-banner+&]:mt-0"
+const bannerBad = "bg-(--bad-soft) text-text [&>.icon]:text-bad"
+const dropBox = "absolute inset-2 z-[6] flex flex-col items-center justify-center gap-1.5 border-[1.5px] border-dashed border-(--accent) rounded-[10px] bg-(--accent-soft) [backdrop-filter:blur(1.5px)] text-(--accent) font-medium pointer-events-none [&_.icon]:size-5 [&_span]:text-muted [&_span]:text-sm [&_span]:font-normal [&_span]:leading-[1.45]"
+const sideBox = "names-side absolute top-0 right-0 bottom-0 z-[1] flex flex-col gap-2.5 w-[280px] p-3.5 overflow-hidden border-l border-border bg-chrome key-input:transition-none! [&>:not(.names-side-list)]:flex-none"
+const sideOpen = "motion-safe:[transition:transform_var(--dur-drawer)_var(--ease-drawer)] motion-reduce:[transition:opacity_var(--dur-drawer)_var(--ease-drawer)] motion-safe:starting:[transform:translateX(100%)] motion-reduce:starting:opacity-0"
+const sideClosed = "is-closed motion-safe:[transform:translateX(100%)] motion-safe:[transition:transform_var(--dur-drawer-out)_var(--ease-drawer)] motion-reduce:opacity-0 motion-reduce:[transition:opacity_var(--dur-drawer-out)_var(--ease-drawer)]"
+const sideHead = "flex items-center justify-between -mt-1 -mr-1 -mb-0.5 [&_h3]:m-0 [&_h3]:text-base [&_h3]:font-semibold"
+const sideText = "m-0 text-muted text-sm leading-[1.45]"
+const sideList = "names-side-list grid flex-1 content-start gap-px min-h-0 -mx-1.5 p-0 overflow-y-auto list-none"
+const sideItem = "names-side-item flex items-center gap-2 h-7 pl-2 pr-1 rounded-md text-text-2 whitespace-nowrap hover:bg-hover hover:text-text has-[:focus-visible]:bg-hover has-[:focus-visible]:text-text [&>.icon]:text-muted"
+const sideName = "flex-1 min-w-0 overflow-hidden text-ellipsis"
+const sideTools = "hidden flex-none [.names-side-item:hover_&]:inline-flex [.names-side-item:has(:focus-visible)_&]:inline-flex"
+const mainBox = "flex flex-1 flex-col min-w-0 min-h-0 pt-2.5 isolate key-input:transition-none! [.names:has(>.names-side:not(.is-closed))>&]:mr-[280px] [.names:has(>.names-side:not(.is-closed))>&]:[transition:margin-right_0s_linear_var(--dur-drawer)]"
+
 export const NamesNoDeps = NamesDef.make({
   init: () => ({
     search: "",
@@ -542,12 +587,12 @@ export const NamesNoDeps = NamesDef.make({
       const editingHeader = model.header !== null && model.header.col === col
       return h.div
         .key(`h${col}`)
-        .class("names-head-cell", col === 0 && "key")
+        .class(headCell, col === 0 && "key")
         .attrs({ role: "columnheader", "aria-colindex": String(col + 3), "aria-sort": sortState(col) })
         .children(
           editingHeader
             ? h.input
-              .class("names-input")
+              .class(headInput)
               .attrs({ "aria-label": `Name of column ${col + 1}`, maxlength: String(nameLimit), spellcheck: "false" })
               .value(model.header!.draft)
               .on("input", ({ value }) => NamesMessage.UpdatedHeaderDraft({ value }))
@@ -557,7 +602,7 @@ export const NamesNoDeps = NamesDef.make({
               .on("blur", NamesMessage.BlurredHeader())
               .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
             : h.button
-              .class("names-sort")
+              .class(sortBox)
               .attrs({
                 type: "button",
                 tabindex: "-1",
@@ -567,11 +612,11 @@ export const NamesNoDeps = NamesDef.make({
               .on("click", NamesMessage.ClickedSort({ col }))
               .on("dblclick", NamesMessage.DoubleClickedHeader({ col, name }))
               .children(
-                h.span.class("names-head-text").children(name),
-                model.sortCol === col && h.span.class("names-sort-mark").attr("aria-hidden", "true").children(Icon(h, model.sortDir === "asc" ? "arrowUp" : "arrowDown"))
+                h.span.class("names-head-text truncate").children(name),
+                model.sortCol === col && h.span.class("names-sort-mark inline-flex text-text [&_.icon]:size-3").attr("aria-hidden", "true").children(Icon(h, model.sortDir === "asc" ? "arrowUp" : "arrowDown"))
               ),
           h.span
-            .class("names-edge")
+            .class(edgeBox)
             .attrs({ "aria-hidden": "true", "data-tip": "Drag to resize. Double-click to reset" })
             .on("dblclick", NamesMessage.DoubleClickedColumnEdge({ col }))
             .onMount(ResizeColumn({ col, min: minWidth }).pipe(Mount.map((width) => NamesMessage.DraggedColumnEdge({ col, width }))))
@@ -579,34 +624,34 @@ export const NamesNoDeps = NamesDef.make({
     }
     const header = h.div
       .key("head")
-      .class("names-row names-header")
+      .class(headBox)
       .attrs({ role: "row", "aria-rowindex": "1" })
       .children(
-        h.div.key("n").class("names-head-cell num").attrs({ role: "columnheader", "aria-colindex": "1" }).children("#"),
-        h.div.key("s").class("names-head-cell").attrs({ role: "columnheader", "aria-colindex": "2", "aria-label": "Status" }),
+        h.div.key("n").class(headCell, "justify-end", num()).attrs({ role: "columnheader", "aria-colindex": "1" }).children("#"),
+        h.div.key("s").class(headCell).attrs({ role: "columnheader", "aria-colindex": "2", "aria-label": "Status" }),
         ...headers.map((_, col) => headerCell(col)),
-        h.div.key("e").class("names-head-cell num").attrs({ role: "columnheader", "aria-colindex": String(cols + 3) }).children("Elements")
+        h.div.key("e").class(headCell, "justify-end", num()).attrs({ role: "columnheader", "aria-colindex": String(cols + 3) }).children("Elements")
       )
     const rowView = (index: number, row: GridRowInfo | undefined) => {
       if (row === undefined) {
-        return h.div.key(`skeleton-${index}`).class("names-row skeleton").attrs({ role: "row", "aria-rowindex": String(index + 2), "aria-busy": "true" })
+        return h.div.key(`skeleton-${index}`).class(skeletonRow).attrs({ role: "row", "aria-rowindex": String(index + 2), "aria-busy": "true" })
       }
       const key = row.cells[0] ?? ""
       const issues = row.issues.map((issue) => issueText[issue] ?? issue)
       const marks = [statusText[row.status], ...issues].join(". ")
       return h.div
         .key(`r${row.index}`)
-        .class("names-row", row.status, issues.length > 0 && "has-issue")
+        .class(rowBody, row.status, issues.length > 0 && "has-issue")
         .attrs({ role: "row", "aria-rowindex": String(index + 2) })
         .children(
-          h.div.key("n").class("names-num num").attrs({ role: "rowheader", "aria-colindex": "1" })
+          h.div.key("n").class(num({ box: "flex cursor-pointer [user-select:none] items-center justify-end p-[0_10px] [border-right:1px_solid_var(--border)] text-muted text-sm" })).attrs({ role: "rowheader", "aria-colindex": "1" })
             .on("pointerdown", ({ button, shift }) => button === 0 ? NamesMessage.PressedRowHeader({ row: index, shift, cols }) : undefined)
             .on("mouseenter", () => model.drag === "rows" ? NamesMessage.EnteredRowHeader({ row: index }) : undefined)
             .children(String(row.index + 1)),
-          h.div.key("s").class("names-status").attrs({ role: "gridcell", "aria-colindex": "2", "aria-label": marks, "data-tip": marks }).children(
+          h.div.key("s").class(statusBox, statusTone[row.status]).attrs({ role: "gridcell", "aria-colindex": "2", "aria-label": marks, "data-tip": marks }).children(
             issues.length > 0
               ? h.button
-                .class("names-issue")
+                .class(issueBox)
                 .attrs({
                   type: "button",
                   tabindex: "-1",
@@ -621,7 +666,7 @@ export const NamesNoDeps = NamesDef.make({
               ? Icon(h, "link")
               : row.status === "conflict"
               ? Icon(h, "copy")
-              : h.span.class("names-dot")
+              : h.span.class("w-1.5 h-1.5 rounded-[50%] bg-muted")
           ),
           ...row.cells.map((value, col) => {
             const editing = model.editing !== null && model.editing.row === index && model.editing.col === col
@@ -629,7 +674,7 @@ export const NamesNoDeps = NamesDef.make({
             const selected = inRange(range, index, col)
             return h.div
               .key(`c${col}`)
-              .class("names-cell", col === 0 && "key", active && "active", selected && !single && "in-range")
+              .class(cellBox, col === 0 && "key", active && "active", selected && !single && "in-range", active && "shadow-[inset_0_0_0_1.5px_var(--cell-line)]", selected && !single && "bg-(--cell-rng)")
               .attrs({
                 role: "gridcell",
                 id: cellId(index, col),
@@ -642,7 +687,7 @@ export const NamesNoDeps = NamesDef.make({
               .children(
                 editing
                   ? h.input
-                    .class("names-input")
+                    .class(cellInput)
                     .attrs({
                       "aria-label": `Edit ${headers[col] ?? ""} on row ${row.index + 1}`,
                       spellcheck: "false",
@@ -657,14 +702,14 @@ export const NamesNoDeps = NamesDef.make({
                     .on("blur", NamesMessage.BlurredDraft())
                     .onMount((model.editing!.typed ? FocusEnd() : FocusInput()).pipe(Mount.map(() => Component.noop)))
                   : value === ""
-                  ? h.span.class("names-blank").children("empty")
+                  ? h.span.class("text-muted italic").children("empty")
                   : value
               )
           }),
-          h.div.key("e").class("names-elements num").attrs({ role: "gridcell", "aria-colindex": String(cols + 3) }).children(
+          h.div.key("e").class(num({ box: "flex items-center justify-end p-[0_10px] text-muted" })).attrs({ role: "gridcell", "aria-colindex": String(cols + 3) }).children(
             row.holders > 0
               ? h.button
-                .class("names-show")
+                .class(showBox)
                 .attrs({
                   type: "button",
                   tabindex: "-1",
@@ -681,25 +726,25 @@ export const NamesNoDeps = NamesDef.make({
     const fixMenu = fix !== null &&
       h.div
         .key(`fix-${fix.index}`)
-        .class("menu-popup row-menu fix-menu")
+        .class(rowMenuPopup, "row-menu fix-menu", fixMenuFx)
         .attrs({ role: "menu", "aria-label": `Name issues on row ${fix.index + 1}` })
         .popover("manual", true)
         .onMount(RowMenu({ x: fix.x, y: fix.y, row: "", fromKey: false }).pipe(Mount.map(() => NamesMessage.DismissedFix())))
         .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? NamesMessage.PressedFixEscape() : undefined, { preventDefault: true })
         .children(
-          h.div.class("fix-issues").children(
-            fix.issues.map((issue) => h.p.key(issue).class(issue === "key-note" ? "fix-note" : "fix-error").children(issueText[issue] ?? issue))
+          h.div.class("px-2 pt-1.5 pb-1 text-sm leading-[1.45]").children(
+            fix.issues.map((issue) => h.p.key(issue).class(issue === "key-note" ? "m-[0_0_4px] text-muted" : "m-[0_0_4px] text-warn font-medium").children(issueText[issue] ?? issue))
           ),
-          h.div.class("menu-sep").attr("role", "separator"),
-          h.button.key("apply").class("menu-item").attrs({ type: "button", role: "menuitem" })
+          h.div.class("h-px my-1 -mx-1 bg-border").attr("role", "separator"),
+          h.button.key("apply").class(rowMenuItem(false)).attrs({ type: "button", role: "menuitem" })
             .disabled(readOnly || fix.suggestion === null)
             .on("click", NamesMessage.ClickedApplyFix())
-            .children(Icon(h, "check"), h.span.class("fix-apply").children(fix.suggestion === null ? "No suggestion" : `Rename to ${fix.suggestion}`)),
-          h.button.key("edit").class("menu-item").attrs({ type: "button", role: "menuitem" })
+            .children(Icon(h, "check"), h.span.class("overflow-hidden text-ellipsis").children(fix.suggestion === null ? "No suggestion" : `Rename to ${fix.suggestion}`)),
+          h.button.key("edit").class(rowMenuItem(false)).attrs({ type: "button", role: "menuitem" })
             .disabled(readOnly)
             .on("click", NamesMessage.ClickedEditFromFix())
             .children(Icon(h, "pencil"), h.span("Edit name…")),
-          h.button.key("delete").class("menu-item").attrs({ type: "button", role: "menuitem" })
+          h.button.key("delete").class(rowMenuItem(false)).attrs({ type: "button", role: "menuitem" })
             .disabled(readOnly)
             .on("click", NamesMessage.ClickedDeleteFromFix())
             .children(Icon(h, "trash"), h.span("Delete row"))
@@ -709,7 +754,7 @@ export const NamesNoDeps = NamesDef.make({
     const empty = total !== null && rows === 0
     const rangeTouchesKey = range.colFrom === 0
     const importer = model.importer
-    return h.section.class("names").attrs({ "aria-label": "Names" })
+    return h.section.class("names relative flex flex-1 min-w-0 min-h-0").attrs({ "aria-label": "Names" })
       .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
       .on("drop", ({ files }) => NamesMessage.DroppedImportFiles({ files }))
       .on("dragenter", NamesMessage.EnteredDropFiles())
@@ -726,29 +771,29 @@ export const NamesNoDeps = NamesDef.make({
         }),
       fixMenu,
       h.span.key(`refocus-${model.refocus}`).class("sr-only").onMount(FocusGrid().pipe(Mount.map(() => Component.noop))),
-      h.div.class("names-main").children(
-        h.div.class("names-bar").children(
-          h.div.class("search names-search").attr("role", "search").children(
+      h.div.class(mainBox).children(
+        h.div.class("flex flex-wrap items-center gap-[10px_12px] p-[0_12px_10px] [border-bottom:1px_solid_var(--border)]").children(
+          h.div.class(searchBox, "names-search").attr("role", "search").children(
             Icon(h, "search"),
             h.input
               .attrs({ type: "search", placeholder: "Search rows", "aria-label": "Search rows", spellcheck: "false" })
               .value(model.search)
               .on("input", ({ value }) => NamesMessage.UpdatedSearch({ value }))
               .on("keydown", ({ key }) => key === "Escape" && model.search !== "" ? NamesMessage.ClickedClearSearch() : undefined, { preventDefault: true }),
-            model.search === "" && h.span.class("kbd search-key").attr("aria-hidden", "true").children("/"),
+            model.search === "" && h.span.class(kbd({ ml: "ml-auto", mr: "mr-0.5", pe: "pointer-events-none" })).attr("aria-hidden", "true").children("/"),
             model.search !== "" &&
               h.button
-                .class("btn small icon-only quiet clear")
+                .class(btn({ size: "small", look: "quiet", icon: true }, { clear: "clear" }))
                 .attrs({ type: "button", "aria-label": "Clear search" })
                 .on("click", NamesMessage.ClickedClearSearch())
                 .children(Icon(h, "close"))
           ),
-          h.div.class("filters names-filters").attrs({ role: "group", "aria-label": "Filter rows" }).children(
+          h.div.class(filterRow).attrs({ role: "group", "aria-label": "Filter rows" }).children(
             gridFilters.map((filter) => {
               const n = countOf(info, filter)
               return h.button
                 .key(filter)
-                .class("chip", filter, n > 0 && "has")
+                .class(chip({ bad: "[&.conflict.has_.n]:text-bad" }), filter, n > 0 && "has")
                 .attrs({
                   type: "button",
                   "aria-pressed": model.filter === filter ? "true" : "false",
@@ -759,33 +804,33 @@ export const NamesNoDeps = NamesDef.make({
                 .children(filterLabels[filter], h.span.class("n").children(n.toLocaleString("en")))
             })
           ),
-          h.div.class("names-tools").attrs({ role: "toolbar", "aria-label": "Rows and columns" }).children(
-            h.button.class("btn small").attrs({ type: "button", "data-tip": "Add a row below the active cell" })
-              .disabled(readOnly).on("click", NamesMessage.ClickedAddRow()).children(Icon(h, "plus"), h.span.class("tool-label").children("Row")),
-            h.button.class("btn small").attrs({ type: "button", "data-tip": "Delete the selected rows" })
-              .disabled(readOnly || rows === 0).on("click", NamesMessage.ClickedDeleteRows()).children(Icon(h, "trash"), h.span.class("tool-label").children("Rows")),
-            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Move rows up", "data-tip": "Move rows up" })
+          h.div.class(toolbar).attrs({ role: "toolbar", "aria-label": "Rows and columns" }).children(
+            h.button.class(smallText).attrs({ type: "button", "data-tip": "Add a row below the active cell" })
+              .disabled(readOnly).on("click", NamesMessage.ClickedAddRow()).children(Icon(h, "plus"), h.span.class(toolLabel).children("Row")),
+            h.button.class(smallText).attrs({ type: "button", "data-tip": "Delete the selected rows" })
+              .disabled(readOnly || rows === 0).on("click", NamesMessage.ClickedDeleteRows()).children(Icon(h, "trash"), h.span.class(toolLabel).children("Rows")),
+            h.button.class(smallIcon).attrs({ type: "button", "aria-label": "Move rows up", "data-tip": "Move rows up" })
               .disabled(readOnly || filtering || model.sortCol >= 0 || range.rowFrom === 0 || rows === 0)
               .on("click", NamesMessage.ClickedMoveRows({ by: -1, rows })).children(Icon(h, "arrowUp")),
-            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Move rows down", "data-tip": "Move rows down" })
+            h.button.class(smallIcon).attrs({ type: "button", "aria-label": "Move rows down", "data-tip": "Move rows down" })
               .disabled(readOnly || filtering || model.sortCol >= 0 || range.rowTo >= rows - 1)
               .on("click", NamesMessage.ClickedMoveRows({ by: 1, rows })).children(Icon(h, "arrowDown")),
-            h.span.class("names-sep").attr("aria-hidden", "true"),
-            h.button.class("btn small").attrs({ type: "button", "data-tip": "Add a column at the end" })
-              .disabled(readOnly).on("click", NamesMessage.ClickedAddColumn({ count: cols })).children(Icon(h, "plus"), h.span.class("tool-label").children("Column")),
-            h.button.class("btn small").attrs({
+            h.span.class(divider).attr("aria-hidden", "true"),
+            h.button.class(smallText).attrs({ type: "button", "data-tip": "Add a column at the end" })
+              .disabled(readOnly).on("click", NamesMessage.ClickedAddColumn({ count: cols })).children(Icon(h, "plus"), h.span.class(toolLabel).children("Column")),
+            h.button.class(smallText).attrs({
               type: "button",
               "data-tip": rangeTouchesKey ? "The name column can't be deleted" : "Delete the selected columns"
             })
-              .disabled(readOnly || rangeTouchesKey).on("click", NamesMessage.ClickedDeleteColumns()).children(Icon(h, "trash"), h.span.class("tool-label").children("Columns")),
-            h.span.class("names-sep").attr("aria-hidden", "true"),
-            h.button.class("btn small").attrs({ type: "button", "data-tip": "Import rows from a CSV, TSV or Excel file" })
-              .disabled(readOnly).on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), h.span.class("tool-label first").children("Import")),
-            h.button.class("btn small").attrs({ type: "button", "data-tip": "Download the rows with their status as CSV" })
-              .disabled(rows === 0 && !filtering).on("click", NamesMessage.ClickedDownloadMapping()).children(Icon(h, "download"), h.span.class("tool-label first").children("Download mapping")),
-            h.span.class("grow"),
+              .disabled(readOnly || rangeTouchesKey).on("click", NamesMessage.ClickedDeleteColumns()).children(Icon(h, "trash"), h.span.class(toolLabel).children("Columns")),
+            h.span.class(divider).attr("aria-hidden", "true"),
+            h.button.class(smallText).attrs({ type: "button", "data-tip": "Import rows from a CSV, TSV or Excel file" })
+              .disabled(readOnly).on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), h.span.class(toolLabelFirst).children("Import")),
+            h.button.class(smallText).attrs({ type: "button", "data-tip": "Download the rows with their status as CSV" })
+              .disabled(rows === 0 && !filtering).on("click", NamesMessage.ClickedDownloadMapping()).children(Icon(h, "download"), h.span.class(toolLabelFirst).children("Download mapping")),
+            h.span.class("flex-1"),
             h.button
-              .class("btn small outline unbound")
+              .class(smallCount, "unbound")
               .attrs({
                 type: "button",
                 "aria-pressed": model.unbound === "open" ? "true" : "false",
@@ -796,9 +841,9 @@ export const NamesNoDeps = NamesDef.make({
               .children(Icon(h, "tab"), "Without a row", h.span.class("n").children(unboundCount.toLocaleString("en")))
           )
         ),
-        h.div.class("names-body").children(
+        h.div.class("flex flex-1 min-h-0").children(
           h.div
-            .class("names-grid")
+            .class(gridBox)
             .attrs({
               role: "grid",
               tabindex: "0",
@@ -819,24 +864,24 @@ export const NamesNoDeps = NamesDef.make({
             .on("paste", ({ text }) => NamesMessage.PastedCells({ text }))
             .children(
               empty
-                ? h.div.class("names-empty").children(
+                ? h.div.class(emptyBox).children(
                   header,
                   filtering
-                    ? h.div.class("list-empty names-nomatch").children(
+                    ? h.div.class(listEmpty({ marker: "", pad: "p-[22px]" })).children(
                       h.strong(model.search !== "" ? `No rows match “${model.search}”` : `No ${filterLabels[model.filter].toLowerCase()} rows`),
                       h.span(model.search !== "" ? "The search looks in every column." : "Other filters may hold rows."),
                       model.search !== ""
-                        ? h.button.class("btn small outline").attr("type", "button").on("click", NamesMessage.ClickedClearSearch()).children("Clear search")
-                        : h.button.class("btn small outline").attr("type", "button").on("click", NamesMessage.ClickedFilter({ filter: model.filter })).children("Show all")
+                        ? h.button.class(btn({ size: "small", look: "outline" })).attr("type", "button").on("click", NamesMessage.ClickedClearSearch()).children("Clear search")
+                        : h.button.class(btn({ size: "small", look: "outline" })).attr("type", "button").on("click", NamesMessage.ClickedFilter({ filter: model.filter })).children("Show all")
                     )
-                    : h.div.class("list-empty names-norows").children(
-                      h.span.class("empty-icon").attr("aria-hidden", "true").children(Icon(h, "grid")),
+                    : h.div.class(listEmpty({ marker: "", flex: "flex-1 justify-center", btn: "" })).children(
+                      h.span.class(emptyIcon()).attr("aria-hidden", "true").children(Icon(h, "grid")),
                       h.strong("No rows yet"),
                       h.span("Import a CSV or XLSX, or add rows by hand. Rows bind to elements by name."),
-                      h.div.class("empty-actions").children(
-                        h.button.class("btn small solid").attr("type", "button").disabled(readOnly)
+                      h.div.class("flex gap-2 mt-1.5").children(
+                        h.button.class(btn({ size: "small", look: "solid" })).attr("type", "button").disabled(readOnly)
                           .on("click", NamesMessage.ClickedImport()).children(Icon(h, "upload"), "Import sheet"),
-                        h.button.class("btn small outline").attr("type", "button").disabled(readOnly)
+                        h.button.class(btn({ size: "small", look: "outline" })).attr("type", "button").disabled(readOnly)
                           .on("click", NamesMessage.ClickedAddRow()).children(Icon(h, "plus"), "Add row")
                       )
                     )
@@ -853,9 +898,9 @@ export const NamesNoDeps = NamesDef.make({
                   },
                   onEmit: { Scrolled: ({ first, last }) => NamesMessage.ScrolledGrid({ first, last }) },
                   view: (list) =>
-                    list.viewport(h.div.class("names-viewport")).children(
+                    list.viewport(h.div.class(viewportBox)).children(
                       header,
-                      list.list(h.div.class("names-list").attr("role", "rowgroup")).children(
+                      list.list(h.div.class("relative").attr("role", "rowgroup")).children(
                         list.items.map((index) => list.item({ element: rowView(index, rowAt(index)), index }))
                       ),
                       h.div.class("names-rest").on("pointerdown", ({ button }) => button === 0 ? NamesMessage.PressedGridSpace() : undefined)
@@ -864,50 +909,50 @@ export const NamesNoDeps = NamesDef.make({
             )
         ),
         problem !== null &&
-          h.div.class("banner bad names-banner").attr("role", "alert").children(
+          h.div.class("names-banner", bannerBox, bannerBad).attr("role", "alert").children(
             Icon(h, "alert"),
-            h.span.class("banner-text").children(problemText[problem]),
-            h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Dismiss", "data-tip": "Dismiss" })
+            h.span.class("flex-1 min-w-0 text-pretty").children(problemText[problem]),
+            h.button.class(smallIcon).attrs({ type: "button", "aria-label": "Dismiss", "data-tip": "Dismiss" })
               .on("click", NamesMessage.ClickedDismissProblem()).children(Icon(h, "close"))
           ),
         issueRows > 0 && model.filter !== "issues" &&
-          h.div.class("banner warn names-banner").attr("role", "status").children(
+          h.div.class("names-banner", bannerBox, bannerWarn).attr("role", "status").children(
             Icon(h, "warn"),
-            h.span.class("banner-text").children(
+            h.span.class("flex-1 min-w-0 text-pretty").children(
               `${issueRows.toLocaleString("en")} ${issueRows === 1 ? "row has a name problem" : "rows have a name problem"}. Export keeps ${issueRows === 1 ? "it" : "them"} as ${issueRows === 1 ? "it is" : "they are"}.`
             ),
-            h.button.class("btn small outline").attr("type", "button")
+            h.button.class(btn({ size: "small", look: "outline" })).attr("type", "button")
               .on("click", NamesMessage.ClickedFilter({ filter: "issues" })).children("Show")
           )
       ),
       model.unbound !== "closed" &&
         h.aside
-          .class("names-side", model.unbound === "closing" && "is-closed")
+          .class(sideBox, model.unbound === "closing" ? sideClosed : sideOpen)
           .attrs({ "aria-label": "Elements without a row", ...(model.unbound === "closing" ? { inert: "" } : {}) })
           .onMount(AwaitExit({ open: model.unbound === "open" }).pipe(Mount.map(() => NamesMessage.ExitedUnboundSide())))
           .children(
-            h.div.class("names-side-head").children(
+            h.div.class(sideHead).children(
               h.h3("Without a row"),
-              h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Close", "data-tip": "Close", "data-tip-side": "down-end" })
+              h.button.class(smallIcon).attrs({ type: "button", "aria-label": "Close", "data-tip": "Close", "data-tip-side": "down-end" })
                 .on("click", NamesMessage.ToggledUnbound())
                 .children(Icon(h, "close"))
             ),
-            h.p.class("names-side-text").children("Bindable elements whose name matches no row. Names with errors stay out."),
-            h.button.class("btn solid block").attr("type", "button")
+            h.p.class(sideText).children("Bindable elements whose name matches no row. Names with errors stay out."),
+            h.button.class(btn({ look: "solid" }, { w: "w-full" })).attr("type", "button")
               .disabled(readOnly || unboundCount === 0)
               .on("click", NamesMessage.ClickedAddUnbound())
               .children(Icon(h, "plus"), "Add as rows"),
-            h.ul.class("names-side-list").children(
+            h.ul.class(sideList).children(
               (unboundPage?.rows ?? []).map((row) =>
-                h.li.key(row.id).class("names-side-item").children(
+                h.li.key(row.id).class(sideItem).children(
                   Icon(h, kindIcons[row.type]),
-                  h.span.class("names-side-name").children(row.name || "Unnamed"),
-                  h.span.class("names-side-tools").children(
-                    h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row" })
+                  h.span.class(sideName).children(row.name || "Unnamed"),
+                  h.span.class(sideTools).children(
+                    h.button.class(smallIcon).attrs({ type: "button", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row" })
                       .disabled(readOnly)
                       .on("click", NamesMessage.ClickedAddElement({ id: row.id }))
                       .children(Icon(h, "plus")),
-                    h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": `Show ${row.name || "Unnamed"} on canvas`, "data-tip": "Show on canvas", "data-tip-side": "down-end" })
+                    h.button.class(btn({ size: "small", icon: true }, { last: "last:-mr-1" })).attrs({ type: "button", "aria-label": `Show ${row.name || "Unnamed"} on canvas`, "data-tip": "Show on canvas", "data-tip-side": "down-end" })
                       .on("click", NamesMessage.ClickedShowElement({ id: row.id }))
                       .children(Icon(h, "crosshair"))
                   )
@@ -915,10 +960,10 @@ export const NamesNoDeps = NamesDef.make({
               )
             ),
             unboundCount > (unboundPage?.rows.length ?? 0) &&
-              h.p.class("names-side-text").children(`and ${(unboundCount - (unboundPage?.rows.length ?? 0)).toLocaleString("en")} more`)
+              h.p.class(sideText).children(`and${(unboundCount - (unboundPage?.rows.length ?? 0)).toLocaleString("en")} more`)
           ),
       model.dropping &&
-        h.div.class("drop-overlay").attr("aria-hidden", "true").children(
+        h.div.class(dropBox).attr("aria-hidden", "true").children(
           Icon(h, "sheet"),
           "Drop to import names",
           h.span("CSV, TSV, TXT, XLSX or XLS · up to 20 MB")

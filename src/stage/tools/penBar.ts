@@ -1,5 +1,7 @@
 import { altKey, shiftKey } from "../../ui/keys.ts"
 import type { Tools } from "./tools.ts"
+import { pointsBar, pointsBarLabel } from "../points/pointChip.ts"
+import { btn } from "../../ui/styles.ts"
 
 export const penHint = "Enter to finish · Esc to discard"
 export const ringHint = "Click a ring to continue the path"
@@ -19,14 +21,14 @@ export class PenBar {
 
   constructor(host: HTMLElement, tools: Tools, wake: () => void) {
     this.node = document.createElement("div")
-    this.node.className = "stage-points stage-pen"
+    this.node.className = `${pointsBar} top-3 stage-pen`
     this.node.hidden = true
     this.label = document.createElement("span")
-    this.label.className = "stage-points-label"
+    this.label.className = pointsBarLabel
     const button = (text: string, run: () => void) => {
       const node = document.createElement("button")
       node.type = "button"
-      node.className = "btn small"
+      node.className = btn({ size: "small" })
       node.textContent = text
       node.addEventListener("pointerdown", (event) => event.stopPropagation())
       node.addEventListener("click", () => {
@@ -37,7 +39,7 @@ export class PenBar {
       return node
     }
     this.finish = button("Finish", () => tools.finishDraft())
-    this.finish.className = "btn small solid stage-points-done"
+    this.finish.className = `${btn({ size: "small", look: "solid" })} stage-points-done`
     this.close = button("Close", () => tools.closeDraft())
     this.free = button("Independent", () => tools.setIndependent(!tools.independent))
     this.fresh = button("New path", () => tools.newPath())

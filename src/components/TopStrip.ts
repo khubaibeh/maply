@@ -8,12 +8,33 @@ import { EngineAction, EngineActions } from "./engineAction.ts"
 import { Icon, type IconName } from "./Icon.ts"
 import { ShowTab, Sticker, tabIcon } from "./brand.ts"
 import { combo, modKey, shiftKey } from "../ui/keys.ts"
+import { btn, btnNotice, menuCheck, menuItem, menuPopup, menuPositioner, notice, projectInput, pulse, screenTab, seg, sep, type Parts } from "../ui/styles.ts"
 import { FocusInput } from "./mounts.ts"
 import { ago } from "./projects/projects.ts"
 
 const ProjectEntry = Schema.Struct({ project: Schema.String, name: Schema.String, savedAt: Schema.Number })
 
 const recentLimit = 8
+
+const projectName: Parts = {
+  mark: "project-name",
+  justify: "justify-start",
+  minw: "min-w-[48px]",
+  maxw: "max-w-[320px]",
+  h: "h-6",
+  px: "px-1.5",
+  ov: "overflow-hidden text-ellipsis",
+  fw: "font-medium",
+  cur: "cursor-text",
+  dOp: "disabled:opacity-100 aria-disabled:opacity-40",
+  dCur: "disabled:cursor-default",
+}
+
+const projectTrigger: Parts = {
+  mark: "project-trigger",
+  ml: "-ml-0.5",
+  icon: "[&_.icon]:text-muted",
+}
 
 export class ProjectList extends Query.StreamService<ProjectList>()("views/ProjectList", {
   success: Schema.Array(ProjectEntry),
@@ -208,14 +229,14 @@ export const TopStripNoDeps = TopStripDef.make({
     ]
     const undoLabel = info?.undo ?? null
     const redoLabel = info?.redo ?? null
-    return h.header.class("top").attr("aria-label", "Project").children(
-      h.div.class("brand").onMount(ShowTab({ title: tabTitle, icon: tabIcon(props.project, access) })).children(
+    return h.header.class("top [grid-area:top] flex items-center gap-2.5 min-w-0 p-[0_10px_0_12px] bg-chrome").attr("aria-label", "Project").children(
+      h.div.class("flex items-center -mr-1").onMount(ShowTab({ title: tabTitle, icon: tabIcon(props.project, access) })).children(
         Sticker(h, props.project, access)
       ),
-      h.div.class("project").children(
+      h.div.class("project flex items-center min-w-0 gap-0").children(
         model.editing
           ? h.input
-            .class("project-input")
+            .class(projectInput())
             .attrs({ type: "text", "aria-label": "Project name", spellcheck: "false", maxlength: "120" })
             .value(model.draft)
             .on("input", ({ value }) => TopStripMessage.UpdatedNameDraft({ value }))
@@ -226,7 +247,7 @@ export const TopStripNoDeps = TopStripDef.make({
             .on("blur", TopStripMessage.BlurredNameInput())
             .onMount(FocusInput().pipe(Mount.map(() => Component.noop)))
           : h.button
-            .class("btn project-name")
+            .class(btn({}, projectName))
             .attrs({ type: "button", "data-tip": editable ? "Rename project" : name })
             .disabled(!editable && info === null)
             .on("click", TopStripMessage.ClickedProjectName())
@@ -245,63 +266,63 @@ export const TopStripNoDeps = TopStripDef.make({
           view: (projectMenu) =>
             h.div.children(
               projectMenu.trigger({ element: h.button })
-                .class("btn small icon-only project-trigger")
+                .class(btn({ size: "small", icon: true }, projectTrigger))
                 .attrs({ type: "button", "aria-label": "Project menu", "data-tip": "Project menu" })
                 .children(Icon(h, "chevron")),
-              projectMenu.positioner(h.div).class("menu-positioner").children(
-                projectMenu.popup(h.div).class("menu-popup").children(
-                  h.div.class("menu-label").attr("role", "presentation").children(name),
-                  projectMenu.item({ element: h.div, value: "rename" }).class("menu-item").children(
+              projectMenu.positioner(h.div).class(menuPositioner()).children(
+                projectMenu.popup(h.div).class(menuPopup()).children(
+                  h.div.class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children(name),
+                  projectMenu.item({ element: h.div, value: "rename" }).class(menuItem()).children(
                     Icon(h, "pencil"),
                     "Rename"
                   ),
-                  projectMenu.item({ element: h.div, value: "new" }).class("menu-item").children(
+                  projectMenu.item({ element: h.div, value: "new" }).class(menuItem()).children(
                     Icon(h, "filePlus"),
                     "New project"
                   ),
-                  projectMenu.item({ element: h.div, value: "all" }).class("menu-item").children(
+                  projectMenu.item({ element: h.div, value: "all" }).class(menuItem()).children(
                     Icon(h, "folder"),
                     "All projects"
                   ),
-                  projectMenu.separator(h.div).class("menu-sep"),
-                  projectMenu.item({ element: h.div, value: "demo" }).class("menu-item").children(
+                  projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
+                  projectMenu.item({ element: h.div, value: "demo" }).class(menuItem()).children(
                     Icon(h, "shapes"),
                     "New 50k demo",
                     h.span.class("hint").children("50,000")
                   ),
-                  projectMenu.item({ element: h.div, value: "starry-night" }).class("menu-item").children(
+                  projectMenu.item({ element: h.div, value: "starry-night" }).class(menuItem()).children(
                     Icon(h, "star"),
                     "Starry Night demo",
                     h.span.class("hint").children("200,000")
                   ),
-                  projectMenu.separator(h.div).class("menu-sep"),
-                  projectMenu.item({ element: h.div, value: "open-file" }).class("menu-item").children(
+                  projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
+                  projectMenu.item({ element: h.div, value: "open-file" }).class(menuItem()).children(
                     Icon(h, "upload"),
                     "Open file",
                     h.span.class("hint").children(".mappd, .svg")
                   ),
-                  projectMenu.item({ element: h.div, value: "import-svg" }).class("menu-item").children(
+                  projectMenu.item({ element: h.div, value: "import-svg" }).class(menuItem()).children(
                     Icon(h, "image"),
                     "Import SVG"
                   ),
-                  projectMenu.item({ element: h.div, value: "download" }).class("menu-item").children(
+                  projectMenu.item({ element: h.div, value: "download" }).class(menuItem()).children(
                     Icon(h, "download"),
                     "Download project"
                   ),
-                  projectMenu.item({ element: h.div, value: "export-svg" }).class("menu-item").children(
+                  projectMenu.item({ element: h.div, value: "export-svg" }).class(menuItem()).children(
                     Icon(h, "download"),
                     "Export SVG"
                   ),
-                  projectMenu.separator(h.div).class("menu-sep"),
-                  projectMenu.item({ element: h.div, value: "delete" }).class("menu-item danger").children(
+                  projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
+                  projectMenu.item({ element: h.div, value: "delete" }).class(menuItem({ danger: true })).children(
                     Icon(h, "trash"),
                     "Delete project"
                   ),
-                  recent.length > 0 && projectMenu.separator(h.div).class("menu-sep"),
-                  recent.length > 0 && h.div.class("menu-label").attr("role", "presentation").children("Recent"),
+                  recent.length > 0 && projectMenu.separator(h.div).class("h-px my-1 -mx-1 bg-border"),
+                  recent.length > 0 && h.div.class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children("Recent"),
                   ...recent.map((entry) =>
                     projectMenu.item({ element: h.div.key(entry.project), value: `open:${entry.project}` })
-                      .class("menu-item")
+                      .class(menuItem())
                       .children(
                         Icon(h, "map"),
                         entry.name,
@@ -313,12 +334,12 @@ export const TopStripNoDeps = TopStripDef.make({
             )
         })
       ),
-      h.span.class("sep").attr("aria-hidden", "true"),
-      h.div.class("screen-tabs").attrs({ role: "tablist", "aria-label": "Screen" }).children(
+      h.span.class(sep()).attr("aria-hidden", "true"),
+      h.div.class(seg({ marker: "screen-tabs" })).attrs({ role: "tablist", "aria-label": "Screen" }).children(
         screens.map((entry) =>
           h.button
             .key(entry.screen)
-            .class("screen-tab")
+            .class(screenTab())
             .attrs({
               type: "button",
               role: "tab",
@@ -335,55 +356,55 @@ export const TopStripNoDeps = TopStripDef.make({
             .children(Icon(h, entry.icon), entry.label)
         )
       ),
-      h.div.class("top-gap"),
-      h.div.class("top-center").attr("aria-live", "polite").children(
+      h.div.class("flex-1"),
+      h.div.class("top-center flex items-center gap-2 min-w-0").attr("aria-live", "polite").children(
         props.lock === "reader" &&
-          h.div.class("notice").attr("role", "status").children(
+          h.div.class(notice()).attr("role", "status").children(
             Icon(h, "lock"),
             "Open in another tab. You can look but not edit.",
-            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
+            h.button.class(btn({ look: "solid" }, btnNotice)).attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
               .children("Take over")
           ),
         props.lock === "waiting" &&
-          h.div.class("notice").attr("role", "status").children(
-            h.span.class("pulse").attr("aria-hidden", "true"),
+          h.div.class(notice()).attr("role", "status").children(
+            h.span.class(pulse()).attr("aria-hidden", "true"),
             "Asking the other tab to let go…",
-            h.button.class("btn").attr("type", "button").on("click", TopStripMessage.ClickedCancelTakeover())
+            h.button.class(btn({}, btnNotice)).attr("type", "button").on("click", TopStripMessage.ClickedCancelTakeover())
               .children("Cancel")
           ),
         props.lock === "moved" &&
-          h.div.class("notice").attr("role", "status").children(
+          h.div.class(notice()).attr("role", "status").children(
             Icon(h, "tab"),
             "Editing moved to another tab.",
-            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
+            h.button.class(btn({ look: "solid" }, btnNotice)).attr("type", "button").on("click", TopStripMessage.ClickedTakeOver())
               .children("Take back")
           ),
         props.lock === "removed" &&
-          h.div.class("notice warn").attr("role", "alert").children(
+          h.div.class(notice({ mark: "warn" })).attr("role", "alert").children(
             Icon(h, "trash"),
             "Another tab deleted this project.",
-            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedSaveCopy())
+            h.button.class(btn({ look: "solid" }, btnNotice)).attr("type", "button").on("click", TopStripMessage.ClickedSaveCopy())
               .children("Save as new")
           ),
         props.lock === "behind" &&
-          h.div.class("notice warn").attr("role", "alert").children(
+          h.div.class(notice({ mark: "warn" })).attr("role", "alert").children(
             Icon(h, "tab"),
             "Could not read the other tab's changes.",
-            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedReload())
+            h.button.class(btn({ look: "solid" }, btnNotice)).attr("type", "button").on("click", TopStripMessage.ClickedReload())
               .children("Reload")
           ),
         props.lock === "closed" &&
-          h.div.class("notice warn").attr("role", "alert").children(
+          h.div.class(notice({ mark: "warn" })).attr("role", "alert").children(
             Icon(h, "tab"),
             "A newer mappd opened in another tab.",
-            h.button.class("btn solid").attr("type", "button").on("click", TopStripMessage.ClickedReload())
+            h.button.class(btn({ look: "solid" }, btnNotice)).attr("type", "button").on("click", TopStripMessage.ClickedReload())
               .children("Reload")
           )
       ),
-      h.div.class("top-gap"),
-      h.div.class("top-tools").children(
+      h.div.class("flex-1"),
+      h.div.class("top-tools flex items-center gap-0.5").children(
         h.button
-          .class("btn icon-only")
+          .class(btn({ icon: true }))
           .attrs({
             type: "button",
             "aria-label": undoLabel === null ? "Undo" : `Undo ${undoLabel}`,
@@ -393,7 +414,7 @@ export const TopStripNoDeps = TopStripDef.make({
           .on("click", TopStripMessage.ClickedUndo())
           .children(Icon(h, "undo")),
         h.button
-          .class("btn icon-only")
+          .class(btn({ icon: true }))
           .attrs({
             type: "button",
             "aria-label": redoLabel === null ? "Redo" : `Redo ${redoLabel}`,
@@ -402,9 +423,9 @@ export const TopStripNoDeps = TopStripDef.make({
           .disabled(redoLabel === null || readOnly)
           .on("click", TopStripMessage.ClickedRedo())
           .children(Icon(h, "redo")),
-        h.span.class("sep").attr("aria-hidden", "true"),
+        h.span.class(sep({ mx: "mx-1.5" })).attr("aria-hidden", "true"),
         h.button
-          .class("btn icon-only")
+          .class(btn({ icon: true }))
           .attrs({ type: "button", "aria-label": "Keyboard shortcuts", "data-tip": "Shortcuts  ?", "data-tip-side": "down-end" })
           .on("click", TopStripMessage.ClickedHelp())
           .children(Icon(h, "keyboard")),
@@ -428,17 +449,17 @@ export const TopStripNoDeps = TopStripDef.make({
           view: (schemeMenu) =>
             h.div.children(
               schemeMenu.trigger({ element: h.button })
-                .class("btn icon-only")
+                .class(btn({ icon: true }))
                 .attrs({ type: "button", "aria-label": "Color scheme", "data-tip": "Color scheme", "data-tip-side": "down-end" })
                 .children(Icon(h, schemes.find((entry) => entry.scheme === props.theme)?.icon ?? "moon")),
-              schemeMenu.positioner(h.div).class("menu-positioner").children(
-                schemeMenu.popup(h.div).class("menu-popup scheme-menu").children(
-                  h.div.class("menu-label").attr("role", "presentation").children("Color scheme"),
+              schemeMenu.positioner(h.div).class(menuPositioner()).children(
+                schemeMenu.popup(h.div).class(menuPopup({ mark: "scheme-menu" })).children(
+                  h.div.class("p-[6px_8px_4px] text-muted text-xs font-medium").attr("role", "presentation").children("Color scheme"),
                   ...schemes.map((entry) =>
                     schemeMenu.radioItem({ element: h.div.key(entry.scheme), value: entry.scheme })
-                      .class("menu-item")
+                      .class(menuItem())
                       .children(
-                        h.span.class("menu-check").attr("aria-hidden", "true").children(props.theme === entry.scheme && Icon(h, "check")),
+                        h.span.class(menuCheck()).attr("aria-hidden", "true").children(props.theme === entry.scheme && Icon(h, "check")),
                         entry.label
                       )
                   )
@@ -447,7 +468,7 @@ export const TopStripNoDeps = TopStripDef.make({
             )
         }),
         h.button
-          .class("btn icon-only")
+          .class(btn({ icon: true }))
           .attrs({
             type: "button",
             "aria-label": "Properties panel",

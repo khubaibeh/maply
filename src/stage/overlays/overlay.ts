@@ -172,18 +172,18 @@ export class Overlay {
       pointerEvents: "none",
       overflow: "visible"
     })
-    this.outlines = make("g", { class: "ov-outlines" })
-    this.hits = make("g", { class: "ov-hits" })
+    this.outlines = make("g", { class: "ov-outlines fill-none stroke-accent stroke-1 opacity-70" })
+    this.hits = make("g", { class: "ov-hits fill-ring stroke-accent stroke-[1.5]" })
     this.keys = make("g", { class: "ov-keys" })
-    this.hover = make("path", { class: "ov-hover", visibility: "hidden" })
-    this.selection = make("rect", { class: "ov-selection", visibility: "hidden" })
-    this.gestureBox = make("rect", { class: "ov-gesture", visibility: "hidden" })
-    this.marquee = make("rect", { class: "ov-marquee", visibility: "hidden" })
-    this.guides = make("g", { class: "ov-guides" })
+    this.hover = make("path", { class: "ov-hover fill-none stroke-accent stroke-[1.5]", visibility: "hidden" })
+    this.selection = make("rect", { class: "ov-selection fill-none stroke-accent stroke-1", visibility: "hidden" })
+    this.gestureBox = make("rect", { class: "ov-gesture fill-none stroke-accent stroke-1 [stroke-dasharray:4_3]", visibility: "hidden" })
+    this.marquee = make("rect", { class: "ov-marquee [fill:color-mix(in_srgb,var(--accent)_7%,transparent)] stroke-accent stroke-1", visibility: "hidden" })
+    this.guides = make("g", { class: "ov-guides fill-none stroke-[#e5484d] stroke-1" })
     this.points = new PointOverlay()
     this.handleNodes = handles.map((handle) =>
       make("rect", {
-        class: `ov-handle ov-handle-${handle}`,
+        class: `ov-handle fill-white stroke-accent stroke-[1.25] [filter:drop-shadow(0_0_1.5px_var(--ring))_drop-shadow(0_1px_1px_rgba(0,0,0,0.18))] ov-handle-${handle}`,
         width: String(handleSize),
         height: String(handleSize),
         rx: "1.5",
@@ -209,7 +209,7 @@ export class Overlay {
       this.keys
     )
     this.pill = document.createElement("div")
-    this.pill.className = "stage-pill"
+    this.pill.className = "stage-pill absolute left-0 top-0 h-5 p-[0_6px] rounded-sm bg-accent text-on-accent font-sans text-xs leading-5 font-medium [font-feature-settings:'tnum','zero','cv11'] whitespace-nowrap pointer-events-none"
     this.pill.hidden = true
     this.pill.setAttribute("aria-live", "polite")
     host.append(this.svg, this.pill)
@@ -419,7 +419,7 @@ export class Overlay {
       const x = (box.x + box.width / 2 - view.x) * view.zoom
       const y = (box.y + box.height / 2 - view.y) * view.zoom
       if (x < 0 || y < 0 || x > state.width || y > state.height) continue
-      const text = make("text", { x: fmt(x), y: fmt(y) })
+      const text = make("text", { class: "fill-accent stroke-raised [stroke-width:3px] [stroke-linejoin:round] [paint-order:stroke] [font:600_11px_var(--sans)] [text-anchor:middle] [dominant-baseline:central]", x: fmt(x), y: fmt(y) })
       text.textContent = pair.name
       nodes.push(text)
       if (nodes.length >= keyLabelLimit) break

@@ -66,13 +66,13 @@ export const tabIcon = (project: string | null, access: Access): string =>
 
 export const Sticker = <M>(h: Html.H<M>, project: string | null, access: Access) =>
   h.svg
-    .class("brand-mark")
+    .class("group/brand brand-mark [display:block] w-[22px] h-[22px] overflow-visible")
     .attrs({ viewBox: "0 0 512 512", role: "img", "aria-label": "mappd" })
     .children(
-      h.g.class("brand-turn").children(
-        draw(h, shadow).class("brand-shadow"),
-        h.g.class("brand-face").children(sticker(tintOf(project), access).map((shape) => draw(h, shape))),
-        h.path.class("brand-flap").attrs({ d: flap, fill: "#ececec" })
+      h.g.class("brand-turn [transform:rotate(-8deg)] [transform-origin:256px_256px] [transition:transform_var(--dur-pop)_var(--ease)] motion-reduce:[transition:none] group-hover/brand:[transform:translateY(-23px)_rotate(-2deg)_scale(1.08)]").children(
+        draw(h, shadow).class("brand-shadow [clip-path:polygon(0_0,100%_0,100%_100%,100%_100%,0_100%)] [transition:clip-path_var(--dur-pop)_var(--ease),transform_var(--dur-pop)_var(--ease),opacity_var(--dur-pop)_var(--ease)] motion-reduce:[transition:none] group-hover/brand:[clip-path:polygon(0_0,100%_0,100%_64%,64%_100%,0_100%)] group-hover/brand:[transform:translate(24px,58px)] group-hover/brand:opacity-80"),
+        h.g.class("brand-face [clip-path:polygon(0_0,100%_0,100%_100%,100%_100%,0_100%)] [transition:clip-path_var(--dur-pop)_var(--ease),transform_var(--dur-pop)_var(--ease),opacity_var(--dur-pop)_var(--ease)] motion-reduce:[transition:none] group-hover/brand:[clip-path:polygon(0_0,100%_0,100%_64%,64%_100%,0_100%)]").children(sticker(tintOf(project), access).map((shape) => draw(h, shape))),
+        h.path.class("brand-flap [transform:scale(0)] [transform-origin:512px_512px] [transition:transform_var(--dur-pop)_var(--ease)] motion-reduce:[transition:none] group-hover/brand:[transform:scale(1)]").attrs({ d: flap, fill: "#ececec" })
       )
     )
 

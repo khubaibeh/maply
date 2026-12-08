@@ -1,6 +1,9 @@
 import { Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Cause, Clock, Effect, FiberHandle, Queue, Schema, Stream } from "effect"
+import { kbd } from "../ui/styles.ts"
+
+const tipClass = "tip fixed inset-auto inline-flex items-center gap-2 min-h-[26px] max-w-[260px] m-0 px-2 py-1 border-0 rounded-md overflow-visible bg-tip shadow-[0_4px_12px_-2px_rgba(0,0,0,0.25)] text-tip-text font-medium text-sm leading-[1.4] [font-feature-settings:'cv11'] tracking-normal whitespace-pre-line text-pretty pointer-events-none invisible animate-[tip-in_100ms_var(--ease)] after:content-[''] after:absolute after:size-2 after:rounded-[1px] after:bg-tip after:[transform:rotate(45deg)] data-[side=down]:after:top-[-3px] data-[side=down]:after:left-[calc(var(--tip-arrow,50%)-4px)] data-[side=up]:after:bottom-[-3px] data-[side=up]:after:left-[calc(var(--tip-arrow,50%)-4px)] data-[side=left]:after:right-[-3px] data-[side=left]:after:top-[calc(var(--tip-arrow,50%)-4px)] data-[side=right]:after:left-[-3px] data-[side=right]:after:top-[calc(var(--tip-arrow,50%)-4px)] [&_.keys]:inline-flex [&_.keys]:items-center [&_.keys]:gap-[3px] [&_.kbd]:[background:linear-gradient(rgba(255,255,255,0.05),rgba(255,255,255,0.05))_padding-box,linear-gradient(var(--tip),var(--tip))_padding-box,linear-gradient(180deg,rgba(255,255,255,0.26),rgba(255,255,255,0.03))_border-box] [&_.kbd]:text-tip-text"
 
 const tipGap = 6
 const tipMargin = 8
@@ -277,14 +280,14 @@ export const TipLayer = TipLayerDef.make({
       model.tip !== null &&
         h.div
           .key("tip")
-          .class("tip")
+          .class(tipClass)
           .attr("role", "tooltip")
           .popover("manual", true)
           .onMount(PlaceTip({ x: model.tip.x, y: model.tip.y, width: model.tip.width, height: model.tip.height, side: model.tip.side }))
           .children(
             parts!.label,
             parts!.keys.length > 0 &&
-              h.span.class("keys").children(parts!.keys.map((key, index) => h.span.key(String(index)).class("kbd").children(key)))
+              h.span.class("keys").children(parts!.keys.map((key, index) => h.span.key(String(index)).class(kbd()).children(key)))
           )
     )
   }

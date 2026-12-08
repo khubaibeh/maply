@@ -14,6 +14,8 @@ export interface Hsva {
 
 export type ColorMode = "hex" | "rgb" | "hsl"
 
+export const swatchClass = "swatch relative w-[22px] h-[22px] p-0 border-0 rounded-md shadow-[inset_0_0_0_1px_var(--sw-edge),inset_0_1px_0_var(--sw-shine)] hover:not-disabled:[outline:1.5px_solid_var(--border-strong)] hover:not-disabled:outline-offset-2 aria-pressed:shadow-[inset_0_0_0_1px_var(--sw-edge),inset_0_1px_0_var(--sw-shine),0_1px_2px_var(--sw-lift)] aria-pressed:outline-none aria-pressed:after:content-[''] aria-pressed:after:absolute aria-pressed:after:inset-[-3px] aria-pressed:after:p-px aria-pressed:after:rounded-[9px] aria-pressed:after:[background:linear-gradient(180deg,var(--sw-ring-top),var(--sw-ring-bot))] aria-pressed:after:pointer-events-none aria-pressed:after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)_exclude]"
+
 export const swatches = [
   "#000000",
   "#111111",

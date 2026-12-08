@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html"
+import { menuCheck } from "../ui/styles.ts"
 import { Icon, type IconName } from "./Icon.ts"
 
 const icons: Readonly<Record<string, IconName>> = {
@@ -55,5 +56,5 @@ export const menuIcon = (item: string, label: string): IconName | null =>
 
 export const MenuGlyph = <M>(h: Html.H<M>, item: string, label: string) => {
   const icon = menuIcon(item, label)
-  return icon === null ? h.span.class("menu-check").attr("aria-hidden", "true") : Icon(h, icon)
+  return icon === null ? h.span.class(menuCheck()).attr("aria-hidden", "true") : Icon(h, icon)
 }

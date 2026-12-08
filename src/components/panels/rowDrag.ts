@@ -122,7 +122,7 @@ const attach = (node: HTMLElement, read: () => boolean, send: (drop: RowDrop) =>
       press.dragging = true
       node.classList.add("row-dragging")
       line = document.createElement("div")
-      line.className = "drop-line"
+      line.className = "drop-line fixed z-60 h-0.5 rounded-[1px] bg-accent pointer-events-none before:content-[''] before:absolute before:top-[-3px] before:left-[-2px] before:w-2 before:h-2 before:box-border before:rounded-full before:border-2 before:border-solid before:border-accent before:bg-chrome"
       line.setAttribute("aria-hidden", "true")
       document.body.append(line)
       mark = document.createElement("style")

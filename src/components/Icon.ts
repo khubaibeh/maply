@@ -1,4 +1,5 @@
 import type { Html } from "@effect/ui/html"
+import { icon } from "../ui/styles.ts"
 
 const paths = {
   select: ["M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"],
@@ -90,7 +91,7 @@ export type IconName = keyof typeof paths
 
 export const Icon = <M>(h: Html.H<M>, name: IconName) =>
   h.svg
-    .class("icon")
+    .class(icon())
     .attrs({
       viewBox: "0 0 24 24",
       fill: "none",
@@ -104,7 +105,7 @@ export const Icon = <M>(h: Html.H<M>, name: IconName) =>
 
 export const iconNode = (name: IconName): SVGSVGElement => {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
-  svg.setAttribute("class", "icon")
+  svg.setAttribute("class", icon())
   svg.setAttribute("viewBox", "0 0 24 24")
   svg.setAttribute("fill", "none")
   svg.setAttribute("stroke", "currentColor")

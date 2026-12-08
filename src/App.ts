@@ -30,6 +30,7 @@ import { idProblemNames } from "./transfer/svgExport.ts"
 import { ExportArea, FileRequest } from "./stage/fileActions.ts"
 import { DocView, PointsView, ProjectView, SelectionView } from "./queries/views.ts"
 import { ContinueRequest, DrawStage, DropRequest, PasteRequest, ReplaceRequest, StageTool, ViewRequest } from "./stage/DrawStage.ts"
+import { barFill, barTrack, btn, btnSegment, cls, dialog, dialogFoot, dialogHead, emptyIcon, hintText, kbd, num, pulse, search, seg, sep, spinner, suggest, suggestChip, switchKnob } from "./ui/styles.ts"
 
 const themeKey = "mappd:theme"
 const panelKey = "mappd:panel"
@@ -346,6 +347,38 @@ const exportAreas: ReadonlyArray<{ readonly area: ExportArea; readonly label: st
 const warnChips = 8
 
 const toastIcons: Record<ToastTone, IconName> = { ok: "circleCheck", info: "info", bad: "alert" }
+
+export const toastClass = (opts: { boot?: boolean } = {}): string =>
+  cls({
+    marker: "toast",
+    pos: opts.boot ? "fixed z-40" : "absolute z-20",
+    place: "left-1/2 bottom-4 [transform:translateX(-50%)]",
+    pad: opts.boot ? "pt-2 pr-3 pb-2 pl-3" : "pt-2 pr-2 pb-2 pl-3",
+    box: "flex items-center gap-2.5 min-w-[320px] max-w-[min(520px,calc(100%_-_32px))] border border-transparent rounded-xl [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) text-text animate-[float-in_160ms_var(--ease)] motion-reduce:[animation-name:fade-in] [.stage-wrap:has(.names-banner)_&]:bottom-[62px] [&>.icon]:flex-none [&>.icon]:text-muted [&.ok>.icon]:text-ok [&.bad>.icon]:text-bad"
+  })
+
+
+const railButton = btn({ icon: true }, {
+  w: "w-[30px]",
+  minw: "min-w-[30px]",
+  h: "h-[30px]",
+  border: "[border:var(--seg-bw)_solid_transparent]",
+  rad: "rounded-lg",
+  dOp: "disabled:opacity-100",
+  hov: "hover:not-disabled:not-aria-disabled:not-aria-pressed:bg-hover",
+  act: "active:not-disabled:not-aria-disabled:not-aria-pressed:bg-active",
+  pressed: "aria-pressed:[background:var(--seg-on)] aria-pressed:border-(--seg-on-border) aria-pressed:not-focus-visible:shadow-(--seg-on-shadow) aria-pressed:text-text"
+})
+
+const mutedChip = suggestChip({
+  box: "inline-flex items-center h-[22px] px-[7px] border border-border-strong rounded-sm bg-transparent text-muted text-sm font-medium",
+  hov: "hover:not-disabled:bg-hover hover:not-disabled:text-muted"
+})
+
+const italicChip = suggestChip({
+  box: "inline-flex items-center h-[22px] px-[7px] border border-border-strong rounded-sm bg-transparent text-muted text-sm font-medium italic",
+  hov: "hover:not-disabled:bg-hover hover:not-disabled:text-muted"
+})
 
 const AppDef = Html.component({
   name: "App",
@@ -679,7 +712,7 @@ export const AppNoDeps = AppDef.make({
       model.phase === "ready"
     const pointEdit = (name: "smooth" | "corner", icon: IconName, label: string) =>
       h.button
-        .class("btn small", points?.mode === name && "on")
+        .class(btn({ size: "small" }), points?.mode === name && "on")
         .attrs({
           type: "button",
           "aria-pressed": points?.mode === name ? "true" : "false",
@@ -693,8 +726,8 @@ export const AppNoDeps = AppDef.make({
       : selected.size === 1 && selected.types[0] !== undefined
       ? kindNames[selected.types[0]]
       : `${selected.size} elements`
-    return h.div.class("root").children(
-      h.div.class("shell", !model.panel && "no-right").children(
+    return h.div.class("h-full").children(
+      h.div.class("shell", !model.panel && "no-right", "grid h-full [grid-template-rows:var(--top)_minmax(0,1fr)_var(--bottom)] [grid-template-columns:calc(var(--left)_+_6px)_minmax(0,1fr)_calc(var(--right)_+_6px)] [grid-template-areas:'top_top_top'_'left_stage_right'_'bottom_bottom_bottom'] bg-chrome select-none transition-[grid-template-columns] duration-0 ease-linear delay-(--dur-drawer) transition-discrete [&.no-right]:[grid-template-columns:calc(var(--left)_+_6px)_minmax(0,1fr)_6px] [&.no-right]:transition-none key-input:transition-none! [&_input]:select-text [&_textarea]:select-text [&_[contenteditable=true]]:select-text").children(
         TopStrip(h, {
           props: { theme: model.theme, opening: model.phase === "opening", project: status?.id ?? null, lock, screen: model.screen, panel: model.panel },
           onEmit: {
@@ -725,9 +758,9 @@ export const AppNoDeps = AppDef.make({
             RequestedAssignKeys: () => AppMessage.RequestedAssignKeys()
           }
         }),
-        h.main.class("stage-wrap").attr("aria-label", model.screen === "names" ? "Names" : "Canvas").children(
+        h.main.class("stage-wrap [grid-area:stage] relative isolate min-w-0 min-h-0 mx-1.5 border border-border rounded-xl bg-stage overflow-hidden").attr("aria-label", model.screen === "names" ? "Names" : "Canvas").children(
           h.div
-            .class("stage")
+            .class("stage absolute inset-0 outline-none cursor-[var(--cursor-default,default)] before:content-[''] before:absolute before:inset-0 before:z-4 before:rounded-[9px] before:pointer-events-none [&:focus-visible:not(.dropping)]:before:[box-shadow:inset_0_0_0_2px_var(--accent)] [&[data-tool=hand]]:cursor-[var(--cursor-hand,grab)] [&:is([data-tool=rect],[data-tool=circle],[data-tool=image]):not(.space)]:cursor-[var(--cursor-plus,crosshair)] [&[data-tool=path]:not(.space):not([data-pen=close]):not([data-pen=continue]):not([data-pen=last])]:cursor-[var(--cursor-pen,crosshair)] [&[data-tool=path][data-pen=close]]:cursor-[var(--cursor-pen-close,pointer)] [&[data-tool=path][data-pen=continue]]:cursor-[var(--cursor-pen-continue,pointer)] [&[data-tool=path][data-pen=last]]:cursor-[var(--cursor-pen-last,move)] [&[data-tool=text]:not(.space)]:cursor-[var(--cursor-text,text)] [&.space]:cursor-[var(--cursor-hand,grab)] [&.space_*]:cursor-[var(--cursor-hand,grab)] [&.panning]:cursor-[var(--cursor-grabbing,grabbing)]! [&.panning_*]:cursor-[var(--cursor-grabbing,grabbing)]! [&.grabbing]:cursor-[var(--cursor-grabbing,grabbing)]! [&.grabbing_*]:cursor-[var(--cursor-grabbing,grabbing)]! [&.dropping]:after:content-['Drop_to_import'] [&.dropping]:after:absolute [&.dropping]:after:inset-2.5 [&.dropping]:after:z-5 [&.dropping]:after:flex [&.dropping]:after:items-center [&.dropping]:after:justify-center [&.dropping]:after:pt-1 [&.dropping]:after:border-[1.5px] [&.dropping]:after:border-dashed [&.dropping]:after:border-accent [&.dropping]:after:rounded-xl [&.dropping]:after:[background:var(--drop-icon)_center_calc(50%_-_22px)/20px_20px_no-repeat,var(--accent-soft)] [&.dropping]:after:text-accent [&.dropping]:after:font-medium [&.dropping]:after:pointer-events-none [&.dropping]:before:content-['SVG,_PNG,_JPG_or_a_names_sheet'] [&.dropping]:before:inset-[calc(50%_+_15px)_10px_auto] [&.dropping]:before:z-6 [&.dropping]:before:[box-shadow:none] [&.dropping]:before:text-muted [&.dropping]:before:text-sm [&.dropping]:before:leading-[1.45] [&.dropping]:before:text-center")
             .attrs({
               id: "canvas-panel",
               role: "application",
@@ -753,42 +786,42 @@ export const AppNoDeps = AppDef.make({
             "Pick shapes from the element list. Arrow keys move the selection. Press question mark to see every shortcut."
           ),
           imageBar &&
-            h.div.class("float image-bar").attrs({ role: "toolbar", "aria-label": "Image" }).children(
-              h.span.class("label").children("Image"),
-              h.span.class("sep").attr("aria-hidden", "true"),
+            h.div.class("image-bar absolute z-10 top-3 left-1/2 [transform:translateX(-50%)] flex items-center gap-0.5 p-1 border border-transparent rounded-xl [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) whitespace-nowrap animate-[float-in_160ms_var(--ease)] motion-reduce:[animation-name:fade-in] [.stage-wrap:has(.stage-crop-bar:not([hidden]))_&]:hidden").attrs({ role: "toolbar", "aria-label": "Image" }).children(
+              h.span.class("p-[0_8px] text-muted text-sm").children("Image"),
+              h.span.class(sep()).attr("aria-hidden", "true"),
               h.button
-                .class("btn small")
+                .class(btn({ size: "small" }))
                 .attr("type", "button")
                 .on("click", AppMessage.ClickedReplaceImage({ element: selected!.primary! }))
                 .children(Icon(h, "replace"), "Replace"),
               h.button
-                .class("btn small")
+                .class(btn({ size: "small" }))
                 .attr("type", "button")
                 .on("click", AppMessage.ClickedCropImage({ element: selected!.primary! }))
                 .children(Icon(h, "crop"), "Crop"),
               h.button
-                .class("btn small")
+                .class(btn({ size: "small" }))
                 .attr("type", "button")
                 .on("click", AppMessage.RequestedFocusSelection())
                 .children(Icon(h, "fit"), "Zoom to")
             ),
           selectionBar &&
-            h.div.class("float selection-bar").attrs({ role: "toolbar", "aria-label": "Selection" }).children(
-              h.span.class("label").children(selectionName),
-              h.span.class("sep").attr("aria-hidden", "true"),
+            h.div.class("selection-bar absolute z-10 bottom-3.5 left-1/2 [transform:translateX(-50%)] flex items-center gap-0.5 p-1 border border-transparent rounded-xl [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) whitespace-nowrap animate-[float-up_160ms_var(--ease)] motion-reduce:[animation-name:fade-in]").attrs({ role: "toolbar", "aria-label": "Selection" }).children(
+              h.span.class("p-[0_8px] text-muted text-sm").children(selectionName),
+              h.span.class(sep()).attr("aria-hidden", "true"),
               h.button
-                .class("btn small")
+                .class(btn({ size: "small" }))
                 .attr("type", "button")
                 .on("click", AppMessage.ClickedDuplicateSelection())
                 .children(Icon(h, "copy"), "Duplicate"),
               selected!.types.some((type) => type !== "circle") &&
                 h.button
-                  .class("btn small")
+                  .class(btn({ size: "small" }))
                   .attrs({ type: "button", "data-tip": "Rotate 90° right" })
                   .on("click", AppMessage.ClickedRotateSelection())
                   .children(Icon(h, "rotate"), "Rotate"),
               h.button
-                .class("btn small icon-only")
+                .class(btn({ size: "small", icon: true }))
                 .attrs({
                   type: "button",
                   "aria-label": "More actions",
@@ -801,54 +834,56 @@ export const AppNoDeps = AppDef.make({
                 .children(Icon(h, "more"))
             ),
           pointBar &&
-            h.div.class("float selection-bar").attrs({ role: "toolbar", "aria-label": "Point" }).children(
-              h.span.class("label").children(points!.anchors === 1 ? "Point" : `${points!.anchors} points`),
-              h.span.class("sep").attr("aria-hidden", "true"),
+            h.div.class("selection-bar absolute z-10 bottom-3.5 left-1/2 [transform:translateX(-50%)] flex items-center gap-0.5 p-1 border border-transparent rounded-xl [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) whitespace-nowrap animate-[float-up_160ms_var(--ease)] motion-reduce:[animation-name:fade-in]").attrs({ role: "toolbar", "aria-label": "Point" }).children(
+              h.span.class("p-[0_8px] text-muted text-sm").children(points!.anchors === 1 ? "Point" : `${points!.anchors} points`),
+              h.span.class(sep()).attr("aria-hidden", "true"),
               pointEdit("smooth", "path", "Smooth"),
               pointEdit("corner", "cornerDownRight", "Corner"),
               h.button
-                .class("btn small icon-only danger")
+                .class(btn({ size: "small", icon: true, danger: true }))
                 .attrs({ type: "button", "aria-label": "Delete", "data-tip": "Delete" })
                 .disabled(points!.disabled["delete"] !== null)
                 .on("click", AppMessage.ClickedPointEdit({ name: "delete" }))
                 .children(Icon(h, "trash"))
             ),
           status !== null && status.updating &&
-            h.div.class("updating").attr("role", "status").children(
-              h.span.class("pulse").attr("aria-hidden", "true"),
+            h.div.class("updating absolute top-3 left-1/2 z-3 [transform:translateX(-50%)] inline-flex items-center gap-1.5 h-6 px-2.5 border border-border rounded-[999px] bg-surface text-text-2 text-sm pointer-events-none opacity-0 animate-[updating-in_120ms_ease-out_250ms_forwards]").attr("role", "status").children(
+              h.span.class(pulse({ small: true })).attr("aria-hidden", "true"),
               "Other tab is updating"
             ),
           model.phase === "opening" && !model.booting &&
-            h.div.class("loading").attr("role", "status").children(
-              h.span.class("spinner").attr("aria-hidden", "true"),
-              h.strong("Opening project…")
+            h.div.class("loading absolute inset-0 z-5 flex flex-col items-center justify-center gap-2 p-6 bg-stage text-muted text-center [&.boot-cover]:fixed [&.boot-cover]:z-90 [&.boot-cover]:bg-chrome [&.fatal]:z-6").attr("role", "status").children(
+              h.span.class(spinner).attr("aria-hidden", "true"),
+              h.strong.class("text-text text-lg font-semibold text-balance").children("Opening project…")
             ),
           model.importing !== null &&
-            h.div.class("loading").attr("role", "status").children(
-              h.span.class("spinner").attr("aria-hidden", "true"),
-              h.strong(`${/\.svg$/i.test(model.importing.name) ? "Importing" : "Opening"} ${model.importing.name}…`),
-              h.div.class("bar-track").children(h.span),
-              h.button.class("btn small outline").attr("type", "button").on("click", AppMessage.ClickedCancelOpenFile()).children("Cancel")
+            h.div.class("loading absolute inset-0 z-5 flex flex-col items-center justify-center gap-2 p-6 bg-stage text-muted text-center [&.boot-cover]:fixed [&.boot-cover]:z-90 [&.boot-cover]:bg-chrome [&.fatal]:z-6").attr("role", "status").children(
+              h.span.class(spinner).attr("aria-hidden", "true"),
+              h.strong.class("text-text text-lg font-semibold text-balance").children(`${/\.svg$/i.test(model.importing.name) ? "Importing" : "Opening"} ${model.importing.name}…`),
+              h.div.class(barTrack).children(
+                h.span.class(barFill)
+              ),
+              h.button.class(btn({ size: "small", look: "outline" }, { mt: "mt-1" })).attr("type", "button").on("click", AppMessage.ClickedCancelOpenFile()).children("Cancel")
             ),
           model.phase === "failed" &&
-            h.div.class("loading fatal").attr("role", "alert").children(
-              h.span.class("empty-icon bad").attr("aria-hidden", "true").children(Icon(h, "fileX")),
-              h.strong("This project failed to open"),
-              h.span(model.error ?? "Storage is not available."),
-              h.div.class("fatal-actions").children(
-                h.button.class("btn small outline").attr("type", "button")
+            h.div.class("loading fatal absolute inset-0 z-5 flex flex-col items-center justify-center gap-2 p-6 bg-stage text-muted text-center [&.boot-cover]:fixed [&.boot-cover]:z-90 [&.boot-cover]:bg-chrome [&.fatal]:z-6").attr("role", "alert").children(
+              h.span.class(emptyIcon(), "bad").attr("aria-hidden", "true").children(Icon(h, "fileX")),
+              h.strong.class("text-text text-lg font-semibold text-balance").children("This project failed to open"),
+              h.span.class("max-w-[300px] text-balance").children(model.error ?? "Storage is not available."),
+              h.div.class("flex gap-2 mt-1.5").children(
+                h.button.class(btn({ size: "small", look: "outline" }, { mt: "mt-1" })).attr("type", "button")
                   .on("click", AppMessage.RequestedAllProjects()).children(Icon(h, "folder"), "All projects"),
-                h.button.class("btn small solid").attr("type", "button")
+                h.button.class(btn({ size: "small", look: "solid" }, { mt: "mt-1" })).attr("type", "button")
                   .on("click", AppMessage.ClickedRetryOpen()).children(Icon(h, "refresh"), "Try again")
               )
             ),
           model.screen === "canvas" &&
-            h.nav.class("rail").attrs({ "aria-label": "Tools" }).children(
+            h.nav.class("rail absolute top-1/2 right-2.5 z-6 [transform:translateY(-50%)] flex flex-col items-center gap-0.5 p-1 rounded-2xl [background:color-mix(in_srgb,var(--raised)_72%,transparent)] [-webkit-backdrop-filter:blur(12px)_saturate(1.4)] [backdrop-filter:blur(12px)_saturate(1.4)] shadow-(--sh-pop) opacity-60 transition-[opacity] duration-150 ease-(--ease) hover:opacity-100 has-[:focus-visible]:opacity-100 before:content-[''] before:absolute before:inset-0 before:p-px before:rounded-[inherit] before:[background:linear-gradient(180deg,var(--pop-top),var(--pop-bot))] before:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)_exclude] before:pointer-events-none").attrs({ "aria-label": "Tools" }).children(
               tools.flatMap((entry, index) => [
-                ...(index === 2 ? [h.span.key("sep").class("rail-sep").attr("aria-hidden", "true")] : []),
+                ...(index === 2 ? [h.span.key("sep").class("w-4 h-px my-[3px] bg-border").attr("aria-hidden", "true")] : []),
                 h.button
                   .key(entry.tool)
-                  .class("btn")
+                  .class(railButton)
                   .attrs({
                     type: "button",
                     "aria-pressed": tool === entry.tool ? "true" : "false",
@@ -865,7 +900,7 @@ export const AppNoDeps = AppDef.make({
           model.assign !== null && model.screen === "canvas" && model.phase === "ready" &&
             h.div
               .key(`assign-${model.assign.run}`)
-              .class("assign-keys-slot", !model.assign.open && "is-closed")
+              .class("assign-keys-slot contents", !model.assign.open && "is-closed")
               .attrs(model.assign.open ? {} : { inert: "" })
               .onMount(AwaitExit({ open: model.assign.open }).pipe(Mount.map(() => AppMessage.ExitedAssignKeys())))
               .children(
@@ -876,7 +911,7 @@ export const AppNoDeps = AppDef.make({
                 })
               ),
           model.screen === "names" && model.phase === "ready" &&
-            h.div.class("names-panel").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
+            h.div.class("names-panel absolute inset-0 z-7 flex bg-bg").attrs({ id: "names-panel", role: "tabpanel", "aria-labelledby": "tab-names" }).children(
               NamesView(h, {
                 props: { readOnly, locate: model.locate },
                 onEmit: { ShowedElements: () => AppMessage.ShowedElements(), Noticed: ({ text, undo }) => AppMessage.Noticed({ text, tone: "ok", undo }) }
@@ -884,12 +919,12 @@ export const AppNoDeps = AppDef.make({
             ),
           model.menu !== null && StageMenu(h, model.menu, selected, points, readOnly, (item) => AppMessage.ClickedStageMenuItem({ item }), AppMessage.PressedOutsideStageMenu()),
           model.toast !== null &&
-            h.div.class("toast", model.toast.tone).attr("role", model.toast.tone === "bad" ? "alert" : "status").children(
+            h.div.class(toastClass(), model.toast.tone).attr("role", model.toast.tone === "bad" ? "alert" : "status").children(
               Icon(h, toastIcons[model.toast.tone]),
-              h.span.class("msg").children(model.toast.text),
+              h.span.class("msg flex-1 min-w-0").children(model.toast.text),
               model.toast.undo !== null && !readOnly && info?.undo === model.toast.undo &&
-                h.button.class("btn small").attr("type", "button").on("click", AppMessage.ClickedToastUndo()).children("Undo"),
-              h.button.class("btn small icon-only").attrs({ type: "button", "aria-label": "Dismiss" })
+                h.button.class(btn({ size: "small" })).attr("type", "button").on("click", AppMessage.ClickedToastUndo()).children("Undo"),
+              h.button.class(btn({ size: "small", icon: true })).attrs({ type: "button", "aria-label": "Dismiss" })
                 .on("click", AppMessage.ClickedDismissToast()).children(Icon(h, "close"))
             )
         ),
@@ -923,28 +958,28 @@ export const AppNoDeps = AppDef.make({
         }
       }),
       h.dialog
-        .class("dialog export-dialog")
+        .class(dialog({ w: "w-[min(440px,calc(100%_-_48px))]" }), "export-dialog")
         .attr("aria-labelledby", "export-title")
         .attr("closedby", "any")
         .modal(model.exporting !== null)
         .on("cancel", AppMessage.ClosedExportDialog())
         .on("close", AppMessage.ClosedExportDialog())
         .children(
-          h.div.class("dialog-head").children(
+          h.div.class(dialogHead()).children(
             h.h2.attr("id", "export-title").children("Export SVG"),
             h.button
-              .class("btn icon-only")
+              .class(btn({ icon: true }))
               .attrs({ type: "button", "aria-label": "Close" })
               .on("click", AppMessage.ClosedExportDialog())
               .children(Icon(h, "close"))
           ),
-          h.div.class("dialog-body export-body").children(
-            h.span.class("label").attr("id", "export-area").children("Area"),
-            h.div.class("seg wide").attrs({ role: "group", "aria-labelledby": "export-area" }).children(
+          h.div.class("flex flex-col gap-3.5 min-h-0 pt-1 px-[18px] pb-4 export-body").children(
+            h.span.class("-mb-2 text-muted text-sm").attr("id", "export-area").children("Area"),
+            h.div.class(seg()).attrs({ role: "group", "aria-labelledby": "export-area" }).children(
               exportAreas.map((entry) =>
                 h.button
                   .key(entry.area)
-                  .class("btn small")
+                  .class(btn({ size: "small" }, { ...btnSegment, h: "h-7", fs: "text-base" }))
                   .attrs({ type: "button", "aria-pressed": model.exporting?.area === entry.area ? "true" : "false" })
                   .disabled(entry.area === "selection" && (selected === null || selected.size === 0))
                   .on("click", AppMessage.ClickedExportArea({ area: entry.area }))
@@ -953,57 +988,57 @@ export const AppNoDeps = AppDef.make({
             ),
             exportWarn === null &&
               h.button
-                .class("pt-toggle export-option")
+                .class("pt-toggle export-option flex items-center justify-between gap-6 min-h-7 px-4 py-3 border border-border rounded-2xl bg-surface text-text text-sm text-left focus-visible:outline-none")
                 .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
                 .on("click", AppMessage.ClickedExportBackground())
                 .children(
-                  h.span.class("export-option-text").children(h.strong("Transparent background"), h.span("Leave the canvas color out.")),
-                  h.span.class("switch").attr("aria-hidden", "true")
+                  h.span.class("grid gap-0.5").children(h.strong.class("text-base font-medium").children("Transparent background"), h.span.class("text-muted text-sm").children("Leave the canvas color out.")),
+                  h.span.class(switchKnob()).attr("aria-hidden", "true")
                 ),
-            exportWarn === null && h.p.class("hint-text").children("Hidden shapes stay out, except bindable ones. mappd can read this SVG back."),
+            exportWarn === null && h.p.class(hintText({ box: "m-0 text-muted text-sm leading-[1.45] text-pretty" })).children("Hidden shapes stay out, except bindable ones. mappd can read this SVG back."),
             exportWarn !== null &&
-              h.div.class("export-warn").attr("role", "alert").children(
+              h.div.class("export-warn flex items-start gap-2.5 p-[10px_12px] rounded-lg bg-warn-soft leading-[1.45] [&>.icon]:flex-none [&>.icon]:mt-0.5 [&>.icon]:text-warn").attr("role", "alert").children(
                 Icon(h, "warn"),
-                h.div.class("export-warn-text").children(
-                  h.p.children(
+                h.div.class("flex flex-col gap-1.5 min-w-0").children(
+                  h.p.class("m-0 text-text").children(
                     `${exportWarn.length.toLocaleString("en")} ${exportWarn.length === 1 ? "name has a problem" : "names have problems"}. They go out as they are.`
                   ),
-                  h.div.class("suggest").children(
+                  h.div.class(suggest()).children(
                     exportWarn.slice(0, warnChips).map((entry) =>
                       h.span
                         .key(entry.name)
-                        .class("suggest-chip", entry.name === "" && "blank")
+                        .class(entry.name === "" ? italicChip : suggestChip())
                         .children(entry.name === "" ? "no name" : entry.name, entry.count > 1 && ` ×${entry.count}`)
                     ),
                     exportWarn.length > warnChips &&
-                      h.span.key("more").class("suggest-chip more").children(`+${(exportWarn.length - warnChips).toLocaleString("en")} more`)
+                      h.span.key("more").class(mutedChip).children(`+${(exportWarn.length - warnChips).toLocaleString("en")} more`)
                   )
                 )
               )
           ),
           exportWarn === null
-            ? h.div.class("confirm-actions").children(
-              h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
-              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children(Icon(h, "download"), "Export")
+            ? h.div.class(dialogFoot({ confirm: true })).children(
+              h.button.class(btn({ look: "outline" })).attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
+              h.button.class(btn({ look: "solid" })).attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportSvg()).children(Icon(h, "download"), "Export")
             )
-            : h.div.class("confirm-actions").children(
-              h.button.class("btn small lead").attr("type", "button").on("click", AppMessage.ClickedShowNameIssues()).children("Fix names"),
-              h.span.class("grow"),
-              h.button.class("btn outline").attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
-              h.button.class("btn solid").attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportAnyway()).children(Icon(h, "download"), "Export anyway")
+            : h.div.class(dialogFoot({ confirm: true })).children(
+              h.button.class(btn({ size: "small" }, { lead: "-ml-2" })).attr("type", "button").on("click", AppMessage.ClickedShowNameIssues()).children("Fix names"),
+              h.span.class("flex-1"),
+              h.button.class(btn({ look: "outline" })).attr("type", "button").on("click", AppMessage.ClosedExportDialog()).children("Cancel"),
+              h.button.class(btn({ look: "solid" })).attrs({ type: "button", autofocus: "" }).on("click", AppMessage.ClickedExportAnyway()).children(Icon(h, "download"), "Export anyway")
             )
         ),
       h.dialog
-        .class("dialog help-dialog")
+        .class(dialog({ w: "w-[min(600px,calc(100%_-_48px))]" }), "help-dialog")
         .attr("aria-labelledby", "help-title")
         .attr("closedby", "any")
         .modal(model.help)
         .on("cancel", AppMessage.ClosedHelp())
         .on("close", AppMessage.ClosedHelp())
         .children(
-          h.div.class("dialog-head").children(
+          h.div.class(dialogHead()).children(
             h.h2.attr("id", "help-title").children("Keyboard shortcuts"),
-            h.div.class("search help-search").attr("role", "search").children(
+            h.div.class(search({ m: "m-0 mr-1", w: "w-[180px]" })).attr("role", "search").children(
               Icon(h, "search"),
               h.input
                 .attrs({ type: "search", placeholder: "Find a key", "aria-label": "Find a key", spellcheck: "false", autofocus: "" })
@@ -1014,23 +1049,23 @@ export const AppNoDeps = AppDef.make({
                 })
             ),
             h.button
-              .class("btn icon-only")
+              .class(btn({ icon: true }))
               .attrs({ type: "button", "aria-label": "Close" })
               .on("click", AppMessage.ClosedHelp())
               .children(Icon(h, "close"))
           ),
-          h.div.class("dialog-body keys").children(
-            helpGroups.length === 0 && h.p.class("keys-empty").children(`No shortcut matches “${model.helpQuery.trim()}”.`),
+          h.div.class("grid grid-cols-[1fr_1fr] auto-rows-max gap-x-7 gap-y-0 min-h-0 overflow-auto pt-1 px-[18px] pb-4").children(
+            helpGroups.length === 0 && h.p.class("col-span-full m-[8px_0_4px] text-muted").children(`No shortcut matches “${model.helpQuery.trim()}”.`),
             helpGroups.flatMap((group) => [
-              h.h3.key(group.title).children(group.title),
+              h.h3.key(group.title).class("col-span-full m-0 p-[14px_0_4px] first:pt-0 text-muted text-xs font-medium tracking-[0.05em] uppercase").children(group.title),
               ...group.rows.map((row) =>
-                h.div.key(`${group.title}:${row.label}`).class("key-row").children(
+                h.div.key(`${group.title}:${row.label}`).class("flex items-center justify-between gap-3 min-h-[30px] p-[4px_0] border-b border-b-border text-text-2 leading-[1.3]").children(
                   h.span(row.label),
-                  h.span.class("key-combo").attr("aria-label", comboLabel(row)).children(
+                  h.span.class("inline-flex flex-none items-center gap-[3px]").attr("aria-label", comboLabel(row)).children(
                     comboParts(row).map((part, index) =>
                       part === null
-                        ? h.span.key(String(index)).class("key-or").children("or")
-                        : h.span.key(String(index)).class("kbd").children(part)
+                        ? h.span.key(String(index)).class("m-[0_2px] text-muted text-xs").children("or")
+                        : h.span.key(String(index)).class(kbd()).children(part)
                     )
                   )
                 )
@@ -1039,17 +1074,17 @@ export const AppNoDeps = AppDef.make({
           )
         ),
       h.div.class("too-small").attr("role", "alert").children(
-        h.div.class("too-small-card").children(
-          h.span.class("empty-icon").attr("aria-hidden", "true").children(Icon(h, "maximize")),
-          h.h1("Your window is too small"),
-          h.p("mappd needs room for its panels and canvas. Make the window bigger or zoom the page out."),
-          h.p.children("It needs at least ", h.span.class("num").children("1100 × 660"), " pixels.")
+        h.div.class("flex flex-col items-center gap-2 max-w-[320px] text-center").children(
+          h.span.class(emptyIcon()).attr("aria-hidden", "true").children(Icon(h, "maximize")),
+          h.h1.class("m-0 text-lg font-semibold text-balance").children("Your window is too small"),
+          h.p.class("m-0 text-muted text-balance").children("mappd needs room for its panels and canvas. Make the window bigger or zoom the page out."),
+          h.p.class("m-0 text-muted text-balance").children("It needs at least ", h.span.class(num({ color: "text-text" })).children("1100 × 660"), " pixels.")
         )
       ),
       model.booting &&
-        h.div.class("loading boot-cover").attrs({ role: "status", "aria-label": "Opening mappd" }).children(
-          h.span.class("spinner").attr("aria-hidden", "true"),
-          h.strong("Opening mappd…")
+        h.div.class("loading boot-cover absolute inset-0 z-5 flex flex-col items-center justify-center gap-2 p-6 bg-stage text-muted text-center [&.boot-cover]:fixed [&.boot-cover]:z-90 [&.boot-cover]:bg-chrome [&.fatal]:z-6").attrs({ role: "status", "aria-label": "Opening mappd" }).children(
+          h.span.class(spinner).attr("aria-hidden", "true"),
+          h.strong.class("text-text text-lg font-semibold text-balance").children("Opening mappd…")
         ),
       TipLayer(h, {})
     )
