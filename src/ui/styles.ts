@@ -8,8 +8,6 @@ const pick = (...groups: Array<Parts | undefined>): string => {
   return Object.values(out).filter((value) => value !== "").join(" ")
 }
 
-const pressedFill = "[background-image:linear-gradient(180deg,var(--active),var(--hover))]"
-
 export type BtnSize = "base" | "small"
 export type BtnLook = "plain" | "quiet" | "solid" | "danger" | "outline"
 export type BtnOpts = { size?: BtnSize; look?: BtnLook; icon?: boolean; danger?: boolean }
@@ -34,8 +32,8 @@ const btnBase: Parts = {
   hov: "hover:not-disabled:not-aria-disabled:bg-hover",
   hovColor: "",
   act: "active:not-disabled:not-aria-disabled:bg-active",
-  pressed: `aria-pressed:${pressedFill} aria-pressed:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] aria-pressed:text-text`,
-  on: `[&.on]:${pressedFill} [&.on]:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] [&.on]:text-text`,
+  pressed: "aria-pressed:[background-image:linear-gradient(180deg,var(--active),var(--hover))] aria-pressed:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] aria-pressed:text-text",
+  on: "[&.on]:[background-image:linear-gradient(180deg,var(--active),var(--hover))] [&.on]:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] [&.on]:text-text",
   shadow: "",
   cur: "",
   ov: "",
@@ -70,8 +68,8 @@ const btnIcon: Parts = {
   hovColor: "hover:not-disabled:not-aria-disabled:text-text",
   dOp: "disabled:opacity-100 aria-disabled:opacity-100",
   dColor: "disabled:text-faint aria-disabled:text-faint",
-  pressed: `aria-pressed:${pressedFill} aria-pressed:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] aria-pressed:not-disabled:not-aria-disabled:text-text`,
-  on: `[&.on]:${pressedFill} [&.on]:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] [&.on]:not-disabled:not-aria-disabled:text-text`,
+  pressed: "aria-pressed:[background-image:linear-gradient(180deg,var(--active),var(--hover))] aria-pressed:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] aria-pressed:not-disabled:not-aria-disabled:text-text",
+  on: "[&.on]:[background-image:linear-gradient(180deg,var(--active),var(--hover))] [&.on]:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)] [&.on]:not-disabled:not-aria-disabled:text-text",
 }
 
 const btnIconDanger: Parts = {
@@ -139,8 +137,8 @@ const looks: Record<BtnLook, Parts> = {
     mLook: "quiet",
     color: "text-text-2",
     hovColor: "hover:not-disabled:not-aria-disabled:text-text",
-    pressed: `aria-pressed:${pressedFill} aria-pressed:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)]`,
-    on: `[&.on]:${pressedFill} [&.on]:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)]`,
+    pressed: "aria-pressed:[background-image:linear-gradient(180deg,var(--active),var(--hover))] aria-pressed:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)]",
+    on: "[&.on]:[background-image:linear-gradient(180deg,var(--active),var(--hover))] [&.on]:not-focus-visible:shadow-[inset_0_1px_2px_var(--lo)]",
   },
   solid: solidFull,
   danger: dangerFull,
@@ -332,7 +330,7 @@ export const chip = (extra?: Parts): string =>
       box: "inline-flex items-center justify-center gap-1.5 h-6 min-w-[26px] px-2 border-0 rounded-md bg-transparent text-text-2 text-sm font-medium whitespace-nowrap transition-[background-color,color] duration-[120ms] ease-(--ease)",
       single: "has-[>.icon:only-child]:w-[26px] has-[>.icon:only-child]:p-0",
       hov: "hover:not-disabled:bg-hover hover:not-disabled:text-text",
-      pressed: `aria-pressed:${pressedFill} aria-pressed:shadow-[inset_0_1px_2px_var(--lo)] aria-pressed:text-text`,
+      pressed: "aria-pressed:[background-image:linear-gradient(180deg,var(--active),var(--hover))] aria-pressed:shadow-[inset_0_1px_2px_var(--lo)] aria-pressed:text-text",
       dis: "disabled:opacity-[0.35]",
       count: "[&_.n]:text-muted [&_.n]:font-normal [&_.n]:[font-feature-settings:'tnum','zero','cv11']",
       issues: "[&.issues_.icon]:text-warn [&.issues_.n]:text-warn",
@@ -420,7 +418,7 @@ export const screenTab = (extra?: Parts): string =>
   pick(
     {
       marker: "screen-tab",
-      box: "relative inline-flex items-center justify-center gap-1.5 h-6 px-2.5 [border:var(--seg-bw)_solid_transparent] rounded-md bg-transparent text-text-2 font-medium text-base leading-[normal] [transition:color_var(--dur-slide)_ease] key-input:transition-none!",
+      box: "relative inline-flex items-center justify-center gap-1.5 h-6 px-2.5 [border:var(--seg-bw)_solid_transparent] rounded-md bg-transparent text-text-2 font-medium text-base leading-[normal] [font-feature-settings:normal] [transition:color_var(--dur-slide)_ease] key-input:transition-none!",
       hov: "hover:text-text",
       selected: "aria-selected:text-text",
       focus: "focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--chrome),0_0_0_3.5px_var(--ff-line)]",

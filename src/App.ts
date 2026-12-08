@@ -878,7 +878,7 @@ export const AppNoDeps = AppDef.make({
               )
             ),
           model.screen === "canvas" &&
-            h.nav.class("rail absolute top-1/2 right-2.5 z-6 [transform:translateY(-50%)] flex flex-col items-center gap-0.5 p-1 rounded-2xl [background:color-mix(in_srgb,var(--raised)_72%,transparent)] [-webkit-backdrop-filter:blur(12px)_saturate(1.4)] [backdrop-filter:blur(12px)_saturate(1.4)] shadow-(--sh-pop) opacity-60 transition-[opacity] duration-150 ease-(--ease) hover:opacity-100 has-[:focus-visible]:opacity-100 before:content-[''] before:absolute before:inset-0 before:p-px before:rounded-[inherit] before:[background:linear-gradient(180deg,var(--pop-top),var(--pop-bot))] before:[-webkit-mask:linear-gradient(#000_0_0)_content-box,linear-gradient(#000_0_0)] before:[-webkit-mask-composite:xor] before:[mask-composite:exclude] before:pointer-events-none").attrs({ "aria-label": "Tools" }).children(
+            h.nav.class("rail absolute top-1/2 right-2.5 z-6 [transform:translateY(-50%)] flex flex-col items-center gap-0.5 p-1 rounded-2xl [background:color-mix(in_srgb,var(--raised)_72%,transparent)] [-webkit-backdrop-filter:blur(12px)_saturate(1.4)] [backdrop-filter:blur(12px)_saturate(1.4)] shadow-(--sh-pop) opacity-60 transition-[opacity] duration-150 ease-(--ease) hover:opacity-100 has-[:focus-visible]:opacity-100 before:content-[''] before:absolute before:inset-0 before:p-px before:rounded-[inherit] before:[background:linear-gradient(180deg,var(--pop-top),var(--pop-bot))] before:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)_exclude] before:pointer-events-none").attrs({ "aria-label": "Tools" }).children(
               tools.flatMap((entry, index) => [
                 ...(index === 2 ? [h.span.key("sep").class("w-4 h-px my-[3px] bg-border").attr("aria-hidden", "true")] : []),
                 h.button
@@ -988,7 +988,7 @@ export const AppNoDeps = AppDef.make({
             ),
             exportWarn === null &&
               h.button
-                .class("pt-toggle export-option flex items-center justify-between gap-6 min-h-7 px-4 py-3 border border-border bg-surface text-text text-sm text-left focus-visible:outline-none")
+                .class("pt-toggle export-option flex items-center justify-between gap-6 min-h-7 px-4 py-3 border border-border rounded-2xl bg-surface text-text text-sm text-left focus-visible:outline-none")
                 .attrs({ type: "button", "aria-pressed": model.exporting?.transparent === true ? "true" : "false" })
                 .on("click", AppMessage.ClickedExportBackground())
                 .children(

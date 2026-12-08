@@ -426,7 +426,7 @@ export const RightPanelNoDeps = RightPanelDef.make({
     const colorRow = (key: string, target: ColorTarget, label: string, value: string | null, mixed: boolean, disabled: boolean, wideTag = true) => {
       const open = model.picker === target && !disabled
       const chip = `chip-${target}`
-      return h.div.class("color-row flex items-center gap-1.5 relative [&>.field]:flex-1 [&>.field_input]:pr-[22px] [&.open>.field]:border-(--ff-line) [&.open>.field]:bg-(--fface) [&.open>.field]:shadow-[0_0_0_3px_var(--ff-ring)]", open && "open").children(
+      return h.div.class("color-row flex items-center gap-1.5 relative [&>.field]:flex-1 [&>.field_input]:pr-[22px] [&.open>.field]:border-(--ff-line) [&.open>.field]:[background:var(--fface)] [&.open>.field]:shadow-[0_0_0_3px_var(--ff-ring)]", open && "open").children(
         h.button
           .class(
             "absolute top-[5px] right-1.5 z-1 flex-none w-4 h-4 p-0 border-0 rounded-[4px] [background:linear-gradient(var(--chip,transparent),var(--chip,transparent)),repeating-conic-gradient(#d4d4d4_0_25%,#ffffff_0_50%)_0_0/8px_8px] shadow-[inset_0_0_0_1px_rgba(127,127,127,0.35)] overflow-hidden cursor-pointer disabled:cursor-default [&.mixed]:[background:repeating-conic-gradient(var(--active)_0_25%,var(--raised)_0_50%)_0_0/8px_8px] [&.none]:[background:linear-gradient(to_top_right,transparent_calc(50%_-_0.75px),var(--bad)_calc(50%_-_0.75px)_calc(50%_+_0.75px),transparent_calc(50%_+_0.75px)),var(--raised)]",

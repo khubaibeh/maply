@@ -209,7 +209,7 @@ export class Overlay {
       this.keys
     )
     this.pill = document.createElement("div")
-    this.pill.className = "stage-pill absolute left-0 top-0 h-5 p-[0_6px] rounded-sm bg-accent text-on-accent [font:500_11px/20px_var(--sans)] [font-feature-settings:'tnum','zero','cv11'] whitespace-nowrap pointer-events-none"
+    this.pill.className = "stage-pill absolute left-0 top-0 h-5 p-[0_6px] rounded-sm bg-accent text-on-accent font-sans text-xs leading-5 font-medium [font-feature-settings:'tnum','zero','cv11'] whitespace-nowrap pointer-events-none"
     this.pill.hidden = true
     this.pill.setAttribute("aria-live", "polite")
     host.append(this.svg, this.pill)
