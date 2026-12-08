@@ -6,6 +6,18 @@ import { altKey, deleteKey, modKey, shiftKey } from "../ui/keys.ts"
 import { TrackStageMenu } from "./mounts.ts"
 import { Icon } from "./Icon.ts"
 import { KeyChips } from "./KeyChips.ts"
+import { menuCheck, menuItem, menuPopup, type Parts } from "../ui/styles.ts"
+
+const stageItem: Parts = {
+  w: "w-full",
+  border: "border-0",
+  bg: "bg-transparent",
+  font: "[font:inherit]",
+  align: "text-left",
+  cur: "cursor-default",
+  hov: "hover:not-disabled:bg-hover focus-visible:bg-hover",
+  stageDisabled: "disabled:text-faint disabled:[&_.icon]:text-faint",
+}
 import { dangerItems, MenuGlyph } from "./menuIcons.ts"
 
 export const menuActions: Record<string, EngineAction> = {
@@ -186,7 +198,7 @@ export const StageMenu = <M>(
   const left = Math.max(8, Math.min(at.x, at.width - menuWidth - 8))
   const top = at.y + tall + 8 > at.height ? Math.max(8, at.y - tall) : at.y
   return h.div
-    .class("menu-popup stage-menu")
+    .class(menuPopup({ mark: "stage-menu", pos: "absolute z-30 flex flex-col w-64" }))
     .attrs({ role: "menu", "aria-label": "Canvas actions" })
     .onMount(TrackStageMenu().pipe(Mount.map(() => outside)))
     .style({ left: `${left}px`, top: `${top}px` })
@@ -197,7 +209,7 @@ export const StageMenu = <M>(
         ...group.map((entry) =>
           h.button
             .key(entry.item)
-            .class("menu-item", dangerItems.has(entry.item) && "danger")
+            .class(dangerItems.has(entry.item) ? menuItem({ danger: true }, stageItem) : menuItem({}, stageItem))
             .attrs({
               type: "button",
               role: entry.checked === undefined ? "menuitem" : "menuitemradio",
@@ -208,7 +220,7 @@ export const StageMenu = <M>(
             .on("click", pick(entry.item))
             .children(
               entry.checked !== undefined
-                ? h.span.class("menu-check").attr("aria-hidden", "true").children(entry.checked && Icon(h, "check"))
+                ? h.span.class(menuCheck()).attr("aria-hidden", "true").children(entry.checked && Icon(h, "check"))
                 : MenuGlyph(h, entry.item, entry.label),
               h.span(entry.label),
               KeyChips(h, entry.keys)

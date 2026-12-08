@@ -5,6 +5,7 @@ import { type KeyPlanInfo, KeyPlanView } from "../../queries/views.ts"
 import { EngineAction, EngineActions } from "../engineAction.ts"
 import { Icon } from "../Icon.ts"
 import { FocusElement } from "../mounts.ts"
+import { btn, btnSegment, field, seg } from "../../ui/styles.ts"
 
 export class RunKeysAction extends Command.Service<RunKeysAction>()("app/RunKeysAction", {
   args: { action: EngineAction },
@@ -38,6 +39,13 @@ const startRow = (raw: string): number => {
 }
 
 const count = (n: number, one: string, many: string): string => `${n.toLocaleString("en")} ${n === 1 ? one : many}`
+
+const assignPanel = "assign-keys-panel absolute left-1/2 bottom-4 z-7 flex flex-col w-[min(300px,calc(100%_-_32px))] border border-transparent rounded-2xl [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) [transform:translateX(-50%)] outline-none motion-safe:[transition:transform_var(--dur-drawer)_var(--ease-drawer)] motion-reduce:[transition:opacity_var(--dur-drawer)_var(--ease-drawer)] motion-safe:starting:[transform:translateX(-50%)_translateY(calc(100%_+_24px))] motion-reduce:starting:opacity-0 motion-reduce:starting:[transform:translateX(-50%)] motion-safe:[.assign-keys-slot.is-closed_&]:[transform:translateX(-50%)_translateY(calc(100%_+_24px))] [.assign-keys-slot.is-closed_&]:[transition-duration:var(--dur-drawer-out)] motion-reduce:[.assign-keys-slot.is-closed_&]:opacity-0 motion-reduce:[.assign-keys-slot.is-closed_&]:[transform:translateX(-50%)] key-input:transition-none!"
+const assignHead = "assign-head flex items-center gap-2 pt-2.5 pr-2 pb-2 pl-3.5"
+const assignTitle = "flex flex-1 items-center gap-2 m-0 text-base font-semibold [&_.icon]:text-muted"
+const assignText = "m-0 text-muted text-sm leading-[1.45] text-pretty"
+const assignNote = "assign-note flex items-center gap-2 m-0 py-1.5 px-2.5 rounded-lg bg-warn-soft text-text text-sm leading-[1.4] [&_.icon]:flex-none [&_.icon]:text-warn"
+const orderButton = { ...btnSegment, h: "h-7", fs: "text-base" }
 
 const assignedText = (plan: KeyPlanInfo): string => {
   const parts = [`Assigned ${count(plan.assigned, "key", "keys")}.`]
@@ -86,35 +94,35 @@ export const AssignKeysNoDeps = AssignDef.make({
     const order = (value: KeyOrder, label: string) =>
       h.button
         .key(value)
-        .class("btn small")
+        .class(btn({ size: "small" }, orderButton))
         .attrs({ type: "button", "aria-pressed": model.order === value ? "true" : "false" })
         .on("click", AssignMessage.ChoseOrder({ order: value }))
         .children(label)
     return h.section
-      .class("assign-keys-panel")
+      .class(assignPanel)
       .attrs({ role: "dialog", "aria-labelledby": "assign-title", "aria-describedby": "assign-summary", tabindex: "-1" })
       .onMount(FocusElement().pipe(Mount.map(() => Component.noop)))
       .on("keydown", ({ key }) => key === "Escape" ? AssignMessage.ClickedCancel() : undefined, { preventDefault: true })
       .children(
-        h.div.class("assign-head").children(
-          h.h2.attr("id", "assign-title").children(Icon(h, "link"), "Assign keys"),
-          h.button.class("btn icon-only small").attrs({ type: "button", "aria-label": "Close" }).on("click", AssignMessage.ClickedCancel()).children(
+        h.div.class(assignHead).children(
+          h.h2.class(assignTitle).attr("id", "assign-title").children(Icon(h, "link"), "Assign keys"),
+          h.button.class(btn({ size: "small", icon: true })).attrs({ type: "button", "aria-label": "Close" }).on("click", AssignMessage.ClickedCancel()).children(
             Icon(h, "close")
           )
         ),
         h.div.class("flex flex-col gap-2.5 p-[4px_14px_14px]").children(
-          h.div.class("seg wide").attrs({ role: "group", "aria-label": "Key order" }).children(
+          h.div.class(seg()).attrs({ role: "group", "aria-label": "Key order" }).children(
             order("view", "Names view order"),
             order("grid", "Grid order")
           ),
-          h.label.class("field wide-tag assign-start").children(
+          h.label.class(field({}, { color: "[&_input]:[color:inherit]", wide: "[&.wide-tag_.field-tag]:min-w-[42px]" }), "wide-tag assign-start").children(
             h.span.class("field-tag").attr("aria-hidden", "true").children("From row"),
             h.input
               .attrs({ type: "text", inputmode: "numeric", "aria-label": "Start at row", spellcheck: "false", autocomplete: "off" })
               .value(model.start)
               .on("input", ({ value }) => AssignMessage.UpdatedStart({ value }))
           ),
-          h.p.class("assign-summary").attrs({ id: "assign-summary", "aria-live": "polite" }).children(
+          h.p.class(`assign-summary ${assignText}`).attrs({ id: "assign-summary", "aria-live": "polite" }).children(
             plan === null || !ready
               ? "Reading the grid…"
               : plan.shapes === 0
@@ -124,23 +132,23 @@ export const AssignKeysNoDeps = AssignDef.make({
               : `${count(plan.assigned, "shape gets", "shapes get")} ${plan.first}${plan.assigned > 1 ? ` to ${plan.last}` : ""}.`
           ),
           ready && plan.left > 0 &&
-            h.p.class("assign-note").children(
+            h.p.class(assignNote).children(
               Icon(h, "warn"),
               h.span.children(
                 `${count(plan.left, "shape gets", "shapes get")} no key. ${plan.keys === 0 ? "No keys are left." : `Only ${count(plan.keys, "free key is", "free keys are")} left.`}`
               )
             ),
           ready && plan.skipped > 0 &&
-            h.p.class("assign-note").children(
+            h.p.class(assignNote).children(
               Icon(h, "warn"),
               h.span.children(`${count(plan.skipped, "element is", "elements are")} not bindable and keep ${plan.skipped === 1 ? "its" : "their"} name.`)
             ),
-          ready && model.order === "view" && viewText(plan) !== "Grid order" && h.p.class("assign-hint").children(viewText(plan))
+          ready && model.order === "view" && viewText(plan) !== "Grid order" && h.p.class(`assign-hint ${assignText}`).children(viewText(plan))
         ),
         h.div.class("flex justify-end gap-1.5 p-[10px_12px] [border-top:1px_solid_var(--border)]").children(
-          h.button.class("btn small outline").attrs({ type: "button" }).on("click", AssignMessage.ClickedCancel()).children("Cancel"),
+          h.button.class(btn({ size: "small", look: "outline" })).attrs({ type: "button" }).on("click", AssignMessage.ClickedCancel()).children("Cancel"),
           h.button
-            .class("btn small solid")
+            .class(btn({ size: "small", look: "solid" }))
             .attrs({ type: "button" })
             .disabled(h.props.readOnly || !ready || plan.assigned === 0)
             .on("click", AssignMessage.ClickedApply())

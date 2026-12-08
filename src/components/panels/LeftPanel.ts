@@ -24,11 +24,13 @@ import { kindIcons, kindNames } from "./kinds.ts"
 import { altKey, deleteKey, layoutKey, modKey, pressedCode, shiftKey } from "../../ui/keys.ts"
 import { FocusElement, FocusInput, RowMenu } from "../mounts.ts"
 import { RowDrag } from "./rowDrag.ts"
+import { fixMenuFx, rowMenuItem, rowMenuPopup } from "./rowMenu.ts"
 import { comboAttrs, KeyOptionList, stepOption } from "./keyOptions.ts"
 import { rowBinds } from "../../engine/indexes/indexCore.ts"
 import { EngineInstance } from "../../engine/service.ts"
 import { csvBlob, namesCsv } from "../../transfer/csvExport.ts"
 import { fileStem } from "../../transfer/projectFile.ts"
+import { btn, chip, emptyIcon, kbd, listEmpty, search } from "../../ui/styles.ts"
 
 export class RunListAction extends Command.Service<RunListAction>()("app/RunListAction", {
   args: { action: EngineAction }
@@ -177,7 +179,9 @@ const FixState = Schema.Struct({ id: Schema.String, name: Schema.String, issues:
 
 const run = (action: EngineAction) => RunListAction.make({ action })
 
-const marked = <M>(h: Html.H<M>, name: string, search: string) => {
+const rowTool = "row-tool hidden group-hover/row:inline-flex group-has-[:focus-visible]/row:inline-flex group-has-[.row-edit]/row:hidden! [&.kept]:inline-flex flex-none items-center justify-center w-[22px] h-[22px] p-0 border-0 rounded-sm bg-transparent text-muted hover:not-disabled:bg-active hover:not-disabled:text-text"
+
+const marked =<M>(h: Html.H<M>, name: string, search: string) => {
   const needle = search.trim().toLowerCase()
   const at = needle === "" ? -1 : name.toLowerCase().indexOf(needle)
   return at < 0 ? name : [name.slice(0, at), h.strong.class("text-text font-semibold").children(name.slice(at, at + needle.length)), name.slice(at + needle.length)]
@@ -513,9 +517,9 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
       })
     const rowView = (index: number, row: RowInfo | undefined) => {
       if (row === undefined) {
-        return h.li.key(`skeleton-${index}`).class("row-skeleton").attr("aria-hidden", "true").children(
-          h.span.attr("style", "width:14px"),
-          h.span.attr("style", `width:${72 + ((index * 37) % 80)}px`)
+        return h.li.key(`skeleton-${index}`).class("flex items-center gap-2 h-7 mx-1.5 px-2").attr("aria-hidden", "true").children(
+          h.span.class("h-2 rounded-[2px] bg-hover").attr("style", "width:14px"),
+          h.span.class("h-2 rounded-[2px] bg-hover").attr("style", `width:${72 + ((index * 37) % 80)}px`)
         )
       }
       const issues = row.issues.length > 0
@@ -534,7 +538,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         ? describeIssues(draftIssues)
         : `${describeIssues(draftIssues)}\nSuggested: ${draftSuggestion}`
       const main = h.button
-        .class("row-main")
+        .class("row-main flex flex-1 items-center gap-2 min-w-0 h-full p-0 border-0 bg-transparent [color:inherit] text-left outline-none")
         .attrs({
           type: "button",
           "aria-pressed": row.selected ? "true" : "false",
@@ -551,20 +555,20 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           preventDefault: true
         })
         .children(
-          h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
-          h.span.class("row-name").children(row.name === "" ? "—" : marked(h, row.name, model.search)),
+          h.span.class("row-type inline-flex text-muted group-[.selected]/row:text-text group-[.hidden-el]/row:opacity-[0.45]").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
+          h.span.class("row-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap group-[.hidden-el]/row:opacity-[0.45]").children(row.name === "" ? "—" : marked(h, row.name, model.search)),
           row.bind === "bound"
-            ? h.span.class("row-bound").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link"))
+            ? h.span.class("row-bound inline-flex flex-none items-center justify-center w-[22px] h-[22px] text-muted empty:hidden").attrs({ "aria-hidden": "true", "data-tip": "Bound to a grid row", "data-tip-side": "left" }).children(Icon(h, "link"))
             : row.bind === "off"
-            ? h.span.class("row-bound", "off").attrs({ "aria-hidden": "true", "data-tip": "Not bindable", "data-tip-side": "left" }).children(Icon(h, "unlink"))
-            : h.span.class("row-bound").attr("aria-hidden", "true")
+            ? h.span.class("row-bound off inline-flex flex-none items-center justify-center w-[22px] h-[22px] text-muted empty:hidden").attrs({ "aria-hidden": "true", "data-tip": "Not bindable", "data-tip-side": "left" }).children(Icon(h, "unlink"))
+            : h.span.class("row-bound inline-flex flex-none items-center justify-center w-[22px] h-[22px] text-muted empty:hidden").attr("aria-hidden", "true")
         )
       const quietMark = h.span
         .on("click", ({ shift, ctrl, meta }) => LeftPanelMessage.ClickedRow({ id: row.id, shift, mod: ctrl || meta }))
         .on("dblclick", LeftPanelMessage.DoubleClickedRow({ id: row.id, name: row.name }))
       const mark = hasError
         ? h.button
-          .class("row-issue")
+          .class("inline-flex flex-none items-center justify-center w-[22px] h-[22px] p-0 border-0 rounded-sm bg-transparent text-warn hover:bg-active")
           .attrs({
             type: "button",
             tabindex: "-1",
@@ -581,15 +585,20 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         : quietMark.class("row-mark hidden").attr("aria-hidden", "true")
       return h.li
         .key(row.id)
-        .class("row", row.selected && "selected", !row.visible && "hidden-el", renaming !== null && "renaming")
+        .class(
+          "row group/row flex items-center gap-0.5 h-7 mx-1.5 pl-2 pr-1 rounded-md text-text-2 select-none outline-none hover:not-[.selected]:bg-hover hover:text-text [&.selected]:bg-active [&.selected]:text-text has-[.row-main:focus-visible]:shadow-[inset_0_0_0_1.5px_var(--ff-line)] has-[.row-edit]:relative",
+          row.selected && "selected",
+          !row.visible && "hidden-el",
+          renaming !== null && "renaming"
+        )
         .attr("data-id", row.id)
         .on("contextmenu", ({ x, y }) => LeftPanelMessage.OpenedRowMenu({ ...state, x, y }), { preventDefault: true })
         .children(
           renaming !== null
-            ? h.div.class("row-edit").children(
-              h.span.class("row-type").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
+            ? h.div.class("row-edit flex flex-1 items-center gap-2 min-w-0 h-full").children(
+              h.span.class("row-type relative z-1 inline-flex text-muted group-[.selected]/row:text-text group-[.hidden-el]/row:opacity-[0.45]").attr("aria-hidden", "true").children(Icon(h, kindIcons[row.type])),
               h.input
-                .class("row-input")
+                .class("absolute inset-0.5 min-w-0 m-0 p-[0_6px_0_27px] border border-(--ff-line) rounded-sm outline-none bg-(--fface) shadow-[0_0_0_3px_var(--ff-ring)] text-text [.row-edit:has(.row-apply)_&]:pr-[28px] aria-[invalid=true]:border-(--fe-line) aria-[invalid=true]:shadow-[0_0_0_3px_var(--fe-ring)]")
                 .attrs({
                   type: "text",
                   id: "rename-input",
@@ -617,7 +626,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 .onMount(FocusInput().pipe(Mount.map(() => Component.noop))),
               draftSuggestion !== null &&
                 h.button
-                  .class("row-apply")
+                  .class("row-apply relative z-1 ml-auto inline-flex flex-none items-center justify-center w-[22px] h-[22px] p-0 border-0 rounded-sm bg-transparent text-text hover:bg-active")
                   .attrs({ type: "button", tabindex: "-1", "aria-label": `Rename to ${draftSuggestion}`, "data-tip": `Rename to ${draftSuggestion}` })
                   .on("mousedown", LeftPanelMessage.ClickedApplySuggestion({ id: row.id, draft: renaming.draft }), { preventDefault: true })
                   .children(Icon(h, "check"))
@@ -628,13 +637,13 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           renaming === null && mark,
           renaming === null && model.unboundOnly &&
             h.button
-              .class("btn small quiet row-add")
+              .class(btn({ size: "small", look: "quiet" }, { sz: "[&_.icon]:size-3" }), "row-add")
               .attrs({ type: "button", tabindex: "-1", "aria-label": `Add ${row.name || "Unnamed"} as a row`, "data-tip": "Add as row", "data-tip-side": "left" })
               .disabled(readOnly)
               .on("click", LeftPanelMessage.ClickedAddRow({ id: row.id }))
               .children(Icon(h, "plus"), "Row"),
           h.button
-            .class("row-tool", !row.visible && "kept")
+            .class(rowTool, !row.visible && "kept")
             .attrs({
               type: "button",
               tabindex: "-1",
@@ -645,7 +654,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedVisibility({ id: row.id, visible: !row.visible }))
             .children(Icon(h, row.visible ? "eye" : "eyeOff")),
           h.button
-            .class("row-tool", row.locked && "kept")
+            .class(rowTool, row.locked && "kept")
             .attrs({
               type: "button",
               tabindex: "-1",
@@ -656,7 +665,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ClickedLock({ id: row.id, locked: !row.locked }))
             .children(Icon(h, row.locked ? "lock" : "unlock")),
           h.button
-            .class("row-tool")
+            .class(rowTool)
             .attrs({ type: "button", tabindex: "-1", "aria-label": `Actions for ${row.name || "Unnamed"}`, "data-tip": "More" })
             .on("click", ({ x, y }) => LeftPanelMessage.OpenedRowMenu({ ...state, x, y }))
             .children(Icon(h, "more"))
@@ -667,7 +676,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     const rowMenu = menu !== null &&
       h.div
         .key("row-menu")
-        .class("menu-popup row-menu")
+        .class(rowMenuPopup, "row-menu")
         .attrs({ role: "menu", "aria-label": `Actions for ${menu.name || "Unnamed"}` })
         .popover("manual", true)
         .onMount(RowMenu({ x: menu.x, y: menu.y, row: menu.id, fromKey: menu.fromKey }).pipe(Mount.map(() => LeftPanelMessage.DismissedMenu())))
@@ -678,7 +687,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             ...group.map((entry) =>
               h.button
                 .key(entry.item)
-                .class("menu-item", dangerItems.has(entry.item) && "danger")
+                .class(rowMenuItem(dangerItems.has(entry.item)), dangerItems.has(entry.item) && "danger")
                 .attrs({ type: "button", role: "menuitem" })
                 .disabled(readOnly && editsOnly.has(entry.item))
                 .on("click", LeftPanelMessage.ClickedMenuItem({ item: entry.item }))
@@ -691,20 +700,20 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
     const fixMenu = fix !== null && fixSplit !== null &&
       h.div
         .key("fix-menu")
-        .class("menu-popup row-menu fix-menu")
+        .class(rowMenuPopup, "row-menu fix-menu", fixMenuFx)
         .attrs({ role: "menu", "aria-label": `Name issues for ${fix.name || "Unnamed"}` })
         .popover("manual", true)
         .onMount(RowMenu({ x: 0, y: 0, row: fix.id, fromKey: true }).pipe(Mount.map(() => LeftPanelMessage.DismissedFix())))
         .on("keydown", ({ key }) => key === "Escape" || key === "Tab" ? LeftPanelMessage.PressedFixEscape() : undefined, { preventDefault: true })
         .children(
-          h.div.class("fix-issues").children(
-            ...fixSplit.errors.map((issue) => h.p.key(issue).class("text-warn font-medium").children(describeIssues([issue]))),
-            ...fixSplit.notes.map((issue) => h.p.key(issue).class("fix-note").children(describeIssues([issue])))
+          h.div.class("px-2 pt-1.5 pb-1 text-sm leading-[1.45]").children(
+            ...fixSplit.errors.map((issue) => h.p.key(issue).class("m-[0_0_4px] text-warn font-medium").children(describeIssues([issue]))),
+            ...fixSplit.notes.map((issue) => h.p.key(issue).class("m-[0_0_4px] text-muted").children(describeIssues([issue])))
           ),
           h.div.class("h-px my-1 -mx-1 bg-border").attr("role", "separator"),
           h.button
             .key("apply")
-            .class("menu-item")
+            .class(rowMenuItem(false))
             .attrs({ type: "button", role: "menuitem" })
             .disabled(readOnly || suggested === null)
             .on("click", LeftPanelMessage.ClickedApplySuggestion({ id: fix.id, draft: null }))
@@ -716,7 +725,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             ),
           h.button
             .key("rename")
-            .class("menu-item")
+            .class(rowMenuItem(false))
             .attrs({ type: "button", role: "menuitem" })
             .disabled(readOnly)
             .on("click", LeftPanelMessage.ClickedRenameFromFix())
@@ -728,17 +737,17 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           issueCount === 0 ? "No names need a fix" : `${issueCount.toLocaleString("en")} ${issueCount === 1 ? "name needs" : "names need"} a fix`
         ),
         h.button
-          .class("btn small")
+          .class(btn({ size: "small" }))
           .attrs({ type: "button", "data-tip": "Fix every name with an error in one step" })
           .disabled(readOnly || issueCount === 0)
           .on("click", LeftPanelMessage.ClickedFixNames())
           .children("Fix names")
       )
     return h.aside.class("panel panel-left flex flex-col min-h-0 bg-chrome [grid-area:left] ml-1.5").attr("aria-label", "Elements").children(
-      h.div.class("panel-head").children(
+      h.div.class("panel-head flex items-center gap-1.5 min-h-[43px] p-[13px_10px_8px_14px] flex-none").children(
         h.h2.class("panel-title m-0 text-base font-semibold").children("Elements"),
         h.button
-          .class("btn small icon-only quiet")
+          .class(btn({ size: "small", icon: true, look: "quiet" }, { last: "last:ml-auto last:-mr-1" }))
           .attrs({
             type: "button",
             "aria-label": filtering ? "Export the listed names as CSV" : "Export all names as CSV",
@@ -749,7 +758,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("click", LeftPanelMessage.ClickedExportNames())
           .children(Icon(h, "download"))
       ),
-      h.div.class("search").attr("role", "search").children(
+      h.div.class(search()).attr("role", "search").children(
         Icon(h, "search"),
         h.input
           .attrs({ type: "search", placeholder: "Search names", "aria-label": "Search element names", spellcheck: "false" })
@@ -758,17 +767,17 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           .on("keydown", ({ key }) => key === "Escape" && model.search !== "" ? LeftPanelMessage.ClickedClearSearch() : undefined, {
             preventDefault: true
           }),
-        model.search === "" && h.span.class("kbd ml-auto mr-0.5 pointer-events-none").attr("aria-hidden", "true").children("/"),
+        model.search === "" && h.span.class(kbd({ pos: "ml-auto mr-0.5 pointer-events-none" })).attr("aria-hidden", "true").children("/"),
         model.search !== "" &&
           h.button
-            .class("btn small icon-only quiet clear")
+            .class(btn({ size: "small", icon: true, look: "quiet" }), "clear")
             .attrs({ type: "button", "aria-label": "Clear search" })
             .on("click", LeftPanelMessage.ClickedClearSearch())
             .children(Icon(h, "close"))
       ),
       h.div.class("filters flex flex-wrap items-center gap-x-0.5 gap-y-1 pt-px px-2.5 pb-[9px] flex-none").attr("role", "group").attr("aria-label", "Filter by type").children(
         h.button
-          .class("chip")
+          .class(chip())
           .attrs({ type: "button", "aria-pressed": model.types.length === 0 && !model.issuesOnly && !model.unboundOnly ? "true" : "false" })
           .on("click", LeftPanelMessage.ClickedAllKinds())
           .children("All"),
@@ -776,7 +785,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
           const n = info?.types[kind] ?? 0
           return h.button
             .key(kind)
-            .class("chip")
+            .class(chip())
             .attrs({
               type: "button",
               "aria-pressed": model.types.includes(kind) ? "true" : "false",
@@ -788,7 +797,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         }),
         h.span.class("filter-counts flex gap-0.5 ml-auto").children(
           (issueCount > 0 || model.issuesOnly) && h.button
-            .class("chip issues")
+            .class(chip(), "issues")
             .attrs({
               type: "button",
               "aria-pressed": model.issuesOnly ? "true" : "false",
@@ -799,7 +808,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
             .on("click", LeftPanelMessage.ToggledIssues())
             .children(Icon(h, "warn"), h.span.class("n").children(shortCount(issueCount))),
           (unboundCount > 0 || model.unboundOnly) && h.button
-            .class("chip unbound")
+            .class(chip(), "unbound")
             .attrs({
               type: "button",
               "aria-pressed": model.unboundOnly ? "true" : "false",
@@ -812,12 +821,12 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
         )
       ),
       issuesBar,
-      h.div.class("relative flex-1 min-h-0 border-t border-t-border").onMount(
+      h.div.class("relative flex-1 min-h-0 border-t border-t-border [&.row-dragging]:cursor-grabbing [&.row-dragging]:select-none [&.row-dragging_.row-main]:cursor-grabbing [&.row-dragging_.row-main]:select-none").onMount(
         RowDrag({ frozen: readOnly || model.search !== "" }).pipe(Mount.map((drop) => LeftPanelMessage.DroppedRows(drop)))
       ).children(
         empty
-          ? h.div.class("list-empty").children(
-            !filtering && h.span.class("empty-icon").children(Icon(h, "shapes")),
+          ? h.div.class(listEmpty()).children(
+            !filtering && h.span.class(emptyIcon()).children(Icon(h, "shapes")),
             h.strong(model.search !== "" ? "No match" : filtering ? "No matches" : "No elements yet"),
             h.span(
               model.search !== ""
@@ -827,7 +836,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
                 : "Draw with the tools on the right, or drop an SVG on the canvas."
             ),
             model.search !== "" &&
-              h.button.class("btn small outline").attr("type", "button").on("click", LeftPanelMessage.ClickedClearSearch()).children("Clear search")
+              h.button.class(btn({ size: "small", look: "outline" })).attr("type", "button").on("click", LeftPanelMessage.ClickedClearSearch()).children("Clear search")
           )
           : VirtualList(h, {
             props: {
@@ -845,7 +854,7 @@ export const LeftPanelNoDeps = LeftPanelDef.make({
               Scrolled: ({ first, last }) => LeftPanelMessage.ScrolledList({ first, last })
             },
             view: (virtualList) =>
-              virtualList.viewport(h.div.class("list-viewport")).children(
+              virtualList.viewport(h.div.class("list-viewport absolute inset-0 pt-1 overflow-y-auto overflow-x-hidden outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--ff-line)]")).children(
                 virtualList.list(h.ul.class("list m-0 p-0 [list-style:none]").attr("aria-label", "Element list")).children(
                   virtualList.items.map((index) =>
                     virtualList.item({ element: rowView(index, rowAt(index)), index })

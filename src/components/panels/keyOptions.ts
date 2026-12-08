@@ -2,6 +2,7 @@ import type { Html } from "@effect/ui/html"
 import { Component, Mount } from "@effect/ui"
 import { Icon } from "../Icon.ts"
 import { PlaceUnder } from "../mounts.ts"
+import { menuPopup } from "../../ui/styles.ts"
 
 export const keyOptionId = (list: string, index: number): string => `${list}-${index}`
 
@@ -28,7 +29,7 @@ export const KeyOptionList = <M>(
 ) =>
   h.ul
     .key(options.list)
-    .class("menu-popup key-options")
+    .class(menuPopup({ move: "", starting: "", minw: "min-w-40 max-w-[320px]" }), "key-options fixed inset-auto m-0 list-none invisible")
     .attrs({ id: options.list, role: "listbox", "aria-label": "Free keys" })
     .popover("manual", true)
     .onMount(PlaceUnder({ anchor: options.anchor }).pipe(Mount.map(() => Component.noop)))
@@ -36,7 +37,7 @@ export const KeyOptionList = <M>(
       ...options.keys.map((key, index) =>
         h.li
           .key(key)
-          .class("key-option", index === options.active && "active")
+          .class("key-option flex items-center gap-2 h-7 px-2 overflow-hidden rounded-md text-text cursor-pointer text-ellipsis whitespace-nowrap hover:bg-hover [&.active]:bg-hover [&_.icon]:flex-none [&_.icon]:size-3.5 [&_.icon]:text-muted", index === options.active && "active")
           .attrs({ id: keyOptionId(options.list, index), role: "option", "aria-selected": index === options.active ? "true" : "false" })
           .on("mousedown", options.pick(key), { preventDefault: true })
           .children(Icon(h, "link"), h.span.children(key))

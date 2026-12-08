@@ -6,6 +6,8 @@ import type { Handle } from "../../engine/session.ts"
 import { turnHandle } from "../../engine/steps.ts"
 import { centreOf, turnPoint } from "../../domain/rotation.ts"
 import { iconNode, type IconName } from "../../components/Icon.ts"
+import { pointsBar, pointsBarLabel } from "../points/pointChip.ts"
+import { btn } from "../../ui/styles.ts"
 
 export const cropMin = 4
 
@@ -110,6 +112,19 @@ const grabCursor = (grab: CropGrab, angle: number): string => grab === "pan" ? c
 
 const corners: ReadonlyArray<Handle> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
 
+const cropHandleBase = "crop-handle absolute left-0 top-0 max-w-none origin-top-left box-border border-solid border-white [filter:drop-shadow(1px_0_0_rgba(0,0,0,0.6))_drop-shadow(-1px_0_0_rgba(0,0,0,0.6))_drop-shadow(0_1px_0_rgba(0,0,0,0.6))_drop-shadow(0_-1px_0_rgba(0,0,0,0.6))]"
+
+const cropHandleShape: Record<Handle, string> = {
+  nw: "w-3.5 h-3.5 [margin:-1.5px_0_0_-1.5px] [border-width:3px_0_0_3px]",
+  ne: "w-3.5 h-3.5 [margin:-1.5px_0_0_-12.5px] [border-width:3px_3px_0_0]",
+  se: "w-3.5 h-3.5 [margin:-12.5px_0_0_-12.5px] [border-width:0_3px_3px_0]",
+  sw: "w-3.5 h-3.5 [margin:-12.5px_0_0_-1.5px] [border-width:0_0_3px_3px]",
+  n: "w-[18px] h-[3px] [margin:-1.5px_0_0_-9px] [border-width:0] bg-white",
+  s: "w-[18px] h-[3px] [margin:-1.5px_0_0_-9px] [border-width:0] bg-white",
+  e: "w-[3px] h-[18px] [margin:-9px_0_0_-1.5px] [border-width:0] bg-white",
+  w: "w-[3px] h-[18px] [margin:-9px_0_0_-1.5px] [border-width:0] bg-white",
+}
+
 const same = (a: Rect, b: Rect): boolean =>
   Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9 && Math.abs(a.width - b.width) < 1e-9 &&
   Math.abs(a.height - b.height) < 1e-9
@@ -143,38 +158,39 @@ export class Cropper {
     this.source = source
     this.actions = actions
     this.root = document.createElement("div")
-    this.root.className = "stage-crop"
+    this.root.className = "stage-crop absolute inset-0 overflow-hidden pointer-events-none"
     this.root.hidden = true
     this.ghost = document.createElement("img")
-    this.ghost.className = "crop-ghost"
+    this.ghost.className = "crop-ghost absolute left-0 top-0 max-w-none origin-top-left"
     this.ghost.alt = ""
     this.scrim = document.createElement("div")
-    this.scrim.className = "crop-scrim"
+    this.scrim.className = "crop-scrim absolute left-0 top-0 max-w-none origin-top-left bg-[rgba(0,0,0,0.55)]"
     this.window = document.createElement("div")
-    this.window.className = "crop-window"
+    this.window.className = "crop-window absolute left-0 top-0 max-w-none origin-top-left overflow-hidden outline-1 outline-accent"
     this.shown = document.createElement("img")
+    this.shown.className = "absolute left-0 top-0 max-w-none origin-top-left"
     this.shown.alt = ""
     this.window.append(this.shown)
     this.handles = corners.map((handle) => {
       const node = document.createElement("div")
-      node.className = `crop-handle crop-handle-${handle}`
+      node.className = `${cropHandleBase} crop-handle-${handle} ${cropHandleShape[handle]}`
       return node
     })
     this.turn = document.createElement("div")
-    this.turn.className = "crop-turn"
+    this.turn.className = "crop-turn absolute left-0 top-0 origin-top-left"
     this.turn.append(this.ghost, this.scrim, this.window, ...this.handles)
     this.bar = document.createElement("div")
-    this.bar.className = "stage-points stage-crop-bar"
+    this.bar.className = `${pointsBar} bottom-3.5 stage-crop-bar`
     this.bar.setAttribute("role", "toolbar")
     this.bar.setAttribute("aria-label", "Crop")
     this.bar.hidden = true
     const label = document.createElement("span")
-    label.className = "stage-points-label"
+    label.className = pointsBarLabel
     label.textContent = "Crop"
     const button = (text: string, icon: IconName | null, solid: boolean, run: () => void) => {
       const node = document.createElement("button")
       node.type = "button"
-      node.className = solid ? "btn small solid" : "btn small"
+      node.className = solid ? btn({ size: "small", look: "solid" }) : btn({ size: "small" })
       if (icon !== null) node.append(iconNode(icon))
       node.append(text)
       node.addEventListener("pointerdown", (event) => event.stopPropagation())

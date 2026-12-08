@@ -15,7 +15,8 @@ import {
   SaveNow,
   SavePanel,
   TakeOver,
-  WaitBeforeDismissal
+  WaitBeforeDismissal,
+  toastClass
 } from "./App.ts"
 import { EngineActions } from "./components/engineAction.ts"
 import { EngineInstance } from "./engine/service.ts"
@@ -31,7 +32,7 @@ const blockedNotice = (waiting: boolean): void => {
   if (!waiting) return
   const notice = document.createElement("div")
   notice.id = "blocked-notice"
-  notice.className = "toast boot"
+  notice.className = toastClass({ boot: true })
   notice.setAttribute("role", "status")
   notice.textContent = "An older tab of this app holds the storage. Close or reload it to continue."
   document.body.append(notice)

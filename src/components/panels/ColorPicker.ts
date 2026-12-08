@@ -4,7 +4,8 @@ import { makeSelect } from "@effect/ui-kit"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { Icon } from "../Icon.ts"
 import { MenuSelect } from "../MenuSelect.ts"
-import { type ColorMode, formatColor, type Hsva, hexToRgba, hsvToHex, hsvToRgb, modeError, parseColorText, rgbaToHex, rgbToHsv, swatches } from "./color.ts"
+import { btn, chip, field } from "../../ui/styles.ts"
+import { type ColorMode, formatColor, type Hsva, hexToRgba, hsvToHex, hsvToRgb, modeError, parseColorText, rgbaToHex, rgbToHsv, swatchClass, swatches } from "./color.ts"
 
 const Area = Schema.Literals(["pad", "hue", "alpha"])
 type Area = typeof Area.Type
@@ -67,6 +68,19 @@ export class PickScreenColor extends Command.Service<PickScreenColor>()("panels/
 }
 
 const pickerGap = 8
+
+const cpkRoot = "cpk fixed inset-auto w-[252px] m-0 p-2 border border-transparent rounded-2xl overflow-visible [background:linear-gradient(var(--raised),var(--raised))_padding-box,linear-gradient(180deg,var(--pop-top),var(--pop-bot))_border-box] shadow-(--sh-pop) text-text text-sm invisible [transition:opacity_var(--dur-pop)_var(--ease),transform_var(--dur-pop)_var(--ease)] [&:popover-open]:flex [&:popover-open]:flex-col [&:popover-open]:gap-2.5 [&:popover-open]:starting:opacity-0 [&:popover-open]:starting:motion-safe:[transform:scale(0.96)] key-input:transition-none!"
+const cpkSv = "cpk-sv relative h-[150px] rounded-lg [background:linear-gradient(to_top,#000000,rgba(0,0,0,0)),linear-gradient(to_right,#ffffff,var(--h))] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)] outline-none cursor-crosshair touch-none focus-visible:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08),0_0_0_2px_var(--raised),0_0_0_3.5px_var(--ff-line)] [&.off]:[filter:grayscale(1)] [&.off]:opacity-30"
+const cpkBar = "cpk-bar relative h-2.5 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)] outline-none cursor-pointer touch-none focus-visible:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08),0_0_0_2px_var(--raised),0_0_0_3.5px_var(--ff-line)]"
+const cpkAlpha = "cpk-alpha [background:linear-gradient(to_right,rgba(0,0,0,0),var(--c)),repeating-conic-gradient(#d4d4d4_0_25%,#ffffff_0_50%)_0_0/8px_8px] [&.off]:opacity-30 [&.off]:pointer-events-none"
+const cpkMark = "absolute w-3.5 h-3.5 border-2 border-solid border-[#ffffff] rounded-full bg-(--c) [transform:translate(-50%,-50%)] pointer-events-none"
+const cpkDot = `${cpkMark} shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_1px_3px_rgba(0,0,0,0.35)]`
+const cpkThumb = `${cpkMark} top-1/2 shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_1px_3px_rgba(0,0,0,0.3)] [&.drag]:w-[18px] [&.drag]:h-[18px] [&.drag]:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_2px_6px_rgba(0,0,0,0.35)]`
+const cpkBubble = "absolute z-2 inline-flex items-center h-[26px] px-2 rounded-md shadow-[0_4px_12px_-2px_rgba(0,0,0,0.25)] text-sm font-medium whitespace-nowrap pointer-events-none [transform:translateX(-50%)] after:content-[''] after:absolute after:left-[calc(50%_-_4px)] after:w-2 after:h-2 after:rounded-[1px] after:[background:inherit] after:[transform:rotate(45deg)]"
+const cpkTip = `${cpkBubble} bottom-[calc(100%_+_10px)] bg-(--tip) [color:var(--tip-text)] after:bottom-[-3px]`
+const cpkErr = `${cpkBubble} top-[calc(100%_+_8px)] left-1/2 bg-(--bad) [color:#ffffff] after:top-[-3px]`
+const cpkIn = "cpk-in grid grid-cols-[68px_minmax(0,1fr)_64px] gap-1.5 [&_.field]:gap-1.5"
+const cpkNoColor = "inline-flex items-center justify-center gap-[5px] h-5 min-w-[26px] px-1.5 border-0 rounded-md bg-transparent text-text-2 text-xs font-medium whitespace-nowrap transition-[background-color,color] duration-[120ms] ease-(--ease)"
 
 export const PlacePicker = Mount.makeStream(
   "PlacePicker",
@@ -359,23 +373,23 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
         "data-area": name
       }) as const
     return h.div
-      .class("cpk")
+      .class(cpkRoot)
       .attrs({ role: "dialog", "aria-label": `${props.label} color`, style: color === null ? "--h:#808080;--c:#d4d4d4" : `--h:${pure};--c:${solid}` })
       .popover("manual", true)
       .onMount(PlacePicker({ anchor: props.anchor }).pipe(Mount.map(() => ColorPickerMessage.DismissedPicker())))
       .children(
         h.div
-          .class("cpk-sv", color === null && "off")
+          .class(cpkSv, color === null && "off")
           .attrs(area("pad", `${props.label} saturation and brightness`, shown.s * 100, 100, "%"))
           .on("keydown", ({ key, shift }) => arrowKeys.has(key) ? ColorPickerMessage.PressedAreaKey({ area: "pad", key, shift }) : undefined, { preventDefault: true })
           .onMount(TrackColorDrag().pipe(Mount.map(({ x, y, phase }) => ColorPickerMessage.DraggedArea({ area: "pad", x, y, phase }))))
           .children(
             color !== null &&
-              h.span.class("cpk-dot", model.drag === "pad" && "drag").attrs({ style: `left:${shown.s * 100}%;top:${(1 - shown.v) * 100}%` })
+              h.span.class(cpkDot, model.drag === "pad" && "drag").attrs({ style: `left:${shown.s * 100}%;top:${(1 - shown.v) * 100}%` })
           ),
         h.div.class("flex items-center gap-2").children(
           h.button
-            .class("btn icon-only", model.picking && "on")
+            .class(btn({ icon: true }), model.picking && "on")
             .attrs({
               type: "button",
               "aria-label": "Pick a color from the screen",
@@ -387,26 +401,26 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
             .children(Icon(h, "pipette")),
           h.div.class("flex flex-1 flex-col gap-2.5 p-[0_6px]").children(
             h.div
-              .class("cpk-bar [background:linear-gradient(to_right,#ff0000,#ffff00_16.66%,#00ff00_33.33%,#00ffff_50%,#0000ff_66.66%,#ff00ff_83.33%,#ff0000)]")
+              .class(`${cpkBar} [background:linear-gradient(to_right,#ff0000,#ffff00_16.66%,#00ff00_33.33%,#00ffff_50%,#0000ff_66.66%,#ff00ff_83.33%,#ff0000)]`)
               .attrs(area("hue", `${props.label} hue`, shown.h, 360, "°"))
               .on("keydown", ({ key, shift }) => arrowKeys.has(key) ? ColorPickerMessage.PressedAreaKey({ area: "hue", key, shift }) : undefined, { preventDefault: true })
               .onMount(TrackColorDrag().pipe(Mount.map(({ x, y, phase }) => ColorPickerMessage.DraggedArea({ area: "hue", x, y, phase }))))
               .children(
-                model.drag === "hue" && h.span.class("cpk-tip").attrs({ style: `left:${(shown.h / 360) * 100}%` }).children(`${Math.round(shown.h)}°`),
+                model.drag === "hue" && h.span.class(cpkTip).attrs({ style: `left:${(shown.h / 360) * 100}%` }).children(`${Math.round(shown.h)}°`),
                 color !== null &&
-                  h.span.class("cpk-thumb", model.drag === "hue" && "drag").attrs({ style: `left:${(shown.h / 360) * 100}%;background:${pure}` })
+                  h.span.class(cpkThumb, model.drag === "hue" && "drag").attrs({ style: `left:${(shown.h / 360) * 100}%;background:${pure}` })
               ),
             h.div
-              .class("cpk-bar cpk-alpha", color === null && "off")
+              .class(`${cpkBar} ${cpkAlpha}`, color === null && "off")
               .attrs(area("alpha", `${props.label} opacity`, shown.a * 100, 100, "%"))
               .on("keydown", ({ key, shift }) => arrowKeys.has(key) ? ColorPickerMessage.PressedAreaKey({ area: "alpha", key, shift }) : undefined, { preventDefault: true })
               .onMount(TrackColorDrag().pipe(Mount.map(({ x, y, phase }) => ColorPickerMessage.DraggedArea({ area: "alpha", x, y, phase }))))
               .children(
-                color !== null && h.span.class("cpk-thumb", model.drag === "alpha" && "drag").attrs({ style: `left:${shown.a * 100}%` })
+                color !== null && h.span.class(cpkThumb, model.drag === "alpha" && "drag").attrs({ style: `left:${shown.a * 100}%` })
               )
           )
         ),
-        h.div.class("cpk-in").children(
+        h.div.class(cpkIn).children(
           ModeSelect(h, {
             props: {
               open: model.modeOpen,
@@ -427,7 +441,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
             },
             view: (modeSelect) => MenuSelect(h, modeSelect, { label: "Color format", items: modeItems })
           }),
-          h.label.class("field", model.error && "err").children(
+          h.label.class(field({}, { color: "[&_input]:[color:inherit]" }), model.error && "err").children(
             model.mode === "hex" && h.span.class("field-tag").attr("aria-hidden", "true").children("#"),
             h.input
               .attrs({
@@ -444,9 +458,9 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
                 preventDefault: true
               })
               .on("blur", ColorPickerMessage.CommittedDraft()),
-            model.error && h.span.class("cpk-error").attr("role", "alert").children(modeError[model.mode])
+            model.error && h.span.class(cpkErr).attr("role", "alert").children(modeError[model.mode])
           ),
-          h.label.class("field", color === null && "disabled").children(
+          h.label.class(field({}, { color: "[&_input]:[color:inherit]" }), color === null && "disabled").children(
             h.input
               .attrs({
                 type: "text",
@@ -468,7 +482,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
           h.span("Swatches"),
           props.allowNone &&
             h.button
-              .class("chip cpk-nc")
+              .class(chip({ box: cpkNoColor }), "cpk-nc")
               .attrs({ type: "button", "aria-pressed": none ? "true" : "false", "data-tip": "Clear the color" })
               .disabled(props.disabled)
               .on("click", ColorPickerMessage.ClickedNoColor())
@@ -478,7 +492,7 @@ export const ColorPickerNoDeps = ColorPickerDef.make({
           swatches.map((swatch) =>
             h.button
               .key(swatch)
-              .class("swatch")
+              .class(swatchClass)
               .attrs({
                 type: "button",
                 style: `background:${swatch}`,
