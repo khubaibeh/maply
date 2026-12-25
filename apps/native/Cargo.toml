@@ -14,10 +14,13 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 indexmap = { version = "2", features = ["serde"] }
 kurbo = { version = "0.13", features = ["serde"] }
 flate2 = "1"
-zip = { version = "2", default-features = false, features = ["deflate"] }
 mappd-theme = { path = "crates/theme" }
 mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
+mappd-formats = { path = "crates/formats" }
+mappd-transfer = { path = "crates/transfer" }
+sha2 = "0.11"
+mappd-geom = { path = "crates/geom" }
 mappd-raster = { path = "crates/raster" }
 mappd-stage = { path = "crates/stage" }
 

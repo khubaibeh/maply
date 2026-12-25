@@ -79,7 +79,7 @@ fn sweeps_old_stray_files_left_by_a_crash() {
     let young = blobs.join("in-flight.tmp");
     File::create(&old)
         .unwrap()
-        .set_modified(SystemTime::now() - BLOB_GRACE - Duration::from_secs(1))
+        .set_modified(SystemTime::UNIX_EPOCH + now - BLOB_GRACE - Duration::from_secs(1))
         .unwrap();
     File::create(&young).unwrap();
     store.collect_blobs(&HashSet::from([kept.clone()])).unwrap();
