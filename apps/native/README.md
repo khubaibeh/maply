@@ -159,6 +159,7 @@ node apps/native/fixtures/generate.ts
 - `binding()` returns `BindingInfo`.
 - `element(id)`, `paint_order(visit)` and `hovered()` give the stage its scene.
 - `pick_at`, `pick_handle`, `pick_turn` and `query_rect` give it hit tests.
+- `gesture()` returns `GestureInfo`: the gesture kind, the live box, the snap guides, the turned frame and the angle. `active()` tells if a gesture runs.
 - `resources()` returns `ResourcesInfo`, which holds `Resources { fonts_ready, pending_images }`. The default is `fonts_ready: true` and `pending_images: 0`.
 - `stamp()` returns the current `Stamp { generation, revision }`. Use it for the camera, hover and access reads, which return plain values.
 - `document_assets()` lists the asset hashes in the document. `live_assets()` adds the hashes that history still pins.
@@ -191,6 +192,38 @@ node apps/native/fixtures/generate.ts
 - Moved: `FakeEngine::set_mode` is now the trait method.
 - Changed type: `Base.name` is now `String`, not `Option<String>`.
 - Removed readers: `Shape::from_value`, `Deserialize for Shape`, `ShapeError`, `PathError`, `Manifest::parse`, `parse_lines`, `ProjectError`, `Clip::parse`, `Clip::from_html`, `ClipError` and `is_hash`. Read through `mappd_transfer` instead.
+
+**Trait changes in `pkg-engine-wire`.**
+
+- Added read: `gesture() -> GestureInfo`. The fake returns `GestureInfo::default()`.
+- Added types: `GestureInfo`, `GestureKind`, `GuideLine`, `GuideAxis`, `TurnedBox`.
+- Added `impl mappd_index::order::JsOrder for ElementId` in `mappd-model`, so `pick` breaks ties by UTF-16 order, as JS does. `mappd-model` now depends on `mappd-index`.
+
+**The real engine.** `crates/engine` ports `engine/session.ts`, `steps.ts`, `edits.ts`, `actions.ts`, `indexes/*` and the geometry parts of `domain`. It uses `mappd-index` for the spatial index, `mappd-steps` for gesture steps, `mappd-geom` for shape math and `mappd-names` for copy names.
+
+- `edits.rs`: move, nudge, place, resize, rotate, align, order, duplicate, add and canvas edits. Each plan ends with the canvas confine step.
+- `gesture.rs`: move, resize, rotate, marquee and style gestures, with snap targets, guides and the gesture slice.
+- `engine.rs`: the trait, the gesture gate (`Busy` while a gesture runs), hit tests and the prepare and install life cycle.
+
+**Timings.** `tests/starry.rs` loads the 200k-element demo and guards each step. The table gives two debug runs of the native engine and three Node runs of the web engine. Move and rotate run on the 54 443 elements of the marquee, since the full selection fills the canvas and cannot move.
+
+| Step | Native debug (ms) | Web (ms) |
+| --- | --- | --- |
+| select all | 57–167 | 53–62 |
+| selection | 39–51 | 27–29 |
+| search | 165–189 | 44–56 |
+| narrowed search | 41–45 | 12–15 |
+| lock all | 2811–2922 | 423–727 |
+| summary after edit | 42–51 | 77–110 |
+| undo | 405–520 | 86–343 |
+| pick | 0.09–0.15 | 0.3–4.8 |
+| marquee | 173–190 | 189–480 |
+| move | 1544–1864 | 17–59 |
+| undo move | 268–369 | 22–49 |
+| rotate | 1448–1628 | 819–1234 |
+| undo rotate | 429–502 | 474–708 |
+
+Debug builds run many times slower than release builds, so the guards allow 40 times the web upper bound in debug and 2 times in release.
 
 **Changes.** `take_changes()` returns the `Changes` since the last call. `versions()` returns a counter per `Slice`.
 
@@ -348,6 +381,12 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | `demos/starry-night.bin` | `STARRY_NIGHT_DEMO`, parsed by `mappd_model::wire::demo::Demo` |
 
 ## Known gaps
+
+- Compact moves are not ported. The web shifts 2048 or more members through drifting anchors in the index core, with no change per element. The native engine writes one change per element, so large moves and their undo run far slower.
+- `Prepared::step` in the real engine does all its work in the first call and ignores the budget.
+- Point mode (ENG-10) and name and grid edits (ENG-12) are not in the real engine. Point intents return `Invalid(Edit("not-editing"))`.
+- The engine checks the lock of the selection box itself, until `SelectionBox.locked` lands in `mappd-steps`.
+- The web stage "settle before busy" step (`attachStage`) is not ported.
 
 - The right drawer has no open or close motion yet. The panel shows or hides at once.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
