@@ -204,6 +204,7 @@ dependencies = [
 name = "mappd-fake-engine"
 version = "0.0.1"
 dependencies = [
+ "kurbo",
  "mappd-model",
 ]
 
