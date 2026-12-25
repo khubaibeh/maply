@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use mappd_theme::Theme;
 use mappd_theme::controls::tip as tok;
-use rune::{Cx, El, Key, KeyEvent, Provided, Tx, WheelHandler, el};
+use std::rc::Rc;
+
+use rune::{Cx, El, Key, KeyEvent, Provided, RegionToken, RetainedRegion, Tx, WheelHandler, el};
 
 use crate::tip::{TipSide, tip_layer};
 
@@ -32,7 +34,6 @@ struct Shown {
 #[derive(Debug)]
 pub(crate) struct Hub {
     tip: Option<Shown>,
-    dismissed: Option<String>,
     shown_at: f64,
     hidden_at: f64,
     input: InputKind,
@@ -40,13 +41,13 @@ pub(crate) struct Hub {
     tracked: HashSet<String>,
     hovered: HashSet<String>,
     focused: HashSet<String>,
+    layer: RegionToken,
 }
 
-impl Default for Hub {
-    fn default() -> Hub {
+impl Hub {
+    fn new(layer: RegionToken) -> Hub {
         Hub {
             tip: None,
-            dismissed: None,
             shown_at: 0.0,
             hidden_at: f64::NEG_INFINITY,
             input: InputKind::Pointer,
@@ -54,15 +55,13 @@ impl Default for Hub {
             tracked: HashSet::new(),
             hovered: HashSet::new(),
             focused: HashSet::new(),
+            layer,
         }
     }
 }
 
 impl Hub {
     fn show(&mut self, key: &str, delay: f64, now: f64) {
-        if self.dismissed.as_deref() == Some(key) {
-            return;
-        }
         self.tip = Some(Shown {
             key: key.to_owned(),
             delay,
@@ -79,26 +78,24 @@ impl Hub {
         self.show(key, delay, now);
     }
 
-    fn hide(&mut self, now: f64) {
-        if self.tip.take().is_some() && now >= self.shown_at {
+    fn hide(&mut self, now: f64) -> bool {
+        let Some(_) = self.tip.take() else {
+            return false;
+        };
+        if now >= self.shown_at {
             self.hidden_at = now;
         }
-    }
-
-    fn dismiss(&mut self, now: f64) {
-        if let Some(tip) = &self.tip {
-            self.dismissed = Some(tip.key.clone());
-        }
-        self.hide(now);
+        true
     }
 
     fn leave(&mut self, key: &str, now: f64) {
-        if self.dismissed.as_deref() == Some(key) {
-            self.dismissed = None;
-        }
         if self.tip.as_ref().is_some_and(|tip| tip.key == key) {
             self.hide(now);
         }
+    }
+
+    fn redraw_tip(&self, tx: &mut Tx) {
+        tx.invalidate_region(self.layer.clone());
     }
 
     fn press(&mut self) {
@@ -107,12 +104,12 @@ impl Hub {
         self.input = InputKind::Pointer;
     }
 
-    fn key(&mut self, event: &KeyEvent, now: f64) {
+    fn key(&mut self, event: &KeyEvent, tx: &mut Tx) {
         if !matches!(event.key, Key::Modifier { .. } | Key::CapsLock) {
             self.input = InputKind::Key;
         }
-        if event.key == Key::Escape {
-            self.dismiss(now);
+        if event.key == Key::Escape && self.hide(tx.clock()) {
+            self.redraw_tip(tx);
         }
     }
 
@@ -121,11 +118,14 @@ impl Hub {
         self.tracked.clear();
     }
 
-    fn finish(&mut self) -> Option<OpenTip> {
+    fn finish(&mut self) {
         let tracked = std::mem::take(&mut self.tracked);
         self.hovered.retain(|key| tracked.contains(key));
         self.focused.retain(|key| tracked.contains(key));
         self.tracked = tracked;
+    }
+
+    fn open(&mut self) -> Option<OpenTip> {
         let shown = self.tip.as_ref()?;
         match self.anchors.get(&shown.key) {
             Some((text, side)) => Some(OpenTip {
@@ -267,16 +267,18 @@ impl InputWatch {
         }
     }
 
-    fn key(&self, event: &KeyEvent, now: f64) {
+    fn key(&self, event: &KeyEvent, tx: &mut Tx) {
         if let Some(hub) = &self.0 {
-            hub.borrow_mut().key(event, now);
+            hub.borrow_mut().key(event, tx);
         }
     }
 
-    fn dismiss(&self, tx: &mut Tx) {
+    fn hide(&self, tx: &mut Tx) {
         if let Some(hub) = &self.0 {
-            hub.borrow_mut().dismiss(tx.clock());
-            refresh(tx);
+            let mut hub = hub.borrow_mut();
+            if hub.hide(tx.clock()) {
+                hub.redraw_tip(tx);
+            }
         }
     }
 }
@@ -284,8 +286,7 @@ impl InputWatch {
 pub(crate) fn observe_keys<S: 'static>(el: El, watch: &InputWatch) -> El {
     let watch = watch.clone();
     el.on_key_preview::<S>(move |_, event, tx| {
-        watch.key(event, tx.clock());
-        refresh(tx);
+        watch.key(event, tx);
         false
     })
 }
@@ -299,22 +300,26 @@ fn observe_input<S: 'static>(el: El) -> El {
             refresh(tx);
         })
         .on_wheel_handler(WheelHandler::new(move |_: &mut S, _, tx: &mut Tx| {
-            wheel.dismiss(tx);
+            wheel.hide(tx);
             false
         }))
         .on_window_focus::<S>(move |_, focused, tx| {
             if !focused {
-                blur.dismiss(tx);
+                blur.hide(tx);
             }
         })
 }
 
 #[derive(Clone, Debug)]
-pub struct Ui(Shared);
+pub struct Ui(Shared, Rc<RetainedRegion>);
 
 impl Default for Ui {
     fn default() -> Ui {
-        Ui(Provided::new(RefCell::new(Hub::default())))
+        let layer = RetainedRegion::new();
+        Ui(
+            Provided::new(RefCell::new(Hub::new(layer.token()))),
+            Rc::new(layer),
+        )
     }
 }
 
@@ -328,26 +333,25 @@ impl Ui {
     }
 
     pub fn key(&self, event: &KeyEvent, tx: &mut Tx) {
-        self.0.borrow_mut().key(event, tx.clock());
-        refresh(tx);
+        self.0.borrow_mut().key(event, tx);
     }
 
     pub fn view<S: 'static>(
         &self,
-        t: &Theme,
+        t: &'static Theme,
         cx: &mut Cx<S>,
         build: impl FnOnce(&mut Cx<S>) -> El,
     ) -> El {
         cx.provide(&self.0, |cx| {
             self.0.borrow_mut().begin();
             let root = build(cx);
-            let open = self.0.borrow_mut().finish();
-            observe_input::<S>(
-                el().w_full()
-                    .h_full()
-                    .child(root)
-                    .children(tip_layer(t, open)),
-            )
+            self.0.borrow_mut().finish();
+            let hub = self.0.clone();
+            let layer = self.1.view::<S>("mappd-tip-layer", move |_, _| {
+                let open = hub.borrow_mut().open();
+                el().children(tip_layer(t, open))
+            });
+            observe_input::<S>(el().w_full().h_full().child(root).child(layer))
         })
     }
 }

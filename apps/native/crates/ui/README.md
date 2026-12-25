@@ -84,7 +84,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 ```
 
-Any keyed element takes a tooltip with `.tip(text)` or `.tip_on(text, TipSide::DownStart)`. Two spaces split the label from its keys, as on the web. The tooltip reads its text from the anchor on each build, so a toggle that changes its tip updates the open tooltip. It closes when its anchor is not built, on a press, a wheel, Escape and window blur. After a wheel, Escape or blur, the same anchor shows no tooltip until the pointer or focus leaves it. Rune sends a fresh hover after each wheel, and the web shows a tip only on a new enter.
+Any keyed element takes a tooltip with `.tip(text)` or `.tip_on(text, TipSide::DownStart)`. Two spaces split the label from its keys, as on the web. The tooltip reads its text from the anchor on each build, so a toggle that changes its tip updates the open tooltip. It closes when its anchor is not built, on a press, a wheel, Escape and window blur.
 
 A menu mounts while the app state says it is open. `close` runs on Escape, an outside click and after an item press. Focus goes back to the trigger. After key input the menu opens and closes with no motion, as the web does.
 
@@ -154,7 +154,7 @@ Scenes: `light`, `dark`, `light-dialog`, `dark-dialog`, `light-hover`, `dark-hov
 - Tooltips are a layer of the `Ui` root, not rune's `help` tooltip. Rune's tooltip has no start or end alignment, draws a triangle arrow and has no gradient key caps. The layer anchors with `El::anchored`, reads the placed side with `memo::anchor_placement` and places the arrow from `memo::layout`.
 - Pass-through menus use `El::on_any_press`. It sees each press in the window without taking it. The menu closes when the press lands outside it, and the press then reaches its target. Modal menus and dialogs use `modal_tx`, which matches the web `Menu`, `Select` and `<dialog closedby="any">`.
 - The menu scale origin comes from `memo::anchor_placement` and `memo::layout_size`. On the first frame, before any layout exists, the menu predicts its height from its rows and its side from the window size.
-- Input kind comes from `on_any_press` and `on_key_preview` on the root and on each menu, since a modal blocks the root observers. These observers never take the key, so one Escape hides a tooltip and closes the menu under it. The segment pill and the switch also skip their motion after key input.
+- Input kind comes from `on_any_press` and `on_key_preview` on the root and on each menu, since a modal blocks the root observers. These observers never take the key, so one Escape hides a tooltip and closes the menu under it. Rune commits no view after a key or wheel handler that returns `false`, so the tip layer sits in a `RetainedRegion`, and a hide from those handlers calls `Tx::invalidate_region` on it. The segment pill and the switch also skip their motion after key input.
 - The `Ui` root drops hover and focus marks for parts that leave the view, so a brand mark or search box that comes back starts clean. A key input skips the menu transition and makes the close instant with `Tx::instant`.
 - The pressed inset is an overlay with `group_opacity` and `group_focus_within`. A hover group with no hit target holds it, so pointer hover does not hide it.
 - The search box keeps its focus state in the `Ui` root through `on_focus_within_change_any`, and draws the `FieldLook::Focus` border and ring.
