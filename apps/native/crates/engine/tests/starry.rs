@@ -115,10 +115,7 @@ fn the_starry_night_demo_loads_and_answers_projections_fast() {
     let document = timed("build", Duration::from_secs(30), starry_night);
     let total = document.elements.len();
     eprintln!("elements: {total}");
-    let mut engine = Engine::new(Options {
-        ids: Ids::new("s"),
-        confine: None,
-    });
+    let mut engine = Engine::new(Options { ids: Ids::new("s") });
     timed("load", Duration::from_secs(30), || {
         engine.load(document, None)
     });

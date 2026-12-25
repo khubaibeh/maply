@@ -474,6 +474,7 @@ dependencies = [
  "mappd-geom",
  "mappd-index",
  "mappd-model",
+ "mappd-names",
  "mappd-steps",
  "serde_json",
 ]

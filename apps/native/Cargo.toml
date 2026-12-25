@@ -22,6 +22,7 @@ mappd-geom = { path = "crates/geom" }
 mappd-steps = { path = "crates/steps" }
 mappd-path = { path = "crates/path" }
 mappd-index = { path = "crates/index" }
+mappd-names = { path = "crates/names" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -186,10 +186,7 @@ pub fn text_shape(name: &str, text: &str, at: Point) -> Shape {
 }
 
 pub fn test_engine() -> Engine {
-    Engine::new(Options {
-        ids: Ids::new("t"),
-        confine: None,
-    })
+    Engine::new(Options { ids: Ids::new("t") })
 }
 
 pub fn content(elements: Vec<Element>) -> Content {
@@ -274,9 +271,9 @@ pub fn set_fill(fill: Paint, coalesce: Option<&str>) -> Command {
             }));
         }
         Ok(EditPlan {
-            change_set: set,
             selection_after: None,
             coalesce,
+            ..EditPlan::new(set)
         }
         .into())
     })
@@ -313,9 +310,9 @@ pub fn move_by(dx: f64, dy: f64, coalesce: Option<&str>) -> Command {
             return Ok(Planned::Unchanged);
         }
         Ok(EditPlan {
-            change_set: set,
             selection_after: None,
             coalesce,
+            ..EditPlan::new(set)
         }
         .into())
     })
@@ -340,9 +337,9 @@ pub fn add_shapes(shapes: Vec<Shape>) -> Command {
             set.elements.push(ElementChange::Add(Arc::new(element)));
         }
         Ok(EditPlan {
-            change_set: set,
             selection_after: Some(SelectIntent::Set(added)),
             coalesce: None,
+            ..EditPlan::new(set)
         }
         .into())
     })

@@ -2,7 +2,9 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use kurbo::{Point, Rect};
+use kurbo::{Point, Rect, Vec2};
+use mappd_geom::fit::{self, Change, ConfineMode};
+use mappd_geom::shape::Shape as Geom;
 use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
@@ -16,13 +18,16 @@ use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{remove_selection, set_fields, set_project_name};
 use crate::document::{Content, Document, RemotePatch};
+use crate::edits::{
+    add_elements, align, canvas_box, duplicate, move_by, reorder, resize, restack, rotate_by,
+    set_canvas, set_rotation,
+};
 use crate::history::{History, PAYLOAD_LIMIT, Record, measure};
 use crate::prepare::{Keep, Prepare, Prepared, Source};
-use crate::projections::{Projections, RowList};
+use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session};
+use crate::shape::{geom_of, with_geom};
 use crate::stats::Stats;
-
-pub type Confine = fn(ChangeSet, &Canvas) -> ChangeSet;
 
 pub struct Ids {
     base: String,
@@ -58,7 +63,6 @@ fn base36(mut n: u64) -> String {
 
 pub struct Options {
     pub ids: Ids,
-    pub confine: Option<Confine>,
 }
 
 pub struct Context<'a> {
@@ -78,6 +82,7 @@ pub struct EditPlan {
     pub change_set: ChangeSet,
     pub selection_after: Option<SelectIntent>,
     pub coalesce: Option<String>,
+    pub confine: ConfineMode,
 }
 
 impl EditPlan {
@@ -86,6 +91,7 @@ impl EditPlan {
             change_set,
             selection_after: None,
             coalesce: None,
+            confine: ConfineMode::Edit,
         }
     }
 }
@@ -139,6 +145,44 @@ pub enum SceneChange {
     Load {
         generation: u64,
     },
+}
+
+fn confine(mut change_set: ChangeSet, canvas: &Canvas, mode: ConfineMode) -> ChangeSet {
+    let frame = canvas_box(change_set.canvas.as_ref().map_or(canvas, |c| &c.after));
+    let geoms: Vec<(Option<Geom>, Option<Geom>)> = change_set
+        .elements
+        .iter()
+        .map(|change| match change {
+            ElementChange::Remove(_) => (None, None),
+            ElementChange::Add(after) => (None, Some(geom_of(&after.shape))),
+            ElementChange::Update { before, after } => {
+                (Some(geom_of(&before.shape)), Some(geom_of(&after.shape)))
+            }
+        })
+        .collect();
+    let changes: Vec<Change<'_>> = geoms
+        .iter()
+        .map(|sides| match sides {
+            (Some(before), Some(after)) => Change::Update { before, after },
+            (None, Some(after)) => Change::Add(after),
+            _ => Change::Remove,
+        })
+        .collect();
+    for (at, shape) in fit::confine(&changes, frame, mode) {
+        let change = &mut change_set.elements[at];
+        let Some(after) = change.after() else {
+            continue;
+        };
+        let fitted = Arc::new(Element {
+            shape: with_geom(&after.shape, &shape),
+            ..Element::clone(after)
+        });
+        match change {
+            ElementChange::Add(after) | ElementChange::Update { after, .. } => *after = fitted,
+            ElementChange::Remove(_) => {}
+        }
+    }
+    change_set
 }
 
 fn row_fields(a: &Element, b: &Element) -> bool {
@@ -223,7 +267,6 @@ pub struct Engine {
     gestures: u64,
     keys: u64,
     ids: Ids,
-    confine: Option<Confine>,
 }
 
 impl Engine {
@@ -244,7 +287,6 @@ impl Engine {
             gestures: 0,
             keys: 0,
             ids: options.ids,
-            confine: options.confine,
         }
     }
 
@@ -338,10 +380,7 @@ impl Engine {
     }
 
     fn commit_plan(&mut self, plan: EditPlan) -> Result<Ran, EditError> {
-        let mut change_set = match self.confine {
-            Some(confine) => confine(plan.change_set, self.document.canvas()),
-            None => plan.change_set,
-        };
+        let mut change_set = confine(plan.change_set, self.document.canvas(), plan.confine);
         change_set.key = self.next_key();
         if change_set.is_empty() {
             if let Some(intent) = plan.selection_after {
@@ -587,6 +626,10 @@ impl Engine {
             .into())
     }
 
+    fn selection_bounds(&self) -> Option<Rect> {
+        measure_slots(&self.document, self.session.selection().slots()).bounds
+    }
+
     fn patch(
         &mut self,
         ids: Option<Vec<ElementId>>,
@@ -599,8 +642,14 @@ impl Engine {
             rotation: None,
             ..patch
         };
+        let mut outcome = Outcome::Unchanged;
+        if let Some(degrees) = patch.rotation {
+            outcome = self
+                .run(set_rotation(ids.clone(), degrees, coalesce.clone()))?
+                .into();
+        }
         if fields == Patch::default() {
-            return Ok(Outcome::Unchanged);
+            return Ok(outcome);
         }
         Ok(self.run(set_fields(ids, fields, label, coalesce))?.into())
     }
@@ -738,6 +787,50 @@ impl Contract for Engine {
             } => self.patch(ids, patch, label, coalesce),
             Action::Toggle(flag) => self.toggle(flag),
             Action::Remove => Ok(self.run(remove_selection)?.into()),
+            Action::MoveBy { delta, coalesce } => Ok(self.run(move_by(delta, coalesce))?.into()),
+            Action::Place { x, y, coalesce } => {
+                let Some(bounds) = self.selection_bounds() else {
+                    return Ok(Outcome::Unchanged);
+                };
+                let delta = Vec2::new(
+                    x.map_or(0.0, |x| x - bounds.x0),
+                    y.map_or(0.0, |y| y - bounds.y0),
+                );
+                Ok(self.run(move_by(delta, coalesce))?.into())
+            }
+            Action::Resize {
+                width,
+                height,
+                coalesce,
+            } => {
+                let Some(bounds) = self.selection_bounds() else {
+                    return Ok(Outcome::Unchanged);
+                };
+                Ok(self.run(resize(bounds, width, height, coalesce))?.into())
+            }
+            Action::Rotate { by, to, coalesce } => match (to, by) {
+                (Some(to), _) => Ok(self.run(set_rotation(None, to, coalesce))?.into()),
+                (None, Some(by)) => Ok(self.run(rotate_by(by, coalesce))?.into()),
+                (None, None) => Ok(Outcome::Unchanged),
+            },
+            Action::Align(to) => Ok(self.run(align(to))?.into()),
+            Action::Reorder(to) => Ok(self.run(reorder(to))?.into()),
+            Action::Restack { id, target, side } => {
+                let selection = self.session.selection();
+                let ids = if selection.contains(&self.document, &id) {
+                    selection.ids().to_vec()
+                } else {
+                    vec![id]
+                };
+                Ok(self.run(restack(ids, target, side))?.into())
+            }
+            Action::Duplicate => Ok(self.run(duplicate)?.into()),
+            Action::Add { shapes, label } => Ok(self.run(add_elements(shapes, label))?.into()),
+            Action::Canvas {
+                width,
+                height,
+                color,
+            } => Ok(self.run(set_canvas(width, height, color))?.into()),
             Action::RenameProject(name) => Ok(self.run(set_project_name(name))?.into()),
             Action::Snap(on) => {
                 self.access.check(Need::Read)?;

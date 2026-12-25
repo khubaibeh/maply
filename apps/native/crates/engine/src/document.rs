@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::Instant;
 
 use kurbo::{Point, Rect};
+use mappd_geom::frame::Frame as GeomFrame;
 use mappd_index::index::{Change, Direction as Way, Edit, Index, Stamp};
 use mappd_index::slots::Slot;
 use mappd_model::doc::{Canvas, Element, ElementId, Frame, NameGrid, Paint, ShapeKind};
@@ -388,6 +389,29 @@ impl Document {
 
     pub fn content_revision(&self) -> u64 {
         self.content_revision
+    }
+
+    pub fn held_box(&self, canvas: GeomFrame) -> Option<GeomFrame> {
+        let held = self
+            .items
+            .iter()
+            .flatten()
+            .map(|item| item.fact.rect)
+            .filter(|rect| canvas.holds_edges(*rect))
+            .reduce(|a, b| {
+                Rect::new(
+                    a.x0.min(b.x0),
+                    a.y0.min(b.y0),
+                    a.x1.max(b.x1),
+                    a.y1.max(b.y1),
+                )
+            })?;
+        Some(GeomFrame::new(
+            held.x0,
+            held.y0,
+            held.x1 - held.x0,
+            held.y1 - held.y0,
+        ))
     }
 
     pub fn settle(&mut self, now: Instant) {

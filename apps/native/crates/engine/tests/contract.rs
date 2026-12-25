@@ -8,10 +8,7 @@ use mappd_model::engine::{
 };
 
 fn sample() -> Engine {
-    let mut engine = Engine::new(Options {
-        ids: Ids::new("n"),
-        confine: None,
-    });
+    let mut engine = Engine::new(Options { ids: Ids::new("n") });
     let (document, camera) = sample_document();
     engine.load(document, camera);
     engine
