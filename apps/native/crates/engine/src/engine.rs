@@ -13,8 +13,9 @@ use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
     EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
     GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyPlanInfo,
-    Outcome, Patch, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo,
-    RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
+    Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointsInfo, Prepared, Resources,
+    ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice,
+    Stamp, Versions,
 };
 use mappd_steps::guide::extend_guides;
 use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
@@ -26,13 +27,13 @@ use mappd_steps::turn::TurnStart;
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{remove_selection, set_fields, set_project_name};
-use crate::document::{Document, RemotePatch, bits};
+use crate::document::{Document, bits};
 use crate::edits::{
     add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
     restack, rotate_by, set_canvas, set_rotation,
 };
 use crate::gesture::{self, Gesture, Motion, Preview, Targets};
-use crate::history::{History, PAYLOAD_LIMIT, Record, measure};
+use crate::history::{History, Record, measure};
 use crate::prepare::{Prepare, Ready};
 use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session, SessionKeep};
@@ -160,13 +161,7 @@ impl From<Ran> for Outcome {
 #[derive(Clone, Debug)]
 pub enum SceneChange {
     Commit(Commit),
-    Remote {
-        revision: u64,
-        change_set: Arc<ChangeSet>,
-    },
-    Load {
-        generation: u64,
-    },
+    Load { generation: u64 },
 }
 
 fn confine(mut change_set: ChangeSet, canvas: &Canvas, mode: ConfineMode) -> ChangeSet {
@@ -407,7 +402,7 @@ impl Engine {
         }
         self.verify(&change_set)?;
         let measured = measure(&change_set);
-        if measured.largest_payload > PAYLOAD_LIMIT {
+        if measured.largest_payload > PAYLOAD_BYTES {
             return Err(EditError::Invalid(InvalidReason::Payload {
                 bytes: measured.largest_payload,
             }));
@@ -549,75 +544,8 @@ impl Engine {
             .order(&self.document, self.rows_revision, filter)
     }
 
-    pub fn prepare_patch(&self, patch: RemotePatch, keep: Keep) -> Prepare {
-        Prepare::patch(patch, &self.document, keep, self.kept(keep))
-    }
-
     fn kept(&self, keep: Keep) -> Option<SessionKeep> {
         (keep == Keep::Session).then(|| self.session.keep())
-    }
-
-    fn install_prepared(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError> {
-        if self.access.mode() == EngineMode::Closed {
-            return Err(EditError::Closed);
-        }
-        if !prepared.done() || self.gesture.is_some() {
-            return Err(EditError::Busy);
-        }
-        let any: Box<dyn Any> = prepared;
-        let mut prepared = *any
-            .downcast::<Prepare>()
-            .map_err(|_| EditError::Invalid(InvalidReason::ForeignPrepare))?;
-        if prepared
-            .kept
-            .as_ref()
-            .is_some_and(|kept| kept.selection.revision() != self.session.selection().revision())
-            || prepared.is_stale_patch(&self.document)
-        {
-            return Err(EditError::Stale);
-        }
-        let kept = prepared.kept.take();
-        let Some(Ready { content, built }) = prepared.take() else {
-            return Err(EditError::Busy);
-        };
-        self.document.swap(content, built);
-        self.stats = Stats::of(self.document.elements().map(Arc::as_ref));
-        self.history.clear();
-        self.session.reset();
-        if let Some(kept) = kept {
-            self.session.restore(kept, &self.document);
-        }
-        self.rows_revision += 1;
-        let generation = self.document.generation();
-        self.scene.push(SceneChange::Load { generation });
-        self.mark(Changes::ALL);
-        Ok(generation)
-    }
-
-    pub fn apply_remote(
-        &mut self,
-        expected_generation: u64,
-        patch: RemotePatch,
-    ) -> Result<(), EditError> {
-        if !matches!(
-            self.access.mode(),
-            EngineMode::ReadOnly | EngineMode::Loading
-        ) {
-            return Err(EditError::ReadOnly);
-        }
-        if self.document.generation() != expected_generation {
-            return Err(EditError::Stale);
-        }
-        let mut change_set = self.document.changes_from(patch);
-        change_set.key = self.next_key();
-        let change_set = Arc::new(change_set);
-        let changes = self.apply(&change_set, Direction::Forward);
-        self.mark(changes);
-        self.scene.push(SceneChange::Remote {
-            revision: self.document.revision(),
-            change_set,
-        });
-        Ok(())
     }
 
     fn toggle(&mut self, flag: Flag) -> EditResult {
@@ -1107,7 +1035,39 @@ impl Contract for Engine {
     }
 
     fn install(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError> {
-        self.install_prepared(prepared)
+        if self.access.mode() == EngineMode::Closed {
+            return Err(EditError::Closed);
+        }
+        if !prepared.done() || self.gesture.is_some() {
+            return Err(EditError::Busy);
+        }
+        let any: Box<dyn Any> = prepared;
+        let mut prepared = *any
+            .downcast::<Prepare>()
+            .map_err(|_| EditError::Invalid(InvalidReason::ForeignPrepare))?;
+        if prepared
+            .kept
+            .as_ref()
+            .is_some_and(|kept| kept.selection.revision() != self.session.selection().revision())
+        {
+            return Err(EditError::Stale);
+        }
+        let kept = prepared.kept.take();
+        let Some(Ready { content, built }) = prepared.take() else {
+            return Err(EditError::Busy);
+        };
+        self.document.swap(content, built);
+        self.stats = Stats::of(self.document.elements().map(Arc::as_ref));
+        self.history.clear();
+        self.session.reset();
+        if let Some(kept) = kept {
+            self.session.restore(kept, &self.document);
+        }
+        self.rows_revision += 1;
+        let generation = self.document.generation();
+        self.scene.push(SceneChange::Load { generation });
+        self.mark(Changes::ALL);
+        Ok(generation)
     }
 
     fn set_mode(&mut self, mode: EngineMode) {

@@ -9,7 +9,6 @@ use common::{
     rename, set_locked, test_engine, text_shape, to_front,
 };
 use kurbo::{Point, Size};
-use mappd_engine::document::RemotePatch;
 use mappd_engine::engine::{Engine, Ran, SceneChange};
 use mappd_engine::shape::size_of;
 use mappd_model::doc::{Element, ElementId};
@@ -52,12 +51,6 @@ fn follows_the_mode_table() {
     assert_eq!(
         engine.run(move_by(1.0, 1.0, None)).err(),
         Some(EditError::ReadOnly)
-    );
-    engine.set_mode(Mode::Ready);
-    let generation = engine.document().generation();
-    assert_eq!(
-        engine.apply_remote(generation, RemotePatch::default()),
-        Err(EditError::ReadOnly)
     );
     engine.close();
     engine.set_mode(Mode::Ready);
@@ -296,38 +289,6 @@ fn ranks_a_search_by_match_length_name_and_stack_however_its_rows_are_read() {
 }
 
 #[test]
-fn applies_remote_patches_only_when_read_only_and_reconciles_selection() {
-    let mut engine = loaded_engine(make_elements(50, 7));
-    engine.set_mode(Mode::ReadOnly);
-    engine
-        .select(SelectIntent::Set(vec![id("e1"), id("e2")]))
-        .expect("select");
-    engine.hover(Some(id("e1")));
-    engine.take_scene();
-    let generation = engine.document().generation();
-    let patch = RemotePatch {
-        removed: vec![id("e1")],
-        ..RemotePatch::default()
-    };
-    assert_eq!(engine.apply_remote(generation, patch), Ok(()));
-    assert!(!engine.document().contains(&id("e1")));
-    assert_eq!(engine.selected().ids(), [id("e2")]);
-    assert_eq!(engine.hovered(), None);
-    let scenes = engine.take_scene();
-    assert!(matches!(scenes.as_slice(), [SceneChange::Remote { .. }]));
-    assert_eq!(engine.history().undo_entries().len(), 0);
-    assert!(
-        engine
-            .take_changes()
-            .touches(&[Slice::Hover, Slice::Selection])
-    );
-    assert_eq!(
-        engine.apply_remote(generation - 1, RemotePatch::default()),
-        Err(EditError::Stale)
-    );
-}
-
-#[test]
 fn prepares_in_steps_and_installs_with_the_surviving_selection() {
     let mut engine = loaded_engine(make_elements(500, 8));
     engine.set_mode(Mode::ReadOnly);
@@ -366,42 +327,6 @@ fn refuses_a_prepare_made_before_the_selection_changed() {
     engine
         .select(SelectIntent::Set(vec![id("e1")]))
         .expect("select");
-    assert_eq!(engine.install(prepared), Err(EditError::Stale));
-}
-
-#[test]
-fn lists_each_id_once_when_a_patch_prepares() {
-    let mut engine = loaded_engine(make_elements(5000, 8));
-    engine.set_mode(Mode::ReadOnly);
-    let mut changed = Element::clone(engine.document().get(&id("e1")).expect("e1"));
-    changed.shape.base_mut().name = "changed".to_owned();
-    let patch = RemotePatch {
-        elements: vec![Arc::new(changed)],
-        removed: vec![id("e3")],
-        ..RemotePatch::default()
-    };
-    let prepared = ready(Box::new(engine.prepare_patch(patch, Keep::Session)));
-    engine.install(prepared).expect("install");
-    let order: Vec<&ElementId> = engine.document().ids().collect();
-    let unique: std::collections::HashSet<&ElementId> = order.iter().copied().collect();
-    assert_eq!(unique.len(), order.len());
-    assert_eq!(order.len(), 4999);
-    assert_eq!(
-        engine
-            .document()
-            .get(&id("e1"))
-            .map(|e| e.shape.base().name.as_str()),
-        Some("changed")
-    );
-}
-
-#[test]
-fn refuses_a_patch_prepared_on_an_older_revision() {
-    let mut engine = loaded_engine(make_elements(50, 8));
-    let prepared = ready(Box::new(
-        engine.prepare_patch(RemotePatch::default(), Keep::Fresh),
-    ));
-    engine.run(rename("e1", "moved_on")).expect("rename");
     assert_eq!(engine.install(prepared), Err(EditError::Stale));
 }
 

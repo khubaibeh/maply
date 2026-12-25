@@ -10,10 +10,10 @@ use common::{
 use kurbo::Point;
 use mappd_engine::change::{ChangeSet, ElementChange};
 use mappd_engine::engine::Engine;
-use mappd_engine::history::{BYTE_LIMIT, ENTRY_COST, ENTRY_LIMIT, Entry};
+use mappd_engine::history::{ENTRY_COST, Entry};
 use mappd_engine::session::Selection;
 use mappd_model::doc::{Element, ElementId, Node, PathData, Shape};
-use mappd_model::engine::{EditError, InvalidReason, SelectIntent};
+use mappd_model::engine::{EditError, HISTORY_BYTES, HISTORY_ENTRIES, InvalidReason, SelectIntent};
 use serde_json::Value;
 
 const CHUNK: usize = 16_384 / 50;
@@ -262,7 +262,7 @@ fn bytes_match_a_brute_force_count_over_random_undo_redo_and_eviction() {
         assert_eq!(engine.history().retained_bytes(), counted.total(&engine));
         assert!(
             engine.history().undo_entries().len() + engine.history().redo_entries().len()
-                <= ENTRY_LIMIT
+                <= HISTORY_ENTRIES
         );
     }
     assert!(engine.history().evicted() > 0);
@@ -294,7 +294,7 @@ fn evicts_by_bytes_over_64_mib() {
             .run(set_text(target.clone(), i.to_string().repeat(8_000_000)))
             .expect("text");
     }
-    assert!(engine.history().retained_bytes() <= BYTE_LIMIT);
+    assert!(engine.history().retained_bytes() <= HISTORY_BYTES);
     assert!(engine.history().evicted() > 0);
     assert_eq!(engine.history().retained_bytes(), brute_total(&engine));
 }

@@ -36,7 +36,7 @@ The engine has one owner per fact:
 
 ### Change notice
 
-The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag per `Slice`. The UI calls `take_changes()` once per frame, and that call bumps `Versions`. The renderer calls `take_scene()` to get each commit, remote patch or load. A command gets a shared borrow of the document, so it cannot reach back into the engine.
+The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag per `Slice`. The UI calls `take_changes()` once per frame, and that call bumps `Versions`. The renderer calls `take_scene()` to get each commit or load. A command gets a shared borrow of the document, so it cannot reach back into the engine.
 
 ### Load
 
@@ -77,14 +77,14 @@ Still fake: everything in the table above.
 | `document.ts` `byId` and `order` | `document::Document` |
 | JS `Map` insertion order | `Document::arrival`, an arrival number per slot |
 | `history.ts` | `history::History` |
-| `entryCost`, `historyLimits` | `history::{ENTRY_COST, ENTRY_LIMIT, BYTE_LIMIT, PAYLOAD_LIMIT}` |
+| `entryCost` | `history::ENTRY_COST` |
+| `historyLimits` | `mappd_model::engine::{HISTORY_ENTRIES, HISTORY_BYTES, PAYLOAD_BYTES}` |
 | `session.ts` | `session::Session` |
 | `steps.ts` `selectionFor` | `Session::resolve` |
 | `prepare.ts` time-sliced steps | `prepare::Prepare::run` on any thread |
 | `projections.ts` slices | `projections::Projections` and the trait reads |
 | `projections.ts` cached search orders | `Projections::order` |
 | `engine.ts` `run`, `undo`, `redo` | `Engine::run`, `Engine::undo`, `Engine::redo` |
-| `engine.ts` `applyRemote` | `Engine::apply_remote` |
 | `actions.ts` `applyAction` | `Contract::dispatch` |
 | `edits.ts` `setFields`, `removeElements`, `setProjectName` | `commands::{set_fields, remove_selection, set_project_name}` |
 | element objects | `Arc<mappd_model::doc::Element>` |

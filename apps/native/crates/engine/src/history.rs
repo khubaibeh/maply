@@ -2,13 +2,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use mappd_model::doc::{Canvas, Element, Frame, NameGrid, Paint, PathData, Rgba, Shape};
+use mappd_model::engine::{HISTORY_BYTES, HISTORY_ENTRIES};
 
 use crate::change::{ChangeSet, ElementChange, GridChange, Swap};
 use crate::session::Selection;
 
-pub const ENTRY_LIMIT: usize = 200;
-pub const BYTE_LIMIT: usize = 67_108_864;
-pub const PAYLOAD_LIMIT: usize = 33_554_432;
 pub const ENTRY_COST: usize = 256;
 const OBJECT_COST: usize = 64;
 const CHANGE_COST: usize = 48;
@@ -557,7 +555,8 @@ impl History {
 
     fn evict(&mut self) {
         while self.undo.len() > 1
-            && (self.undo.len() + self.redo.len() > ENTRY_LIMIT || self.retained_bytes > BYTE_LIMIT)
+            && (self.undo.len() + self.redo.len() > HISTORY_ENTRIES
+                || self.retained_bytes > HISTORY_BYTES)
         {
             let Some(entry) = self.undo.pop_front() else {
                 break;

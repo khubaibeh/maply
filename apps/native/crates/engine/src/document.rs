@@ -11,7 +11,7 @@ use mappd_index::order::JsOrder;
 use mappd_index::slots::Slot;
 use mappd_model::doc::{Canvas, Element, ElementId, Frame, NameGrid, Paint, ShapeKind};
 
-use crate::change::{ChangeSet, Direction, ElementChange, Swap, apply_grid};
+use crate::change::{ChangeSet, Direction, ElementChange, apply_grid};
 use crate::shape::{geom_of, geometry_changed};
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -624,44 +624,6 @@ impl Document {
         self.live -= 1;
         Some(slot)
     }
-
-    pub(crate) fn changes_from(&self, patch: RemotePatch) -> ChangeSet {
-        let mut elements: Vec<ElementChange> = patch
-            .elements
-            .into_iter()
-            .filter_map(|after| match self.get(&after.id) {
-                None => Some(ElementChange::Add(after)),
-                Some(before) if Arc::ptr_eq(before, &after) => None,
-                Some(before) => Some(ElementChange::Update {
-                    before: Arc::clone(before),
-                    after,
-                }),
-            })
-            .collect();
-        elements.extend(patch.removed.iter().filter_map(|id| {
-            self.get(id)
-                .map(|before| ElementChange::Remove(Arc::clone(before)))
-        }));
-        ChangeSet {
-            label: "Remote".to_owned(),
-            elements,
-            name: patch.name.filter(|n| *n != self.name).map(|after| Swap {
-                before: self.name.clone(),
-                after,
-            }),
-            canvas: patch.canvas.map(|after| Swap {
-                before: self.canvas.clone(),
-                after,
-            }),
-            grid: patch.grid.map(|after| {
-                crate::change::GridChange::Replace(Swap {
-                    before: self.grid.clone(),
-                    after,
-                })
-            }),
-            ..ChangeSet::default()
-        }
-    }
 }
 
 fn paint_of(items: &[Option<Item>], slot: Slot) -> Option<Rect> {
@@ -669,13 +631,4 @@ fn paint_of(items: &[Option<Item>], slot: Slot) -> Option<Rect> {
         .get(slot.index())?
         .as_ref()
         .map(|item| item.fact.paint)
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct RemotePatch {
-    pub elements: Vec<Arc<Element>>,
-    pub removed: Vec<ElementId>,
-    pub name: Option<String>,
-    pub canvas: Option<Canvas>,
-    pub grid: Option<NameGrid>,
 }
