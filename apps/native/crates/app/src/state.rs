@@ -5,6 +5,7 @@ use mappd_model::engine::{
     Action, EditError, Engine, EngineMode, LockState, ProjectInfo, RowFilter, SaveState, Versions,
 };
 use mappd_theme::{Scheme, Theme, motion};
+use mappd_ui::ui::Ui;
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit};
 
@@ -188,6 +189,7 @@ pub struct App {
     pub requests: Vec<Request>,
     pub title: String,
     pub elements: Panel,
+    pub ui: Ui,
     pub system_dark: Cell<bool>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
@@ -218,6 +220,7 @@ impl App {
             requests: Vec::new(),
             title: String::new(),
             elements: Panel::new(),
+            ui: Ui::new(),
             system_dark: Cell::new(false),
             boot_due: None,
             panel_due: None,

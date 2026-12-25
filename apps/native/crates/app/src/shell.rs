@@ -1,7 +1,6 @@
 use mappd_fake_engine::FakeEngine;
 use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
 use mappd_theme::{Theme, border, shell, typography, window, z};
-use mappd_ui::tip::tip_look;
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
 
 use crate::state::ToastTone;
@@ -46,7 +45,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let c = &t.colors;
     cx.foreground(c.text);
     cx.focus_ring(border::FOCUS_OUTLINE, border::FOCUS_OFFSET, c.ff_line);
-    cx.help_look(tip_look(t));
+    app.ui.view(t, cx, |_| page(app, t))
+}
+
+fn page(app: &App, t: &'static Theme) -> El {
     let right = if app.panel_column {
         shell::RIGHT + shell::GUTTER
     } else {
@@ -230,6 +232,10 @@ pub fn spec() -> AppSpec<App> {
         fonts: FONTS,
         families: (typography::FAMILY, "ui-monospace"),
         poll: Some(poll),
+        on_key: Some(|app, event, tx| {
+            app.ui.key(event, tx);
+            false
+        }),
         ..AppSpec::without_init(window::TITLE, window::SIZE, view)
     }
 }

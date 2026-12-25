@@ -1,13 +1,13 @@
 use mappd_model::engine::LockState;
+use mappd_theme::controls::field::RING;
+use mappd_theme::controls::search::{PROJECT_H, PROJECT_MAX_W, PROJECT_MIN_W};
 use mappd_theme::layout::{CssLayout, spacer};
 use mappd_theme::{Icon, Theme, border, radius, shell, typography};
-use mappd_ui::bits::{Tone, notice, notice_button_size, sep};
+use mappd_ui::bits::{Lead, Tone, notice, notice_button_size, sep};
 use mappd_ui::brand::{Access, brand};
 use mappd_ui::button::{Button, Look, Size};
-use mappd_ui::field::RING;
 use mappd_ui::focus::FocusRing;
 use mappd_ui::menu::{ItemTone, Mark, Menu, MenuItem, Place};
-use mappd_ui::search::{PROJECT_HEIGHT, PROJECT_MAX, PROJECT_MIN};
 use mappd_ui::segment::{Kind, Segment, Segmented};
 use mappd_ui::tip::{Tip, TipSide};
 use rune::{Color, El, Key, Shadow, Tx, row, text, text_input};
@@ -22,6 +22,7 @@ pub const TOOLS_GAP: f32 = 2.0;
 pub const TOOLS_SEP_X: f32 = 6.0;
 pub const CENTER_GAP: f32 = 8.0;
 pub const PROJECT_TRIGGER: &str = "project-trigger";
+pub const BRAND: &str = "brand";
 pub const SCHEME_TRIGGER: &str = "scheme-trigger";
 pub const NAME_INPUT: &str = "project-input";
 
@@ -46,9 +47,9 @@ fn project_name(app: &App, t: &Theme) -> El {
         .key("project-name")
         .role("button")
         .label(label.clone())
-        .h(PROJECT_HEIGHT)
-        .min_w(PROJECT_MIN)
-        .max_w(PROJECT_MAX)
+        .h(PROJECT_H)
+        .min_w(PROJECT_MIN_W)
+        .max_w(PROJECT_MAX_W)
         .px(NAME_PAD_X + border::HAIRLINE)
         .items_center()
         .justify_start()
@@ -91,8 +92,8 @@ fn rename_input(t: &Theme, edit: &rune::TextEdit) -> El {
     .single_line()
     .max_len(NAME_LIMIT)
     .color(c.text)
-    .min_w(PROJECT_MIN - 2.0 * inner)
-    .max_w(PROJECT_MAX - 2.0 * inner)
+    .min_w(PROJECT_MIN_W - 2.0 * inner)
+    .max_w(PROJECT_MAX_W - 2.0 * inner)
     .on_edit_opt(|s: &mut App| s.rename.as_mut())
     .on_submit(|s: &mut App, _: &mut Tx| s.commit_rename())
     .on_key(|s: &mut App, event, _| {
@@ -110,7 +111,7 @@ fn rename_input(t: &Theme, edit: &rune::TextEdit) -> El {
     });
     row()
         .key("project-field")
-        .h(PROJECT_HEIGHT)
+        .h(PROJECT_H)
         .items_center()
         .px(inner)
         .radius(radius::MD)
@@ -272,7 +273,7 @@ fn screen_tabs(app: &App, t: &Theme) -> El {
 }
 
 struct LockNotice {
-    icon: Option<Icon>,
+    lead: Lead,
     message: &'static str,
     tone: Tone,
     action: &'static str,
@@ -281,8 +282,8 @@ struct LockNotice {
 }
 
 fn lock_notice(lock: LockState) -> Option<LockNotice> {
-    let notice = |icon, message, tone, action, solid, request| LockNotice {
-        icon,
+    let notice = |lead, message, tone, action, solid, request| LockNotice {
+        lead,
         message,
         tone,
         action,
@@ -291,7 +292,7 @@ fn lock_notice(lock: LockState) -> Option<LockNotice> {
     };
     match lock {
         LockState::Reader => Some(notice(
-            Some(Icon::Lock),
+            Lead::Icon(Icon::Lock),
             "Open in another tab. You can look but not edit.",
             Tone::Plain,
             "Take over",
@@ -299,7 +300,7 @@ fn lock_notice(lock: LockState) -> Option<LockNotice> {
             Request::TakeOver,
         )),
         LockState::Waiting => Some(notice(
-            None,
+            Lead::Pulse,
             "Asking the other tab to let go…",
             Tone::Plain,
             "Cancel",
@@ -307,7 +308,7 @@ fn lock_notice(lock: LockState) -> Option<LockNotice> {
             Request::CancelTakeover,
         )),
         LockState::Moved => Some(notice(
-            Some(Icon::Tab),
+            Lead::Icon(Icon::Tab),
             "Editing moved to another tab.",
             Tone::Plain,
             "Take back",
@@ -315,7 +316,7 @@ fn lock_notice(lock: LockState) -> Option<LockNotice> {
             Request::TakeOver,
         )),
         LockState::Removed => Some(notice(
-            Some(Icon::Trash),
+            Lead::Icon(Icon::Trash),
             "Another tab deleted this project.",
             Tone::Warn,
             "Save as new",
@@ -323,7 +324,7 @@ fn lock_notice(lock: LockState) -> Option<LockNotice> {
             Request::SaveCopy,
         )),
         LockState::Behind => Some(notice(
-            Some(Icon::Tab),
+            Lead::Icon(Icon::Tab),
             "Could not read the other tab's changes.",
             Tone::Warn,
             "Reload",
@@ -331,7 +332,7 @@ fn lock_notice(lock: LockState) -> Option<LockNotice> {
             Request::Reload,
         )),
         LockState::Closed => Some(notice(
-            Some(Icon::Tab),
+            Lead::Icon(Icon::Tab),
             "A newer mappd opened in another tab.",
             Tone::Warn,
             "Reload",
@@ -361,7 +362,7 @@ fn center(app: &App, t: &Theme) -> El {
                 .on_press(move |s: &mut App, _: &mut Tx| s.request(request.clone()))
                 .build(t);
             area.child(
-                notice(t, lock.icon, lock.message, lock.tone)
+                notice(t, Some(lock.lead), lock.message, lock.tone)
                     .key("lock-notice")
                     .child(notice_button_size(button)),
             )
@@ -450,7 +451,7 @@ pub fn view(app: &App, t: &Theme) -> El {
         .pl(shell::TOP_PAD_LEFT)
         .pr(shell::TOP_PAD_RIGHT)
         .fill(t.colors.chrome)
-        .child(brand(app.project.id.as_deref(), access).mr(BRAND_PULL))
+        .child(brand(BRAND, app.project.id.as_deref(), access).mr(BRAND_PULL))
         .child(project(app, t))
         .child(sep(t))
         .child(screen_tabs(app, t))
