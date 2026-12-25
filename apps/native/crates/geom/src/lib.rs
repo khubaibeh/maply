@@ -7,3 +7,4 @@ pub mod num;
 pub mod path;
 pub mod rotation;
 pub mod shape;
+mod trig;

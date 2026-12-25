@@ -15,7 +15,10 @@ Results match the web app bit for bit where the platform allows it.
 
 - `num::round` copies `Math.round`: halves round up, and the sign of zero survives.
 - `num::hypot` copies the V8 `Math.hypot` sum. `f64::hypot` gives other last bits.
-- `num::cos`, `num::sin` and `num::atan2` come from `libm`, which shares the fdlibm roots of V8.
+- `num::sin` and `num::cos` port the fdlibm code in V8 `src/base/ieee754.cc` (V8 14.6, Node 26.15). The `libm` crate follows musl, which gives other last bits on about 2% of angles.
+- `tests/fixtures/trig.txt` holds Node values for 6296 angles. `tests/trig.rs` checks them bit for bit. Run `node tests/fixtures/trig.mjs` to make the file again.
+- Chrome builds V8 with clang and GN, which turns on `V8_USE_LIBM_TRIG_FUNCTIONS`. There `Math.sin` and `Math.cos` come from glibc and can differ from Node in the last bit. This crate follows Node.
+- `num::atan2` comes from `libm`. It matches V8 on every angle the review checked.
 - `num::min` and `num::max` return NaN when either side is NaN, like `Math.min` and `Math.max`.
 - The crate keeps its own split, box, nearest point and matrix inverse code. The kurbo versions give other numbers.
 - `kurbo` gives the value types: `Point`, `Vec2`, `Rect`, `Size`, `Affine`, `Line`, `QuadBez`, `CubicBez` and `BezPath`.

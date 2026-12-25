@@ -106,33 +106,33 @@ pub fn line_cubic(from: Point, to: Point) -> CubicBez {
     )
 }
 
-fn quad_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
+fn quad_roots(a: f64, b: f64, c: f64) -> ([f64; 2], usize) {
     let scale = max(max(a.abs(), b.abs()), c.abs());
     if scale == 0.0 {
-        return Vec::new();
+        return ([0.0; 2], 0);
     }
     let (na, nb, nc) = (a / scale, b / scale, c / scale);
     if na.abs() < 1e-12 {
         return if nb.abs() < 1e-12 {
-            Vec::new()
+            ([0.0; 2], 0)
         } else {
-            vec![-nc / nb]
+            ([-nc / nb, 0.0], 1)
         };
     }
     let disc = nb * nb - 4.0 * na * nc;
     if disc < 0.0 {
         return if disc > -1e-14 {
-            vec![-nb / (2.0 * na)]
+            ([-nb / (2.0 * na), 0.0], 1)
         } else {
-            Vec::new()
+            ([0.0; 2], 0)
         };
     }
     let root = disc.sqrt();
     let q = -0.5 * (nb + if nb < 0.0 { -root } else { root });
     if q == 0.0 {
-        vec![q / na]
+        ([q / na, 0.0], 1)
     } else {
-        vec![q / na, nc / q]
+        ([q / na, nc / q], 2)
     }
 }
 
@@ -176,7 +176,8 @@ pub fn cubic_box(c: &CubicBez, into: Rect) -> Rect {
         let a = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
         let bb = 2.0 * (p0 - 2.0 * p1 + p2);
         let cc = p1 - p0;
-        for t in quad_roots(a, bb, cc) {
+        let (roots, count) = quad_roots(a, bb, cc);
+        for t in roots.into_iter().take(count) {
             if !(t > 0.0 && t < 1.0) {
                 continue;
             }
