@@ -710,6 +710,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-elements"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-fake-engine",
+ "mappd-model",
+ "mappd-names",
+ "mappd-theme",
+ "mappd-ui",
+ "rune",
+]
+
+[[package]]
 name = "mappd-fake-engine"
 version = "0.0.1"
 dependencies = [
