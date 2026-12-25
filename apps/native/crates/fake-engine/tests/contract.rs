@@ -4,9 +4,9 @@ use kurbo::{Point, Vec2};
 use mappd_fake_engine::{Call, FakeEngine, sample_document};
 use mappd_model::doc::{Document, ElementId, ShapeKind};
 use mappd_model::engine::{
-    Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureSample, GridQuery,
-    InvalidReason, Keep, Outcome, Prepared, ROWS_PAGE, Resources, RowFilter, SelectIntent, Slice,
-    Stamp,
+    Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureKind,
+    GestureSample, GridQuery, InvalidReason, Keep, Outcome, Prepared, ROWS_PAGE, Resources,
+    RowFilter, SelectIntent, Slice, Stamp,
 };
 
 fn engine() -> Box<dyn Engine> {
@@ -176,6 +176,7 @@ fn every_slice_carries_generation_and_revision() {
     let grid = fake.grid();
     let page = fake.grid_rows(&GridQuery::default(), 0);
     let resources = fake.resources();
+    let gesture = fake.gesture();
     for (generation, revision) in [
         (doc.generation, doc.revision),
         (selection.generation, selection.revision),
@@ -184,6 +185,7 @@ fn every_slice_carries_generation_and_revision() {
         (grid.generation, grid.revision),
         (page.generation, page.revision),
         (resources.generation, resources.revision),
+        (gesture.generation, gesture.revision),
     ] {
         assert_eq!(
             Stamp {
@@ -194,6 +196,30 @@ fn every_slice_carries_generation_and_revision() {
         );
     }
     assert!(selection.summary_ready);
+}
+
+#[test]
+fn the_gesture_slice_reports_the_running_gesture() {
+    let mut fake = FakeEngine::sample();
+    assert!(!fake.gesture().active());
+    fake.take_changes();
+    let id = fake
+        .start_gesture(GestureIntent::Move { at: Point::ZERO })
+        .expect("gesture starts");
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    let running = fake.gesture();
+    assert!(running.active());
+    assert_eq!(running.kind, Some(GestureKind::Move));
+    assert_eq!(
+        Stamp {
+            generation: running.generation,
+            revision: running.revision
+        },
+        fake.stamp()
+    );
+    fake.cancel_gesture(id);
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    assert!(!fake.gesture().active());
 }
 
 #[test]

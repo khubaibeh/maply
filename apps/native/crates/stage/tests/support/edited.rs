@@ -6,9 +6,9 @@ use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Camera, Document, Element, ElementId};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
-    GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo,
-    PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter, RowsPage,
-    SelectedRow, SelectionInfo, Slice, Stamp, Versions,
+    GestureInfo, GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep,
+    KeyPlanInfo, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter,
+    RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 
 pub fn install(engine: &mut dyn Engine, document: Document) -> u64 {
@@ -70,6 +70,10 @@ impl Engine for Edited {
 
     fn points(&self) -> PointsInfo {
         self.inner.points()
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        self.inner.gesture()
     }
 
     fn camera(&self) -> Camera {
