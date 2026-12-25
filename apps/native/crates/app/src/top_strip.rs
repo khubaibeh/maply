@@ -153,7 +153,7 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     let item = |key: &str, label: &str, icon: Icon| {
         MenuItem::<App>::new(key, label).mark(Mark::Icon(icon))
     };
-    let ask = |request: Request| move |s: &mut App, _: &mut Tx| s.request(request);
+    let ask = |request: Request| move |s: &mut App, _: &mut Tx| s.request(request.clone());
     Menu::new(
         "project-menu",
         "Project menu",
@@ -358,7 +358,7 @@ fn center(app: &App, t: &Theme) -> El {
             let request = lock.request;
             let button = Button::text("lock-action", lock.action)
                 .look(if lock.solid { Look::Solid } else { Look::Plain })
-                .on_press(move |s: &mut App, _: &mut Tx| s.request(request))
+                .on_press(move |s: &mut App, _: &mut Tx| s.request(request.clone()))
                 .build(t);
             area.child(
                 notice(t, lock.icon, lock.message, lock.tone)

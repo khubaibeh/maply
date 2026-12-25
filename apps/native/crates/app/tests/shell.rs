@@ -582,3 +582,36 @@ fn every_scene_renders() {
         assert!(s.has("shell"), "{name}");
     }
 }
+
+#[test]
+fn left_slot_hosts_the_elements_panel() {
+    let mut s = Shell::ready(false);
+    let slot = s.rect("left-slot");
+    assert_eq!(slot, [6.0, 44.0, 250.0, 822.0]);
+    assert!(s.has(mappd_elements::VIEWPORT));
+    let row = mappd_elements::row_key(0);
+    assert!(s.has(&row));
+    let [x, _, w, _] = s.rect(&row);
+    assert!(x >= slot[0] && x + w <= slot[0] + slot[2]);
+    s.click(&row);
+    assert_eq!(s.state().engine.selection().size, 1);
+    let total = s.state().engine.doc().total;
+    assert_eq!(
+        s.info("counts").and_then(|e| e.text),
+        Some(counts_text(total, 1))
+    );
+}
+
+#[test]
+fn panel_events_reach_the_shell() {
+    use mappd_elements::PanelEvent;
+    let mut app = app();
+    app.settle();
+    app.menu = Some(TopMenu::Scheme);
+    app.panel_event(PanelEvent::OpenedMenu);
+    assert_eq!(app.menu, None);
+    app.panel_event(PanelEvent::FocusSelection);
+    assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Selection));
+    app.panel_event(PanelEvent::AssignKeys);
+    assert_eq!(app.requests, vec![Request::AssignKeys]);
+}

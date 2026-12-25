@@ -13,6 +13,12 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let changes = app.engine.take_changes();
     app.versions = app.engine.versions();
     let mut changed = !changes.is_empty();
+    mappd_elements::sync(app, changes, tx);
+    for event in app.elements.take_events() {
+        app.panel_event(event);
+        changed = true;
+    }
+    changed |= mappd_elements::poll(app, tx);
     changed |= app.tick(now);
     let title = app.window_title();
     if title != app.title {
@@ -35,6 +41,7 @@ fn whole(layer: El) -> El {
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
+    app.system_dark.set(cx.system_dark());
     let t = theme_of(app, cx);
     let c = &t.colors;
     cx.foreground(c.text);

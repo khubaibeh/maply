@@ -1,7 +1,10 @@
+use std::cell::Cell;
+
+use mappd_elements::{Host, Panel, PanelEvent};
 use mappd_model::engine::{
-    Action, Engine, EngineMode, LockState, ProjectInfo, SaveState, Versions,
+    Action, EditError, Engine, EngineMode, LockState, ProjectInfo, RowFilter, SaveState, Versions,
 };
-use mappd_theme::{Scheme, motion};
+use mappd_theme::{Scheme, Theme, motion};
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit};
 
@@ -143,7 +146,7 @@ pub enum TopMenu {
     Scheme,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     NewProject,
     NewDemo,
@@ -159,6 +162,9 @@ pub enum Request {
     CancelTakeover,
     SaveCopy,
     Reload,
+    AssignKeys,
+    ExportNames(RowFilter),
+    EditFailed(EditError),
 }
 
 pub struct App {
@@ -181,6 +187,8 @@ pub struct App {
     pub save: SaveState,
     pub requests: Vec<Request>,
     pub title: String,
+    pub elements: Panel,
+    pub system_dark: Cell<bool>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
     prefs: Prefs,
@@ -209,6 +217,8 @@ impl App {
             save: SaveState::None,
             requests: Vec::new(),
             title: String::new(),
+            elements: Panel::new(),
+            system_dark: Cell::new(false),
             boot_due: None,
             panel_due: None,
             prefs,
@@ -474,11 +484,44 @@ impl App {
         .flatten()
     }
 
+    pub fn panel_event(&mut self, event: PanelEvent) {
+        match event {
+            PanelEvent::FocusSelection => self.request_view(ViewKind::Selection),
+            PanelEvent::OpenedMenu => self.close_menu(),
+            PanelEvent::Revealed => {}
+            PanelEvent::AssignKeys => self.request(Request::AssignKeys),
+            PanelEvent::ExportNames(filter) => self.request(Request::ExportNames(filter)),
+            PanelEvent::Failed(error) => self.request(Request::EditFailed(error)),
+        }
+    }
+
     pub fn settle(&mut self) {
         self.phase = Phase::Ready;
         self.booting = false;
         self.boot_due = None;
         self.panel_due = None;
         self.panel_column = self.panel_open;
+    }
+}
+
+impl Host for App {
+    fn panel(&self) -> &Panel {
+        &self.elements
+    }
+
+    fn panel_mut(&mut self) -> &mut Panel {
+        &mut self.elements
+    }
+
+    fn engine(&self) -> &dyn Engine {
+        self.engine.as_ref()
+    }
+
+    fn engine_mut(&mut self) -> &mut dyn Engine {
+        self.engine.as_mut()
+    }
+
+    fn theme(&self) -> &'static Theme {
+        Theme::get(self.theme.scheme(self.system_dark.get()))
     }
 }
