@@ -1,0 +1,10 @@
+{
+  "tiles": [[-10, 0, 0], [-4, 0, 0]],
+  "grid": { "cols": 40, "rows": 40, "step": 100 },
+  "elements": [
+    { "type": "text", "x": 600, "y": 4200, "width": 3000, "height": 600, "text": "a bar of tiny text", "fontSize": 40, "fill": "#1b263b" },
+    { "type": "text", "x": 600, "y": 5200, "width": 3000, "height": 600, "rotation": 20, "text": "turned tiny text", "fontSize": 40, "fill": "#9d0208" },
+    { "type": "text", "x": 600, "y": 6200, "width": 3000, "height": 600, "text": "", "fontSize": 40, "fill": "#2d6a4f" },
+    { "type": "rect", "x": 5000, "y": 5000, "width": 4000, "height": 3000, "rotation": 10, "fill": "#bde0fe", "stroke": "#023e8a", "strokeWidth": 40 }
+  ]
+}
