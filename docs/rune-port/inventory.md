@@ -42,7 +42,7 @@ Counts include lettered sub-items (for example SCR-26a, SVC-03k).
 
 - UI model. The app uses `@effect/ui` model, update and view with Command and Query services (SVC-03, SVC-04). Commands in `switch` mode cancel older runs. Queries follow engine topic masks once per frame (ENG-03, ENG-04).
 - Renderer. Tiles of 512 px render in a worker on OffscreenCanvas, with scale buckets, a byte budget and a lifted selection layer (STG-13). Text uses Canvas 2D measure with `system-ui`, while the chrome uses Inter (TOK-100).
-- Storage. IndexedDB holds a custom binary page format with path chunks (PER-05, PER-06). Tabs share one project through Web Locks, BroadcastChannel hints and polling (PER-07..09). A native app needs an equal model for many windows or processes.
+- Storage. IndexedDB holds a custom binary page format with path chunks (PER-05, PER-06). Tabs share one project through Web Locks, BroadcastChannel hints and polling (PER-07..09). The user chose a single-instance app for now, so these items are deferred by user (A-18).
 - Cursors. Cursors are SVG data URLs with hotspots and fallbacks, and resize cursors turn with the shape (STG-05).
 - Clipboard. The clip has a custom MIME, an HTML fallback and base64 assets, with version rules (STG-14).
 - Browser-only APIs: EyeDropper, `showSaveFilePicker`, Popover, `<dialog>`, ARIA live regions (WEB-01).
@@ -283,7 +283,7 @@ Every file under `apps/web/src` maps to an area file or is marked not user-facin
 | `ui/keys.ts` | shortcuts.md KEY-00, KEY-42 |
 | `ui/styles.ts` | components.md, tokens.md |
 | `ui/text.ts` | flows.md TXT-01..04 |
-| `visit.ts` | platform.md NET-02 |
+| `visit.ts` | platform.md NET-02 (deferred by user) |
 
 Files outside `src`:
 
@@ -292,8 +292,8 @@ Files outside `src`:
 | `index.html` | platform.md NET-04 |
 | `harness.html` | not user-facing |
 | `public/logo.svg` | tokens.md TOK-190..199 |
-| `worker/index.ts` | platform.md NET-01 |
-| `cloudflare.config.ts` | platform.md NET-01 |
+| `worker/index.ts` | platform.md NET-01 (deferred by user) |
+| `cloudflare.config.ts` | platform.md NET-01 (deferred by user) |
 | `vite.config.ts` | platform.md TST-01 |
 | `package.json` | platform.md LIB-01 |
 | `scripts/e2e/*` | platform.md TST-02, not user-facing |
@@ -327,9 +327,9 @@ Each area fits one IC session. Areas marked **scaffold** belong to the scaffold 
 | A-15 | Names, fix names and key assign | DOM-03, ENG-12, SCR-25, FLW-14 | `src/domain/names.ts`, `src/engine/nameEdits.ts`, `keyAssign.ts`, `src/components/panels/AssignKeys.ts` | A-13 |
 | A-16 | Names screen grid | SCR-26a..i, SCR-26k, DOM-04, DOM-08, KEY-N01..N16 | `src/components/names/NamesView.ts`, `gridKeys.ts`, `gridOps.ts`, `src/engine/gridView.ts`, `gridEdits.ts`, `src/domain/grid.ts`, `reading.ts` | A-15 |
 | A-17 | Grid import and sheet ingest | SCR-26j, DOM-05, DOM-06, IO-04, IO-05, LIB-01e | `src/components/names/ImportDialog.ts`, `importCommands.ts`, `src/domain/gridImport.ts`, `delimited.ts`, `src/transfer/ingest/*` | A-16 |
-| A-18 | Tabs: ownership, follow and take over | PER-07, PER-08, PER-09, FLW-10, STA-06 | `src/persistence/ownership.ts`, `takeover.ts`, `follow.ts`, `follower.ts`, `state.ts`, `page.ts` | F-04, A-02 |
+| A-18 | Tabs: ownership, follow and take over (deferred by user: single instance for now) | PER-07, PER-08, PER-09, FLW-10, STA-06 | `src/persistence/ownership.ts`, `takeover.ts`, `follow.ts`, `follower.ts`, `state.ts`, `page.ts` | F-04, A-02 |
 | A-19 | Projects, workspace and demos | PER-11, SCR-19, IO-07, DOM-15, FLW-11 | `src/persistence/catalog.ts`, `workspace.ts`, `install.ts`, `src/components/projects/*`, `src/demos/*`, `src/domain/demo.ts` | F-04, A-02 |
 | A-20 | Project file and zip | IO-01, PER-13, FLW-12 | `src/transfer/projectFile.ts`, `zip.ts`, `openFile.ts`, `src/stage/fileActions.ts` | F-04, A-19 |
 | A-21 | SVG export and import, export dialog, CSV export | IO-03, IO-04, SCR-12, FLW-13, TXT-04 | `src/transfer/svgExport.ts`, `svgImport.ts`, `svgFormat.ts`, `xml.ts`, `csvExport.ts`, `measure.ts` | A-20, A-15 |
-| A-22 | Visit ping | NET-01, NET-02 | `src/visit.ts`, `worker/index.ts` | A-02 |
+| A-22 | Visit ping (deferred by user: left out for good) | NET-01, NET-02 | `src/visit.ts`, `worker/index.ts` | A-02 |
 | A-23 | Test port | TST-01, TST-02 | `src/**/*.test.ts`, `scripts/e2e/*` | each area it tests |
