@@ -6,4 +6,5 @@ pub mod paths;
 pub mod project;
 pub mod records;
 pub mod store;
+pub mod worker;
 pub mod workspace;

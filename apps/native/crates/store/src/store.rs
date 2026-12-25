@@ -1,15 +1,17 @@
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
-use crate::error::{Db, Kept, Problem, SaveProblem, StorageError, io_error};
+use crate::error::{Db, Kept, Problem, SaveProblem, StorageError, SwitchError, io_error};
 use crate::ids::{BlobHash, ProjectId};
-use crate::project::{Gesture, Project, Role};
-use crate::records::{Meta, NewProject, Record, RecordKey, RecordKind, Source};
-use crate::workspace::remember_project;
+use crate::project::{Batch, Closing, Project, Role, Saved, Written};
+use crate::records::{Contents, Corrupt, Meta, Record, RecordKey, RecordKind, View};
+use crate::workspace::{Demo, remember_demo, remember_project};
 
 const DATABASE_FILE: &str = "mappd.sqlite3";
+const LOCK_FILE: &str = "mappd.lock";
 const BLOB_FOLDER: &str = "blobs";
 const BUSY_TIMEOUT: Duration = Duration::from_millis(6000);
 
@@ -21,6 +23,9 @@ CREATE TABLE IF NOT EXISTS projects (
     name TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
     count INTEGER NOT NULL,
+    view_x REAL NOT NULL,
+    view_y REAL NOT NULL,
+    view_zoom REAL NOT NULL,
     meta BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS records (
@@ -60,20 +65,26 @@ pub struct Store {
     pub(crate) conn: Connection,
     pub(crate) blobs: PathBuf,
     pub(crate) wall: WallClock,
+    _lock: File,
 }
 
 #[derive(Debug)]
-pub struct Loaded {
+pub struct Opened<T> {
     pub project: Project,
-    pub meta: Meta,
-    pub records: Vec<Record>,
+    pub doc: T,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Saved {
-    pub seq: u64,
-    pub written: usize,
-    pub removed: usize,
+#[derive(Debug)]
+pub enum Open<T> {
+    Opened(Opened<T>),
+    Removed,
+    Corrupt(String),
+}
+
+struct Stored {
+    epoch: i64,
+    seq: u64,
+    contents: Contents,
 }
 
 impl Store {
@@ -84,184 +95,158 @@ impl Store {
     pub fn open_with_clock(root: &Path, wall: WallClock) -> Result<Self, StorageError> {
         let blobs = root.join(BLOB_FOLDER);
         std::fs::create_dir_all(&blobs).map_err(io_error)?;
+        let lock = lock_folder(root)?;
         let conn = Connection::open(root.join(DATABASE_FILE)).db()?;
         conn.busy_timeout(BUSY_TIMEOUT).db()?;
         conn.pragma_update(None, "journal_mode", "WAL").db()?;
         conn.pragma_update(None, "synchronous", "NORMAL").db()?;
         conn.pragma_update(None, "foreign_keys", "ON").db()?;
         conn.execute_batch(SCHEMA).db()?;
-        Ok(Self { conn, blobs, wall })
+        Ok(Self {
+            conn,
+            blobs,
+            wall,
+            _lock: lock,
+        })
     }
 
-    pub fn create(&mut self, new: &NewProject) -> Result<Project, StorageError> {
+    pub fn write(&mut self, batch: Batch) -> Written {
+        let now = (self.wall)();
+        let result = match write_batch(&mut self.conn, &batch, now) {
+            Ok(Some(saved)) => Ok(saved),
+            Ok(None) => Err(SaveProblem::Fenced),
+            Err(error) => Err(SaveProblem::Io(error.to_string())),
+        };
+        Written {
+            project: batch.project,
+            generation: batch.generation,
+            view: batch.meta.map(|meta| meta.view),
+            result,
+        }
+    }
+
+    pub fn close(&mut self, closing: Closing) -> Result<(), Box<Kept>> {
+        self.finish(closing).map(drop)
+    }
+
+    pub fn open_project<T>(
+        &mut self,
+        current: Option<Closing>,
+        id: &ProjectId,
+        decode: impl FnOnce(&Contents) -> Result<T, Corrupt>,
+    ) -> Result<Open<T>, SwitchError> {
+        if let Some(closing) = current {
+            self.finish(closing)?;
+        }
+        Ok(self.open_stored(id, decode)?)
+    }
+
+    pub fn create<T>(
+        &mut self,
+        current: Option<Closing>,
+        contents: Contents,
+        decode: impl FnOnce(&Contents) -> Result<T, Corrupt>,
+    ) -> Result<Opened<T>, SwitchError> {
+        let kept = current.map(|closing| self.finish(closing)).transpose()?;
+        self.create_stored(contents, decode, None)
+            .map_err(|error| not_created(kept, error))
+    }
+
+    pub fn duplicate<T>(
+        &mut self,
+        current: Closing,
+        decode: impl FnOnce(&Contents) -> Result<T, Corrupt>,
+    ) -> Result<Opened<T>, Box<Kept>> {
+        let project = self.finish(current)?;
+        let copied =
+            self.copy_project(&project.id)
+                .and_then(|id| match self.open_stored(&id, decode)? {
+                    Open::Opened(opened) => Ok(opened),
+                    Open::Removed => Err(StorageError::new(Problem::Io, "the copy vanished")),
+                    Open::Corrupt(detail) => Err(StorageError::new(Problem::Corrupt, detail)),
+                });
+        copied.map_err(|error| {
+            Box::new(Kept {
+                project,
+                error: StorageError::new(Problem::NotCreated, error.detail),
+            })
+        })
+    }
+
+    pub(crate) fn finish(&mut self, closing: Closing) -> Result<Project, Box<Kept>> {
+        let Closing { mut project, batch } = closing;
+        let saved = batch.map(|batch| {
+            let written = self.write(batch);
+            project.settle(written)
+        });
+        project.reset_in_flight();
+        let problem = match saved {
+            Some(Err(SaveProblem::Io(detail))) => Some(StorageError::new(Problem::Unsaved, detail)),
+            Some(Err(SaveProblem::Fenced | SaveProblem::NotOwner)) => Some(StorageError::new(
+                Problem::Fenced,
+                "the edits were not saved",
+            )),
+            Some(Ok(_)) | None if project.role == Role::Fenced && project.is_dirty() => Some(
+                StorageError::new(Problem::Fenced, "the edits were not saved"),
+            ),
+            Some(Ok(_)) | None => None,
+        };
+        match problem {
+            Some(error) => Err(Box::new(Kept { project, error })),
+            None => Ok(project),
+        }
+    }
+
+    pub(crate) fn open_stored<T>(
+        &mut self,
+        id: &ProjectId,
+        decode: impl FnOnce(&Contents) -> Result<T, Corrupt>,
+    ) -> Result<Open<T>, StorageError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .db()?;
+        let Some(stored) = read_stored(&tx, id)? else {
+            return Ok(Open::Removed);
+        };
+        let doc = match decode(&stored.contents) {
+            Ok(doc) => doc,
+            Err(Corrupt(detail)) => return Ok(Open::Corrupt(detail)),
+        };
+        let epoch = stored.epoch + 1;
+        tx.execute(
+            "UPDATE projects SET epoch = ?1 WHERE id = ?2",
+            params![epoch, id.as_str()],
+        )
+        .db()?;
+        remember_project(&tx, id).db()?;
+        tx.commit().db()?;
+        let project = Project::new(id.clone(), epoch, stored.seq, stored.contents.meta.view);
+        Ok(Open::Opened(Opened { project, doc }))
+    }
+
+    pub(crate) fn create_stored<T>(
+        &mut self,
+        contents: Contents,
+        decode: impl FnOnce(&Contents) -> Result<T, Corrupt>,
+        demo: Option<Demo>,
+    ) -> Result<Opened<T>, StorageError> {
+        let doc = decode(&contents)
+            .map_err(|Corrupt(detail)| StorageError::new(Problem::InstallRejected, detail))?;
         let id = ProjectId::make();
         let now = (self.wall)();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .db()?;
-        tx.execute(
-            "INSERT INTO projects (id, epoch, seq, name, saved_at, count, meta) VALUES (?1, 1, 1, ?2, ?3, ?4, ?5)",
-            params![id.as_str(), new.meta.name, now, count_value(new.meta.count), new.meta.data],
-        )
-        .db()?;
-        write_assets(&tx, &id, &new.meta.assets).db()?;
-        {
-            let mut insert = tx
-                .prepare_cached(
-                    "INSERT INTO records (project, kind, id, data) VALUES (?1, ?2, ?3, ?4)",
-                )
-                .db()?;
-            for record in &new.records {
-                insert
-                    .execute(params![
-                        id.as_str(),
-                        record.key.kind.get(),
-                        record.key.id,
-                        record.data
-                    ])
-                    .db()?;
-            }
-        }
+        insert_contents(&tx, &id, &contents, now).db()?;
         remember_project(&tx, &id).db()?;
+        if let Some(demo) = demo {
+            remember_demo(&tx, demo, &id).db()?;
+        }
         tx.commit().db()?;
-        Ok(Project::new(id, 1, 1))
-    }
-
-    pub fn open_project(&mut self, id: &ProjectId) -> Result<Option<Loaded>, StorageError> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .db()?;
-        let row = tx
-            .query_row(
-                "SELECT epoch, seq, name, count, meta FROM projects WHERE id = ?1",
-                [id.as_str()],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
-                        row.get::<_, Vec<u8>>(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .db()?;
-        let Some((epoch, seq, name, count, data)) = row else {
-            return Ok(None);
-        };
-        let epoch = epoch + 1;
-        tx.execute(
-            "UPDATE projects SET epoch = ?1 WHERE id = ?2",
-            params![epoch, id.as_str()],
-        )
-        .db()?;
-        let assets = read_assets(&tx, id)?;
-        let records = read_records(&tx, id)?;
-        remember_project(&tx, id).db()?;
-        tx.commit().db()?;
-        let meta = Meta {
-            name,
-            count: stored_count(count)?,
-            assets,
-            data,
-        };
-        let project = Project::new(id.clone(), epoch, stored_count(seq)?);
-        Ok(Some(Loaded {
-            project,
-            meta,
-            records,
-        }))
-    }
-
-    pub fn save(
-        &mut self,
-        project: &mut Project,
-        source: &impl Source,
-    ) -> Result<Option<Saved>, SaveProblem> {
-        if project.role != Role::Owner || !project.is_dirty() {
-            return Ok(None);
-        }
-        self.write(project, source).map(Some)
-    }
-
-    pub fn autosave(
-        &mut self,
-        project: &mut Project,
-        source: &impl Source,
-        now: Instant,
-        gesture: Gesture,
-    ) -> Option<Result<Saved, SaveProblem>> {
-        project
-            .due(now, gesture)
-            .then(|| self.write(project, source))
-    }
-
-    pub fn flush(
-        &mut self,
-        project: &mut Project,
-        source: &impl Source,
-    ) -> Result<u64, SaveProblem> {
-        if project.role != Role::Owner {
-            return Err(SaveProblem::NotOwner);
-        }
-        if !project.is_dirty() {
-            return Ok(project.seq);
-        }
-        self.write(project, source).map(|saved| saved.seq)
-    }
-
-    pub fn close(&mut self, project: Project, source: &impl Source) -> Result<(), Box<Kept>> {
-        self.flush_or_keep(project, source).map(drop)
-    }
-
-    pub fn replace(
-        &mut self,
-        current: Project,
-        source: &impl Source,
-        new: &NewProject,
-    ) -> Result<Project, Box<Kept>> {
-        let current = self.flush_or_keep(current, source)?;
-        self.create(new).map_err(|error| {
-            Box::new(Kept {
-                project: current,
-                error: StorageError::new(Problem::NotCreated, error.detail),
-            })
-        })
-    }
-
-    pub fn duplicate(
-        &mut self,
-        current: Project,
-        source: &impl Source,
-    ) -> Result<Loaded, Box<Kept>> {
-        let current = self.flush_or_keep(current, source)?;
-        let copied = self.copy_project(current.id()).and_then(|id| {
-            self.open_project(&id)?
-                .ok_or_else(|| StorageError::new(Problem::Io, "the copy vanished"))
-        });
-        copied.map_err(|error| {
-            Box::new(Kept {
-                project: current,
-                error: StorageError::new(Problem::NotCreated, error.detail),
-            })
-        })
-    }
-
-    fn flush_or_keep(
-        &mut self,
-        mut project: Project,
-        source: &impl Source,
-    ) -> Result<Project, Box<Kept>> {
-        match self.flush(&mut project, source) {
-            Err(SaveProblem::Io(detail)) => Err(Box::new(Kept {
-                project,
-                error: StorageError::new(Problem::Unsaved, detail),
-            })),
-            Ok(_) | Err(SaveProblem::NotOwner | SaveProblem::Fenced) => Ok(project),
-        }
+        let project = Project::new(id, 1, 1, contents.meta.view);
+        Ok(Opened { project, doc })
     }
 
     fn copy_project(&mut self, from: &ProjectId) -> Result<ProjectId, StorageError> {
@@ -273,8 +258,9 @@ impl Store {
             .db()?;
         let copied = tx
             .execute(
-                "INSERT INTO projects (id, epoch, seq, name, saved_at, count, meta)
-                 SELECT ?1, 1, 1, name || ' copy', ?2, count, meta FROM projects WHERE id = ?3",
+                "INSERT INTO projects (id, epoch, seq, name, saved_at, count, view_x, view_y, view_zoom, meta)
+                 SELECT ?1, 1, 1, name || ' copy', ?2, count, view_x, view_y, view_zoom, meta
+                 FROM projects WHERE id = ?3",
                 params![id.as_str(), now, from.as_str()],
             )
             .db()?;
@@ -298,32 +284,38 @@ impl Store {
         tx.commit().db()?;
         Ok(id)
     }
+}
 
-    fn write(&mut self, project: &mut Project, source: &impl Source) -> Result<Saved, SaveProblem> {
-        let now = (self.wall)();
-        match write_dirty(&mut self.conn, project, source, now) {
-            Ok(Some(saved)) => {
-                project.seq = saved.seq;
-                project.dirty.clear();
-                Ok(saved)
-            }
-            Ok(None) => {
-                project.role = Role::Fenced;
-                Err(SaveProblem::Fenced)
-            }
-            Err(error) => Err(SaveProblem::Io(error.to_string())),
-        }
+pub(crate) fn not_created(kept: Option<Project>, error: StorageError) -> SwitchError {
+    match kept {
+        Some(project) => SwitchError::Kept(Box::new(Kept {
+            project,
+            error: StorageError::new(Problem::NotCreated, error.detail),
+        })),
+        None => SwitchError::Lost(error),
     }
 }
 
-fn write_dirty(
-    conn: &mut Connection,
-    project: &Project,
-    source: &impl Source,
-    now: i64,
-) -> rusqlite::Result<Option<Saved>> {
+fn lock_folder(root: &Path) -> Result<File, StorageError> {
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(LOCK_FILE))
+        .map_err(io_error)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(StorageError::new(
+            Problem::InUse,
+            format!("{} is locked by another process", root.display()),
+        )),
+        Err(TryLockError::Error(error)) => Err(io_error(error)),
+    }
+}
+
+fn write_batch(conn: &mut Connection, batch: &Batch, now: i64) -> rusqlite::Result<Option<Saved>> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let id = project.id.as_str();
+    let id = batch.project.as_str();
     let head = tx
         .query_row(
             "SELECT epoch, seq FROM projects WHERE id = ?1",
@@ -331,7 +323,7 @@ fn write_dirty(
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )
         .optional()?;
-    let Some((_, seq)) = head.filter(|&(epoch, _)| epoch == project.epoch) else {
+    let Some((_, seq)) = head.filter(|&(epoch, _)| epoch == batch.epoch) else {
         return Ok(None);
     };
     let mut written = 0;
@@ -343,24 +335,33 @@ fn write_dirty(
         )?;
         let mut delete =
             tx.prepare_cached("DELETE FROM records WHERE project = ?1 AND kind = ?2 AND id = ?3")?;
-        for key in &project.dirty.keys {
-            match source.record(key) {
+        for (key, data) in &batch.records {
+            match data {
                 Some(data) => {
-                    upsert.execute(params![id, key.kind.get(), key.id, data.as_ref()])?;
+                    upsert.execute(params![id, key.kind.get(), key.id, data])?;
                     written += 1;
                 }
                 None => removed += delete.execute(params![id, key.kind.get(), key.id])?,
             }
         }
     }
-    if project.dirty.meta {
-        let meta = source.meta();
+    if let Some(meta) = &batch.meta {
         tx.execute(
-            "UPDATE projects SET name = ?1, count = ?2, meta = ?3, saved_at = ?4 WHERE id = ?5",
-            params![meta.name, count_value(meta.count), meta.data, now, id],
+            "UPDATE projects SET name = ?1, count = ?2, view_x = ?3, view_y = ?4, view_zoom = ?5,
+             meta = ?6, saved_at = ?7 WHERE id = ?8",
+            params![
+                meta.name,
+                count_value(meta.count),
+                meta.view.x,
+                meta.view.y,
+                meta.view.zoom,
+                meta.data,
+                now,
+                id
+            ],
         )?;
         tx.execute("DELETE FROM assets WHERE project = ?1", [id])?;
-        write_assets(&tx, &project.id, &meta.assets)?;
+        write_assets(&tx, &batch.project, &meta.assets)?;
     }
     let seq = seq + 1;
     tx.execute(
@@ -372,6 +373,83 @@ fn write_dirty(
         seq: seq.unsigned_abs(),
         written,
         removed,
+    }))
+}
+
+fn insert_contents(
+    tx: &Transaction<'_>,
+    id: &ProjectId,
+    contents: &Contents,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let meta = &contents.meta;
+    tx.execute(
+        "INSERT INTO projects (id, epoch, seq, name, saved_at, count, view_x, view_y, view_zoom, meta)
+         VALUES (?1, 1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id.as_str(),
+            meta.name,
+            now,
+            count_value(meta.count),
+            meta.view.x,
+            meta.view.y,
+            meta.view.zoom,
+            meta.data
+        ],
+    )?;
+    write_assets(tx, id, &meta.assets)?;
+    let mut insert =
+        tx.prepare_cached("INSERT INTO records (project, kind, id, data) VALUES (?1, ?2, ?3, ?4)")?;
+    for record in &contents.records {
+        insert.execute(params![
+            id.as_str(),
+            record.key.kind.get(),
+            record.key.id,
+            record.data
+        ])?;
+    }
+    Ok(())
+}
+
+fn read_stored(tx: &Transaction<'_>, id: &ProjectId) -> Result<Option<Stored>, StorageError> {
+    let row = tx
+        .query_row(
+            "SELECT epoch, seq, name, count, view_x, view_y, view_zoom, meta FROM projects WHERE id = ?1",
+            [id.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    View {
+                        x: row.get(4)?,
+                        y: row.get(5)?,
+                        zoom: row.get(6)?,
+                    },
+                    row.get::<_, Vec<u8>>(7)?,
+                ))
+            },
+        )
+        .optional()
+        .db()?;
+    let Some((epoch, seq, name, count, view, data)) = row else {
+        return Ok(None);
+    };
+    let meta = Meta {
+        name,
+        count: stored_count(count)?,
+        assets: read_assets(tx, id)?,
+        view,
+        data,
+    };
+    Ok(Some(Stored {
+        epoch,
+        seq: stored_count(seq)?,
+        contents: Contents {
+            meta,
+            records: read_records(tx, id)?,
+        },
     }))
 }
 

@@ -8,8 +8,10 @@ pub enum Problem {
     Busy,
     Corrupt,
     InstallRejected,
+    Fenced,
     Unsaved,
     NotCreated,
+    InUse,
 }
 
 impl Problem {
@@ -19,8 +21,10 @@ impl Problem {
             Problem::Busy => "Storage is busy. Reload the page to try again.",
             Problem::Corrupt => "The saved data could not be read. Your other projects are safe.",
             Problem::InstallRejected => "This project could not be loaded.",
+            Problem::Fenced => "Another tab took over this project.",
             Problem::Unsaved => "Could not save this project. It stays open.",
             Problem::NotCreated => "Could not save the new project. The last one stays open.",
+            Problem::InUse => "Another copy of this app holds the storage. Close it to continue.",
         }
     }
 }
@@ -66,10 +70,30 @@ impl SaveProblem {
 
 pub const SAVED_TEXT: &str = "Saved.";
 
+pub const DEMO_FAILED_TEXT: &str = "Could not load the Starry Night demo.";
+
 #[derive(Debug)]
 pub struct Kept {
     pub project: Project,
     pub error: StorageError,
+}
+
+#[derive(Debug)]
+pub enum SwitchError {
+    Kept(Box<Kept>),
+    Lost(StorageError),
+}
+
+impl From<Box<Kept>> for SwitchError {
+    fn from(kept: Box<Kept>) -> Self {
+        SwitchError::Kept(kept)
+    }
+}
+
+impl From<StorageError> for SwitchError {
+    fn from(error: StorageError) -> Self {
+        SwitchError::Lost(error)
+    }
 }
 
 pub(crate) trait Db<T> {

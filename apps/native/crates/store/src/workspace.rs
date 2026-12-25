@@ -1,9 +1,10 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::error::{Db, StorageError};
+use crate::error::{Db, StorageError, SwitchError};
 use crate::ids::ProjectId;
-use crate::records::NewProject;
-use crate::store::{Loaded, Store};
+use crate::project::Closing;
+use crate::records::{Contents, Corrupt, View};
+use crate::store::{Open, Opened, Store, not_created};
 
 const LAST_PROJECT: &str = "project";
 
@@ -21,16 +22,9 @@ impl Demo {
 }
 
 #[derive(Debug)]
-pub enum DemoOutcome<E> {
-    Opened(Box<Loaded>),
-    LoadFailed(E),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct View {
-    pub x: f64,
-    pub y: f64,
-    pub zoom: f64,
+pub struct Installed<T, E> {
+    pub opened: Opened<T>,
+    pub failed: Option<E>,
 }
 
 impl Store {
@@ -38,47 +32,52 @@ impl Store {
         Ok(read_key(&self.conn, LAST_PROJECT)?.and_then(|text| ProjectId::parse(&text)))
     }
 
-    pub fn resume(
+    pub fn resume<T>(
         &mut self,
+        current: Option<Closing>,
         preferred: Option<&ProjectId>,
-    ) -> Result<Option<Loaded>, StorageError> {
-        let target = match preferred {
-            Some(id) => Some(id.clone()),
-            None => self.last_project()?,
-        };
-        if let Some(id) = target
-            && let Some(loaded) = self.open_project(&id)?
-        {
-            return Ok(Some(loaded));
+        decode: impl FnMut(&Contents) -> Result<T, Corrupt>,
+        blank: impl FnOnce(String) -> Contents,
+    ) -> Result<Opened<T>, SwitchError> {
+        if let Some(closing) = current {
+            self.finish(closing)?;
         }
-        match self.list()?.into_iter().next() {
-            Some(newest) => self.open_project(&newest.project),
-            None => Ok(None),
-        }
+        Ok(self.resume_stored(preferred, decode, blank)?)
     }
 
-    pub fn install_demo<E>(
+    pub fn install_demo<T, E>(
         &mut self,
+        current: Option<Closing>,
         demo: Demo,
-        load: impl FnOnce() -> Result<NewProject, E>,
-    ) -> Result<DemoOutcome<E>, StorageError> {
+        load: impl FnOnce() -> Result<Contents, E>,
+        mut decode: impl FnMut(&Contents) -> Result<T, Corrupt>,
+        blank: impl FnOnce(String) -> Contents,
+    ) -> Result<Installed<T, E>, SwitchError> {
+        let kept = current.map(|closing| self.finish(closing)).transpose()?;
         let saved = read_key(&self.conn, demo.key())?.and_then(|text| ProjectId::parse(&text));
         if let Some(id) = saved
-            && let Some(loaded) = self.open_project(&id)?
+            && let Open::Opened(opened) = self.open_stored(&id, &mut decode)?
         {
-            return Ok(DemoOutcome::Opened(Box::new(loaded)));
+            return Ok(Installed {
+                opened,
+                failed: None,
+            });
         }
-        let new = match load() {
-            Ok(new) => new,
-            Err(error) => return Ok(DemoOutcome::LoadFailed(error)),
-        };
-        let project = self.create(&new)?;
-        write_key(&self.conn, demo.key(), project.id().as_str()).db()?;
-        Ok(DemoOutcome::Opened(Box::new(Loaded {
-            project,
-            meta: new.meta,
-            records: new.records,
-        })))
+        match load() {
+            Ok(contents) => {
+                let opened = self
+                    .create_stored(contents, decode, Some(demo))
+                    .map_err(|error| not_created(kept, error))?;
+                Ok(Installed {
+                    opened,
+                    failed: None,
+                })
+            }
+            Err(error) => Ok(Installed {
+                opened: self.resume_stored(None, decode, blank)?,
+                failed: Some(error),
+            }),
+        }
     }
 
     pub fn camera(&self, project: &ProjectId) -> Result<Option<View>, StorageError> {
@@ -108,10 +107,42 @@ impl Store {
             .db()?;
         Ok(())
     }
+
+    fn resume_stored<T>(
+        &mut self,
+        preferred: Option<&ProjectId>,
+        mut decode: impl FnMut(&Contents) -> Result<T, Corrupt>,
+        blank: impl FnOnce(String) -> Contents,
+    ) -> Result<Opened<T>, StorageError> {
+        let target = match preferred {
+            Some(id) => Some(id.clone()),
+            None => self.last_project()?,
+        };
+        if let Some(id) = target
+            && let Open::Opened(opened) = self.open_stored(&id, &mut decode)?
+        {
+            return Ok(opened);
+        }
+        if let Some(newest) = self.list()?.into_iter().next()
+            && let Open::Opened(opened) = self.open_stored(&newest.project, &mut decode)?
+        {
+            return Ok(opened);
+        }
+        let name = self.untitled_name()?;
+        self.create_stored(blank(name), decode, None)
+    }
 }
 
 pub(crate) fn remember_project(conn: &Connection, project: &ProjectId) -> rusqlite::Result<()> {
     write_key(conn, LAST_PROJECT, project.as_str())
+}
+
+pub(crate) fn remember_demo(
+    conn: &Connection,
+    demo: Demo,
+    project: &ProjectId,
+) -> rusqlite::Result<()> {
+    write_key(conn, demo.key(), project.as_str())
 }
 
 fn read_key(conn: &Connection, key: &str) -> Result<Option<String>, StorageError> {

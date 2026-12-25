@@ -1,46 +1,22 @@
 mod support;
 
-use std::borrow::Cow;
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mappd_store::ids::ProjectId;
-use mappd_store::records::{Meta, RecordKey, Source};
-use support::{Doc, reload, store_at};
+use mappd_store::records::{Contents, Corrupt};
+use mappd_store::worker::Worker;
+use support::{Doc, create, decode, filler, open, reload, store_at};
 
 const ROLE: &str = "MAPPD_STORE_CRASH_ROLE";
 const ROOT: &str = "MAPPD_STORE_CRASH_ROOT";
 const PROJECT: &str = "MAPPD_STORE_CRASH_PROJECT";
 const CRASH_CODE: i32 = 3;
+const FINISHED_TOO_SOON: i32 = 4;
 const EDITED: &[u8] = b"edited after the last save";
-
-struct DiesMidSave<'a> {
-    doc: &'a Doc,
-    left: Cell<usize>,
-}
-
-impl Source for DiesMidSave<'_> {
-    fn record(&self, key: &RecordKey) -> Option<Cow<'_, [u8]>> {
-        if self.left.get() == 0 {
-            std::process::exit(CRASH_CODE);
-        }
-        self.left.set(self.left.get() - 1);
-        self.doc.record(key)
-    }
-
-    fn meta(&self) -> Meta {
-        self.doc.meta()
-    }
-}
-
-fn edit_all(doc: &mut Doc, project: &mut mappd_store::project::Project) {
-    let now = Instant::now();
-    for i in 0..doc.records.len() {
-        doc.set(project, i, EDITED, now);
-    }
-}
+const BIG_RECORDS: usize = 40_000;
+const WAL_MID_SAVE: u64 = 4 * 1024 * 1024;
 
 #[test]
 #[ignore = "runs only as the child of a crash test"]
@@ -49,24 +25,38 @@ fn crash_child() {
     let root = PathBuf::from(std::env::var(ROOT).expect("root"));
     let id = ProjectId::parse(&std::env::var(PROJECT).expect("project")).expect("id");
     let (mut store, _) = store_at(&root, 50_000);
-    let loaded = store.open_project(&id).expect("open").expect("present");
-    let mut doc = Doc::from_loaded(&loaded);
-    let mut project = loaded.project;
-    edit_all(&mut doc, &mut project);
+    let opened = open(&mut store, &id);
+    let mut doc = opened.doc;
+    let mut project = opened.project;
+    let worker = Worker::spawn(store);
+    let now = Instant::now();
     match role.as_str() {
         "mid-save" => {
-            let dying = DiesMidSave {
-                doc: &doc,
-                left: Cell::new(doc.records.len() / 2),
-            };
-            let _ = store.save(&mut project, &dying);
+            for i in 0..BIG_RECORDS {
+                doc.set(&mut project, i, &filler(i, 1024), now);
+            }
+            let pending = worker.write(project.freeze(&doc).expect("dirty"));
+            let wal = root.join("mappd.sqlite3-wal");
+            loop {
+                if pending.try_take().is_some() {
+                    std::process::exit(FINISHED_TOO_SOON);
+                }
+                if std::fs::metadata(&wal).is_ok_and(|meta| meta.len() > WAL_MID_SAVE) {
+                    std::process::exit(CRASH_CODE);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         "after-save" => {
-            store.save(&mut project, &doc).expect("saves");
+            for i in 0..doc.records.len() {
+                doc.set(&mut project, i, EDITED, now);
+            }
+            let written = worker.write(project.freeze(&doc).expect("dirty")).wait();
+            project.settle(written).expect("saves");
+            std::process::exit(CRASH_CODE);
         }
         other => panic!("unknown role {other}"),
     }
-    std::process::exit(CRASH_CODE);
 }
 
 fn crash(root: &Path, id: &ProjectId, role: &str) {
@@ -89,17 +79,19 @@ fn crash(root: &Path, id: &ProjectId, role: &str) {
 fn saved_project(root: &Path) -> (ProjectId, Doc) {
     let (mut store, _) = store_at(root, 1_000);
     let doc = Doc::sized("Poster", 400, 128);
-    let id = store.create(&doc.project()).unwrap().id().clone();
+    let id = create(&mut store, &doc).id().clone();
     (id, doc)
 }
 
 #[test]
-fn keeps_the_last_save_when_the_app_dies_mid_save() {
+fn keeps_the_last_save_when_the_app_dies_mid_write() {
     let dir = tempfile::tempdir().unwrap();
     let (id, doc) = saved_project(dir.path());
     crash(dir.path(), &id, "mid-save");
-    assert_eq!(reload(dir.path(), &id), doc);
-    let (store, _) = store_at(dir.path(), 0);
+    let (mut store, _) = store_at(dir.path(), 0);
+    let opened = open(&mut store, &id);
+    assert_eq!(opened.project.seq(), 1);
+    assert_eq!(opened.doc, doc);
     assert_eq!(store.list().unwrap()[0].count, 400);
 }
 
@@ -112,33 +104,24 @@ fn keeps_a_finished_save_when_the_app_dies_right_after() {
         *data = EDITED.to_vec();
     }
     let (mut store, _) = store_at(dir.path(), 0);
-    let loaded = store.open_project(&id).unwrap().unwrap();
-    assert_eq!(loaded.project.seq(), 2);
-    assert_eq!(Doc::from_loaded(&loaded), doc);
+    let opened = open(&mut store, &id);
+    assert_eq!(opened.project.seq(), 2);
+    assert_eq!(opened.doc, doc);
 }
 
 #[test]
-fn keeps_the_store_usable_after_a_panic_mid_save() {
-    struct Panics;
-    impl Source for Panics {
-        fn record(&self, _: &RecordKey) -> Option<Cow<'_, [u8]>> {
-            panic!("encoder bug")
-        }
-        fn meta(&self) -> Meta {
-            panic!("encoder bug")
-        }
-    }
+fn rolls_back_an_open_when_the_model_panics() {
     let dir = tempfile::tempdir().unwrap();
     let (mut store, _) = store_at(dir.path(), 1_000);
-    let mut doc = Doc::sized("Poster", 20, 16);
-    let before = doc.clone();
-    let mut project = store.create(&doc.project()).unwrap();
-    edit_all(&mut doc, &mut project);
+    let first = create(&mut store, &Doc::new("First"));
+    let second = create(&mut store, &Doc::new("Second"));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        store.save(&mut project, &Panics)
+        store.open_project(None, first.id(), |_: &Contents| -> Result<Doc, Corrupt> {
+            panic!("decoder bug")
+        })
     }));
     assert!(unwound.is_err());
-    assert!(project.is_dirty());
-    assert_eq!(project.seq(), 1);
-    assert_eq!(reload(dir.path(), project.id()), before);
+    assert_eq!(store.last_project().unwrap().as_ref(), Some(second.id()));
+    assert_eq!(reload(&mut store, first.id()).name, "First");
+    assert!(store.open_project(None, second.id(), decode).is_ok());
 }

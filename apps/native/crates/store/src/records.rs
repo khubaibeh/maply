@@ -36,19 +36,30 @@ pub struct Record {
     pub data: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Meta {
     pub name: String,
     pub count: u64,
     pub assets: Vec<BlobHash>,
+    pub view: View,
     pub data: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewProject {
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contents {
     pub meta: Meta,
     pub records: Vec<Record>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Corrupt(pub String);
 
 pub trait Source {
     fn record(&self, key: &RecordKey) -> Option<Cow<'_, [u8]>>;

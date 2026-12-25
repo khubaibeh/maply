@@ -38,7 +38,7 @@ fn collects_unused_blobs_after_ten_minutes() {
     let live = store.put_blob(b"live", "image/png").unwrap();
     let mut doc = Doc::new("Poster");
     doc.assets.push(saved.clone());
-    store.create(&doc.project()).unwrap();
+    support::create(&mut store, &doc);
     let live_set = HashSet::from([live.clone()]);
     assert_eq!(store.collect_blobs(&live_set).unwrap(), 0);
     wall.set(grace - 1);
@@ -68,7 +68,11 @@ fn refreshes_the_grace_when_a_blob_is_put_again() {
 #[test]
 fn sweeps_old_stray_files_left_by_a_crash() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut store, _) = store_at(dir.path(), 0);
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let now_ms = i64::try_from(now.as_millis()).unwrap();
+    let (mut store, wall) = store_at(dir.path(), now_ms);
     let kept = store.put_blob(b"kept", "image/png").unwrap();
     let blobs = dir.path().join("blobs");
     let old = blobs.join("half-written.tmp");
@@ -81,5 +85,9 @@ fn sweeps_old_stray_files_left_by_a_crash() {
     store.collect_blobs(&HashSet::from([kept.clone()])).unwrap();
     assert!(!old.exists());
     assert!(young.exists());
+    assert!(blobs.join(kept.as_str()).exists());
+    wall.set(now_ms + 2 * i64::try_from(BLOB_GRACE.as_millis()).unwrap());
+    store.collect_blobs(&HashSet::from([kept.clone()])).unwrap();
+    assert!(!young.exists());
     assert!(blobs.join(kept.as_str()).exists());
 }

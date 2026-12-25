@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::{OptionalExtension, params};
 
@@ -87,14 +87,13 @@ impl Store {
         for hash in &doomed {
             remove_quietly(&self.blobs.join(hash))?;
         }
-        self.sweep_strays()?;
+        self.sweep_strays(now.saturating_sub(grace))?;
         Ok(doomed.len())
     }
 
-    fn sweep_strays(&self) -> Result<(), StorageError> {
-        let cutoff = SystemTime::now()
-            .checked_sub(BLOB_GRACE)
-            .unwrap_or(SystemTime::UNIX_EPOCH);
+    fn sweep_strays(&self, cutoff_ms: i64) -> Result<(), StorageError> {
+        let cutoff =
+            UNIX_EPOCH + Duration::from_millis(u64::try_from(cutoff_ms).unwrap_or_default());
         let known: HashSet<String> = {
             let mut select = self.conn.prepare("SELECT hash FROM blobs").db()?;
             let rows = select.query_map([], |row| row.get(0)).db()?;
