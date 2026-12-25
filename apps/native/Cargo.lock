@@ -646,6 +646,7 @@ name = "mappd-app"
 version = "0.0.1"
 dependencies = [
  "kurbo",
+ "mappd-elements",
  "mappd-fake-engine",
  "mappd-model",
  "mappd-names",
@@ -660,6 +661,19 @@ version = "0.1.0"
 dependencies = [
  "png",
  "resvg",
+]
+
+[[package]]
+name = "mappd-elements"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-fake-engine",
+ "mappd-model",
+ "mappd-names",
+ "mappd-theme",
+ "mappd-ui",
+ "rune",
 ]
 
 [[package]]

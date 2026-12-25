@@ -18,7 +18,7 @@ Run these from `apps/native`. The toolchain is pinned in `rust-toolchain.toml` (
 
 `--snap`, `--tree` and `--script` render headless and show no window. Use them, the headless `rune::Runtime`, or `cargo test` to check UI work. Do not open the app window from an agent or a test.
 
-Scenes: `light`, `dark`, `light-panel-closed`, `dark-panel-closed`, `light-rect`, `dark-rect`, `light-text`, `dark-mixed`, `light-picker`, `dark-picker`. Right panel snapshots live in `crates/app/tests/data`.
+Scenes come in a `light` and a `dark` form: `light`, `light-panel-closed`, `light-boot`, `light-opening`, `light-importing`, `light-failed`, `light-toast`, `light-toast-bad`, `light-reader`, `light-removed`, `light-updating`, `light-names`, `light-project-menu`, `light-scheme-menu`, `light-rename`, `light-rect`, `light-text`, `light-mixed`, `light-picker`, and the same names with `dark`. Right panel snapshots live in `crates/app/tests/data`.
 
 Build times on the dev machine, with rune already compiled:
 
@@ -76,12 +76,15 @@ Other ICs own these folders. Do not create them from this branch:
 | `mappd_model::wire::json` | `JSON.stringify` number output |
 | `mappd_model::engine` | `engine/access.ts`, `actions.ts`, `commands.ts`, `topics.ts`, `projections.ts`, `session.ts`, `queries/views.ts`, `components/engineAction.ts` |
 | `mappd_fake_engine` | `engine/testing.ts` (role only) |
-| `mappd_app::shell` | `App.ts` (grid, theme, panel, screens), `root.ts` |
+| `mappd_app::shell` | `App.ts` view (grid, panel column, menus, boot cover), `root.ts`, `main.ts`; scenes |
+| `mappd_app::state` | `App.ts` model and updates (phase, boot hold, toast timer, view requests, rename, prefs) |
+| `mappd_app::text` | `ui/text.ts` (storage, save, setup texts), `ui/keys.ts` combos, `zoomLabel` |
 | `mappd_app::top_strip` | `components/TopStrip.ts`, `brand.ts` |
 | `mappd_app::bottom_strip` | `components/BottomStrip.ts` |
-| `mappd_app::element_list` | `components/panels/LeftPanel.ts`, `rowDrag.ts`, `rowMenu.ts`, `kinds.ts` |
-| `mappd_app::inspector` | `components/panels/RightPanel.ts`, `Field.ts`, `ColorPicker.ts`, `AssignKeys.ts`, `keyOptions.ts` |
-| `mappd_app::stage` | `stage/*`, `components/StageMenu.ts` |
+| `mappd_app::covers` | `App.ts` opening, import, failed and boot covers |
+| `mappd_app::toast` | `App.ts` toast |
+| `mappd_app::stage` | `App.ts` stage wrap: canvas slot, updating pill, covers, names slot, toast |
+| `mappd_app::slots` | Mount slots: left (`pkg-elements`), canvas (`pkg-stage`), names, right (A-14) |
 
 Add new feature areas as one module each in `crates/app/src`. Planned names:
 
@@ -132,7 +135,7 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 - `crates/model/tests/defaults.rs`: the untitled document and the history limits.
 - `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, the model writers, both clips and the clip HTML.
 - `crates/fake-engine/tests/contract.rs`: the fake satisfies `Engine`, pages rows, records actions and fires changes.
-- `crates/app/tests/shell.rs`: headless shell geometry in light and dark, the panel, prefs and scenes.
+- `crates/app/tests/shell.rs`: headless shell tests: grid, panel delay, boot hold, covers, toast timer and undo, strip sizes, colors and text, rename, menus, locks and scenes.
 
 ## Fixtures
 
@@ -358,7 +361,7 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | `solidFull` light, dark | `controls::btn::{SOLID_LIGHT, SOLID_DARK}` (`Raised` with rest and hover `Face`, text, shadow) |
 | `outlineFull` light, dark | `controls::btn::{OUTLINE_LIGHT, OUTLINE_DARK}` |
 | `dangerFull` light, dark | `controls::btn::{DANGER_LIGHT, DANGER_DARK}` |
-| tip `gap` 6, `margin` 8 | `controls::tip::{GAP, MARGIN}` |
+| tip `gap` 6, window `margin` 8 | `controls::tip::{GAP, MARGIN}` |
 | tip `min-h-[26px]`, `max-w-[260px]`, `px-2`, `py-1`, `gap-2`, keys `gap-[3px]`, `leading-[1.4]` | `controls::tip::{MIN_H, MAX_W, PX, PY, GAP_INNER, KEYS_GAP, LEADING}` |
 | tip arrow `size-2`, `rounded-[1px]`, `-3px`, clamp 10 | `controls::tip::{ARROW, ARROW_RADIUS, ARROW_OUT, ARROW_EDGE}` |
 | tip delay 450ms, warm 300ms | `controls::tip::{DELAY_SECS, WARM_SECS}` |
@@ -373,8 +376,9 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | area `min-h-[48px]`, key list `min-w-[160px]`, `max-h-[320px]`, gap 2, dashed 3 | `controls::field::{AREA_MIN_H, LIST_MIN_W, LIST_MAX_H, LIST_GAP, DASH}` |
 | `search` `h-[26px]`, tall `h-[30px]` | `controls::search::{H, H_TALL}` |
 | `projectInput` `h-6`, `min-w-[48px]`, `max-w-[320px]` | `controls::search::{PROJECT_H, PROJECT_MIN_W, PROJECT_MAX_W}` |
-| `menuPopup` `min-w-[230px]`, select `max-h-[320px]`, item `h-7`, check `size-3.5` | `controls::menu::{MIN_W, SELECT_MAX_H, ITEM_H, CHECK}` |
-| menu `sideOffset` 2, pop scale .96 | `controls::menu::{SIDE_OFFSET, POP_SCALE}` |
+| `menuPopup` `min-w-[230px]`, select `max-h-[320px]` `max-w-[320px]`, item `h-7`, check `size-3.5`, window margin 8 | `controls::menu::{MIN_W, SELECT_MAX_H, SELECT_MAX_W, ITEM_H, CHECK, MARGIN}` |
+| top strip menu `sideOffset` 6, select `sideOffset` 4, pop scale .96 | `controls::menu::{SIDE_OFFSET, SELECT_OFFSET, POP_SCALE}` |
+| menu header `p-[6px_8px_4px]` | `controls::menu::{HEADER_PT, HEADER_PB}` |
 | `dialog` `w-[720px]`, `rounded-[14px]`, `px-6`, `py-12`, pop scale .97 | `controls::dialog::{W, RADIUS, PX, PY, POP_SCALE}` |
 | `spinner`, `pulse`, `progress` | `controls::status::{SPINNER, PULSE, PULSE_SM, BAR_W, BAR_H}` |
 | `notice` `h-[30px]`, `btnNotice` `h-[22px]`, `badge` `h-[18px]` | `controls::status::{NOTICE_H, NOTICE_BTN_H, BADGE_H}` |

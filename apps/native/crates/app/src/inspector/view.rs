@@ -16,7 +16,7 @@ use mappd_ui::glyph::glyph;
 use mappd_ui::segment::{ArrowButton, Segment, Segmented, arrow_group};
 use mappd_ui::switch::{SwitchState, switch};
 use mappd_ui::tip::{Tip, TipSide};
-use rune::{Color, Cx, El, ScrollSpec, Shadow, Shape, Tx, col, el, row, text};
+use rune::{Color, El, ScrollSpec, Shadow, Shape, Tx, col, el, row, text};
 
 use super::color::{SWATCHES, paint_of, shown};
 use super::commit::{ColorTarget, Target};
@@ -487,7 +487,7 @@ fn aside(t: &Theme) -> El {
         .box_shadow(shadow)
 }
 
-pub fn view(app: &App, t: &Theme, _cx: &mut Cx<App>) -> El {
+pub fn view(app: &App, t: &Theme) -> El {
     let engine = app.engine.as_ref();
     let panel = aside(t);
     if engine.mode() == mappd_model::engine::EngineMode::Loading {

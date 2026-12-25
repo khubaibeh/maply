@@ -7,6 +7,7 @@ pub mod field;
 pub mod focus;
 pub mod glyph;
 pub mod kbd;
+pub mod keys;
 pub mod menu;
 pub mod search;
 pub mod segment;

@@ -5,9 +5,9 @@ use mappd_theme::{Icon, Theme, border, layout::CssLayout, motion, radius, sp, ty
 use rune::{Align, Curve, El, ScrollSpec, Side, Transition, Tx, Vec2, col, el, memo, row, text};
 
 use crate::glyph::glyph;
+use crate::kbd::key_chips;
+use crate::tip::{Tip, TipSide};
 use crate::ui::{InputKind, InputWatch, observe_keys};
-
-const MARGIN: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemTone {
@@ -126,8 +126,11 @@ pub struct MenuItem<S> {
     label: String,
     mark: Mark,
     hint: Option<String>,
+    keys: Vec<String>,
     tone: ItemTone,
     disabled: bool,
+    tip: Option<String>,
+    tip_side: TipSide,
     press: Option<Handler<S>>,
 }
 
@@ -138,8 +141,11 @@ impl<S: 'static> MenuItem<S> {
             label: label.into(),
             mark: Mark::Blank,
             hint: None,
+            keys: Vec::new(),
             tone: ItemTone::Normal,
             disabled: false,
+            tip: None,
+            tip_side: TipSide::Left,
             press: None,
         }
     }
@@ -160,6 +166,11 @@ impl<S: 'static> MenuItem<S> {
         self
     }
 
+    pub fn keys<K: Into<String>>(mut self, keys: impl IntoIterator<Item = K>) -> Self {
+        self.keys = keys.into_iter().map(Into::into).collect();
+        self
+    }
+
     pub fn tone(mut self, tone: ItemTone) -> Self {
         self.tone = tone;
         self
@@ -170,12 +181,22 @@ impl<S: 'static> MenuItem<S> {
         self
     }
 
+    pub fn tip(mut self, tip: impl Into<String>) -> Self {
+        self.tip = Some(tip.into());
+        self
+    }
+
+    pub fn tip_side(mut self, side: TipSide) -> Self {
+        self.tip_side = side;
+        self
+    }
+
     pub fn on_press(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.press = Some(Rc::new(f));
         self
     }
 
-    fn build(self, t: &Theme, close: &Handler<S>) -> El {
+    fn build(self, t: &Theme, fit: &Fit, close: &Handler<S>) -> El {
         let c = &t.colors;
         let (ink, icon_ink) = match (self.disabled, self.tone) {
             (_, ItemTone::Danger) => (c.bad, c.bad),
@@ -195,12 +216,11 @@ impl<S: 'static> MenuItem<S> {
                 typography::size::BASE,
                 typography::weight::NORMAL,
             ))
-            .color(ink)
-            .wrap()
-            .max_lines(1)
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0);
+            .color(ink);
+        let label = match fit {
+            Fit::Content => label.grow(1.0),
+            Fit::Select { .. } => label.wrap().max_lines(1).grow(1.0).shrink().min_w(0.0),
+        };
         let item = row()
             .key(self.key)
             .role(match self.mark {
@@ -227,6 +247,14 @@ impl<S: 'static> MenuItem<S> {
                     .color(c.muted)
                     .pl(sp(4.0)),
             ),
+            None => item,
+        };
+        let item = match self.keys.is_empty() {
+            true => item,
+            false => item.child(key_chips(t, &self.keys).grow(0.0)),
+        };
+        let item = match &self.tip {
+            Some(tip) => item.tip_on(tip, self.tip_side),
             None => item,
         };
         match (self.disabled, self.press) {
@@ -261,6 +289,12 @@ pub enum Dismiss {
     },
 }
 
+enum Entry<S> {
+    Item(MenuItem<S>),
+    Sep,
+    Header(String),
+}
+
 enum Fit {
     Content,
     Select { width: f32 },
@@ -270,33 +304,40 @@ pub struct Menu<S> {
     key: String,
     label: String,
     place: Place,
+    align: Align,
+    offset: f32,
     dismiss: Dismiss,
     fit: Fit,
     close: Handler<S>,
-    items: Vec<MenuItem<S>>,
-    seps: Vec<usize>,
+    entries: Vec<Entry<S>>,
 }
 
 fn contains(rect: Option<[f32; 4]>, x: f32, y: f32) -> bool {
     rect.is_some_and(|[rx, ry, w, h]| x >= rx && y >= ry && x <= rx + w && y <= ry + h)
 }
 
-fn origin(place: &Place, key: &str, side: Side, size: [f32; 2]) -> Vec2 {
+fn header_height() -> f32 {
+    tok::HEADER_PT + typography::size::XS * typography::ROOT_LINE_HEIGHT + tok::HEADER_PB
+}
+
+fn origin(place: &Place, align: Align, offset: f32, key: &str, side: Side, size: [f32; 2]) -> Vec2 {
     let [w, h] = size;
+    let x = match align {
+        Align::Start => 0.0,
+        Align::Center => 0.5,
+        Align::End => 1.0,
+    };
     match place {
         Place::Under { .. } if side == Side::Top => Vec2 {
-            x: 0.0,
-            y: 1.0 + tok::SIDE_OFFSET / h,
+            x,
+            y: 1.0 + offset / h,
         },
-        Place::Under { .. } => Vec2 {
-            x: 0.0,
-            y: -tok::SIDE_OFFSET / h,
-        },
+        Place::Under { .. } => Vec2 { x, y: -offset / h },
         Place::Point { at: [x, _], .. } => {
             let left = memo::layout(key).map_or_else(
                 || {
-                    let room = memo::window_size().map_or(f32::MAX, |(ww, _)| ww - MARGIN - w);
-                    x.min(room).max(MARGIN)
+                    let room = memo::window_size().map_or(f32::MAX, |(ww, _)| ww - tok::MARGIN - w);
+                    x.min(room).max(tok::MARGIN)
                 },
                 |rect| rect[0],
             );
@@ -308,19 +349,21 @@ fn origin(place: &Place, key: &str, side: Side, size: [f32; 2]) -> Vec2 {
     }
 }
 
-fn placed_side(place: &Place, key: &str, h: f32) -> Side {
+fn placed_side(place: &Place, offset: f32, key: &str, h: f32) -> Side {
     if let Some((side, _)) = memo::anchor_placement(key) {
         return side;
     }
     let (top, bottom, gap) = match place {
         Place::Under { anchor } => match memo::layout(anchor) {
-            Some([_, y, _, ah]) => (y, y + ah, tok::SIDE_OFFSET),
+            Some([_, y, _, ah]) => (y, y + ah, offset),
             None => return Side::Bottom,
         },
         Place::Point { at: [_, y], above } => (above.min(*y), *y, 0.0),
     };
     match memo::window_size() {
-        Some((_, wh)) if bottom + gap + h + MARGIN > wh && top - gap - h - MARGIN >= 0.0 => {
+        Some((_, wh))
+            if bottom + gap + h + tok::MARGIN > wh && top - gap - h - tok::MARGIN >= 0.0 =>
+        {
             Side::Top
         }
         _ => Side::Bottom,
@@ -338,21 +381,37 @@ impl<S: 'static> Menu<S> {
             key: key.into(),
             label: label.into(),
             place,
+            align: Align::Start,
+            offset: tok::SIDE_OFFSET,
             dismiss: Dismiss::Modal,
             fit: Fit::Content,
             close: Rc::new(close),
-            items: Vec::new(),
-            seps: Vec::new(),
+            entries: Vec::new(),
         }
     }
 
     pub fn item(mut self, item: MenuItem<S>) -> Self {
-        self.items.push(item);
+        self.entries.push(Entry::Item(item));
         self
     }
 
     pub fn sep(mut self) -> Self {
-        self.seps.push(self.items.len());
+        self.entries.push(Entry::Sep);
+        self
+    }
+
+    pub fn header(mut self, label: impl Into<String>) -> Self {
+        self.entries.push(Entry::Header(label.into()));
+        self
+    }
+
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    pub fn offset(mut self, offset: f32) -> Self {
+        self.offset = offset;
         self
     }
 
@@ -367,10 +426,16 @@ impl<S: 'static> Menu<S> {
     }
 
     fn rest_height(&self) -> f32 {
-        let seps = self.seps.iter().filter(|&&i| i > 0).count() as f32;
         let full = 2.0 * (sp(1.0) + border::HAIRLINE)
-            + self.items.len() as f32 * tok::ITEM_H
-            + seps * (border::HAIRLINE + 2.0 * sp(1.0));
+            + self
+                .entries
+                .iter()
+                .map(|entry| match entry {
+                    Entry::Item(_) => tok::ITEM_H,
+                    Entry::Sep => border::HAIRLINE + 2.0 * sp(1.0),
+                    Entry::Header(_) => header_height(),
+                })
+                .sum::<f32>();
         match self.fit {
             Fit::Content => full,
             Fit::Select { .. } => full.min(tok::SELECT_MAX_H),
@@ -387,8 +452,8 @@ impl<S: 'static> Menu<S> {
             };
             [w, self.rest_height()]
         });
-        let side = placed_side(&self.place, &self.key, size[1]);
-        let anchor = origin(&self.place, &self.key, side, size);
+        let side = placed_side(&self.place, self.offset, &self.key, size[1]);
+        let anchor = origin(&self.place, self.align, self.offset, &self.key, side, size);
         let close: Handler<S> = {
             let close = self.close.clone();
             let watch = watch.clone();
@@ -398,47 +463,58 @@ impl<S: 'static> Menu<S> {
             })
         };
         let mut list = col().focus_group().focus_group_wrap(true);
-        let first = self
-            .items
-            .iter()
-            .find(|item| !item.disabled)
-            .map(|item| item.key.clone());
-        for (i, item) in self.items.into_iter().enumerate() {
-            if self.seps.contains(&i) && i > 0 {
-                list = list.child(
-                    el().h(border::HAIRLINE)
-                        .w_full()
-                        .my(sp(1.0))
-                        .fill(c.border)
-                        .a11y_hidden(),
-                );
-            }
-            list = list.child(item.build(t, &close));
+        let first = self.entries.iter().find_map(|entry| match entry {
+            Entry::Item(item) if !item.disabled => Some(item.key.clone()),
+            _ => None,
+        });
+        for entry in self.entries {
+            list = list.child(match entry {
+                Entry::Item(item) => item.build(t, &self.fit, &close),
+                Entry::Sep => el()
+                    .h(border::HAIRLINE)
+                    .mx(-sp(1.0))
+                    .my(sp(1.0))
+                    .fill(c.border)
+                    .a11y_hidden(),
+                Entry::Header(label) => text(label)
+                    .font(typography::style(
+                        typography::size::XS,
+                        typography::weight::MEDIUM,
+                    ))
+                    .color(c.muted)
+                    .pt(tok::HEADER_PT)
+                    .px(sp(2.0))
+                    .pb(tok::HEADER_PB)
+                    .role("presentation"),
+            });
         }
         let motion = match watch.kind() {
             InputKind::Key => Transition::none(),
             InputKind::Pointer => Transition::scale_anchor(tok::POP_SCALE, anchor),
         };
-        let popup = col()
-            .key(self.key.clone())
-            .role("menu")
-            .label(self.label)
-            .padding(sp(1.0))
-            .radius(radius::XXL)
-            .fill(c.raised)
-            .border_gradient(border::HAIRLINE, c.pop_top, c.pop_bot)
-            .shadows(&t.shadows.pop)
-            .transition(motion)
-            .transition_motion(
-                Curve::tween(
-                    motion::dur::POP.as_secs_f32(),
-                    motion::ease::OUT_QUINT.easing(),
-                ),
-                Curve::tween(
-                    motion::dur::POP_OUT.as_secs_f32(),
-                    motion::ease::OUT_QUINT.easing(),
-                ),
-            );
+        let popup = match self.fit {
+            Fit::Content => row(),
+            Fit::Select { .. } => col(),
+        }
+        .key(self.key.clone())
+        .role("menu")
+        .label(self.label)
+        .padding(sp(1.0))
+        .radius(radius::XXL)
+        .fill(c.raised)
+        .border_gradient(border::HAIRLINE, c.pop_top, c.pop_bot)
+        .shadows(&t.shadows.pop)
+        .transition(motion)
+        .transition_motion(
+            Curve::tween(
+                motion::dur::POP.as_secs_f32(),
+                motion::ease::OUT_QUINT.easing(),
+            ),
+            Curve::tween(
+                motion::dur::POP_OUT.as_secs_f32(),
+                motion::ease::OUT_QUINT.easing(),
+            ),
+        );
         let popup = match self.dismiss {
             Dismiss::Modal => {
                 let dismiss = close.clone();
@@ -474,10 +550,17 @@ impl<S: 'static> Menu<S> {
         };
         let popup = observe_keys::<S>(popup, &watch);
         let popup = match self.fit {
-            Fit::Content => popup.min_w(tok::MIN_W).child(list),
+            Fit::Content => popup.child(
+                list.child(
+                    el().w(tok::MIN_W - 2.0 * sp(1.0))
+                        .h(0.0)
+                        .inert()
+                        .a11y_hidden(),
+                ),
+            ),
             Fit::Select { width } => popup
                 .min_w(width)
-                .max_w(tok::SELECT_MAX_H)
+                .max_w(tok::SELECT_MAX_W)
                 .max_h(tok::SELECT_MAX_H)
                 .child(
                     col()
@@ -495,14 +578,14 @@ impl<S: 'static> Menu<S> {
             (Place::Under { anchor }, false) => popup.focus_return(anchor.clone()).anchored(
                 anchor,
                 Side::Bottom,
-                Align::Start,
-                tok::SIDE_OFFSET,
+                self.align,
+                self.offset,
             ),
             (Place::Under { anchor }, true) => popup.focus_return(anchor.clone()).anchored_fit(
                 anchor,
                 Side::Bottom,
-                Align::Start,
-                tok::SIDE_OFFSET,
+                self.align,
+                self.offset,
             ),
             (Place::Point { at: [x, y], above }, _) => popup.anchored_rect(
                 [x, above.min(y), 0.0, (y - above).max(0.0)],
@@ -511,6 +594,7 @@ impl<S: 'static> Menu<S> {
                 0.0,
             ),
         }
+        .anchored_margin(tok::MARGIN)
         .anchored_flip_align(false)
     }
 }
@@ -525,6 +609,7 @@ pub struct MenuSelect<S> {
     label: String,
     options: Vec<SelectOption>,
     value: String,
+    align: Align,
     open: bool,
     toggle: Handler<S>,
     pick: Pick<S>,
@@ -541,6 +626,7 @@ impl<S: 'static> MenuSelect<S> {
             label: label.into(),
             options: Vec::new(),
             value: value.into(),
+            align: Align::Start,
             open: false,
             toggle: Rc::new(|_, _| {}),
             pick: Rc::new(|_, _, _| {}),
@@ -552,6 +638,11 @@ impl<S: 'static> MenuSelect<S> {
             value: value.into(),
             label: label.into(),
         });
+        self
+    }
+
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
         self
     }
 
@@ -613,6 +704,8 @@ impl<S: 'static> MenuSelect<S> {
             },
             move |s: &mut S, tx: &mut Tx| close(s, tx),
         )
+        .align(self.align)
+        .offset(tok::SELECT_OFFSET)
         .select(width);
         for option in self.options {
             let pick = self.pick.clone();

@@ -31,6 +31,7 @@ fn rig(mut engine: FakeEngine, theme: ThemeChoice, ids: &[&str]) -> Rig {
     }
     let mut app = App::new(Box::new(engine), Prefs::memory());
     app.theme = theme;
+    app.settle();
     let mut rt = Runtime::new(app, shell::view, SIZE, Env::new(false, 1.0));
     rt.update(|app, tx| {
         shell::poll(app, 0.0, tx);

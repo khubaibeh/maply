@@ -161,6 +161,7 @@ pub(crate) fn tip_layer(t: &Theme, open: Option<OpenTip>) -> Option<El> {
             .fill(c.tip)
             .box_shadow(tok::SHADOW.shadow())
             .anchored(open.key.clone(), side, align, tok::GAP)
+            .anchored_margin(tok::MARGIN)
             .anchored_flip_align(false)
             .inert()
             .a11y_hidden()
