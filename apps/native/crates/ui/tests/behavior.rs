@@ -728,6 +728,7 @@ fn rows_view(s: &RowsApp, cx: &mut Cx<RowsApp>) -> El {
             .child(
                 col()
                     .key("rows")
+                    .growth(rune::GrowthSpec::default())
                     .w(300.0)
                     .h(200.0)
                     .scroll(rune::ScrollSpec {

@@ -412,6 +412,7 @@ impl Stage {
             dpr: dpr.clamp(DPR_MIN, DPR_MAX),
         };
         if self.sized && next == self.viewport {
+            self.window.get_or_insert(window);
             return;
         }
         let cause = if self.window.is_some_and(|w| w != window) {
