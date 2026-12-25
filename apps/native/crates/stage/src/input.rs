@@ -67,7 +67,9 @@ impl Stage {
         if event.mods.cmd || event.mods.ctrl {
             self.zoom_by(engine, wheel_zoom_factor(-f64::from(event.dy)), x, y);
         } else {
-            self.pan_by(engine, f64::from(event.dx), f64::from(event.dy));
+            let (dx, dy) = (f64::from(event.dx), f64::from(event.dy));
+            let sideways = event.mods.shift && dx == 0.0;
+            self.pan_by(engine, if sideways { dy } else { dx }, if sideways { 0.0 } else { dy });
         }
         true
     }

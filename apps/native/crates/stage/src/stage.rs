@@ -16,7 +16,7 @@ use rune::Pixels;
 
 use crate::camera::{
     Direction, FIT_MAX_ZOOM, FIT_PAD, FIT_SELECTION_MAX_ZOOM, FIT_SELECTION_PAD, View, clamp_view, fit_rect,
-    next_zoom, union_rect, zoom_at,
+    next_zoom, same_view, union_rect, zoom_at,
 };
 use crate::compose::{
     ComposeInput, Composition, CoverFrom, Hold, Plan, TransformPreview, choose_composition, layer_offset,
@@ -38,6 +38,12 @@ pub const DRAWING_STOPPED: &str = "Drawing stopped. Reload the page to draw agai
 pub const NEXT: Variant = Variant(u64::MAX);
 pub const DPR_MIN: f64 = 1.0;
 pub const DPR_MAX: f64 = 3.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resize {
+    Window,
+    Layout,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
@@ -189,6 +195,8 @@ pub struct Stage {
     assets: Assets,
     failed_assets: HashSet<AssetId>,
     viewport: Viewport,
+    sized: bool,
+    window: Option<(f64, f64)>,
     look: Look,
     patterns: Patterns,
     saver: CameraSaver,
@@ -300,6 +308,8 @@ impl Stage {
             assets: Assets::new(),
             failed_assets: HashSet::new(),
             viewport: Viewport::default(),
+            sized: false,
+            window: None,
             look,
             patterns: Patterns::new(look, 1.0),
             saver: CameraSaver::new(),
@@ -370,9 +380,44 @@ impl Stage {
             height: height.max(1.0),
             dpr: dpr.clamp(DPR_MIN, DPR_MAX),
         };
+        self.sized = true;
         if next != self.viewport {
             self.viewport = next;
             self.patterns = Patterns::new(self.look, next.dpr);
+        }
+    }
+
+    pub fn layout(&mut self, engine: &mut dyn Engine, width: f64, height: f64, dpr: f64, window: (f64, f64)) {
+        let cause = if self.window.is_some_and(|w| w != window) {
+            Resize::Window
+        } else {
+            Resize::Layout
+        };
+        self.window = Some(window);
+        self.resize(engine, width, height, dpr, cause);
+    }
+
+    pub fn resize(&mut self, engine: &mut dyn Engine, width: f64, height: f64, dpr: f64, cause: Resize) {
+        let old = self.viewport;
+        let sized = self.sized;
+        self.set_viewport(width, height, dpr);
+        let next = self.viewport;
+        if !sized || cause != Resize::Window || (old.width == next.width && old.height == next.height) {
+            return;
+        }
+        let view = self.view(engine);
+        let fitted = fit_rect(self.world_box(engine), old.width, old.height, FIT_PAD, FIT_MAX_ZOOM);
+        if same_view(view, fitted) {
+            self.fit(engine);
+        } else {
+            self.move_view(
+                engine,
+                View {
+                    x: view.x + (old.width - next.width) / 2.0 / view.zoom,
+                    y: view.y + (old.height - next.height) / 2.0 / view.zoom,
+                    zoom: view.zoom,
+                },
+            );
         }
     }
 
@@ -541,7 +586,7 @@ impl Stage {
     pub fn fit(&mut self, engine: &mut dyn Engine) {
         let world = self.world_box(engine);
         let view = fit_rect(world, self.viewport.width, self.viewport.height, FIT_PAD, FIT_MAX_ZOOM);
-        self.move_view(engine, view);
+        engine.move_camera(view.camera());
     }
 
     pub fn fit_selection(&mut self, engine: &mut dyn Engine) {
@@ -555,7 +600,7 @@ impl Stage {
             FIT_SELECTION_PAD,
             FIT_SELECTION_MAX_ZOOM,
         );
-        self.move_view(engine, view);
+        engine.move_camera(view.camera());
     }
 
     pub fn restore_camera(&mut self, engine: &mut dyn Engine, store: &dyn CameraStore) -> bool {

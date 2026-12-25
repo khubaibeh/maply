@@ -91,8 +91,8 @@ fn poll(s: &mut Snap, seconds: f64, tx: &mut Tx) -> bool {
     polled.changed || !changes.is_empty()
 }
 
-fn snap_view(s: &Snap, _cx: &mut Cx<Snap>) -> El {
-    view(s, [])
+fn snap_view(s: &Snap, cx: &mut Cx<Snap>) -> El {
+    view(s, cx.window_size(), [])
 }
 
 type Scene = (&'static str, fn(&mut Snap));

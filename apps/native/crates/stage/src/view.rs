@@ -80,7 +80,7 @@ fn dim(pt: &Points, paper: PxRect, width: f64, height: f64, color: Color) -> Vec
     .collect()
 }
 
-pub fn view<S: StageHost>(host: &S, overlays: impl IntoIterator<Item = El>) -> El {
+pub fn view<S: StageHost>(host: &S, window: (f32, f32), overlays: impl IntoIterator<Item = El>) -> El {
     let stage = host.stage();
     let frame = stage.frame();
     let look = stage.look();
@@ -147,9 +147,10 @@ pub fn view<S: StageHost>(host: &S, overlays: impl IntoIterator<Item = El>) -> E
         .fill(css(look.background))
         .clip_rounded(0.0)
         .focusable(true)
-        .on_layout_tx(|s: &mut S, [_, _, w, h], tx| {
-            let (stage, _) = s.stage_parts();
-            stage.set_viewport(f64::from(w), f64::from(h), f64::from(tx.scale()));
+        .on_layout_tx(move |s: &mut S, [_, _, w, h], tx| {
+            let (stage, engine) = s.stage_parts();
+            let window = (f64::from(window.0), f64::from(window.1));
+            stage.layout(engine, f64::from(w), f64::from(h), f64::from(tx.scale()), window);
             tx.request_poll();
         })
         .on_wheel(|s: &mut S, event, _tx| {

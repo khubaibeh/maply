@@ -1,14 +1,14 @@
 mod support {
+    pub mod edited;
     pub mod record;
 }
 
 use kurbo::{Point, Rect, Size};
-use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Base, Canvas, Document, Element, ElementId, Frame, NameGrid, Paint, RectShape, Shape};
-use mappd_model::engine::Engine;
 use mappd_raster::{BOX_LIMIT, Change, Chunk, Damage};
 use mappd_stage::mirror::{ID_CHUNK, Mirror, PUT_CHUNK, Synced};
 use mappd_stage::port::{Mode, Received};
+use support::edited::Edited;
 use support::record::{Sent, port};
 
 fn rect(i: usize, x: f64, fill: u32) -> Element {
@@ -66,8 +66,8 @@ fn edit(synced: Synced) -> (u64, Damage, usize) {
     }
 }
 
-fn loaded(count: usize) -> (FakeEngine, Mirror) {
-    let engine = FakeEngine::new(doc(count, 0.0, 0x112233), None);
+fn loaded(count: usize) -> (Edited, Mirror) {
+    let engine = Edited::new(doc(count, 0.0, 0x112233));
     let mut mirror = Mirror::new();
     assert_eq!(mirror.sync(&engine), Synced::Change(Change::Load { generation: 1 }));
     (engine, mirror)
@@ -111,7 +111,7 @@ fn edits_send_puts_and_removes() {
     pump(&mut mirror);
     let mut next = doc(9, 0.0, 0x112233);
     next.elements[0] = rect(0, 0.0, 0xff0000);
-    engine.load(next, None);
+    engine.edit(next);
     let (revision, damage, ids) = edit(mirror.sync(&engine));
     assert_eq!((revision, ids), (1, 2));
     assert!(matches!(damage, Damage::Boxes(ref b) if b.len() == 3));
@@ -122,7 +122,7 @@ fn edits_send_puts_and_removes() {
 fn big_edits_chunk_with_the_base_revision_first() {
     let (mut engine, mut mirror) = loaded(PUT_CHUNK + 10);
     pump(&mut mirror);
-    engine.load(doc(PUT_CHUNK + 10, 0.0, 0xff0000), None);
+    engine.edit(doc(PUT_CHUNK + 10, 0.0, 0xff0000));
     let (revision, damage, _) = edit(mirror.sync(&engine));
     assert_eq!(revision, 1);
     assert_eq!(damage, Damage::Everything);
@@ -136,7 +136,7 @@ fn big_edits_chunk_with_the_base_revision_first() {
 fn small_moves_damage_each_box() {
     let (mut engine, mut mirror) = loaded(3);
     pump(&mut mirror);
-    engine.load(doc(3, 5.0, 0x112233), None);
+    engine.edit(doc(3, 5.0, 0x112233));
     let (_, damage, ids) = edit(mirror.sync(&engine));
     assert_eq!(ids, 3);
     assert!(matches!(damage, Damage::Boxes(ref b) if b.len() == 6));
@@ -149,7 +149,7 @@ fn big_moves_damage_two_shifted_boxes() {
     let count = BOX_LIMIT + 100;
     let (mut engine, mut mirror) = loaded(count);
     pump(&mut mirror);
-    engine.load(doc(count, 5.0, 0x112233), None);
+    engine.edit(doc(count, 5.0, 0x112233));
     let (_, damage, _) = edit(mirror.sync(&engine));
     match damage {
         Damage::Boxes(b) => {
@@ -169,7 +169,7 @@ fn moves_with_a_canvas_change_do_not_shift() {
     pump(&mut mirror);
     let mut next = doc(count, 5.0, 0x112233);
     next.canvas.color = Paint::rgb(0);
-    engine.load(next, None);
+    engine.edit(next);
     let (_, damage, _) = edit(mirror.sync(&engine));
     assert_eq!(damage, Damage::Everything);
 }
@@ -179,12 +179,42 @@ fn huge_moves_chunk_ids() {
     let count = ID_CHUNK + 5;
     let (mut engine, mut mirror) = loaded(count);
     pump(&mut mirror);
-    engine.load(doc(count, 5.0, 0x112233), None);
+    engine.edit(doc(count, 5.0, 0x112233));
     edit(mirror.sync(&engine));
     assert_eq!(
         applies(&pump(&mut mirror)),
         vec![(0, Chunk::More, 0, 0, ID_CHUNK), (1, Chunk::Last, 0, 0, 5)]
     );
+}
+
+#[test]
+fn revisions_follow_the_engine() {
+    let (mut engine, mut mirror) = loaded(3);
+    pump(&mut mirror);
+    engine.edit(doc(3, 5.0, 0x112233));
+    engine.edit(doc(3, 9.0, 0x112233));
+    let (revision, _, _) = edit(mirror.sync(&engine));
+    assert_eq!(revision, 2);
+    assert_eq!(mirror.revision(), 2);
+    assert_eq!(applies(&pump(&mut mirror)), vec![(2, Chunk::Last, 0, 0, 3)]);
+    assert_eq!(engine.load(doc(3, 0.0, 0x112233)), 2);
+    assert_eq!(mirror.sync(&engine), Synced::Change(Change::Load { generation: 2 }));
+    let sent = pump(&mut mirror);
+    assert_eq!(sent[0], Sent::Reset { generation: 2, revision: 0 });
+    assert_eq!(applies(&sent), vec![(2, Chunk::Last, 3, 0, 0)]);
+}
+
+#[test]
+fn resyncs_end_at_the_current_revision() {
+    let (mut engine, mut mirror) = loaded(3);
+    pump(&mut mirror);
+    engine.edit(doc(3, 5.0, 0x112233));
+    edit(mirror.sync(&engine));
+    pump(&mut mirror);
+    mirror.snapshot();
+    let sent = pump(&mut mirror);
+    assert_eq!(sent[0], Sent::Reset { generation: 1, revision: 0 });
+    assert_eq!(applies(&sent), vec![(1, Chunk::Last, 3, 0, 0)]);
 }
 
 #[test]

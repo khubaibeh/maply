@@ -18,15 +18,18 @@ The stage does these jobs:
 | `Stage::new(port, assets, look)` | Make a stage. `Port::renderer()` gives the real pool. `assets` is an optional `Box<dyn AssetSource>`. |
 | `Stage::poll(engine, changes, now, store) -> Polled` | Run one frame: sync, receive, pump, request, compose, save. `Polled.wake` asks for the next frame. |
 | `Stage::frame() -> &Frame` | The composed frame: paper rect, paper fill, pictures and the shown mode. |
-| `Stage::set_viewport(w, h, dpr)` | Set the size in device pixels and the scale. The view calls it from layout. |
+| `Stage::set_viewport(w, h, dpr)` | Set the size in device pixels and the scale. The camera stays. |
+| `Stage::layout(engine, w, h, dpr, window)` | The view calls it from layout with the window size. A new window size counts as `Resize::Window`, other size changes as `Resize::Layout`. |
+| `Stage::resize(engine, w, h, dpr, Resize)` | Set the size. A window resize refits a fitted view and keeps the center of any other view. A layout resize keeps the camera. |
 | `Stage::set_look(Look)` | Set the stage colors. `Look::of(&Theme)` maps a theme. |
 | `Stage::set_project(store, Option<String>)` | Name the project for the camera save. A change flushes the old camera. |
 | `Stage::restore_camera(engine, store) -> bool` | Load the saved camera for the project. |
-| `fit`, `fit_selection`, `zoom_step`, `zoom_to`, `zoom_by`, `zoom_around`, `pan_by`, `move_view` | Camera moves. All clamp to the canvas frame plus the content bounds. |
+| `fit`, `fit_selection` | Fit the world or the selection. Like the web, they move the camera with no clamp. |
+| `zoom_step`, `zoom_to`, `zoom_by`, `zoom_around`, `pan_by`, `move_view` | Camera moves. All clamp to the canvas frame plus the content bounds. |
 | `wheel`, `magnify`, `key`, `key_up`, `grab`, `drag_to`, `release` | Input entry points. `view()` wires them. |
 | `is_settled()` | True when the mirror is idle, no work is in flight and the frame is exact. |
 | `take_notices() -> Vec<String>` | Image and worker notices for the app toast. |
-| `view(host, overlays) -> El` | The rune element tree for the stage. |
+| `view(host, window, overlays) -> El` | The rune element tree for the stage. `window` is `cx.window_size()`. |
 | `trait StageHost` | The app state gives `stage()`, `stage_parts()`, and may give `tool_drag()` and `tool_cursor()`. |
 
 Modules:
@@ -87,6 +90,8 @@ The example `examples/stage-snap.rs` follows these steps with the fake engine.
 
 ## Web rules that this crate ports
 
+- The mirror takes its target revision from `engine.stamp().revision`. A reset starts at revision 0 and ends at the engine revision.
+- Shift plus a vertical wheel with no horizontal delta pans sideways.
 - Puts go in chunks of 2000 and moved ids in chunks of 20000. Middle chunks carry `Chunk::More` and the base revision. The last chunk carries `Chunk::Last` and the target revision.
 - `Damage::shifted` applies only to a pure move of more than `BOX_LIMIT` items with no canvas change. Other edits use `Damage::of_changes`.
 - The overview refreshes at most every 500 ms. An empty overview marks its revision, and the stage does not ask again for that revision.

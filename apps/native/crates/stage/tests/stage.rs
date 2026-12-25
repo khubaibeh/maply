@@ -1,4 +1,5 @@
 mod support {
+    pub mod edited;
     pub mod record;
     pub mod starry;
 }
@@ -8,18 +9,19 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use kurbo::{Point, Size};
-use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{
     Base, Canvas, Document, Element, ElementId, Frame, ImageShape, ImageType, NameGrid, Paint, RectShape, Shape,
 };
-use mappd_model::engine::Engine;
+use mappd_model::engine::{Action, Engine, SelectIntent};
 use mappd_raster::{AssetId, IN_FLIGHT, PER_JOB, Variant};
 use mappd_stage::camera::View;
 use mappd_stage::images::{AssetBytes, AssetSource, Unreadable};
 use mappd_stage::look::Look;
 use mappd_stage::saver::{CAMERA_SAVE, CameraSaver, CameraStore, camera_key, parse_camera, read_camera};
 use mappd_stage::port::Mode;
-use mappd_stage::stage::{DRAWING_STOPPED, Stage};
+use mappd_stage::stage::{DRAWING_STOPPED, Resize, Stage};
+use rune::WheelEvent;
+use support::edited::Edited;
 use support::record::{Sent, Shared, port};
 
 #[derive(Default)]
@@ -81,7 +83,7 @@ fn grid(count: usize, fill: u32) -> Document {
 }
 
 struct Rig {
-    engine: FakeEngine,
+    engine: Edited,
     stage: Stage,
     log: Shared,
     store: Store,
@@ -93,7 +95,7 @@ impl Rig {
         let mut stage = Stage::new(port, assets, Look::DEFAULT);
         stage.set_viewport(1000.0, 800.0, 1.0);
         Rig {
-            engine: FakeEngine::new(document, None),
+            engine: Edited::new(document),
             stage,
             log,
             store: Store::default(),
@@ -166,12 +168,31 @@ fn overview_refreshes_at_most_every_half_second() {
     let mut rig = Rig::new(grid(400, 0x3366cc), None);
     rig.settle(Duration::ZERO);
     assert_eq!(rig.overviews(), 1);
-    rig.engine.load(grid(400, 0xcc3366), None);
+    rig.engine.edit(grid(400, 0xcc3366));
     rig.settle(Duration::from_millis(100));
     rig.poll(Duration::from_millis(400));
     assert_eq!(rig.overviews(), 1);
     rig.poll(Duration::from_millis(700));
     assert_eq!(rig.overviews(), 2);
+}
+
+#[test]
+fn installs_reset_the_raster() {
+    let mut rig = Rig::new(grid(40, 0x3366cc), None);
+    rig.settle(Duration::ZERO);
+    assert_eq!(rig.engine.load(grid(20, 0xcc3366)), 2);
+    rig.settle(Duration::from_millis(100));
+    let resets: Vec<u64> = rig
+        .log
+        .borrow()
+        .sent
+        .iter()
+        .filter_map(|s| match s {
+            Sent::Reset { generation, .. } => Some(*generation),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(resets, vec![1, 2]);
 }
 
 #[test]
@@ -306,6 +327,120 @@ fn camera_ops_respect_the_ladder_and_fit() {
     rig.stage.pan_by(&mut rig.engine, 1.0e6, 0.0);
     let held = View::of(rig.engine.camera());
     assert!(held.x > -1.0e6);
+}
+
+fn close(a: View, b: View) -> bool {
+    (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6 && (a.zoom - b.zoom).abs() < 1e-9
+}
+
+fn panned_rig() -> (Rig, View) {
+    let mut rig = Rig::new(grid(1600, 0x3366cc), None);
+    rig.settle(Duration::ZERO);
+    rig.stage.fit(&mut rig.engine);
+    rig.stage.zoom_to(&mut rig.engine, 1.0);
+    rig.stage.pan_by(&mut rig.engine, 30.0, 20.0);
+    let view = View::of(rig.engine.camera());
+    (rig, view)
+}
+
+#[test]
+fn window_resizes_refit_a_fitted_view() {
+    let mut rig = Rig::new(grid(1600, 0x3366cc), None);
+    rig.settle(Duration::ZERO);
+    rig.stage.fit(&mut rig.engine);
+    rig.stage.resize(&mut rig.engine, 1200.0, 900.0, 1.0, Resize::Window);
+    let view = View::of(rig.engine.camera());
+    assert!((view.zoom - 900.0 / 1100.0).abs() < 1e-9);
+    assert!((view.x - (500.0 - 600.0 / view.zoom)).abs() < 1e-6);
+    assert!((view.y - (500.0 - 450.0 / view.zoom)).abs() < 1e-6);
+}
+
+#[test]
+fn window_resizes_keep_the_center_of_a_panned_view() {
+    let (mut rig, before) = panned_rig();
+    rig.stage.resize(&mut rig.engine, 1200.0, 900.0, 1.0, Resize::Window);
+    let after = View::of(rig.engine.camera());
+    let want = View {
+        x: before.x - 100.0,
+        y: before.y - 50.0,
+        zoom: 1.0,
+    };
+    assert!(close(after, want), "{after:?} != {want:?}");
+    assert_eq!(rig.stage.viewport().width, 1200.0);
+}
+
+#[test]
+fn layout_resizes_leave_the_camera() {
+    let (mut rig, before) = panned_rig();
+    rig.stage.resize(&mut rig.engine, 700.0, 800.0, 1.0, Resize::Layout);
+    assert!(close(View::of(rig.engine.camera()), before));
+    assert_eq!(rig.stage.viewport().width, 700.0);
+}
+
+#[test]
+fn layout_tells_window_resizes_from_panel_changes() {
+    let (mut rig, before) = panned_rig();
+    rig.stage.layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1000.0, 800.0));
+    rig.stage.layout(&mut rig.engine, 700.0, 800.0, 1.0, (1000.0, 800.0));
+    assert!(close(View::of(rig.engine.camera()), before));
+    rig.stage.layout(&mut rig.engine, 900.0, 800.0, 1.0, (1200.0, 800.0));
+    let want = View {
+        x: before.x - 100.0,
+        ..before
+    };
+    let after = View::of(rig.engine.camera());
+    assert!(close(after, want), "{after:?} != {want:?}");
+}
+
+#[test]
+fn shift_wheel_pans_sideways() {
+    let (mut rig, before) = panned_rig();
+    let mut wheel = WheelEvent::default();
+    wheel.dy = 30.0;
+    wheel.mods.shift = true;
+    rig.stage.wheel(&mut rig.engine, &wheel);
+    let shifted = View::of(rig.engine.camera());
+    rig.engine.move_camera(before.camera());
+    let mut side = WheelEvent::default();
+    side.dx = 30.0;
+    rig.stage.wheel(&mut rig.engine, &side);
+    let sideways = View::of(rig.engine.camera());
+    assert!(close(shifted, sideways), "{shifted:?} != {sideways:?}");
+    assert!((shifted.y - before.y).abs() < 1e-9);
+    assert!((shifted.x - before.x).abs() > 1.0);
+    rig.engine.move_camera(before.camera());
+    let mut both = WheelEvent::default();
+    both.dx = 10.0;
+    both.dy = 30.0;
+    both.mods.shift = true;
+    rig.stage.wheel(&mut rig.engine, &both);
+    let normal = View::of(rig.engine.camera());
+    assert!((normal.y - before.y).abs() > 1.0);
+}
+
+#[test]
+fn selection_fits_do_not_clamp_to_the_world() {
+    let mut far = rect(0, 0x3366cc);
+    far.id = ElementId("far".to_owned());
+    if let Shape::Rect(shape) = &mut far.shape {
+        shape.base.visible = false;
+        shape.origin = Point::new(3000.0, 3000.0);
+    }
+    let mut document = grid(40, 0x3366cc);
+    document.elements.push(far);
+    let mut rig = Rig::new(document, None);
+    rig.settle(Duration::ZERO);
+    rig.engine
+        .dispatch(Action::Select(SelectIntent::Set(vec![ElementId("far".to_owned())])))
+        .expect("select");
+    rig.stage.fit_selection(&mut rig.engine);
+    let view = View::of(rig.engine.camera());
+    let want = View {
+        x: 3010.0 - 500.0 / 8.0,
+        y: 3010.0 - 400.0 / 8.0,
+        zoom: 8.0,
+    };
+    assert!(close(view, want), "{view:?} != {want:?}");
 }
 
 #[test]

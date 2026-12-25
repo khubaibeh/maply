@@ -38,6 +38,7 @@ enum Op {
 #[derive(Debug)]
 enum Work {
     Reset {
+        target: u64,
         items: Vec<Item>,
         at: usize,
         started: bool,
@@ -145,6 +146,7 @@ impl Mirror {
     pub fn sync(&mut self, engine: &dyn Engine) -> Synced {
         let doc = engine.doc();
         let generation = doc.generation;
+        let revision = engine.stamp().revision;
         let canvas_changed = self.canvas.as_ref() != Some(&doc.canvas);
         self.canvas = Some(doc.canvas);
         let mut next = HashMap::with_capacity(self.entries.len());
@@ -157,6 +159,7 @@ impl Mirror {
             self.generation = Some(generation);
             self.entries = next;
             self.order = order;
+            self.revision = revision;
             self.snapshot();
             return Synced::Change(Change::Load { generation });
         }
@@ -183,8 +186,8 @@ impl Mirror {
             self.order = order;
             return Synced::Same;
         }
-        self.revision += 1;
-        let target = self.revision;
+        self.revision = revision;
+        let target = revision;
         let shift = self.shift(&pairs);
         let mut rescan = shift.is_some();
         for (before, after) in &pairs {
@@ -273,7 +276,6 @@ impl Mirror {
     }
 
     pub fn snapshot(&mut self) {
-        self.revision = 0;
         self.sent = 0;
         self.queue.clear();
         self.bounds = ContentBounds::scan(self.entries.values().filter_map(|e| e.rect));
@@ -284,6 +286,7 @@ impl Mirror {
             .filter_map(|id| self.entries.get(id).and_then(|e| e.item.clone()))
             .collect();
         self.queue.push_back(Work::Reset {
+            target: self.revision,
             items,
             at: 0,
             started: false,
@@ -301,7 +304,12 @@ impl Mirror {
             };
             let base = self.sent;
             let (apply, done) = match work {
-                Work::Reset { items, at, started } => {
+                Work::Reset {
+                    target,
+                    items,
+                    at,
+                    started,
+                } => {
                     if !*started {
                         port.reset(generation, 0);
                         *started = true;
@@ -313,13 +321,13 @@ impl Mirror {
                     (
                         Apply {
                             generation,
-                            revision: 0,
+                            revision: if done { *target } else { 0 },
                             chunk: if done { Chunk::Last } else { Chunk::More },
                             put,
                             remove: Vec::new(),
                             translate: None,
                         },
-                        done.then_some(0),
+                        done.then_some(*target),
                     )
                 }
                 Work::Change { target, ops, at } => {
