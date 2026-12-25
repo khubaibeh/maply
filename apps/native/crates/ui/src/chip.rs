@@ -1,12 +1,10 @@
+use mappd_theme::controls::chip as tok;
 use mappd_theme::{Icon, Theme, layout::CssLayout, opacity, radius, sp, typography};
 use rune::{Color, El, Shadow, Tx, TxHandler, row, text};
 
 use crate::focus::FocusRing;
 use crate::glyph::glyph;
 use crate::tip::Tip;
-
-pub const HEIGHT: f32 = 24.0;
-pub const MIN_WIDTH: f32 = 26.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Accent {
@@ -91,8 +89,8 @@ impl Chip {
             .key(self.key)
             .role("button")
             .checked(self.pressed)
-            .h(HEIGHT)
-            .min_w(MIN_WIDTH)
+            .h(tok::H)
+            .min_w(tok::MIN_W)
             .gap(sp(1.5))
             .items_center()
             .justify_center()
@@ -104,7 +102,7 @@ impl Chip {
             .disabled(self.disabled)
             .focus_ring_web(t);
         chip = if lone_icon {
-            chip.w(MIN_WIDTH)
+            chip.w(tok::MIN_W)
         } else {
             chip.px(sp(2.0))
         };
