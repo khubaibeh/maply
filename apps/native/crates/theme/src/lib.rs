@@ -1,5 +1,6 @@
 mod assets;
 mod colors;
+pub mod controls;
 mod icon_paths;
 pub mod layout;
 mod metrics;

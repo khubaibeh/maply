@@ -305,6 +305,45 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | `tip-in`, `fade-in`, `pop-in`, `float-in`, `float-up` | `motion::{TIP_IN, FADE_IN, POP_IN, FLOAT_IN, FLOAT_UP}` |
 | `updating-in`, `spin`, `pulse`, `slide` | `motion::{UPDATING_IN, SPIN, PULSE, SLIDE}` |
 
+### Controls
+
+`controls` is `mappd_theme::controls`. Web names come from `ui/styles.ts`, `components/Tips.ts`, `components/brand.ts` and the Tailwind classes there.
+
+| Web | Rust |
+| --- | --- |
+| `btn` `h-7`, small `h-6`, small icon `size-[22px]` | `controls::btn::{H, H_SM, ICON_SM}` |
+| `btn` `px-2.5`, small `px-2`, `gap-1.5`, small `gap-[5px]`, `border` | `controls::btn::{PX, PX_SM, GAP, GAP_SM, BORDER}` |
+| `solidFull` light, dark | `controls::btn::{SOLID_LIGHT, SOLID_DARK}` (`Raised` with rest and hover `Face`, text, shadow) |
+| `outlineFull` light, dark | `controls::btn::{OUTLINE_LIGHT, OUTLINE_DARK}` |
+| `dangerFull` light, dark | `controls::btn::{DANGER_LIGHT, DANGER_DARK}` |
+| tip `gap` 6, `margin` 8 | `controls::tip::{GAP, MARGIN}` |
+| tip `min-h-[26px]`, `max-w-[260px]`, `px-2`, `py-1`, `gap-2`, keys `gap-[3px]`, `leading-[1.4]` | `controls::tip::{MIN_H, MAX_W, PX, PY, GAP_INNER, KEYS_GAP, LEADING}` |
+| tip arrow `size-2`, `rounded-[1px]`, `-3px`, clamp 10 | `controls::tip::{ARROW, ARROW_RADIUS, ARROW_OUT, ARROW_EDGE}` |
+| tip delay 450ms, warm 300ms | `controls::tip::{DELAY_SECS, WARM_SECS}` |
+| tip `shadow-[0_4px_12px_-2px_rgba(0,0,0,.25)]` | `controls::tip::SHADOW` |
+| tip kbd `rgba(255,255,255,.05)`, edge `.26` to `.03` | `controls::tip::{KEY_FACE, KEY_TOP, KEY_BOT}` |
+| `kbd` `h-[18px]`, `min-w-[18px]`, `px-[5px]`, `rounded-[4px]`, `gap-[3px]` | `controls::kbd::{SIZE, PX, RADIUS, GAP}` |
+| `segmented` `p-[3px]`, `rounded-[9px]`, `h-6`, arrows `h-[26px]` | `controls::seg::{TRAY_PAD, TRAY_RADIUS, H, ARROW_H}` |
+| `chip` `h-6`, `min-w-[26px]` | `controls::chip::{H, MIN_W}` |
+| `switch` `w-[30px]`, `h-[18px]`, knob 14, inset 2, travel 12 | `controls::switch::{W, H, KNOB, INSET, TRAVEL}` |
+| switch knob `0_1px_2px_rgba(0,0,0,.25)` | `controls::switch::KNOB_SHADOW` |
+| `field` `h-[26px]`, ring 3, scrub 2px, tag `w-[42px]`, `min-w-[10px]` | `controls::field::{H, RING, SCRUB_PX, TAG_WIDE, TAG_MIN}` |
+| area `min-h-[48px]`, key list `min-w-[160px]`, `max-h-[320px]`, gap 2, dashed 3 | `controls::field::{AREA_MIN_H, LIST_MIN_W, LIST_MAX_H, LIST_GAP, DASH}` |
+| `search` `h-[26px]`, tall `h-[30px]` | `controls::search::{H, H_TALL}` |
+| `projectInput` `h-6`, `min-w-[48px]`, `max-w-[320px]` | `controls::search::{PROJECT_H, PROJECT_MIN_W, PROJECT_MAX_W}` |
+| `menuPopup` `min-w-[230px]`, select `max-h-[320px]`, item `h-7`, check `size-3.5` | `controls::menu::{MIN_W, SELECT_MAX_H, ITEM_H, CHECK}` |
+| menu `sideOffset` 2, pop scale .96 | `controls::menu::{SIDE_OFFSET, POP_SCALE}` |
+| `dialog` `w-[720px]`, `rounded-[14px]`, `px-6`, `py-12`, pop scale .97 | `controls::dialog::{W, RADIUS, PX, PY, POP_SCALE}` |
+| `spinner`, `pulse`, `progress` | `controls::status::{SPINNER, PULSE, PULSE_SM, BAR_W, BAR_H}` |
+| `notice` `h-[30px]`, `btnNotice` `h-[22px]`, `badge` `h-[18px]` | `controls::status::{NOTICE_H, NOTICE_BTN_H, BADGE_H}` |
+| `listEmpty` icon 36, `rounded-[9px]`, text `max-w-[240px]`, `suggest` `h-[22px]` | `controls::status::{EMPTY_ICON, EMPTY_ICON_RADIUS, EMPTY_TEXT_W, SUGGEST_H}` |
+| brand `w-[22px]`, `viewBox 0 0 512 512` | `controls::brand::{SIZE, VIEW}` |
+| brand `tints` | `controls::brand::TINTS` |
+| brand flap `#ececec`, sticker `#fff`, read `fill-opacity` .28, shadow `fill-opacity` .3 | `controls::brand::{FLAP, STICKER, READ_OPACITY, SHADOW_OPACITY}` |
+| `.brand-turn` `rotate(-8deg)` to `translateY(-23px) rotate(-2deg) scale(1.08)` | `controls::brand::{TILT_DEG, LIFT_Y, LIFT_TILT_DEG, LIFT_SCALE}` |
+| `.brand-shadow` `translate(14 26)` to `translate(24px,58px)`, `opacity-80` | `controls::brand::{SHADOW_AT, SHADOW_LIFT_AT, SHADOW_LIFT_OPACITY}` |
+| peel `clip-path` at 64% | `controls::brand::PEEL_AT` |
+
 ### Assets
 
 | Web | Rust |
