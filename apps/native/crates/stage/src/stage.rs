@@ -862,7 +862,7 @@ impl Stage {
     }
 
     fn request_tiles(&mut self, engine: &dyn Engine) {
-        let cap = IN_FLIGHT * PER_JOB;
+        let cap = IN_FLIGHT;
         if self.port.is_broken() || self.port.in_flight() >= cap {
             return;
         }

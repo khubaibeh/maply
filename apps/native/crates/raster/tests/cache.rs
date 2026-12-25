@@ -135,3 +135,39 @@ fn lift_only_edits_keep_the_lift_variant_current() {
     assert!(tiles.current(&lifted_key, 2));
     assert!(!tiles.current(&key(0, 0), 2));
 }
+
+fn at_step(step: i32, col: i32) -> TileKey {
+    TileKey {
+        variant: Variant::BASE,
+        spec: TileSpec {
+            scale: Scale::from_step(step),
+            col,
+            row: 0,
+        },
+    }
+}
+
+#[test]
+fn lists_scales_in_insertion_order_like_a_web_map() {
+    let mut tiles = TileCache::new();
+    tiles.reset(1, 0);
+    for step in [2, -2, 0] {
+        assert_eq!(tiles.put(at_step(step, 0), 1, 0, ()), Put::Stored);
+    }
+    assert_eq!(tiles.put(at_step(2, 0), 1, 0, ()), Put::Stored);
+    let steps: Vec<i32> = tiles.scales(Variant::BASE).iter().map(|s| s.step()).collect();
+    assert_eq!(steps, vec![2, -2, 0]);
+}
+
+#[test]
+fn trims_ties_oldest_first() {
+    let mut tiles = TileCache::new();
+    tiles.reset(1, 0);
+    for col in 0..130 {
+        assert_eq!(tiles.put(at_step(0, col), 1, 0, ()), Put::Stored);
+    }
+    tiles.trim(&HashSet::new());
+    let mut left: Vec<i32> = tiles.entries().map(|e| e.key().spec.col).collect();
+    left.sort_unstable();
+    assert_eq!(left, (18..130).collect::<Vec<i32>>());
+}

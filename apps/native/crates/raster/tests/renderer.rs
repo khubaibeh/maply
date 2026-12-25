@@ -81,7 +81,7 @@ fn renders_tiles_with_their_stamp_and_frees_job_slots() {
     r.reset(1, 0);
     r.apply(apply(1, 4, vec![rect(0, 10.0, 0xff0000)]));
     r.tiles(Job(7), Variant::BASE, vec![spec(0, 0), spec(1, 0)]);
-    assert_eq!(r.in_flight(), 2);
+    assert_eq!(r.in_flight(), 1);
     let mut seen = HashSet::new();
     for _ in 0..2 {
         match next(&mut r) {

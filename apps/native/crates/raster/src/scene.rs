@@ -6,6 +6,68 @@ use crate::item::{Bounds, Item, ItemId};
 
 const CELL: f64 = 512.0;
 const BIG_CELLS: i64 = 64;
+const CHUNK: usize = 1024;
+
+#[derive(Clone, Debug)]
+struct Chunked<T> {
+    chunks: Vec<Arc<Vec<T>>>,
+    len: usize,
+}
+
+impl<T> Default for Chunked<T> {
+    fn default() -> Self {
+        Self { chunks: Vec::new(), len: 0 }
+    }
+}
+
+impl<T: Clone> Chunked<T> {
+    fn of(items: Vec<T>) -> Self {
+        let len = items.len();
+        let mut chunks = Vec::with_capacity(len.div_ceil(CHUNK));
+        let mut rest = items.into_iter();
+        loop {
+            let chunk: Vec<T> = rest.by_ref().take(CHUNK).collect();
+            if chunk.is_empty() {
+                break;
+            }
+            chunks.push(Arc::new(chunk));
+        }
+        Self { chunks, len }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn get(&self, at: usize) -> &T {
+        &self.chunks[at / CHUNK][at % CHUNK]
+    }
+
+    fn set(&mut self, at: usize, value: T) {
+        Arc::make_mut(&mut self.chunks[at / CHUNK])[at % CHUNK] = value;
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        self.chunks.iter().flat_map(|chunk| chunk.iter())
+    }
+
+    fn partition_point(&self, mut before: impl FnMut(&T) -> bool) -> usize {
+        let (mut lo, mut hi) = (0, self.len);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if before(self.get(mid)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -15,10 +77,10 @@ pub struct Stats {
 
 #[derive(Clone, Debug, Default)]
 pub struct Index {
-    items: Vec<Arc<Item>>,
-    boxes: Vec<Bounds>,
-    cells: HashMap<(i64, i64), Vec<u32>>,
-    big: Vec<u32>,
+    items: Chunked<Arc<Item>>,
+    boxes: Chunked<Bounds>,
+    cells: HashMap<(i64, i64), Arc<Vec<u32>>>,
+    big: Arc<Vec<u32>>,
     bounds: Option<Bounds>,
 }
 
@@ -156,10 +218,10 @@ impl Scene {
         let mut items: Vec<Arc<Item>> = self.items.values().cloned().collect();
         items.sort_by(|a, b| order(a, b));
         let mut index = Index {
-            boxes: items.iter().map(|item| item.paint_bounds()).collect(),
-            items,
+            boxes: Chunked::of(items.iter().map(|item| item.paint_bounds()).collect()),
+            items: Chunked::of(items),
             cells: HashMap::new(),
-            big: Vec::new(),
+            big: Arc::new(Vec::new()),
             bounds: None,
         };
         for i in 0..index.items.len() {
@@ -180,11 +242,11 @@ impl Index {
     }
 
     pub fn item(&self, at: usize) -> &Item {
-        &self.items[at]
+        self.items.get(at)
     }
 
     pub fn paint_bounds(&self, at: usize) -> Bounds {
-        self.boxes[at]
+        *self.boxes.get(at)
     }
 
     pub fn bounds(&self) -> Option<Bounds> {
@@ -194,14 +256,14 @@ impl Index {
     pub fn query(&self, area: &Bounds) -> Vec<usize> {
         let span = CellSpan::of(area);
         let mut out: Vec<usize> = if span.count() > self.cells.len() as i64 {
-            (0..self.items.len()).filter(|&i| self.boxes[i].meets(area)).collect()
+            (0..self.items.len()).filter(|&i| self.boxes.get(i).meets(area)).collect()
         } else {
             span.keys()
                 .filter_map(|key| self.cells.get(&key))
-                .flatten()
+                .flat_map(|list| list.iter())
                 .chain(self.big.iter())
                 .map(|&i| i as usize)
-                .filter(|&i| self.boxes[i].meets(area))
+                .filter(|&i| self.boxes.get(i).meets(area))
                 .collect()
         };
         out.sort_unstable();
@@ -210,13 +272,13 @@ impl Index {
     }
 
     fn enter(&mut self, i: usize) {
-        let span = CellSpan::of(&self.boxes[i]);
+        let span = CellSpan::of(self.boxes.get(i));
         if span.is_big() {
-            self.big.push(i as u32);
+            Arc::make_mut(&mut self.big).push(i as u32);
             return;
         }
         for key in span.keys() {
-            self.cells.entry(key).or_default().push(i as u32);
+            Arc::make_mut(self.cells.entry(key).or_default()).push(i as u32);
         }
     }
 
@@ -235,7 +297,7 @@ impl Index {
         let mut big_touched = false;
         let mut edge = false;
         for &i in &changed {
-            let b = self.boxes[i];
+            let b = *self.boxes.get(i);
             if let Some(bounds) = self.bounds
                 && (b.x0 <= bounds.x0 || b.y0 <= bounds.y0 || b.x1 >= bounds.x1 || b.y1 >= bounds.y1)
             {
@@ -250,22 +312,22 @@ impl Index {
         }
         for key in touched {
             if let Some(list) = self.cells.get_mut(&key) {
-                list.retain(|i| !marked.contains(i));
+                Arc::make_mut(list).retain(|i| !marked.contains(i));
                 if list.is_empty() {
                     self.cells.remove(&key);
                 }
             }
         }
         if big_touched {
-            self.big.retain(|i| !marked.contains(i));
+            Arc::make_mut(&mut self.big).retain(|i| !marked.contains(i));
         }
         for &i in &changed {
-            let item = items[&self.items[i].id].clone();
-            self.boxes[i] = item.paint_bounds();
-            self.items[i] = item;
+            let item = items[&self.items.get(i).id].clone();
+            let b = item.paint_bounds();
+            self.boxes.set(i, b);
+            self.items.set(i, item);
             self.enter(i);
             if !edge {
-                let b = self.boxes[i];
                 self.bounds = Some(self.bounds.map_or(b, |bounds| bounds.union(&b)));
             }
         }

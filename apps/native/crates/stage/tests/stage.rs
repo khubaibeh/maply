@@ -154,7 +154,7 @@ fn tile_requests_stay_under_the_cap() {
     assert!(!tiles.is_empty());
     for (len, before) in tiles {
         assert!(len <= PER_JOB);
-        assert!(before < IN_FLIGHT * PER_JOB);
+        assert!(before < IN_FLIGHT);
     }
     drop(log);
     assert!(rig.stage.tile_count() > 0);

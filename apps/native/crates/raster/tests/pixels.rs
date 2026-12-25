@@ -88,10 +88,15 @@ fn images_match_web() {
 
 #[test]
 fn text_matches_web() {
-    check("text", Limits { mean: 5.0, over: 0.03 });
+    check("text", Limits { mean: 1.5, over: 0.012 });
 }
 
 #[test]
 fn starry_night_matches_web() {
     check("starry", Limits { mean: 2.0, over: 0.001 });
+}
+
+#[test]
+fn edge_cases_match_web() {
+    check("edges", Limits { mean: 0.5, over: 0.002 });
 }

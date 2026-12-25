@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -85,8 +85,11 @@ impl Output {
         }
     }
 
-    fn is_job(&self) -> bool {
-        !matches!(self, Output::Resync { .. } | Output::Failed)
+    fn job(&self) -> Option<Job> {
+        match self {
+            Output::Tile { stamp, .. } | Output::Layer { stamp, .. } | Output::Overview { stamp, .. } => Some(stamp.job),
+            Output::Resync { .. } | Output::Failed => None,
+        }
     }
 }
 
@@ -120,7 +123,7 @@ pub struct Renderer {
     results: Receiver<Output>,
     queue: VecDeque<Output>,
     core: Option<JoinHandle<()>>,
-    in_flight: usize,
+    jobs: HashMap<Job, usize>,
     failed: bool,
 }
 
@@ -137,7 +140,7 @@ impl Renderer {
             results: outbox,
             queue: VecDeque::new(),
             core: Some(core),
-            in_flight: 0,
+            jobs: HashMap::new(),
             failed: false,
         }
     }
@@ -149,7 +152,7 @@ impl Renderer {
     }
 
     pub fn in_flight(&self) -> usize {
-        self.in_flight
+        self.jobs.len()
     }
 
     pub fn reset(&mut self, generation: u64, revision: u64) {
@@ -173,23 +176,30 @@ impl Renderer {
     }
 
     pub fn tiles(&mut self, job: Job, variant: Variant, specs: Vec<TileSpec>) {
-        self.in_flight += specs.len();
+        if !specs.is_empty() {
+            *self.jobs.entry(job).or_default() += specs.len();
+        }
         self.send(Command::Tiles { job, variant, specs });
     }
 
     pub fn layer(&mut self, job: Job, variant: Variant, region: Region) {
-        self.in_flight += 1;
+        *self.jobs.entry(job).or_default() += 1;
         self.send(Command::Layer { job, variant, region });
     }
 
     pub fn overview(&mut self, job: Job, px: u32) {
-        self.in_flight += 1;
+        *self.jobs.entry(job).or_default() += 1;
         self.send(Command::Overview { job, px });
     }
 
     fn take(&mut self, output: Output) -> Output {
-        if output.is_job() {
-            self.in_flight = self.in_flight.saturating_sub(1);
+        if let Some(job) = output.job()
+            && let Some(left) = self.jobs.get_mut(&job)
+        {
+            *left -= 1;
+            if *left == 0 {
+                self.jobs.remove(&job);
+            }
         }
         output
     }
@@ -205,7 +215,7 @@ impl Renderer {
                 Err(TryRecvError::Disconnected) => {
                     if !self.failed {
                         self.failed = true;
-                        self.in_flight = 0;
+                        self.jobs.clear();
                         self.queue.push_back(Output::Failed);
                     }
                     break;

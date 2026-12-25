@@ -91,7 +91,7 @@ The example `examples/stage-snap.rs` follows these steps with the fake engine.
 - `Damage::shifted` applies only to a pure move of more than `BOX_LIMIT` items with no canvas change. Other edits use `Damage::of_changes`.
 - The overview refreshes at most every 500 ms. An empty overview marks its revision, and the stage does not ask again for that revision.
 - A landed image marks every tile stale and clears the request map.
-- Tile requests go in batches of `PER_JOB` while fewer than `IN_FLIGHT * PER_JOB` tiles are in flight. The raster pool counts tiles, and the web counts jobs.
+- Tile requests go in batches of `PER_JOB` while fewer than `IN_FLIGHT` jobs are in flight, as in the web.
 - A pool failure makes a one-worker backend and resyncs. A second failure stops drawing and shows the notice.
 
 ## Tests and snaps
