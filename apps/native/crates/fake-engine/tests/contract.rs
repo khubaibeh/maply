@@ -297,3 +297,27 @@ fn image_assets_are_listed() {
             .collect::<std::collections::BTreeSet<_>>()
     );
 }
+
+#[test]
+fn mode_change_keeps_a_gesture_the_new_mode_allows() {
+    let mut fake = FakeEngine::sample();
+    let marquee = fake
+        .start_gesture(GestureIntent::Marquee { at: Point::ZERO })
+        .expect("marquee starts");
+    fake.take_changes();
+    fake.set_mode(EngineMode::ReadOnly);
+    let changes = fake.take_changes();
+    assert!(changes.contains(Slice::Access));
+    assert!(!changes.contains(Slice::Gesture));
+    assert_eq!(fake.commit_gesture(marquee, None), Ok(Outcome::Unchanged));
+    let marquee = fake
+        .start_gesture(GestureIntent::Marquee { at: Point::ZERO })
+        .expect("marquee starts in read-only");
+    fake.set_mode(EngineMode::Loading);
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    fake.set_mode(EngineMode::Ready);
+    assert_ne!(
+        fake.start_gesture(GestureIntent::Marquee { at: Point::ZERO }),
+        Ok(marquee)
+    );
+}

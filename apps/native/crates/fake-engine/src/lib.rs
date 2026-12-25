@@ -34,6 +34,28 @@ pub enum Call {
     HoverPoint(Option<PointPart>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Need {
+    Select,
+    Edit,
+}
+
+fn need_of(intent: &GestureIntent) -> Need {
+    match intent {
+        GestureIntent::Marquee { .. } | GestureIntent::PointMarquee { .. } => Need::Select,
+        _ => Need::Edit,
+    }
+}
+
+fn check(mode: EngineMode, need: Need) -> Result<(), EditError> {
+    match (mode, need) {
+        (EngineMode::Closed, _) => Err(EditError::Closed),
+        (EngineMode::Ready, _) | (EngineMode::ReadOnly, Need::Select) => Ok(()),
+        (EngineMode::ReadOnly, Need::Edit) => Err(EditError::ReadOnly),
+        (EngineMode::Loading, _) => Err(EditError::Loading),
+    }
+}
+
 pub struct FakeEngine {
     mode: EngineMode,
     document: Document,
@@ -47,7 +69,7 @@ pub struct FakeEngine {
     revision: u64,
     selection_revision: u64,
     next_gesture: u64,
-    gesture: Option<GestureId>,
+    gesture: Option<(GestureId, Need)>,
     pending: Changes,
     versions: Versions,
     calls: Vec<Call>,
@@ -122,12 +144,7 @@ impl FakeEngine {
     }
 
     fn edit_check(&self) -> Result<(), EditError> {
-        match self.mode {
-            EngineMode::Ready => Ok(()),
-            EngineMode::ReadOnly => Err(EditError::ReadOnly),
-            EngineMode::Loading => Err(EditError::Loading),
-            EngineMode::Closed => Err(EditError::Closed),
-        }
+        check(self.mode, Need::Edit)
     }
 
     fn select(&mut self, intent: SelectIntent) {
@@ -204,7 +221,7 @@ impl FakeEngine {
     }
 
     fn end_gesture(&mut self, id: GestureId) {
-        if self.gesture == Some(id) {
+        if self.gesture.is_some_and(|(open, _)| open == id) {
             self.gesture = None;
         }
     }
@@ -485,7 +502,10 @@ impl Engine for FakeEngine {
     fn set_mode(&mut self, mode: EngineMode) {
         self.calls.push(Call::SetMode(mode));
         self.mode = mode;
-        if mode != EngineMode::Ready && self.gesture.take().is_some() {
+        if let Some((_, need)) = self.gesture
+            && check(mode, need).is_err()
+        {
+            self.gesture = None;
             self.pending.insert(Slice::Gesture);
         }
         self.pending.insert(Slice::Access);
@@ -558,14 +578,15 @@ impl Engine for FakeEngine {
     }
 
     fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
+        let need = need_of(&intent);
         self.calls.push(Call::StartGesture(intent));
-        self.edit_check()?;
+        check(self.mode, need)?;
         if self.gesture.is_some() {
             return Err(EditError::Busy);
         }
         self.next_gesture += 1;
         let id = GestureId(self.next_gesture);
-        self.gesture = Some(id);
+        self.gesture = Some((id, need));
         self.pending.insert(Slice::Gesture);
         Ok(id)
     }
