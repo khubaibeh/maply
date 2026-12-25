@@ -7,6 +7,7 @@ use std::time::Instant;
 use kurbo::{Point, Rect};
 use mappd_geom::frame::Frame as GeomFrame;
 use mappd_index::index::{Change, Direction as Way, Edit, Index, Stamp};
+use mappd_index::order::JsOrder;
 use mappd_index::slots::Slot;
 use mappd_model::doc::{Canvas, Element, ElementId, Frame, NameGrid, Paint, ShapeKind};
 
@@ -346,7 +347,7 @@ impl Document {
             .search_capped(area, limit, |slot| paint_of(items, slot), into)
     }
 
-    pub fn pick<'a, O: Ord>(
+    pub fn pick<'a, O: JsOrder>(
         &'a self,
         at: Point,
         tolerance: f64,
