@@ -639,6 +639,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-geom"
+version = "0.1.0"
+dependencies = [
+ "kurbo",
+ "libm",
+]
+
+[[package]]
 name = "mappd-index"
 version = "0.1.0"
 dependencies = [
