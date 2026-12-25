@@ -36,11 +36,7 @@ fn hotspots_scale_to_pixels() {
     for (kind, factor, hot, side) in cases {
         let bitmap = cursors.bitmap(kind, scale(factor));
         assert_eq!(bitmap.hot, hot, "{kind:?} at {factor}");
-        assert_eq!(
-            (bitmap.width, bitmap.height),
-            (side, side),
-            "{kind:?} at {factor}"
-        );
+        assert_eq!((bitmap.width, bitmap.height), (side, side), "{kind:?} at {factor}");
         assert_eq!(bitmap.rgba.len(), (side * side * 4) as usize);
         assert_eq!(bitmap.scale, factor);
     }
@@ -167,10 +163,7 @@ fn cache_keys_on_kind_and_scale() {
     let mut cursors = Cursors::new();
     let hand = cursors.bitmap(Kind::Hand, scale(2.0));
     assert!(!Arc::ptr_eq(&hand, &cursors.bitmap(Kind::Hand, scale(1.0))));
-    assert!(!Arc::ptr_eq(
-        &hand,
-        &cursors.bitmap(Kind::Grabbing, scale(2.0))
-    ));
+    assert!(!Arc::ptr_eq(&hand, &cursors.bitmap(Kind::Grabbing, scale(2.0))));
 }
 
 #[test]

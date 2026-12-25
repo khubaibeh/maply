@@ -17,8 +17,7 @@ const ARROW_OUT_1: &str = include_str!("../svg/arrow-out-1.svg");
 const ARROW_OUT_2: &str = include_str!("../svg/arrow-out-2.svg");
 const TURN: &str = include_str!("../svg/turn.svg");
 
-const RING: &str =
-    r#"<circle cx="206" cy="206" r="34" fill="white" stroke="black" stroke-width="16"/>"#;
+const RING: &str = r#"<circle cx="206" cy="206" r="34" fill="white" stroke="black" stroke-width="16"/>"#;
 const SLASH: &str = r#"<path d="M166 246L246 166" stroke="white" stroke-width="40" stroke-linecap="round"/><path d="M166 246L246 166" stroke="black" stroke-width="18" stroke-linecap="round"/>"#;
 const CARET: &str = r#"<path d="M166 236L206 186L246 236" fill="none" stroke="white" stroke-width="40" stroke-linejoin="round"/><path d="M166 236L206 186L246 236" fill="none" stroke="black" stroke-width="18" stroke-linejoin="round"/>"#;
 
@@ -50,14 +49,8 @@ pub(crate) fn source(kind: Kind) -> Cow<'static, str> {
 }
 
 fn split(svg: &str) -> (&str, &str) {
-    let body = svg
-        .trim_end()
-        .strip_suffix("</svg>")
-        .expect("cursor svg ends with </svg>");
-    let open = body
-        .find("<svg")
-        .and_then(|at| body[at..].find('>').map(|end| at + end + 1))
-        .expect("cursor svg has an <svg> tag");
+    let body = svg.trim_end().strip_suffix("</svg>").expect("cursor svg ends with </svg>");
+    let open = body.find("<svg").and_then(|at| body[at..].find('>').map(|end| at + end + 1)).expect("cursor svg has an <svg> tag");
     body.split_at(open)
 }
 
@@ -72,12 +65,10 @@ fn flipped(svg: &str, transform: &str) -> String {
 }
 
 pub(crate) fn render(svg: &str, side: u32) -> Vec<u8> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
-        .expect("cursor svg parses");
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).expect("cursor svg parses");
     let mut pixmap = tiny_skia::Pixmap::new(side, side).expect("cursor side is positive");
     let size = tree.size();
-    let transform =
-        tiny_skia::Transform::from_scale(side as f32 / size.width(), side as f32 / size.height());
+    let transform = tiny_skia::Transform::from_scale(side as f32 / size.width(), side as f32 / size.height());
     resvg::render(&tree, transform, &mut pixmap.as_mut());
     pixmap
         .pixels()
