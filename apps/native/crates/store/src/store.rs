@@ -14,6 +14,7 @@ const DATABASE_FILE: &str = "mappd.sqlite3";
 const LOCK_FILE: &str = "mappd.lock";
 const BLOB_FOLDER: &str = "blobs";
 const BUSY_TIMEOUT: Duration = Duration::from_millis(6000);
+pub const SCHEMA_VERSION: i64 = 1;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
@@ -59,6 +60,14 @@ CREATE TABLE IF NOT EXISTS workspace (
 ) WITHOUT ROWID;
 ";
 
+const ADD_VIEW: &str = "
+ALTER TABLE projects ADD COLUMN view_x REAL NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN view_y REAL NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN view_zoom REAL NOT NULL DEFAULT 1;
+UPDATE projects SET view_x = cameras.x, view_y = cameras.y, view_zoom = cameras.zoom
+    FROM cameras WHERE cameras.project = projects.id;
+";
+
 pub type WallClock = Box<dyn Fn() -> i64 + Send>;
 
 pub struct Store {
@@ -96,12 +105,12 @@ impl Store {
         let blobs = root.join(BLOB_FOLDER);
         std::fs::create_dir_all(&blobs).map_err(io_error)?;
         let lock = lock_folder(root)?;
-        let conn = Connection::open(root.join(DATABASE_FILE)).db()?;
+        let mut conn = Connection::open(root.join(DATABASE_FILE)).db()?;
         conn.busy_timeout(BUSY_TIMEOUT).db()?;
         conn.pragma_update(None, "journal_mode", "WAL").db()?;
         conn.pragma_update(None, "synchronous", "NORMAL").db()?;
         conn.pragma_update(None, "foreign_keys", "ON").db()?;
-        conn.execute_batch(SCHEMA).db()?;
+        migrate(&mut conn)?;
         Ok(Self {
             conn,
             blobs,
@@ -522,4 +531,35 @@ fn system_wall() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or_default()
+}
+
+fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .db()?;
+    let version: i64 = tx
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .db()?;
+    if version > SCHEMA_VERSION {
+        return Err(StorageError::new(
+            Problem::Corrupt,
+            format!("database version {version} is newer than {SCHEMA_VERSION}"),
+        ));
+    }
+    tx.execute_batch(SCHEMA).db()?;
+    if version < 1 && !has_column(&tx, "projects", "view_x")? {
+        tx.execute_batch(ADD_VIEW).db()?;
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .db()?;
+    tx.commit().db()
+}
+
+fn has_column(tx: &Transaction, table: &str, column: &str) -> Result<bool, StorageError> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        params![table, column],
+        |row| row.get(0),
+    )
+    .db()
 }
