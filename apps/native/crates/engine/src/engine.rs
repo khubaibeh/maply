@@ -903,17 +903,17 @@ impl Engine {
 
     fn selection_box(&self) -> Option<(SelectionBox, Vec<ShapeKind>)> {
         let info = self.selection();
-        if info.locked {
-            return None;
-        }
+        let locked = info.locked;
         let own = self.own_frame().map(|own| SelectionBox {
             frame: own.frame,
             angle: Some(own.angle),
+            locked,
         });
         let found = own.or_else(|| {
             info.bounds.map(|bounds| SelectionBox {
                 frame: box_of(bounds),
                 angle: None,
+                locked,
             })
         })?;
         Some((found, info.kinds))

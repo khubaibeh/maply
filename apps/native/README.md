@@ -395,7 +395,6 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - Compact moves are not ported. The web shifts 2048 or more members through drifting anchors in the index core, with no change per element. The native engine writes one change per element, so large moves and their undo run far slower.
 - `Prepared::step` in the real engine does all its work in the first call and ignores the budget.
 - Point mode (ENG-10) and name and grid edits (ENG-12) are not in the real engine. Point intents return `Invalid(Edit("not-editing"))`.
-- The engine checks the lock of the selection box itself, until `SelectionBox.locked` lands in `mappd-steps`.
 - The web stage "settle before busy" step (`attachStage`) is not ported.
 
 - The right drawer has no open or close motion yet. The panel shows or hides at once.
