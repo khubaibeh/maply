@@ -68,5 +68,5 @@ fn a_newer_database_is_refused() {
         .unwrap();
     drop(conn);
     let error = Store::open(dir.path()).err().expect("store refuses");
-    assert_eq!(error.problem, Problem::Corrupt);
+    assert_eq!(error.problem, Problem::Io);
 }

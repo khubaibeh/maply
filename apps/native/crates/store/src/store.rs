@@ -542,7 +542,7 @@ fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
         .db()?;
     if version > SCHEMA_VERSION {
         return Err(StorageError::new(
-            Problem::Corrupt,
+            Problem::Io,
             format!("database version {version} is newer than {SCHEMA_VERSION}"),
         ));
     }
