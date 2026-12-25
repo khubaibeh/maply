@@ -636,3 +636,146 @@ fn js_order_compares_utf16_code_units() {
     assert_eq!("ab".js_cmp("abc"), Ordering::Less);
     assert_eq!("é".js_cmp("é"), Ordering::Equal);
 }
+
+fn everything() -> Rect {
+    Rect::new(-1.0e6, -1.0e6, 1.0e6, 1.0e6)
+}
+
+#[test]
+fn search_capped_holds_the_limit_across_forest_trees() {
+    let mut doc = Doc::load(make_shapes(400, 31));
+    for (from, to) in [(0, 120), (120, 180), (180, 210)] {
+        let members = (from..to).map(|at| doc.slot(at)).collect();
+        doc.reshape(members, |s| Shape { w: s.w + 3.0, ..s });
+    }
+    assert!(doc.index.forest_len() >= 3);
+    let shapes = &doc.shapes;
+    let bounds = |slot: Slot| shapes[slot.index()].map(|s| s.bounds());
+    let mut all = Vec::new();
+    let total = doc.index.search(everything(), bounds, &mut all);
+    assert_eq!(total, 400);
+    let mut into = Vec::new();
+    for limit in 1..=total {
+        let count = doc
+            .index
+            .search_capped(everything(), limit, bounds, &mut into);
+        assert_eq!(count, limit);
+        assert_eq!(into, all[..limit]);
+    }
+}
+
+#[test]
+fn edits_after_a_halted_capped_search_stay_in_the_index() {
+    let mut rng = Rng::new(37);
+    let mut doc = Doc::load(make_shapes(400, 33));
+    let first = (0..50).map(|at| doc.slot(at)).collect();
+    doc.reshape(first, |s| Shape { w: s.w + 5.0, ..s });
+    let shapes = &doc.shapes;
+    let mut into = Vec::new();
+    let count = doc.index.search_capped(
+        everything(),
+        1,
+        |slot| shapes[slot.index()].map(|s| s.bounds()),
+        &mut into,
+    );
+    assert_eq!(count, 1);
+    let moved: Vec<Slot> = (50..80).map(|at| doc.slot(at)).collect();
+    doc.reshape(moved.clone(), |s| s.shifted(2500.0, 1500.0));
+    let shapes = &doc.shapes;
+    for slot in moved {
+        let area = doc.live(slot).expect("live").bounds();
+        doc.index.search(
+            area,
+            |slot| shapes[slot.index()].map(|s| s.bounds()),
+            &mut into,
+        );
+        assert!(into.contains(doc.index.table().id(slot)));
+    }
+    doc.check(&mut rng, 40);
+}
+
+#[test]
+fn a_slot_twice_in_one_edit_keeps_older_forest_trees_whole() {
+    let mut rng = Rng::new(41);
+    let mut doc = Doc::load(make_shapes(400, 35));
+    let (a, b) = (doc.slot(0), doc.slot(1));
+    doc.reshape(vec![a, b], |s| s.shifted(500.0, 500.0));
+    let after = vec![(a, doc.live(a).map(|s| s.shifted(40.0, 0.0)))];
+    let edit = Edit {
+        key: doc.key(),
+        changes: vec![Change::Reshaped(a), Change::Reshaped(a)],
+        moves: vec![vec![a]],
+        group: None,
+    };
+    doc.commit(edit, after);
+    let b_id = *doc.index.table().id(b);
+    let found = |doc: &mut Doc| {
+        let area = doc.live(b).expect("live").bounds();
+        let shapes = &doc.shapes;
+        let mut into = Vec::new();
+        doc.index.search(
+            area,
+            |slot| shapes[slot.index()].map(|s| s.bounds()),
+            &mut into,
+        );
+        into.contains(&b_id)
+    };
+    assert!(found(&mut doc));
+    let other = vec![doc.slot(5)];
+    doc.reshape(other, |s| Shape { h: s.h + 2.0, ..s });
+    assert!(found(&mut doc));
+    doc.undo();
+    doc.undo();
+    assert!(found(&mut doc));
+    doc.check(&mut rng, 40);
+}
+
+#[test]
+fn a_log_trim_drops_a_pending_replay_and_keeps_results_right() {
+    let mut rng = Rng::new(43);
+    let mut doc = Doc::load(make_shapes(3000, 13));
+    let first = doc.input();
+    let second = doc.input();
+    let members = (0..2600)
+        .map(|at| doc.slot(at))
+        .filter(|&slot| doc.live(slot).is_some_and(|s| !s.locked))
+        .collect();
+    doc.remove(members);
+    assert!(doc.index.replay_cost() > 512);
+    assert_eq!(doc.install(first.build()), Install::OverCap);
+    let stamp = doc.stamp();
+    let shapes = &doc.shapes;
+    assert_eq!(
+        doc.index.install(second.build(), stamp, |slot| shapes[slot.index()]
+            .map(|s| s.bounds())),
+        Install::OverCap
+    );
+    assert!(doc.index.has_pending());
+    let busy = doc.slot(2900);
+    for step in 0..4200 {
+        let dx = if step % 2 == 0 { 3.0 } else { -3.0 };
+        doc.reshape(vec![busy], |s| s.shifted(dx, 0.0));
+    }
+    let shapes = &doc.shapes;
+    let bounds = |slot: Slot| shapes[slot.index()].map(|s| s.bounds());
+    let mut tick = doc.now;
+    assert!(doc.index.replay(
+        Duration::from_millis(1),
+        || {
+            tick += Duration::from_micros(300);
+            tick
+        },
+        bounds,
+    ));
+    assert!(!doc.index.has_pending());
+    doc.check(&mut rng, 40);
+    let fresh = doc.input();
+    let stamp = doc.stamp();
+    let shapes = &doc.shapes;
+    assert_eq!(
+        doc.index.install(fresh.build(), stamp, |slot| shapes[slot.index()]
+            .map(|s| s.bounds())),
+        Install::Installed
+    );
+    doc.check(&mut rng, 40);
+}
