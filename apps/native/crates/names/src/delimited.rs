@@ -58,21 +58,10 @@ pub struct TableLimits {
     pub columns: usize,
 }
 
-pub const TEXT_LIMITS: TableLimits = TableLimits {
-    rows: MAX_CELLS + 1,
-    columns: MAX_COLUMNS,
-};
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Table {
     pub rows: Vec<Vec<String>>,
     pub cut: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextTable {
-    pub delimiter: Delimiter,
-    pub table: Table,
 }
 
 const SAMPLE_RECORDS: usize = 10;
@@ -329,7 +318,7 @@ pub fn read_table(raw: &str, delimiter: Delimiter, limits: TableLimits) -> Table
     Table { rows, cut }
 }
 
-fn square_rows(rows: &mut Vec<Vec<String>>) {
+pub fn square_rows(rows: &mut Vec<Vec<String>>) {
     let width = rows
         .iter()
         .map(|row| {
@@ -346,16 +335,6 @@ fn square_rows(rows: &mut Vec<Vec<String>>) {
     rows.truncate(end);
     for row in rows {
         row.resize(width, String::new());
-    }
-}
-
-pub fn read_text(text: &str) -> Option<TextTable> {
-    let delimiter = detect_delimiter(text);
-    let table = read_table(text, delimiter, TEXT_LIMITS);
-    if table.rows.is_empty() && table.cut == 0 {
-        None
-    } else {
-        Some(TextTable { delimiter, table })
     }
 }
 
