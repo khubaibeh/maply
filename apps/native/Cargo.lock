@@ -600,6 +600,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-steps"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-geom",
+ "mappd-model",
+]
+
+[[package]]
 name = "mappd-store"
 version = "0.1.0"
 dependencies = [

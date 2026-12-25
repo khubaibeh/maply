@@ -21,6 +21,7 @@ mappd-fake-engine = { path = "crates/fake-engine" }
 mappd-formats = { path = "crates/formats" }
 mappd-transfer = { path = "crates/transfer" }
 sha2 = "0.11"
+mappd-geom = { path = "crates/geom" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
