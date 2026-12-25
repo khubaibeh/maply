@@ -19,6 +19,8 @@ mappd-theme = { path = "crates/theme" }
 mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
 mappd-ui = { path = "crates/ui" }
+mappd-names = { path = "crates/names" }
+mappd-elements = { path = "crates/elements" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
