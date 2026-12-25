@@ -133,11 +133,10 @@ fn focused(rt: &Runtime<App>) -> Option<String> {
 }
 
 fn open_at(at: [f32; 2]) -> Runtime<App> {
-    let mut rt = runtime(rect_app());
-    rt.state.menu = Some(Open::At(at));
-    rt.frame(STEP);
-    settle(&mut rt);
-    rt
+    runtime(App {
+        menu: Some(Open::At(at)),
+        ..rect_app()
+    })
 }
 
 #[test]
