@@ -1,4 +1,6 @@
-use crate::ingest::js_number::{is_int32, log10, to_exponential, to_fixed, to_precision, to_string};
+use crate::ingest::js_number::{
+    is_int32, log10, to_exponential, to_fixed, to_precision, to_string,
+};
 
 fn strip_decimal(text: String) -> String {
     let Some(dot) = text.find('.') else {

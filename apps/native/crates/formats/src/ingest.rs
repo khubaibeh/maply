@@ -1,7 +1,12 @@
 mod cell_text;
+mod js_date;
 mod js_number;
+mod markup;
+mod package;
 mod ssf;
+mod xlsx;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Cursor;
 
@@ -11,6 +16,9 @@ use mappd_names::delimited::TableLimits;
 use mappd_names::ingest::{
     Decoding, INGEST_LIMITS, IngestFailure, IngestSheet, IngestTable, TextEncoding, ingest_text,
 };
+
+use self::package::Package;
+use self::xlsx::{Xlsx, read_xlsx};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedText {
@@ -64,6 +72,13 @@ pub const INGEST_TYPES: [&str; 5] = [".csv", ".tsv", ".txt", ".xlsx", ".xls"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkbookError(String);
 
+type Cells = BTreeMap<(usize, usize), String>;
+
+struct BookSheet {
+    name: String,
+    cells: Cells,
+}
+
 impl fmt::Display for WorkbookError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "unreadable workbook: {}", self.0)
@@ -72,21 +87,13 @@ impl fmt::Display for WorkbookError {
 
 impl std::error::Error for WorkbookError {}
 
-fn sheet_rows(
-    range: &calamine::Range<calamine::Data>,
-    limits: TableLimits,
-) -> (Vec<Vec<String>>, usize) {
-    let (top, left) = range
-        .start()
-        .map_or((0, 0), |(row, col)| (row as usize, col as usize));
+fn sheet_rows(cells: &Cells, limits: TableLimits) -> (Vec<Vec<String>>, usize) {
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut cut = 0usize;
-    for (row, col, cell) in range.used_cells() {
-        let text = cell_text::cell_text(cell);
+    for (&(row, col), text) in cells {
         if text.is_empty() {
             continue;
         }
-        let (row, col) = (top + row, left + col);
         if row >= limits.rows || col >= limits.columns {
             cut += 1;
             continue;
@@ -98,7 +105,7 @@ fn sheet_rows(
         if line.len() <= col {
             line.resize(col + 1, String::new());
         }
-        line[col] = text;
+        line[col].clone_from(text);
     }
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     for line in &mut rows {
@@ -107,7 +114,7 @@ fn sheet_rows(
     (rows, cut)
 }
 
-pub fn read_workbook(bytes: &[u8], limits: TableLimits) -> Result<Vec<IngestSheet>, WorkbookError> {
+fn calamine_sheets(bytes: &[u8]) -> Result<Vec<BookSheet>, WorkbookError> {
     let failed = |error: calamine::Error| WorkbookError(error.to_string());
     let mut book = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(failed)?;
     let names: Vec<String> = book
@@ -119,14 +126,50 @@ pub fn read_workbook(bytes: &[u8], limits: TableLimits) -> Result<Vec<IngestShee
     let mut sheets = Vec::new();
     for name in names {
         let range = book.worksheet_range(&name).map_err(failed)?;
-        let (rows, cut) = sheet_rows(&range, limits);
-        if !rows.is_empty() || cut > 0 {
-            sheets.push(IngestSheet { name, rows, cut });
-        }
+        let (top, left) = range
+            .start()
+            .map_or((0, 0), |(row, col)| (row as usize, col as usize));
+        let cells = range
+            .used_cells()
+            .map(|(row, col, cell)| ((top + row, left + col), cell_text::cell_text(cell)))
+            .collect();
+        sheets.push(BookSheet { name, cells });
     }
     Ok(sheets)
 }
 
+fn zip_sheets(bytes: &[u8]) -> Result<Vec<BookSheet>, WorkbookError> {
+    let package = Package::open(bytes)?;
+    if package.has("META-INF/manifest.xml") || package.has("objectdata.xml") {
+        return calamine_sheets(bytes);
+    }
+    if !package.has("[Content_Types].xml") {
+        return Err(WorkbookError("unsupported zip file".into()));
+    }
+    match read_xlsx(&package)? {
+        Xlsx::Read(sheets) => Ok(sheets),
+        Xlsx::Binary => calamine_sheets(bytes),
+    }
+}
+
+pub fn read_workbook(bytes: &[u8], limits: TableLimits) -> Result<Vec<IngestSheet>, WorkbookError> {
+    let book = if is_zip(bytes) {
+        zip_sheets(bytes)?
+    } else {
+        calamine_sheets(bytes)?
+    };
+    Ok(book
+        .into_iter()
+        .filter_map(|sheet| {
+            let (rows, cut) = sheet_rows(&sheet.cells, limits);
+            (!rows.is_empty() || cut > 0).then_some(IngestSheet {
+                name: sheet.name,
+                rows,
+                cut,
+            })
+        })
+        .collect())
+}
 fn extension_of(name: &str) -> String {
     name.rfind('.')
         .map_or(String::new(), |dot| name[dot..].to_lowercase())

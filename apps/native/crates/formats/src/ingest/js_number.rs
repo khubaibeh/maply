@@ -191,7 +191,11 @@ pub(crate) fn to_exponential(value: f64, places: usize) -> String {
 
 pub(crate) fn round(value: f64) -> f64 {
     let floor = value.floor();
-    let whole = if value - floor >= 0.5 { floor + 1.0 } else { floor };
+    let whole = if value - floor >= 0.5 {
+        floor + 1.0
+    } else {
+        floor
+    };
     if whole == 0.0 {
         0.0_f64.copysign(value)
     } else {
@@ -244,7 +248,11 @@ fn log(value: f64) -> f64 {
     let dk = f64::from(k);
     if (0x000f_ffff & (2 + hx)) < 3 {
         if f == 0.0 {
-            return if k == 0 { 0.0 } else { dk * LN2_HI + dk * LN2_LO };
+            return if k == 0 {
+                0.0
+            } else {
+                dk * LN2_HI + dk * LN2_LO
+            };
         }
         let r = f * f * (0.5 - f64::from_bits(0x3fd5_5555_5555_5555) * f);
         return if k == 0 {
@@ -293,8 +301,76 @@ pub(crate) fn to_int32(value: f64) -> i32 {
     }
 }
 
+pub(crate) fn is_js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+
+fn split_sign(text: &str) -> (f64, &str) {
+    match text.as_bytes().first() {
+        Some(b'-') => (-1.0, &text[1..]),
+        Some(b'+') => (1.0, &text[1..]),
+        _ => (1.0, text),
+    }
+}
+
+fn digits_end(bytes: &[u8], from: usize) -> usize {
+    from + bytes[from..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count()
+}
+
+pub(crate) fn parse_int(text: &str) -> f64 {
+    let (sign, rest) = split_sign(text.trim_start_matches(is_js_space));
+    let end = digits_end(rest.as_bytes(), 0);
+    if end == 0 {
+        return f64::NAN;
+    }
+    sign * rest[..end].parse::<f64>().unwrap_or(f64::NAN)
+}
+
+pub(crate) fn parse_float(text: &str) -> f64 {
+    let (sign, rest) = split_sign(text.trim_start_matches(is_js_space));
+    if rest.starts_with("Infinity") {
+        return sign * f64::INFINITY;
+    }
+    let bytes = rest.as_bytes();
+    let whole = digits_end(bytes, 0);
+    let mut end = whole;
+    if bytes.get(end) == Some(&b'.') {
+        let fraction = digits_end(bytes, end + 1);
+        if whole > 0 || fraction > end + 1 {
+            end = fraction;
+        }
+    }
+    if end == 0 {
+        return f64::NAN;
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let mut at = end + 1;
+        if matches!(bytes.get(at), Some(b'+' | b'-')) {
+            at += 1;
+        }
+        let power = digits_end(bytes, at);
+        if power > at {
+            end = power;
+        }
+    }
+    sign * rest[..end].parse::<f64>().unwrap_or(f64::NAN)
+}
+
 pub(crate) fn parse_number(text: &str) -> f64 {
-    let trimmed = text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let trimmed = text.trim_matches(is_js_space);
     if trimmed.is_empty() {
         return 0.0;
     }
@@ -302,9 +378,7 @@ pub(crate) fn parse_number(text: &str) -> f64 {
         prefix
             .iter()
             .find_map(|p| trimmed.strip_prefix(p))
-            .map(|digits| {
-                u64::from_str_radix(digits, base).map_or(f64::NAN, |n| n as f64)
-            })
+            .map(|digits| u64::from_str_radix(digits, base).map_or(f64::NAN, |n| n as f64))
     };
     if let Some(value) = radix(["0x", "0X"], 16)
         .or_else(|| radix(["0o", "0O"], 8))
@@ -381,8 +455,16 @@ mod tests {
                 .collect();
             assert_eq!(exponential, texts(&view[3]), "{label} toExponential");
             let rounded = round(value);
-            let rounded_text = if rounded == 0.0 && rounded.is_sign_negative() { "-0".to_string() } else { to_string(rounded) };
-            assert_eq!(rounded_text, view[4].as_str().expect("text"), "{label} round");
+            let rounded_text = if rounded == 0.0 && rounded.is_sign_negative() {
+                "-0".to_string()
+            } else {
+                to_string(rounded)
+            };
+            assert_eq!(
+                rounded_text,
+                view[4].as_str().expect("text"),
+                "{label} round"
+            );
             if let Some(magnitude) = view[5].as_f64() {
                 assert_eq!(log10(value).floor(), magnitude, "{label} log");
             }
@@ -390,7 +472,11 @@ mod tests {
         for pair in fixture["logs"].as_array().expect("logs") {
             let value = parse(pair[0].as_str().expect("text"));
             assert_eq!(to_string(value), pair[0].as_str().expect("text"));
-            assert_eq!(to_string(log10(value)), pair[1].as_str().expect("text"), "log of {value}");
+            assert_eq!(
+                to_string(log10(value)),
+                pair[1].as_str().expect("text"),
+                "log of {value}"
+            );
         }
     }
 
@@ -404,5 +490,19 @@ mod tests {
         assert!(parse_number("inf").is_nan());
         assert!(parse_number("TRUE").is_nan());
         assert_eq!(parse_number("-5"), -5.0);
+    }
+
+    #[test]
+    fn reads_number_prefixes_like_js() {
+        assert_eq!(parse_int(" 12px"), 12.0);
+        assert_eq!(parse_int("-7.9"), -7.0);
+        assert_eq!(parse_int("0x10"), 0.0);
+        assert!(parse_int("x1").is_nan());
+        assert_eq!(parse_float("1.5e3x"), 1500.0);
+        assert_eq!(parse_float(".5"), 0.5);
+        assert_eq!(parse_float("1.e"), 1.0);
+        assert_eq!(parse_float("-Infinityx"), f64::NEG_INFINITY);
+        assert!(parse_float(".").is_nan());
+        assert!(parse_float("e5").is_nan());
     }
 }

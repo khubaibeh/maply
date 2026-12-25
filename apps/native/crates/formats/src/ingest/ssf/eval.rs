@@ -12,8 +12,7 @@ static ABSOLUTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[[HhMmSs\x{0E0A}\x{0E19}\x{0E17}]*\]").expect("valid pattern"));
 static CURRENCY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\$([^-\[\]]*)").expect("valid pattern"));
-static SUBSECOND: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\.0+$").expect("valid pattern"));
+static SUBSECOND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.0+$").expect("valid pattern"));
 
 const NUMBER_MARKS: &str = "0#?.,E+-%";
 const LITERALS: &str = ",$-+/():!^&'~{}<>=€acfijklopqrtuvwxzP";
@@ -187,7 +186,10 @@ fn tokenize(
                         return Ok(Tokens::Blank);
                     }
                 }
-                out.push(Token::new(Kind::Hijri, chars[i..i + 2].iter().collect::<String>()));
+                out.push(Token::new(
+                    Kind::Hijri,
+                    chars[i..i + 2].iter().collect::<String>(),
+                ));
                 last = c;
                 i += 2;
             }
@@ -501,7 +503,11 @@ fn place_whole(tokens: &mut [Token], digits: &str) {
         last = index;
     }
     if cursor >= 0 && last < tokens.len() {
-        tokens[last].text = format!("{}{}", substr(digits, 0, Some(cursor + 1)), tokens[last].text);
+        tokens[last].text = format!(
+            "{}{}",
+            substr(digits, 0, Some(cursor + 1)),
+            tokens[last].text
+        );
     }
 }
 
@@ -533,7 +539,11 @@ fn place_decimal(tokens: &mut [Token], digits: &str, point: usize) {
         last = index;
     }
     if cursor >= 0 && last < tokens.len() {
-        tokens[last].text = format!("{}{}", substr(digits, 0, Some(cursor + 1)), tokens[last].text);
+        tokens[last].text = format!(
+            "{}{}",
+            substr(digits, 0, Some(cursor + 1)),
+            tokens[last].text
+        );
     }
     let mut cursor = index_of(digits, ".") + 1;
     for (offset, token) in tokens[point..].iter_mut().enumerate() {

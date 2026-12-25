@@ -1,5 +1,6 @@
 use super::js_text::{fill, head, index_of, len, substr, tail};
 use super::{DateSystem, Unsupported};
+use crate::ingest::js_date::days_from_civil;
 use crate::ingest::js_number::{parse_number, round, to_int32, to_precision, to_string};
 
 const DAYS: [(&str, &str); 7] = [
@@ -87,16 +88,6 @@ fn normalize(value: f64) -> f64 {
     }
 }
 
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let of_era = year - era * 400;
-    let shifted = (month + 9) % 12;
-    let of_year = (153 * shifted + 2) / 5 + day - 1;
-    let of_cycle = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
-    era * 146_097 + of_cycle - 719_468
-}
-
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
     let era = days.div_euclid(146_097);
@@ -105,7 +96,11 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let of_year = of_era - (365 * of_cycle + of_cycle / 4 - of_cycle / 100);
     let shifted = (5 * of_year + 2) / 153;
     let day = of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
     let year = of_cycle + era * 400 + i64::from(month <= 2);
     (year, month, day)
 }
@@ -160,7 +155,11 @@ pub(super) fn parse_date_code(
         let (year, month, day) = civil_from_days(days);
         let weekday = (days + 4).rem_euclid(7);
         if hijri {
-            let weekday = if days <= 0 { (weekday + 6) % 7 } else { weekday };
+            let weekday = if days <= 0 {
+                (weekday + 6) % 7
+            } else {
+                weekday
+            };
             (year - 581, month, day, weekday)
         } else if date < 60.0 {
             (year, month, day, (weekday + 6) % 7)

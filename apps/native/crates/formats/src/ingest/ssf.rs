@@ -3,6 +3,7 @@ mod eval;
 mod general;
 mod js_text;
 mod number;
+mod table;
 
 use std::sync::LazyLock;
 
@@ -12,6 +13,7 @@ use self::js_text::index_of;
 use crate::ingest::js_number::parse_number;
 
 pub(crate) use self::general::general_number;
+pub(crate) use self::table::FormatTable;
 
 static CONDITION_START: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[[=<>]").expect("valid pattern"));
@@ -90,7 +92,8 @@ fn is_date(format: &str) -> bool {
             'B' | 'b' | 'M' | 'D' | 'Y' | 'H' | 'S' | 'E' | 'm' | 'd' | 'y' | 'h' | 's' | 'e'
             | 'g' => return true,
             'A' | 'a' | '上' => {
-                if upper(i, 3) == "A/P" || upper(i, 5) == "AM/PM" || upper(i, 5) == "上午/下午" {
+                if upper(i, 3) == "A/P" || upper(i, 5) == "AM/PM" || upper(i, 5) == "上午/下午"
+                {
                     return true;
                 }
                 i += 1;
@@ -193,7 +196,11 @@ fn choose_section(format: &str, value: Value) -> Result<(usize, String), Unsuppo
     let count = parts.len();
     let last = &parts[count - 1];
     let has_text = index_of(last, "@") > -1;
-    let sections = if count < 4 && has_text { count - 1 } else { count };
+    let sections = if count < 4 && has_text {
+        count - 1
+    } else {
+        count
+    };
     if count > 4 {
         return Err(Unsupported);
     }
@@ -309,7 +316,12 @@ mod tests {
             "{} of {} differ:\n{}",
             misses.len(),
             cases.len(),
-            misses.iter().take(60).cloned().collect::<Vec<_>>().join("\n")
+            misses
+                .iter()
+                .take(60)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     }
 }

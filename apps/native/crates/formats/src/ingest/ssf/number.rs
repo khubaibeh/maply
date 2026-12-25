@@ -61,11 +61,14 @@ patterns! {
 }
 
 fn replace_first(regex: &Regex, text: &str, with: impl Fn(&Captures) -> String) -> String {
-    regex.replacen(text, 1, |caps: &Captures| with(caps)).into_owned()
+    regex
+        .replacen(text, 1, |caps: &Captures| with(caps))
+        .into_owned()
 }
 
 fn group(caps: &Captures, index: usize) -> String {
-    caps.get(index).map_or(String::new(), |m| m.as_str().to_owned())
+    caps.get(index)
+        .map_or(String::new(), |m| m.as_str().to_owned())
 }
 
 fn precision(value: f64, places: f64) -> Written {
@@ -343,7 +346,10 @@ fn simple_fraction(caps: &Captures, size: f64, sign: &str) -> Written {
     }
     let mut under = rpad_space(denominator, reach);
     if len(&under) < len(&bottom) {
-        under = format!("{}{under}", hashq(&tail(&bottom, len(&bottom) - len(&under))));
+        under = format!(
+            "{}{under}",
+            hashq(&tail(&bottom, len(&bottom) - len(&under)))
+        );
     }
     Ok(format!(
         "{sign}{top}{}/{}{under}",
@@ -543,7 +549,10 @@ fn write_fraction(format: &str, value: f64) -> Written {
         ));
     }
     if COMMA_LEAD.is_match(format) {
-        return write_fraction(&replace_first(&COMMA_LEAD_STRIP, format, |_| String::new()), value);
+        return write_fraction(
+            &replace_first(&COMMA_LEAD_STRIP, format, |_| String::new()),
+            value,
+        );
     }
     if DASHED.is_match(format) {
         let out = write_fraction(&format.replace(['\\', '-'], ""), value)?;
@@ -653,7 +662,10 @@ fn write_whole(format: &str, value: f64) -> Written {
         ));
     }
     if COMMA_LEAD.is_match(format) {
-        return write_whole(&replace_first(&COMMA_LEAD_STRIP, format, |_| String::new()), value);
+        return write_whole(
+            &replace_first(&COMMA_LEAD_STRIP, format, |_| String::new()),
+            value,
+        );
     }
     if DASHED.is_match(format) {
         let out = write_whole(&format.replace(['\\', '-'], ""), value)?;

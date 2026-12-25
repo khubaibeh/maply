@@ -1,6 +1,6 @@
-use calamine::{CellErrorType, Data, ExcelDateTime, ExcelDateTimeType};
 use super::js_number::to_precision;
 use super::ssf::general_number;
+use calamine::{CellErrorType, Data, ExcelDateTime, ExcelDateTimeType};
 
 fn trim_significant(value: f64) -> f64 {
     let text = to_precision(value, 16);
@@ -87,4 +87,3 @@ pub fn cell_text(cell: &Data) -> String {
         Data::DateTime(stamp) => date_text(stamp),
     }
 }
-
