@@ -12,3 +12,4 @@ pub mod search;
 pub mod segment;
 pub mod switch;
 pub mod tip;
+pub mod ui;

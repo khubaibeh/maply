@@ -1,3 +1,4 @@
+use mappd_theme::controls::status as tok;
 use std::f32::consts::FRAC_PI_4;
 
 use mappd_theme::{Icon, Theme, border, layout::CssLayout, motion, radius, sp, typography};
@@ -8,23 +9,6 @@ use rune::{
 
 use crate::focus::FocusRing;
 use crate::glyph::{glyph, glyph_sized};
-
-pub const SPINNER: f32 = 18.0;
-pub const PULSE: f32 = 14.0;
-pub const PULSE_SMALL: f32 = 12.0;
-pub const BAR_WIDTH: f32 = 220.0;
-pub const BAR_HEIGHT: f32 = 4.0;
-const SPIN_SECS: f64 = 0.8;
-const SLIDE_SECS: f64 = 1.1;
-const NOTICE_HEIGHT: f32 = 30.0;
-const NOTICE_BUTTON_HEIGHT: f32 = 22.0;
-const BADGE_HEIGHT: f32 = 18.0;
-const UPDATING_DELAY_SECS: f32 = 0.25;
-const UPDATING_FADE_SECS: f32 = 0.12;
-const EMPTY_ICON: f32 = 36.0;
-const EMPTY_ICON_RADIUS: f32 = 9.0;
-const EMPTY_TEXT_WIDTH: f32 = 240.0;
-const SUGGEST_HEIGHT: f32 = 22.0;
 
 fn sm(
     t: &Theme,
@@ -64,7 +48,7 @@ pub fn suggest_chip<S: 'static>(
     row()
         .key(key.to_owned())
         .role("button")
-        .h(SUGGEST_HEIGHT)
+        .h(tok::SUGGEST_H)
         .px(7.0)
         .items_center()
         .radius(radius::SM)
@@ -102,7 +86,7 @@ pub enum Tone {
 pub fn notice(t: &Theme, icon: Option<Icon>, message: impl Into<String>, tone: Tone) -> El {
     let c = &t.colors;
     let box_ = row()
-        .h(NOTICE_HEIGHT)
+        .h(tok::NOTICE_H)
         .pl(sp(2.5))
         .pr(3.0)
         .gap(sp(2.0))
@@ -127,7 +111,7 @@ pub fn notice(t: &Theme, icon: Option<Icon>, message: impl Into<String>, tone: T
 
 pub fn notice_button_size(button: El) -> El {
     button
-        .h(NOTICE_BUTTON_HEIGHT)
+        .h(tok::NOTICE_BTN_H)
         .min_w(0.0)
         .px(9.0)
         .radius(radius::SM)
@@ -140,7 +124,7 @@ pub fn badge(t: &Theme, icon: Option<Icon>, label: impl Into<String>, tone: Tone
         Tone::Warn => (c.warn_soft, c.warn),
     };
     let badge = row()
-        .h(BADGE_HEIGHT)
+        .h(tok::BADGE_H)
         .px(sp(1.5))
         .gap(sp(1.0))
         .items_center()
@@ -174,8 +158,11 @@ pub fn updating_pill(t: &Theme, key: &str, label: impl Into<String>) -> El {
         .inert()
         .transition(Transition::opacity())
         .transition_motion(
-            Curve::tween(UPDATING_FADE_SECS, motion::ease::CSS_EASE_OUT.easing())
-                .delay(UPDATING_DELAY_SECS),
+            Curve::tween(
+                motion::UPDATING_IN.duration.as_secs_f32(),
+                motion::ease::CSS_EASE_OUT.easing(),
+            )
+            .delay(motion::UPDATING_IN.delay.as_secs_f32()),
             Curve::tween(0.0, motion::ease::LINEAR.easing()),
         )
         .child(sm(t, |c| c.text_2, label))
@@ -201,12 +188,12 @@ fn ring(size: f32, width: f32, rest: Color, lead: Color) -> El {
         .view_box(size, size);
     canvas(shape)
         .size(size, size)
-        .looping(LoopSpec::rotation(SPIN_SECS))
+        .looping(LoopSpec::rotation(motion::SPIN.duration.as_secs_f64()))
 }
 
 pub fn spinner(t: &Theme) -> El {
     ring(
-        SPINNER,
+        tok::SPINNER,
         border::THICK,
         t.colors.border_strong,
         t.colors.text,
@@ -223,18 +210,18 @@ pub enum PulseSize {
 
 pub fn pulse(t: &Theme, size: PulseSize) -> El {
     let size = match size {
-        PulseSize::Base => PULSE,
-        PulseSize::Small => PULSE_SMALL,
+        PulseSize::Base => tok::PULSE,
+        PulseSize::Small => tok::PULSE_SM,
     };
     ring(size, border::FOCUS, t.colors.border_strong, t.colors.text).a11y_hidden()
 }
 
 pub fn progress_bar(t: &Theme) -> El {
-    el().w(BAR_WIDTH)
-        .h(BAR_HEIGHT)
+    el().w(tok::BAR_W)
+        .h(tok::BAR_H)
         .radius(radius::FULL)
         .fill(t.colors.hover)
-        .clip_rounded(BAR_HEIGHT / 2.0)
+        .clip_rounded(tok::BAR_H / 2.0)
         .role("progressbar")
         .child(
             el().w_frac(0.4)
@@ -242,8 +229,12 @@ pub fn progress_bar(t: &Theme) -> El {
                 .radius(radius::FULL)
                 .fill(t.colors.ink)
                 .looping(
-                    LoopSpec::slide(SLIDE_SECS, [-1.0, 0.0], [2.5, 0.0])
-                        .easing(motion::ease::OUT_QUINT.easing()),
+                    LoopSpec::slide(
+                        motion::SLIDE.duration.as_secs_f64(),
+                        [-1.0, 0.0],
+                        [2.5, 0.0],
+                    )
+                    .easing(motion::ease::OUT_QUINT.easing()),
                 ),
         )
 }
@@ -258,10 +249,10 @@ pub enum EmptyTone {
 pub fn empty_icon(t: &Theme, icon: Icon, tone: EmptyTone) -> El {
     let c = &t.colors;
     row()
-        .size(EMPTY_ICON, EMPTY_ICON)
+        .size(tok::EMPTY_ICON, tok::EMPTY_ICON)
         .mb(sp(1.5))
         .center()
-        .radius(EMPTY_ICON_RADIUS)
+        .radius(tok::EMPTY_ICON_RADIUS)
         .fill(c.surface)
         .css_border(border::HAIRLINE, c.border)
         .child(glyph_sized(icon, sp(4.0)).color(match tone {
@@ -290,7 +281,7 @@ pub fn list_empty(t: &Theme, title: impl Into<String>, detail: Option<String>) -
             sm(t, |c| c.muted, detail)
                 .wrap()
                 .align(rune::Align::Center)
-                .max_w(EMPTY_TEXT_WIDTH),
+                .max_w(tok::EMPTY_TEXT_W),
         ),
         None => block,
     }
