@@ -21,6 +21,7 @@ The app places a bar at the bottom center of the stage, `BAR_BOTTOM` (14 px) abo
 
 - `Open::More` reads the More button rect when the menu builds and uses its top left, 4 px up, as the menu point, like `TrackMenuAnchor`.
 - The menu lets outside presses through. A press on the More button does not close it, so the button toggles it.
+- Corner, smooth and symmetric are radio items (`Mark::Radio`), checked for the current point mode.
 - Lock reads "Unlock" when the whole selection is locked. Hide always reads "Hide".
 - Point entries in the second group show only when the engine has no reason against them. Corner, smooth, symmetric, delete and delete-and-fit always show.
 - The bars float up 4 px over 160 ms and leave at once.

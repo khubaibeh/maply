@@ -16,7 +16,7 @@ The shared UI kit for the native mappd app. It runs on rune and takes every size
 | `tip` | the `Tip` trait (`.tip`, `.tip_on`), `TipSide` with start and end alignments, `tip_key`, `tip_parts`, `key_chips` |
 | `glyph` | `glyph(Icon)` and `glyph_sized`, all 82 icons, tinted by `.color()` |
 | `focus` | `FocusRing::focus_ring_web`, `pressed_inset` |
-| `menu` | `Menu` (`header`, `sep`, `align`, `offset`, `width`, `focus_back`), `MenuItem` (`hint` text, `keys` chips), `Mark`, `ItemTone`, `MenuAction` (menu glyph map), `Place::Under`/`Place::Point`, `Dismiss::Modal`/`Dismiss::PassThrough`, `MenuSelect` |
+| `menu` | `Menu` (`header`, `sep`, `align`, `offset`, `width`, `focus_back`), `MenuItem` (`hint` text, `keys` chips), `Mark` (`Radio(checked)` gives role `menuitemradio` with a tick only when checked), `ItemTone`, `MenuAction` (menu glyph map), `Place::Under`/`Place::Point`, `Dismiss::Modal`/`Dismiss::PassThrough`, `MenuSelect` |
 | `field` | `Field` view, `FieldState` core, `FieldEvent`, `field_box` with `FieldLook`, `eval_number`, `step_option` |
 | `search` | `search_box`, `project_input` |
 | `dialog` | `Dialog`, `dialog_head`, `dialog_foot` with `FootKind` |
