@@ -34,6 +34,20 @@ The crate works on `mappd_model::doc::PathData`. All curve math comes from `mapp
 | `meta::{end_slot, point_count, is_span}` | Record layout facts. |
 | `build::PathBuilder` | Builds paths: `move_to`, `line_to`, `cubic_to`, `quad_to`, `cubic_home`, `close`. |
 
+### Bounds
+
+| Item | Use |
+|---|---|
+| `bounds::BoundsCache` | Keeps one `ChunkSummary` per chunk of `CHUNK_SEGMENTS` records, like the web `PathChunk` summary cache. Keep one cache for each path element. |
+| `BoundsCache::bounds(&path)` | The tight path box. It walks only the chunks whose records or entry state changed. |
+| `BoundsCache::span_count(&path)` | The number of spans, from the same summaries. |
+| `BoundsCache::summaries(&path)` | The summary of each chunk, in order. |
+| `BoundsCache::walked()` | How many chunk walks the cache did. |
+| `bounds::path_bounds(&path)` | The same box with no cache. |
+| `bounds::chunk_summary(records, Entry)` | The summary of one record run. |
+
+The web shares unchanged chunk objects between path versions and caches a summary on each one. The model has one flat record list. So the cache cuts the list into windows of `CHUNK_SEGMENTS` (327) records, the web chunk size. It reuses a window summary when the records match bit for bit and the entry state is equal. An insert or delete moves every later window, so the cache walks those windows again.
+
 ### Records
 
 | Item | Use |
@@ -132,6 +146,10 @@ Every edit returns `edit::EditResult`:
 | `modeCodes`, `modeName`, `effectiveMode`, `corner`, `smooth`, `symmetric` | `meta::Mode` |
 | `endSlot`, `pointCount`, `isSpan` | `meta::{end_slot, point_count, is_span}` |
 | `tagCode`, `tagName` | `mappd_model::doc::Segment` |
+| `chunkBytes`, `segmentBytes`, `chunkSegments` | `bounds::{CHUNK_BYTES, SEGMENT_BYTES, CHUNK_SEGMENTS}` |
+| `EntryContext`, `startContext` | `bounds::Entry`, `Entry::START` |
+| `ChunkSummary`, `PathChunk.summary` | `bounds::ChunkSummary`, `bounds::chunk_summary` |
+| `PathData.summaries`, `PathData.bounds`, `PathData.spanCount` | `BoundsCache::{summaries, bounds, span_count}` |
 | `PathBuilder` | `build::PathBuilder`. Every call takes a `Mode`; the web default is corner. |
 | `pathFault` | `records::path_fault`. The `tag` fault cannot occur: the model rejects bad tags. |
 | `normalizedRecords`, `normalizePath`, `editablePath` | `records::editable_path` |
@@ -154,7 +172,7 @@ Every edit returns `edit::EditResult`:
 
 ## Not ported
 
-- `PathChunk`, chunk summaries, stamps, `stampPath`, `unstamped`, `walkPath`, `patchPath`, `splicePath`, `replaceRecords`, `activeCoords` and `pathFromArrays`. The model stores one flat record list, so there are no chunks to share or stamp. The web chunk identity check (`sameChunks`) becomes a record compare.
+- `PathChunk` storage, stamps, `stampPath`, `unstamped`, `walkPath`, `patchPath`, `splicePath`, `replaceRecords`, `activeCoords` and `pathFromArrays`. The model stores one flat record list, so there are no chunks to share or stamp. The web chunk identity check (`sameChunks`) becomes a record compare.
 - `mapPath` and `mapPathLinear`. They live in `mappd_geom::path::map_points`.
 - `setPoint` and `forEachSegment`. Edits change records through the crate-private `Patch`.
 - The web has no rect or ellipse to path conversion. In `pathShape.ts`, "shape" means the knots and spans of one contour.
@@ -163,4 +181,6 @@ Every edit returns `edit::EditResult`:
 ## Tests
 
 - `tests/path_edit.rs` ports every case of `pathEdit.test.ts`. The random tests use the web xorshift seeds and draw order.
+- `tests/bounds.rs` ports the path bounds cases of `geometry.test.ts`, with the chunk seam case at line 34. It also checks which chunks the cache walks again.
+- `tests/turns.rs` ports the baked path turn case of `rotation.test.ts` at line 101, with the mode repair check.
 - `tests/nodes.rs`, `tests/contours.rs` and `tests/records.rs` cover the exported functions that the web tests miss.
