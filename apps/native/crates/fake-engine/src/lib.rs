@@ -1,13 +1,15 @@
+use std::any::Any;
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Flag,
     GRID_PAGE, GestureId, GestureIntent, GestureSample, GridFilter, GridInfo, GridPage, GridQuery,
-    GridRowInfo, Handle, KeyPlanInfo, KindCounts, Outcome, PointPart, PointSelect, PointsInfo,
-    ROWS_PAGE, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow,
-    SelectionInfo, Slice, Versions,
+    GridRowInfo, Handle, InvalidReason, Keep, KeyPlanInfo, KindCounts, Outcome, PointPart,
+    PointSelect, PointsInfo, Prepared, ROWS_PAGE, Resources, ResourcesInfo, RowBind, RowFilter,
+    RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_model::wire::project::{Manifest, parse_lines};
 
@@ -17,7 +19,11 @@ const SAMPLE_LINES: &str = include_str!("../../../fixtures/sample/elements.jsonl
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     Dispatch(Action),
-    Load,
+    Install(u64),
+    SetMode(EngineMode),
+    SetResources(Resources),
+    EndSession,
+    Close,
     Hover(Option<ElementId>),
     MoveCamera(Camera),
     StartGesture(GestureIntent),
@@ -36,9 +42,12 @@ pub struct FakeEngine {
     primary: Option<ElementId>,
     hovered: Option<ElementId>,
     snap: bool,
+    resources: Resources,
     generation: u64,
+    revision: u64,
     selection_revision: u64,
     next_gesture: u64,
+    gesture: Option<GestureId>,
     pending: Changes,
     versions: Versions,
     calls: Vec<Call>,
@@ -127,9 +136,12 @@ impl FakeEngine {
             primary: None,
             hovered: None,
             snap: true,
+            resources: Resources::default(),
             generation: 1,
+            revision: 0,
             selection_revision: 0,
             next_gesture: 0,
+            gesture: None,
             pending: Changes::ALL,
             versions: Versions::default(),
             calls: Vec::new(),
@@ -138,11 +150,6 @@ impl FakeEngine {
 
     pub fn calls(&self) -> &[Call] {
         &self.calls
-    }
-
-    pub fn set_mode(&mut self, mode: EngineMode) {
-        self.mode = mode;
-        self.pending.insert(Slice::Access);
     }
 
     fn edit_check(&self) -> Result<(), EditError> {
@@ -222,9 +229,15 @@ impl FakeEngine {
     }
 
     fn changed_doc(&mut self) {
-        self.generation += 1;
+        self.revision += 1;
         self.pending
             .merge(Changes::of(&[Slice::Doc, Slice::Rows, Slice::Summary]));
+    }
+
+    fn end_gesture(&mut self, id: GestureId) {
+        if self.gesture == Some(id) {
+            self.gesture = None;
+        }
     }
 
     fn element_at(&self, id: &ElementId) -> Option<&Element> {
@@ -244,6 +257,7 @@ impl Engine for FakeEngine {
         }
         DocInfo {
             generation: self.generation,
+            revision: self.revision,
             name: self.document.name.clone(),
             total: self.document.elements.len(),
             kinds,
@@ -270,7 +284,9 @@ impl Engine for FakeEngine {
         kinds.dedup();
         SelectionInfo {
             generation: self.generation,
-            revision: self.selection_revision,
+            revision: self.revision,
+            selection_revision: self.selection_revision,
+            summary_ready: true,
             size: chosen.len(),
             primary: self.primary.clone(),
             kinds,
@@ -284,7 +300,11 @@ impl Engine for FakeEngine {
     }
 
     fn points(&self) -> PointsInfo {
-        PointsInfo::default()
+        PointsInfo {
+            generation: self.generation,
+            revision: self.revision,
+            ..PointsInfo::default()
+        }
     }
 
     fn camera(&self) -> Camera {
@@ -316,6 +336,7 @@ impl Engine for FakeEngine {
             .collect();
         RowsPage {
             generation: self.generation,
+            revision: self.revision,
             total: listed.len(),
             start,
             rows,
@@ -354,6 +375,7 @@ impl Engine for FakeEngine {
     fn grid(&self) -> GridInfo {
         GridInfo {
             generation: self.generation,
+            revision: self.revision,
             headers: self.document.grid.headers.clone(),
             row_count: self.document.grid.rows.len(),
             ..GridInfo::default()
@@ -388,6 +410,7 @@ impl Engine for FakeEngine {
             .collect();
         GridPage {
             generation: self.generation,
+            revision: self.revision,
             total: listed.len(),
             start,
             rows,
@@ -410,12 +433,111 @@ impl Engine for FakeEngine {
         self.hovered.clone()
     }
 
-    fn load(&mut self, document: Document, camera: Option<Camera>) {
-        self.calls.push(Call::Load);
-        *self = FakeEngine {
-            calls: std::mem::take(&mut self.calls),
-            ..FakeEngine::new(document, camera)
-        };
+    fn resources(&self) -> ResourcesInfo {
+        ResourcesInfo {
+            generation: self.generation,
+            revision: self.revision,
+            resources: self.resources,
+        }
+    }
+
+    fn stamp(&self) -> Stamp {
+        Stamp {
+            generation: self.generation,
+            revision: self.revision,
+        }
+    }
+
+    fn document_assets(&self) -> Vec<String> {
+        let assets: BTreeSet<String> = self
+            .document
+            .elements
+            .iter()
+            .filter_map(|e| match &e.shape {
+                Shape::Image(image) => image.asset_id.clone(),
+                _ => None,
+            })
+            .collect();
+        assets.into_iter().collect()
+    }
+
+    fn live_assets(&self) -> BTreeSet<String> {
+        self.document_assets().into_iter().collect()
+    }
+
+    fn prepare(&self, document: Document, keep: Keep) -> Box<dyn Prepared> {
+        Box::new(FakePrepared {
+            document,
+            keep,
+            selection_revision: self.selection_revision,
+            base_generation: self.generation,
+            base_revision: self.revision,
+            phase: Phase::Pending,
+        })
+    }
+
+    fn install(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError> {
+        if self.mode == EngineMode::Closed {
+            return Err(EditError::Closed);
+        }
+        if !prepared.done() || self.gesture.is_some() {
+            return Err(EditError::Busy);
+        }
+        let any: Box<dyn Any> = prepared;
+        let prepared = any
+            .downcast::<FakePrepared>()
+            .map_err(|_| EditError::Invalid(InvalidReason::ForeignPrepare))?;
+        if prepared.keep == Keep::Session && prepared.selection_revision != self.selection_revision
+        {
+            return Err(EditError::Stale);
+        }
+        self.document = prepared.document;
+        self.generation += 1;
+        self.hovered = None;
+        if prepared.keep == Keep::Session {
+            let ids: BTreeSet<ElementId> = self
+                .document
+                .elements
+                .iter()
+                .map(|e| e.id.clone())
+                .collect();
+            self.selection.retain(|id| ids.contains(id));
+            self.primary = self.primary.take().filter(|id| ids.contains(id));
+        } else {
+            self.selection.clear();
+            self.primary = None;
+        }
+        self.selection_revision += 1;
+        self.pending = Changes::ALL;
+        self.calls.push(Call::Install(self.generation));
+        Ok(self.generation)
+    }
+
+    fn set_mode(&mut self, mode: EngineMode) {
+        self.calls.push(Call::SetMode(mode));
+        self.mode = mode;
+        if mode != EngineMode::Ready && self.gesture.take().is_some() {
+            self.pending.insert(Slice::Gesture);
+        }
+        self.pending.insert(Slice::Access);
+    }
+
+    fn set_resources(&mut self, resources: Resources) {
+        self.calls.push(Call::SetResources(resources));
+        self.resources = resources;
+        self.pending.insert(Slice::Resources);
+    }
+
+    fn end_session(&mut self) {
+        self.calls.push(Call::EndSession);
+    }
+
+    fn close(&mut self) {
+        self.calls.push(Call::Close);
+        self.mode = EngineMode::Closed;
+        self.gesture = None;
+        self.pending
+            .merge(Changes::of(&[Slice::Access, Slice::Gesture]));
     }
 
     fn dispatch(&mut self, action: Action) -> EditResult {
@@ -469,9 +591,14 @@ impl Engine for FakeEngine {
     fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
         self.calls.push(Call::StartGesture(intent));
         self.edit_check()?;
+        if self.gesture.is_some() {
+            return Err(EditError::Busy);
+        }
         self.next_gesture += 1;
+        let id = GestureId(self.next_gesture);
+        self.gesture = Some(id);
         self.pending.insert(Slice::Gesture);
-        Ok(GestureId(self.next_gesture))
+        Ok(id)
     }
 
     fn move_gesture(&mut self, id: GestureId, sample: GestureSample) -> Result<(), EditError> {
@@ -482,12 +609,14 @@ impl Engine for FakeEngine {
 
     fn commit_gesture(&mut self, id: GestureId, _sample: Option<GestureSample>) -> EditResult {
         self.calls.push(Call::CommitGesture(id));
+        self.end_gesture(id);
         self.pending.insert(Slice::Gesture);
         Ok(Outcome::Unchanged)
     }
 
     fn cancel_gesture(&mut self, id: GestureId) {
         self.calls.push(Call::CancelGesture(id));
+        self.end_gesture(id);
         self.pending.insert(Slice::Gesture);
     }
 
@@ -538,5 +667,50 @@ impl Engine for FakeEngine {
 
     fn versions(&self) -> Versions {
         self.versions
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Pending,
+    Done,
+    Cancelled,
+}
+
+struct FakePrepared {
+    document: Document,
+    keep: Keep,
+    selection_revision: u64,
+    base_generation: u64,
+    base_revision: u64,
+    phase: Phase,
+}
+
+impl Prepared for FakePrepared {
+    fn base_generation(&self) -> u64 {
+        self.base_generation
+    }
+
+    fn base_revision(&self) -> u64 {
+        self.base_revision
+    }
+
+    fn keep(&self) -> Keep {
+        self.keep
+    }
+
+    fn done(&self) -> bool {
+        self.phase == Phase::Done
+    }
+
+    fn step(&mut self, _budget: Duration) -> bool {
+        if self.phase == Phase::Pending {
+            self.phase = Phase::Done;
+        }
+        self.phase == Phase::Done
+    }
+
+    fn cancel(&mut self) {
+        self.phase = Phase::Cancelled;
     }
 }

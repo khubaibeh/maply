@@ -8,7 +8,12 @@ fn untitled_document_matches_the_web_defaults() {
     assert_eq!(doc.name, "Untitled");
     let frame = doc.canvas.frame;
     assert_eq!(
-        (frame.origin.x, frame.origin.y, frame.size.width, frame.size.height),
+        (
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height
+        ),
         (0.0, 0.0, 1920.0, 1080.0)
     );
     assert_eq!(doc.canvas.color.to_string(), "#ffffff");

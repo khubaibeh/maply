@@ -2,13 +2,17 @@ mod action;
 mod change;
 mod error;
 mod limits;
+mod prepare;
 mod view;
 
 pub use action::*;
 pub use change::{Changes, Slice, Versions};
 pub use error::{EditError, GridLimit, InvalidReason, ScaleProblem};
 pub use limits::{HISTORY_BYTES, HISTORY_ENTRIES, PAYLOAD_BYTES};
+pub use prepare::{Keep, Prepared};
 pub use view::*;
+
+use std::collections::BTreeSet;
 
 use kurbo::{Point, Rect};
 
@@ -41,8 +45,17 @@ pub trait Engine {
     fn element(&self, id: &ElementId) -> Option<Element>;
     fn paint_order(&self, visit: &mut dyn FnMut(&Element));
     fn hovered(&self) -> Option<ElementId>;
+    fn resources(&self) -> ResourcesInfo;
+    fn stamp(&self) -> Stamp;
+    fn document_assets(&self) -> Vec<String>;
+    fn live_assets(&self) -> BTreeSet<String>;
 
-    fn load(&mut self, document: Document, camera: Option<Camera>);
+    fn prepare(&self, document: Document, keep: Keep) -> Box<dyn Prepared>;
+    fn install(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError>;
+    fn set_mode(&mut self, mode: EngineMode);
+    fn set_resources(&mut self, resources: Resources);
+    fn end_session(&mut self);
+    fn close(&mut self);
     fn dispatch(&mut self, action: Action) -> EditResult;
     fn hover(&mut self, id: Option<ElementId>);
     fn move_camera(&mut self, camera: Camera);

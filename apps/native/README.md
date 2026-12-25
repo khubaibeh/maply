@@ -141,8 +141,8 @@ node apps/native/fixtures/generate.ts
 **Reads.** The UI reads typed views:
 
 - `doc()` returns `DocInfo`.
-- `selection()` returns `SelectionInfo`, with `FieldValue::Same` or `FieldValue::Mixed` per `Field`.
-- `points()` returns `PointsInfo`.
+- `selection()` returns `SelectionInfo`, with `FieldValue::Same` or `FieldValue::Mixed` per `Field`. It also carries `selection_revision` and the summary flag `summary_ready`.
+- `points()` returns `PointsInfo`, with `editor_revision`.
 - `camera()` returns `Camera`.
 - `rows(filter, page)` returns `RowsPage`, `ROWS_PAGE` (64) rows per page.
 - `selected_row(filter)` returns `SelectedRow`.
@@ -151,19 +151,42 @@ node apps/native/fixtures/generate.ts
 - `binding()` returns `BindingInfo`.
 - `element(id)`, `paint_order(visit)` and `hovered()` give the stage its scene.
 - `pick_at`, `pick_handle`, `pick_turn` and `query_rect` give it hit tests.
+- `resources()` returns `ResourcesInfo`, which holds `Resources { fonts_ready, pending_images }`. The default is `fonts_ready: true` and `pending_images: 0`.
+- `stamp()` returns the current `Stamp { generation, revision }`. Use it for the camera, hover and access reads, which return plain values.
+- `document_assets()` lists the asset hashes in the document. `live_assets()` adds the hashes that history still pins.
+
+**Versions.** Each slice carries `generation` and `revision`, as the web `Versioned` does: `DocInfo`, `SelectionInfo`, `PointsInfo`, `RowsPage`, `GridInfo`, `GridPage` and `ResourcesInfo`. `generation` changes on each install. `revision` changes on each document edit.
 
 **Actions.** The UI sends commands:
 
 - `dispatch(Action)` covers every web `EngineAction` case, plus `Add`, `Paste` and `NudgePoints`. It returns `Outcome::Applied`, `Outcome::Unchanged` or `Outcome::Copied(Clip)`, or an `EditError`.
-- `load(Document, Option<Camera>)` installs an opened project.
+- `prepare(Document, Keep)` returns a `Box<dyn Prepared>`. Call `step(budget)` until it returns `true`, or `cancel()` it. `Keep::Session` keeps the selection; `Keep::Fresh` drops it.
+- `install(Box<dyn Prepared>)` swaps in the prepared document, clears history and returns the new generation. It returns `Closed` after `close()`, `Busy` if the prepared value is not done or a gesture runs, `Stale` if the kept selection changed, and `Invalid(ForeignPrepare)` for a value from another engine. The camera is not part of install: call `move_camera` after it.
+- `set_mode(EngineMode)` sets access and ends a gesture that the new mode forbids.
+- `set_resources(Resources)` replaces the resources.
+- `end_session()` clears history. `close()` closes access, ends the session and points, and clears history.
 - `hover`, `move_camera`, `select_points` and `hover_point` update the session.
 - `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` drive pointer gestures. Each takes a `GestureIntent` and `GestureSample`s.
+
+**Defaults and limits.** `Document::new_untitled()` gives the ENG-13 defaults: canvas `0,0,1920,1080`, color `#ffffff`, name `UNTITLED` ("Untitled") and grid `{headers: ["name"], rows: []}`. `HISTORY_ENTRIES` (200), `HISTORY_BYTES` (64 MiB) and `PAYLOAD_BYTES` (32 MiB) hold the ENG-09 limits. The real engine and the fake share them.
+
+**Deferred by user.** `apply_remote(generation, patch)` and the `patch` prepare source serve shared tabs. The user deferred shared tabs, so the trait leaves them out.
+
+**Trait changes in `pkg-model-fix`.**
+
+- Added reads: `resources`, `stamp`, `document_assets`, `live_assets`.
+- Added actions: `prepare`, `install`, `set_mode`, `set_resources`, `end_session`, `close`.
+- Removed: `load(Document, Option<Camera>)`. Use `prepare`, `step`, `install` and then `move_camera`.
+- Added types: `Keep`, `Prepared`, `Resources`, `ResourcesInfo`, `Stamp`.
+- Added fields: `revision` on `DocInfo`, `RowsPage`, `GridInfo` and `GridPage`; `generation`, `revision` and `editor_revision` on `PointsInfo`; `selection_revision` and `summary_ready` on `SelectionInfo`.
+- Changed meaning: `SelectionInfo.revision` is now the document revision. The old value moved to `selection_revision`.
+- Moved: `FakeEngine::set_mode` is now the trait method.
 
 **Changes.** `take_changes()` returns the `Changes` since the last call. `versions()` returns a counter per `Slice`.
 
 **Status.** `SaveState`, `LockState` and `ProjectInfo` describe storage and tab state. The store IC provides them. They are not part of `Engine`.
 
-**The fake engine.** `FakeEngine::sample()` loads `fixtures/sample` and gives each element an id `e{index}`. It serves counts, rows, selection and the grid. It applies `Select`, `Toggle`, `RenameProject` and `Snap`. It records every call in `calls()` and reports changes. It refuses edits in read-only mode. It has no undo, names, keys or geometry edits.
+**The fake engine.** `FakeEngine::sample()` loads `fixtures/sample` and gives each element an id `e{index}`. It serves counts, rows, selection and the grid. It applies `Select`, `Toggle`, `RenameProject` and `Snap`, and runs the prepare, install, mode, resources and close life cycle. It records every call in `calls()` and reports changes. It refuses edits in read-only mode. It has no undo, names, keys or geometry edits.
 
 ## Token table
 
