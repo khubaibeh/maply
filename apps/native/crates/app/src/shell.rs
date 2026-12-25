@@ -1,11 +1,14 @@
-use mappd_model::engine::{Engine, Versions};
+use mappd_model::doc::ElementId;
+use mappd_model::engine::{Action, Engine, SelectIntent, Versions};
 use mappd_theme::{Scheme, Theme, border, shell, typography, window};
 use rune::prefs::Prefs;
 use rune::{AppSpec, ColorScheme, Cx, El, GridTrack, Tx, el, row};
 
+use crate::inspector::commit::ColorTarget;
 use crate::{bottom_strip, element_list, inspector, stage, top_strip};
 
 pub const APP_ID: &str = "mappd";
+pub const OVERLAYS: &str = "overlays";
 const THEME_KEY: &str = "mappd:theme";
 const PANEL_KEY: &str = "mappd:panel";
 
@@ -135,6 +138,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     };
     let mut grid = el()
         .key("shell")
+        .overlay_target(OVERLAYS)
         .w_full()
         .h_full()
         .fill(colors.chrome)
@@ -178,7 +182,36 @@ pub const SCENES: &[Scene] = &[
         app.theme = ThemeChoice::Dark;
         app.panel_open = false;
     }),
+    ("light-rect", |app| {
+        scene_select(app, ThemeChoice::Light, &["e4"])
+    }),
+    ("dark-rect", |app| {
+        scene_select(app, ThemeChoice::Dark, &["e4"])
+    }),
+    ("light-text", |app| {
+        scene_select(app, ThemeChoice::Light, &["e5"])
+    }),
+    ("dark-mixed", |app| {
+        scene_select(app, ThemeChoice::Dark, &["e0", "e4", "e6"])
+    }),
+    ("light-picker", |app| {
+        scene_select(app, ThemeChoice::Light, &["e4"]);
+        inspector::toggle_picker(app, ColorTarget::Fill);
+    }),
+    ("dark-picker", |app| {
+        scene_select(app, ThemeChoice::Dark, &["e4"]);
+        inspector::toggle_picker(app, ColorTarget::Fill);
+    }),
 ];
+
+fn scene_select(app: &mut App, theme: ThemeChoice, ids: &[&str]) {
+    app.theme = theme;
+    let ids = ids.iter().map(|id| ElementId((*id).to_owned())).collect();
+    if let Err(error) = app.engine.dispatch(Action::Select(SelectIntent::Set(ids))) {
+        eprintln!("mappd: scene selection refused: {error}");
+    }
+    inspector::sync(app);
+}
 
 pub const FONTS: &[&[u8]] = &[typography::FONT_FILE];
 

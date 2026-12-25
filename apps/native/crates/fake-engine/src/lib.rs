@@ -409,7 +409,6 @@ impl Engine for FakeEngine {
                 .filter(|e| bindable_of(e) == Some(true))
                 .count(),
             rowless: 0,
-            ..SelectionInfo::default()
         }
     }
 

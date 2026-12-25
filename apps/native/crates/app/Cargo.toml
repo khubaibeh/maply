@@ -20,5 +20,8 @@ mappd-fake-engine.workspace = true
 mappd-ui = { path = "../ui" }
 mappd-names = { path = "../names" }
 
+[dev-dependencies]
+kurbo.workspace = true
+
 [lints]
 workspace = true

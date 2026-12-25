@@ -3,8 +3,6 @@ pub mod commit;
 pub mod picker;
 mod view;
 
-use std::collections::BTreeMap;
-
 use mappd_model::doc::ElementId;
 use mappd_model::engine::{
     Action, AlignTo, Engine, EngineMode, Field, FieldValue, Patch, PointEdit, PointFlag, Reorder,
@@ -58,8 +56,6 @@ pub struct Inspector {
     draft: Option<(ElementId, String)>,
     name_key: String,
     text_key: String,
-    chips: BTreeMap<ColorTarget, [f32; 4]>,
-    panel: Option<[f32; 4]>,
     requests: Vec<Request>,
 }
 
@@ -420,12 +416,4 @@ pub fn request(app: &mut App, request: Request) {
         app.screen = Screen::Names;
     }
     app.inspector.requests.push(request);
-}
-
-pub fn chip_layout(app: &mut App, target: ColorTarget, rect: [f32; 4]) {
-    app.inspector.chips.insert(target, rect);
-}
-
-pub fn panel_layout(app: &mut App, rect: [f32; 4]) {
-    app.inspector.panel = Some(rect);
 }

@@ -29,6 +29,7 @@ pub const BAR_HEIGHT: f32 = 10.0;
 pub const BAR_WIDTH: f32 = INNER - 28.0 - 8.0 - 12.0;
 pub const THUMB: f32 = 14.0;
 pub const THUMB_DRAG: f32 = 18.0;
+const ROW_INSET: f32 = 14.0;
 pub const GAP: f32 = 8.0;
 pub const LIFT: f32 = 12.0;
 const CHIP_TOP: f32 = 5.0;
@@ -541,7 +542,7 @@ fn bubble(fill: Color, ink: Color, label: String, below: bool) -> El {
         .inert()
 }
 
-pub fn view(t: &Theme, app: &App, picker: &Picker, props: &PickerProps) -> El {
+pub fn view(t: &Theme, picker: &Picker, props: &PickerProps) -> El {
     let c = &t.colors;
     let color = picker.color_of(props);
     let none = props.value.as_deref() == Some("none");
@@ -744,20 +745,14 @@ pub fn view(t: &Theme, app: &App, picker: &Picker, props: &PickerProps) -> El {
         .pt(2.0)
         .pb(4.0);
     let close = |s: &mut App, _: &mut Tx| picker_emit(s, Some(Emit::Close));
-    let place = match (app.inspector.panel, app.inspector.chips.get(&picker.target)) {
-        (Some(panel), Some(chip)) => col().anchored_rect(
-            [panel[0], chip[1] + CHIP_TOP - LIFT, 0.0, 0.0],
+    let place = col()
+        .anchored(
+            format!("color-row-{}", picker.target.key()),
             Side::Left,
             Align::Start,
-            GAP,
-        ),
-        _ => col().anchored(
-            format!("chip-{}", picker.target.key()),
-            Side::Left,
-            Align::Start,
-            GAP,
-        ),
-    };
+            GAP + ROW_INSET,
+        )
+        .offset(0.0, CHIP_TOP - LIFT);
     place
         .key(key)
         .role("dialog")

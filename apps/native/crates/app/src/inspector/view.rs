@@ -22,9 +22,9 @@ use super::color::{SWATCHES, paint_of, shown};
 use super::commit::{ColorTarget, Target};
 use super::{
     Request, access, add_row, add_rows, align, apply_fit, cancel_fit, done_points, edit_points,
-    field_color, field_event, open_fit, panel_layout, picker, picker_props, point_edit, point_flag,
-    read_only, remove, reorder, request, reset_rotation, set_bindable, set_locked, set_visible,
-    state, suggestion, swatch as press_swatch, toggle_picker,
+    field_color, field_event, open_fit, picker, picker_props, point_edit, point_flag, read_only,
+    remove, reorder, request, reset_rotation, set_bindable, set_locked, set_visible, state,
+    suggestion, swatch as press_swatch, toggle_picker,
 };
 use crate::shell::App;
 
@@ -64,7 +64,7 @@ fn en_count(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(d);
@@ -302,11 +302,15 @@ impl Ctx<'_> {
         key: &str,
         target: ColorTarget,
         label: &'static str,
-        value: Option<String>,
-        mixed: bool,
+        shown: ColorValue,
         disabled: bool,
-        wide: bool,
+        tag: Tag,
     ) -> El {
+        let (value, mixed) = match shown {
+            ColorValue::Mixed => (None, true),
+            ColorValue::Known(value) => (value, false),
+        };
+        let wide = tag == Tag::Wide;
         let t = self.t;
         let c = &t.colors;
         let open = self.app.inspector.picker() == Some(target) && !disabled;
@@ -330,8 +334,7 @@ impl Ctx<'_> {
         let mut line = el()
             .key(format!("color-row-{}", target.key()))
             .w_full()
-            .child(field.w_full())
-            .on_layout(move |s: &mut App, rect| super::chip_layout(s, target, rect));
+            .child(field.w_full());
         if open {
             line = line.child(
                 el().absolute(0.0, 0.0)
@@ -365,7 +368,7 @@ impl Ctx<'_> {
                 picker_props(self.app.engine.as_ref(), target),
             )
         {
-            line = line.child(picker::view(t, self.app, picker, &props));
+            line = line.portal(crate::shell::OVERLAYS, picker::view(t, picker, &props));
         }
         line
     }
@@ -482,7 +485,6 @@ fn aside(t: &Theme) -> El {
         .mr(shell::GUTTER)
         .fill(t.colors.chrome)
         .box_shadow(shadow)
-        .on_layout(|s: &mut App, rect| panel_layout(s, rect))
 }
 
 pub fn view(app: &App, t: &Theme, _cx: &mut Cx<App>) -> El {
@@ -546,10 +548,9 @@ fn canvas_sections(ctx: &Ctx) -> Vec<El> {
         "cc",
         ColorTarget::Canvas,
         "Color",
-        Some(canvas.color.to_string()),
-        false,
+        ColorValue::Known(Some(canvas.color.to_string())),
         ctx.ro,
-        true,
+        Tag::Wide,
     );
     let mut first = col()
         .key("canvas-section")
@@ -624,16 +625,49 @@ fn same_bool(value: Option<&FieldValue>, wanted: bool) -> bool {
     value == Some(&FieldValue::Same(Scalar::Bool(wanted)))
 }
 
-fn toggle_row(
-    t: &Theme,
-    key: &str,
-    label: &str,
+enum ColorValue {
+    Mixed,
+    Known(Option<String>),
+}
+
+fn color_value(value: &FieldValue) -> ColorValue {
+    match value {
+        FieldValue::Mixed => ColorValue::Mixed,
+        FieldValue::Same(_) => ColorValue::Known(field_color(Some(value))),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tag {
+    Short,
+    Wide,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ink {
+    Plain,
+    Muted,
+}
+
+struct Toggle<'a> {
+    key: &'a str,
+    label: &'a str,
     state: SwitchState,
-    tip: &str,
+    tip: &'a str,
     unavailable: bool,
-    muted: bool,
-    press: impl Fn(&mut App, &mut Tx) + 'static,
-) -> El {
+    ink: Ink,
+}
+
+fn toggle_row(t: &Theme, toggle: Toggle, press: impl Fn(&mut App, &mut Tx) + 'static) -> El {
+    let Toggle {
+        key,
+        label,
+        state,
+        tip,
+        unavailable,
+        ink,
+    } = toggle;
+    let muted = ink == Ink::Muted;
     let c = &t.colors;
     let mut line = row()
         .key(key.to_owned())
@@ -859,12 +893,14 @@ fn selection_sections(ctx: &Ctx, selection: &SelectionInfo) -> Vec<El> {
             };
             rows.push(toggle_row(
                 t,
-                "bind-toggle",
-                "Bindable",
-                state,
-                "Bindable elements take the grid row whose key equals their name",
-                ro,
-                true,
+                Toggle {
+                    key: "bind-toggle",
+                    label: "Bindable",
+                    state,
+                    tip: "Bindable elements take the grid row whose key equals their name",
+                    unavailable: ro,
+                    ink: Ink::Muted,
+                },
                 move |s: &mut App, _| set_bindable(s, !bind_on),
             ));
         }
@@ -1059,10 +1095,9 @@ fn selection_sections(ctx: &Ctx, selection: &SelectionInfo) -> Vec<El> {
                     "fill",
                     ColorTarget::Fill,
                     "Fill",
-                    field_color(Some(fill)),
-                    *fill == FieldValue::Mixed,
+                    color_value(fill),
                     frozen,
-                    false,
+                    Tag::Short,
                 ),
             )),
             (Some(size), None) => text_body.child(size),
@@ -1140,10 +1175,9 @@ fn selection_sections(ctx: &Ctx, selection: &SelectionInfo) -> Vec<El> {
                 "fill",
                 ColorTarget::Fill,
                 "Fill",
-                field_color(Some(fill)),
-                *fill == FieldValue::Mixed,
+                color_value(fill),
                 frozen,
-                true,
+                Tag::Wide,
             ));
         }
         if let Some(stroke) = stroke {
@@ -1151,10 +1185,9 @@ fn selection_sections(ctx: &Ctx, selection: &SelectionInfo) -> Vec<El> {
                 "stroke",
                 ColorTarget::Stroke,
                 "Stroke",
-                field_color(Some(stroke)),
-                *stroke == FieldValue::Mixed,
+                color_value(stroke),
                 frozen,
-                true,
+                Tag::Wide,
             ));
         }
         if let Some(width) = stroke_width {
@@ -1618,16 +1651,18 @@ fn points_section(ctx: &Ctx, info: &PointsInfo) -> El {
             let unavailable = why.is_some() || ro;
             list.child(toggle_row(
                 t,
-                key,
-                label,
-                if on {
-                    SwitchState::On
-                } else {
-                    SwitchState::Off
+                Toggle {
+                    key,
+                    label,
+                    state: if on {
+                        SwitchState::On
+                    } else {
+                        SwitchState::Off
+                    },
+                    tip: why.as_deref().unwrap_or(tip),
+                    unavailable,
+                    ink: Ink::Plain,
                 },
-                why.as_deref().unwrap_or(tip),
-                unavailable,
-                false,
                 move |s: &mut App, _| point_flag(s, flag, !on),
             ))
         });

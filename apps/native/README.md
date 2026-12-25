@@ -18,7 +18,7 @@ Run these from `apps/native`. The toolchain is pinned in `rust-toolchain.toml` (
 
 `--snap`, `--tree` and `--script` render headless and show no window. Use them, the headless `rune::Runtime`, or `cargo test` to check UI work. Do not open the app window from an agent or a test.
 
-Scenes: `light`, `dark`, `light-panel-closed`, `dark-panel-closed`.
+Scenes: `light`, `dark`, `light-panel-closed`, `dark-panel-closed`, `light-rect`, `dark-rect`, `light-text`, `dark-mixed`, `light-picker`, `dark-picker`. Right panel snapshots live in `crates/app/tests/data`.
 
 Build times on the dev machine, with rune already compiled:
 
@@ -321,3 +321,9 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - Name cleaning (`cleanName`) and default names on load belong to `crates/names`. The model keeps a missing name as `None`.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.
 - The image header check and SHA-256 check on project load belong to `crates/formats`.
+- The color picker pad and hue bar blend in sRGB, not OKLab (rune gap G8). The pad uses nine sampled white-to-hue stops under a clear-to-black overlay. The hue bar uses 13 stops, one per 30 degrees.
+- Rune has no screen color sampling, so the picker eyedropper stays disabled with the web tip "This browser can't pick from the screen" (WEB-01h).
+- The color picker is a rune modal. A press outside closes it and does not reach the element under the pointer, and focus stays inside it.
+- The panel scrollbar shows (rune gap G7).
+- The panel queues the Continue, Assign keys, Replace image and Crop image requests in `Inspector::take_requests`. No screen reads them yet. "Show row" switches to the Names screen.
+- `color.ts` has no web tests. The Rust color tests use values from running the web `color.ts` under Node.
