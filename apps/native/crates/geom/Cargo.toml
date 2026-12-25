@@ -1,0 +1,9 @@
+[package]
+name = "mappd-geom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kurbo = "0.13.2"
+libm = "0.2.16"
