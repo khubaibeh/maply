@@ -717,13 +717,11 @@ fn rows_view(s: &RowsApp, cx: &mut Cx<RowsApp>) -> El {
         col()
             .w_full()
             .h_full()
-            .on_key_preview(|s: &mut RowsApp, event: &KeyEvent, _| {
-                if event.key == Key::Enter {
-                    s.bumps += 1;
-                    return true;
-                }
-                false
-            })
+            .child(
+                Button::text("bump", "Bump")
+                    .on_press(|s: &mut RowsApp, _| s.bumps += 1)
+                    .build(t),
+            )
             .child(text(format!("bumps {}", s.bumps)).key("bumps"))
             .child(
                 col()
@@ -768,6 +766,9 @@ fn row_tips_stay_across_commits_that_skip_the_rows() {
     hover(&mut rt, "row-2");
     wait(&mut rt, 0.6);
     assert!(tip_shown(&rt, "row-2"), "row tip did not show");
+    rt.key(press(Key::Tab));
+    rt.frame(STEP);
+    assert_eq!(focused(&rt).as_deref(), Some("bump"));
     rt.key(press(Key::Enter));
     wait(&mut rt, 0.3);
     assert_eq!(rt.state.bumps, 1);
