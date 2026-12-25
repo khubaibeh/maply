@@ -74,3 +74,13 @@ pub fn line(points: &[(f64, f64)]) -> PathData {
     }
     builder.build()
 }
+
+pub fn row(segment: Segment, points: &[Point]) -> mappd_model::doc::Node {
+    let mut slots = [Point::ZERO; 3];
+    slots[..points.len()].copy_from_slice(points);
+    mappd_model::doc::Node {
+        segment,
+        points: slots,
+        meta: 0,
+    }
+}
