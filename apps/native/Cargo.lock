@@ -716,6 +716,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-path"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-geom",
+ "mappd-model",
+]
+
+[[package]]
 name = "mappd-raster"
 version = "0.1.0"
 dependencies = [
