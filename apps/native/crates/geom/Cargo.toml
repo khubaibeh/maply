@@ -1,0 +1,12 @@
+[package]
+name = "mappd-geom"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kurbo.workspace = true
+libm = "0.2.16"
+
+[lints]
+workspace = true
