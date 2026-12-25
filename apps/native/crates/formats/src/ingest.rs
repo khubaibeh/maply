@@ -3,6 +3,7 @@ mod compound;
 mod js_date;
 mod js_number;
 mod markup;
+mod ods;
 mod package;
 mod ssf;
 mod xls;
@@ -144,7 +145,7 @@ fn calamine_sheets(bytes: &[u8]) -> Result<Vec<BookSheet>, WorkbookError> {
 fn zip_sheets(bytes: &[u8]) -> Result<Vec<BookSheet>, WorkbookError> {
     let package = Package::open(bytes)?;
     if package.has("META-INF/manifest.xml") || package.has("objectdata.xml") {
-        return calamine_sheets(bytes);
+        return ods::read_ods(&package);
     }
     if !package.has("[Content_Types].xml") {
         return Err(WorkbookError("unsupported zip file".into()));

@@ -44,13 +44,6 @@ const readWorkbook = (bytes, limits) => {
   return sheets
 }
 
-const tightOds = (bytes) => {
-  const zip = XLSX.CFB.read(bytes, { type: "array" })
-  const entry = XLSX.CFB.find(zip, "content.xml")
-  entry.content = Buffer.from(Buffer.from(entry.content).toString("utf8").replace(/>\s+</g, "><"), "utf8")
-  entry.size = entry.content.length
-  return new Uint8Array(XLSX.CFB.write(zip, { type: "array", fileType: "zip" }))
-}
 const big = { rows: 1000001, columns: 50 }
 const small = { rows: 3, columns: 2 }
 
@@ -101,7 +94,6 @@ const books = {
   formats1904: () => ({ Late: formats() })
 }
 const settings = { formats1904: { date1904: true } }
-const tight = ["key", "mixed", "dates", "blank"]
 const types = { xlsx: "xlsx", xls: "biff8", ods: "ods" }
 const expected = {}
 const keep = (file, bytes) => {
@@ -114,7 +106,7 @@ for (const [bookName, make] of Object.entries(books)) {
     if (settings[bookName]) book.Workbook = { WBProps: settings[bookName] }
     for (const [name, sheet] of Object.entries(make())) XLSX.utils.book_append_sheet(book, sheet, name)
     const written = new Uint8Array(XLSX.write(book, { type: "array", bookType, bookSST: bookName === "formats" }))
-    keep(`${bookName}.${ext}`, ext === "ods" && tight.includes(bookName) ? tightOds(written) : written)
+    keep(`${bookName}.${ext}`, written)
   }
 }
 
@@ -187,6 +179,75 @@ const late = zipOf({
   "xl/worksheets/sheet2.xml": sheet2
 })
 keep("crafted1904.xlsx", late)
+
+const odsNs = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" ' +
+  'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" ' +
+  'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"'
+const manifest = '<?xml version="1.0" encoding="UTF-8"?>\n<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">' +
+  '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet" manifest:path="/" manifest:type="application/vnd.oasis.opendocument.spreadsheet"/>' +
+  '<manifest:file-entry manifest:path="content.xml" manifest:type="text/xml"/></manifest:manifest>'
+const cell = (attrs, inner) => inner == null ? `<table:table-cell ${attrs}/>` : `<table:table-cell ${attrs}>${inner}</table:table-cell>`
+const odsRow = (cells, attrs) => `<table:table-row${attrs ? " " + attrs : ""}>${cells.join("")}</table:table-row>`
+const str = (text) => cell('office:value-type="string"', `<text:p>${text}</text:p>`)
+const odsContent = (nullDate) => '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE office:document-content>\n' +
+  `<office:document-content ${odsNs} office:version="1.2">` +
+  '<!-- <table:table table:name="Hidden"><table:table-row>' + str("no") + "</table:table-row></table:table> -->" +
+  "<office:settings><config:config-item-set><config:config-item>junk</config:config-item></config:config-item-set></office:settings>" +
+  "<office:body><office:spreadsheet>" +
+  `<table:calculation-settings><table:null-date table:date-value="${nullDate}"/></table:calculation-settings>` +
+  '<table:table table:name="Cells &amp; more">' +
+  odsRow([
+    str('  a   b  <text:s text:c="3"/>c<text:s/>d<text:tab/>e<text:line-break/>f &amp;lt; &#x41;'),
+    cell('office:value-type="float" office:value="1234.5"', "<text:p>1,234.50</text:p>"),
+    cell('office:value-type="float" office:value="0.5"', ""),
+    cell('office:value-type="percentage" office:value="0.25"', "<text:p>25%</text:p>"),
+    cell('office:value-type="currency" office:currency="USD" office:value="-3.5"', ""),
+    cell('office:value-type="boolean" office:boolean-value="true"', "<text:p>TRUE</text:p>"),
+    cell('office:value-type="boolean" office:boolean-value="1"', ""),
+    cell('office:value-type="boolean" office:boolean-value=" 2 "', ""),
+    cell('office:value-type="boolean" office:boolean-value="yes"', ""),
+    cell('office:value-type="date" office:date-value="2023-03-15"', ""),
+    cell('office:value-type="date" office:date-value="2023-03-15T12:30:00"', ""),
+    cell('office:value-type="date" office:date-value="1900-01-01"', "<text:p>shown date</text:p>"),
+    cell('office:value-type="time" office:time-value="PT12H30M15S"', ""),
+    cell('office:value-type="time" office:time-value="PT36H"', "<text:p>36:00</text:p>"),
+    cell('office:value-type="float" office:value="abc"', "")
+  ]) +
+  odsRow([cell('office:value-type="string" table:number-columns-repeated="2"', "<text:p>rep</text:p>"), str("end")], 'table:number-rows-repeated="3"') +
+  odsRow([
+    '<table:covered-table-cell table:number-columns-repeated="2"/>',
+    str("after covered"),
+    cell('office:value-type="string"', ""),
+    cell('office:value-type="string" office:string-value="self &amp;amp; closed"'),
+    cell('office:value-type="float" office:value="9"'),
+    cell('office:value-type="string" office:string-value="from attr"', "<text:p>ignored</text:p>"),
+    cell('office:value-type="string"', "<text:p>one</text:p><text:p>two</text:p>"),
+    cell('office:value-type="string"', "<text:p>x</text:p><text:p/>"),
+    cell('office:value-type="string"', '<office:annotation office:display="true"><dc:creator>me</dc:creator><text:p>note</text:p></office:annotation><text:p>shown</text:p>'),
+    cell('office:value-type="float" office:value="0" calcext:value-type="error"', "<text:p>#DIV/0!</text:p>"),
+    cell('office:value-type="float" office:value="0" calcext:value-type="error"', "<text:p>#BAD</text:p>"),
+    cell('office:value-type="string" calcext:value-type="error"', "<text:p>#N/A</text:p>"),
+    cell("", "<text:p>no type</text:p>"),
+    cell('office:value-type="string"', '<text:p>a<text:span text:style-name="T1">b</text:span>c</text:p>'),
+    cell('office:value-type="string" table:number-columns-repeated="0"', "<text:p>zero</text:p>"),
+    str("héllo 中文 😀"),
+    cell('office:value-type="string"', '<draw:frame><draw:text-box><text:p>framed</text:p></draw:text-box></draw:frame>'),
+    cell('office:value-type="string"', '<text:p>kept</text:p><draw:frame><draw:text-box><text:p>framed</text:p></draw:text-box></draw:frame><text:p>last</text:p>')
+  ]) +
+  odsRow([cell("", null)], 'table:number-rows-repeated="5"') +
+  odsRow([cell('table:number-columns-repeated="3"', null), str("late")]) +
+  "</table:table>" +
+  '<table:table table:name="Second">' + odsRow([cell('office:value-type="float" office:value="7"', "<text:p>7</text:p>")]) + "</table:table>" +
+  '<table:table table:name="Empty"/>' +
+  "</office:spreadsheet></office:body></office:document-content>"
+const ods = (nullDate) => zipOf({
+  mimetype: "application/vnd.oasis.opendocument.spreadsheet",
+  "META-INF/manifest.xml": manifest,
+  "styles.xml": `<office:document-styles ${odsNs}><office:styles/></office:document-styles>`,
+  "content.xml": odsContent(nullDate)
+})
+keep("crafted.ods", ods("1899-12-30"))
+keep("crafted1904.ods", ods("1904-01-01"))
 fs.writeFileSync(path.join(out, "workbooks.json"), JSON.stringify(expected, null, 1))
 
 const numbers = [0.5, 1 / 3, -1 / 3, 2 / 3, 0.1, 0.2, 0.3, 1.5, -1.5, 2.5, 100.25, 1000, 0.001, 0.0001, 0.00001, 1e-5, 1.23e-5, 0.000123456789, 1e-7, 1e-10,

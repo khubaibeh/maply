@@ -187,9 +187,6 @@ fn accepts_the_ingest_names() {
 fn matches_sheetjs_on_every_workbook() {
     let expected = json("workbooks.json");
     for (file, wanted) in expected.as_object().unwrap() {
-        if file.ends_with(".ods") {
-            continue;
-        }
         let found = bytes(file);
         assert_eq!(
             read_workbook(&found, INGEST_LIMITS.table()).unwrap(),
@@ -201,27 +198,5 @@ fn matches_sheetjs_on_every_workbook() {
             sheets_of(&wanted["small"]),
             "{file} small"
         );
-    }
-}
-
-#[test]
-fn matches_sheetjs_on_ods_text_cells() {
-    let expected = json("workbooks.json");
-    let file = "mixed.ods";
-    let found = read_workbook(&bytes(file), INGEST_LIMITS.table()).unwrap();
-    let wanted = sheets_of(&expected[file]["big"]);
-    assert_eq!(
-        found.iter().map(|sheet| &sheet.name).collect::<Vec<_>>(),
-        wanted.iter().map(|sheet| &sheet.name).collect::<Vec<_>>()
-    );
-    for (sheet, want) in found.iter().zip(&wanted) {
-        assert_eq!(sheet.rows.len(), want.rows.len());
-        for (row, want_row) in sheet.rows.iter().zip(&want.rows) {
-            for (cell, want_cell) in row.iter().zip(want_row) {
-                if want_cell.parse::<f64>().is_err() && !want_cell.is_empty() {
-                    assert_eq!(cell, want_cell);
-                }
-            }
-        }
     }
 }

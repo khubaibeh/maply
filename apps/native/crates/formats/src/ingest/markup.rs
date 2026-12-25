@@ -299,33 +299,54 @@ impl Tag {
     }
 }
 
-pub(super) fn parse_tag(tag: &[u8]) -> Tag {
-    let eq = tag
-        .iter()
+fn name_end(tag: &[u8]) -> usize {
+    tag.iter()
         .position(|&b| matches!(b, b' ' | b'\n' | b'\r'))
-        .unwrap_or(tag.len());
+        .unwrap_or(tag.len())
+}
+
+fn attributes(tag: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    let bare = name_end(tag) == tag.len();
+    ATTRIBUTE
+        .find_iter(tag)
+        .filter(move |_| !bare)
+        .map(|found| {
+            let cc = &found.as_bytes()[1..];
+            let mut c = cc.iter().position(|&b| b == b'=').unwrap_or(cc.len());
+            let q = trim(&cc[..c]);
+            while cc.get(c + 1) == Some(&b' ') {
+                c += 1;
+            }
+            let quot = usize::from(matches!(cc.get(c + 1), Some(b'"' | b'\'')));
+            let start = (c + 1 + quot).min(cc.len());
+            (q, cc.get(start..cc.len() - quot).unwrap_or(&[]))
+        })
+}
+
+pub(super) fn raw_attribute<'a>(tag: &'a [u8], wanted: &[u8]) -> Option<&'a [u8]> {
+    attributes(tag)
+        .filter(|(key, _)| {
+            let key = match key.iter().position(|&b| b == b'_') {
+                Some(cut) if cut > 0 => &key[..cut],
+                _ => key,
+            };
+            key == wanted
+        })
+        .map(|(_, value)| value)
+        .last()
+}
+
+pub(super) fn parse_tag(tag: &[u8]) -> Tag {
     let mut out = Tag {
-        name: tag[..eq].to_vec(),
+        name: tag[..name_end(tag)].to_vec(),
         attributes: HashMap::new(),
     };
-    if eq == tag.len() {
-        return out;
-    }
-    for found in ATTRIBUTE.find_iter(tag) {
-        let cc = &found.as_bytes()[1..];
-        let mut c = cc.iter().position(|&b| b == b'=').unwrap_or(cc.len());
-        let q = trim(&cc[..c]).to_vec();
-        while cc.get(c + 1) == Some(&b' ') {
-            c += 1;
-        }
-        let quot = usize::from(matches!(cc.get(c + 1), Some(b'"' | b'\'')));
-        let start = (c + 1 + quot).min(cc.len());
-        let value = cc.get(start..cc.len() - quot).unwrap_or(&[]);
+    for (q, value) in attributes(tag) {
         match q.iter().position(|&b| b == b':') {
             None => {
                 let key = match q.iter().position(|&b| b == b'_') {
                     Some(cut) if cut > 0 => &q[..cut],
-                    _ => &q[..],
+                    _ => q,
                 };
                 out.set(key, value);
             }
