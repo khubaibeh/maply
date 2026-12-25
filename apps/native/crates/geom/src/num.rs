@@ -35,11 +35,11 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 }
 
 pub fn cos(x: f64) -> f64 {
-    libm::cos(x)
+    crate::trig::cos(x)
 }
 
 pub fn sin(x: f64) -> f64 {
-    libm::sin(x)
+    crate::trig::sin(x)
 }
 
 pub fn atan2(y: f64, x: f64) -> f64 {
