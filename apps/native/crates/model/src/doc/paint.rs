@@ -9,8 +9,9 @@ pub struct Rgba {
     pub alpha: Option<u8>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Paint {
+    #[default]
     None,
     Color(Rgba),
 }

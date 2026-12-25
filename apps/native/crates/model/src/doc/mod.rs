@@ -48,7 +48,7 @@ impl Frame {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Canvas {
     #[serde(flatten)]
     pub frame: Frame,
@@ -107,4 +107,12 @@ pub struct Element {
 
 pub(crate) fn is_size(v: f64) -> bool {
     v.is_finite() && v >= 0.0
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Document {
+    pub name: String,
+    pub canvas: Canvas,
+    pub grid: NameGrid,
+    pub elements: Vec<Element>,
 }
