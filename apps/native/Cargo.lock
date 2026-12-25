@@ -673,6 +673,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-engine"
+version = "0.0.1"
+dependencies = [
+ "foldhash",
+ "kurbo",
+ "mappd-fake-engine",
+ "mappd-geom",
+ "mappd-index",
+ "mappd-model",
+ "mappd-names",
+ "mappd-steps",
+ "serde_json",
+]
+
+[[package]]
 name = "mappd-fake-engine"
 version = "0.0.1"
 dependencies = [
@@ -715,6 +730,7 @@ dependencies = [
  "flate2",
  "indexmap",
  "kurbo",
+ "mappd-index",
  "serde",
  "serde_json",
 ]

@@ -1,5 +1,6 @@
 use kurbo::{Point, Rect};
 
+use super::view::GestureKind;
 use crate::doc::{ElementId, Paint, Shape, ShapeKind};
 use crate::wire::clip::Clip;
 
@@ -332,6 +333,23 @@ pub enum GestureIntent {
         at: Point,
         handle: Option<Handle>,
     },
+}
+
+impl GestureIntent {
+    pub fn kind(&self) -> GestureKind {
+        match self {
+            GestureIntent::Move { .. } => GestureKind::Move,
+            GestureIntent::Marquee { .. } => GestureKind::Marquee,
+            GestureIntent::Resize { .. } => GestureKind::Resize,
+            GestureIntent::Rotate { .. } => GestureKind::Rotate,
+            GestureIntent::Style(_) => GestureKind::Style,
+            GestureIntent::PointMarquee { .. } => GestureKind::PointMarquee,
+            GestureIntent::Anchors { .. } => GestureKind::Anchors,
+            GestureIntent::PointHandle { .. } => GestureKind::PointHandle,
+            GestureIntent::Bend { .. } => GestureKind::Bend,
+            GestureIntent::PointBox { .. } => GestureKind::PointBox,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
