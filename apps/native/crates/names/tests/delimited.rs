@@ -1,6 +1,6 @@
 use mappd_names::delimited::{
     DelimitedProblem, Delimiter, FormulaGuard, LineEnd, TableLimits, csv_file, detect_delimiter,
-    encode_cell, encode_rows, from_tsv, parse_delimited, read_table, read_text, to_tsv,
+    encode_cell, encode_rows, from_tsv, parse_delimited, read_table, square_rows, to_tsv,
 };
 
 fn rows(values: &[&[&str]]) -> Vec<Vec<String>> {
@@ -146,12 +146,13 @@ fn reads_a_table_within_limits_and_counts_cut_cells() {
 }
 
 #[test]
-fn reads_pasted_text_or_nothing() {
-    assert_eq!(read_text(""), None);
-    assert_eq!(read_text("\n\n"), None);
-    let text = read_text("a\tb\nc\td\n").expect("rows");
-    assert_eq!(text.delimiter, Delimiter::Tab);
-    assert_eq!(text.table.rows, rows(&[&["a", "b"], &["c", "d"]]));
+fn squares_rows_like_the_web() {
+    let mut table = rows(&[&["a", "", ""], &["b", "c"], &["", ""], &[]]);
+    square_rows(&mut table);
+    assert_eq!(table, rows(&[&["a", ""], &["b", "c"]]));
+    let mut blank = rows(&[&["", ""], &[""]]);
+    square_rows(&mut blank);
+    assert!(blank.is_empty());
 }
 
 #[test]
