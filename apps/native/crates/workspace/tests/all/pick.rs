@@ -28,9 +28,7 @@ fn picks() -> Picks<'static> {
 fn a_new_store_resumes_into_a_blank_untitled_project() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
-    let opened = pick(&mut store, None, None, None, &picks())
-        .ok()
-        .expect("opens");
+    let opened = pick(&mut store, None, None, None, &picks()).expect("opens");
     assert_eq!(opened.doc.document.name, "Untitled");
     assert!(opened.doc.document.elements.is_empty());
 }
@@ -39,9 +37,7 @@ fn a_new_store_resumes_into_a_blank_untitled_project() {
 fn blank_projects_take_the_next_untitled_name() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
-    let first = pick(&mut store, None, Some(Fresh::Blank), None, &picks())
-        .ok()
-        .expect("first");
+    let first = pick(&mut store, None, Some(Fresh::Blank), None, &picks()).expect("first");
     assert_eq!(first.doc.document.name, "Untitled");
     let closing = close(first.project, &first.doc);
     let second = pick(
@@ -51,7 +47,6 @@ fn blank_projects_take_the_next_untitled_name() {
         None,
         &picks(),
     )
-    .ok()
     .expect("second");
     assert_eq!(second.doc.document.name, "Untitled 2");
     assert_eq!(second.doc.view, None);
@@ -61,9 +56,7 @@ fn blank_projects_take_the_next_untitled_name() {
 fn the_demo_pick_makes_fifty_thousand_shapes() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
-    let opened = pick(&mut store, None, Some(Fresh::Demo), None, &picks())
-        .ok()
-        .expect("demo");
+    let opened = pick(&mut store, None, Some(Fresh::Demo), None, &picks()).expect("demo");
     assert_eq!(opened.doc.document.name, "Demo 50,000");
     assert_eq!(opened.doc.document.elements.len(), DEMO_COUNT);
     assert_eq!(opened.doc.document.canvas.frame.size.width, 10_000.0);
@@ -73,9 +66,7 @@ fn the_demo_pick_makes_fifty_thousand_shapes() {
 fn the_starry_night_pick_reuses_the_saved_demo() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
-    let first = pick(&mut store, None, Some(Fresh::StarryNight), None, &picks())
-        .ok()
-        .expect("demo");
+    let first = pick(&mut store, None, Some(Fresh::StarryNight), None, &picks()).expect("demo");
     let id = first.project.id().clone();
     assert!(first.doc.notes.is_empty());
     let closing = close(first.project, &first.doc);
@@ -86,7 +77,6 @@ fn the_starry_night_pick_reuses_the_saved_demo() {
         None,
         &picks(),
     )
-    .ok()
     .expect("again");
     assert_eq!(again.project.id(), &id);
 }
@@ -99,9 +89,8 @@ fn a_broken_starry_night_falls_back_with_a_notice() {
         starry: b"nope",
         ..picks()
     };
-    let opened = pick(&mut store, None, Some(Fresh::StarryNight), None, &broken)
-        .ok()
-        .expect("falls back");
+    let opened =
+        pick(&mut store, None, Some(Fresh::StarryNight), None, &broken).expect("falls back");
     assert_eq!(opened.doc.document.name, "Untitled");
     assert_eq!(opened.doc.notes, ["Could not load the Starry Night demo."]);
 }
