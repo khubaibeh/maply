@@ -9,7 +9,9 @@ use mappd_model::doc::{
     Base, Canvas, CircleShape, Document, Element, ElementId, Frame, Paint, PathShape, RectShape,
     Shape,
 };
-use mappd_model::engine::{Action, Engine as _, Flag, Outcome, RowFilter, SelectIntent};
+use mappd_model::engine::{
+    Action, Engine as _, EngineMode, Flag, Keep, Outcome, RowFilter, SelectIntent,
+};
 use mappd_model::wire::demo::Demo;
 
 const PACKED: &[u8] = include_bytes!("../../theme/assets/starry-night.bin");
@@ -17,7 +19,7 @@ const SEAM: f64 = 0.6;
 
 fn base(name: String) -> Base {
     Base {
-        name: Some(name),
+        name,
         locked: false,
         visible: true,
     }
@@ -117,7 +119,9 @@ fn the_starry_night_demo_loads_and_answers_projections_fast() {
     eprintln!("elements: {total}");
     let mut engine = Engine::new(Options { ids: Ids::new("s") });
     timed("load", Duration::from_secs(30), || {
-        engine.load(document, None)
+        let prepared = common::ready(engine.prepare(document, Keep::Fresh));
+        engine.install(prepared).expect("install");
+        engine.set_mode(EngineMode::Ready);
     });
     let doc = timed("doc", Duration::from_secs(5), || engine.doc());
     assert_eq!(doc.total, total);

@@ -52,6 +52,7 @@ impl KindCounts {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DocInfo {
     pub generation: u64,
+    pub revision: u64,
     pub name: String,
     pub total: usize,
     pub kinds: KindCounts,
@@ -96,6 +97,8 @@ pub enum Field {
 pub struct SelectionInfo {
     pub generation: u64,
     pub revision: u64,
+    pub selection_revision: u64,
+    pub summary_ready: bool,
     pub size: usize,
     pub primary: Option<ElementId>,
     pub kinds: Vec<ShapeKind>,
@@ -168,6 +171,9 @@ pub enum NodeMode {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PointsInfo {
+    pub generation: u64,
+    pub revision: u64,
+    pub editor_revision: u64,
     pub active: bool,
     pub target: Option<ElementId>,
     pub total: usize,
@@ -211,6 +217,7 @@ pub struct RowInfo {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowsPage {
     pub generation: u64,
+    pub revision: u64,
     pub total: usize,
     pub start: usize,
     pub rows: Vec<RowInfo>,
@@ -288,6 +295,7 @@ pub enum GridProblem {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GridInfo {
     pub generation: u64,
+    pub revision: u64,
     pub headers: Vec<String>,
     pub row_count: usize,
     pub rows: RowTotals,
@@ -315,6 +323,7 @@ pub struct GridRowInfo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GridPage {
     pub generation: u64,
+    pub revision: u64,
     pub total: usize,
     pub start: usize,
     pub rows: Vec<GridRowInfo>,
@@ -366,4 +375,32 @@ pub struct ProjectInfo {
     pub lock: LockState,
     pub updating: bool,
     pub id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Stamp {
+    pub generation: u64,
+    pub revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Resources {
+    pub fonts_ready: bool,
+    pub pending_images: usize,
+}
+
+impl Default for Resources {
+    fn default() -> Resources {
+        Resources {
+            fonts_ready: true,
+            pending_images: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ResourcesInfo {
+    pub generation: u64,
+    pub revision: u64,
+    pub resources: Resources,
 }

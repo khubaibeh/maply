@@ -159,7 +159,7 @@ impl TakenNames for Names<'_> {
 }
 
 fn name_of(element: &Element) -> &str {
-    element.shape.base().name.as_deref().unwrap_or("")
+    &element.shape.base().name
 }
 
 pub fn copies_of(
@@ -180,8 +180,7 @@ pub fn copies_of(
         .zip(keys)
         .map(|((_, source), order_key)| {
             let mut copy = map(source);
-            let name = pass.take(name_of(&copy));
-            copy.shape.base_mut().name = (!name.is_empty()).then_some(name);
+            copy.shape.base_mut().name = pass.take(name_of(&copy));
             Element {
                 id: context.new_id(),
                 order_key,

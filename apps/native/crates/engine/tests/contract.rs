@@ -1,16 +1,24 @@
+use std::time::Duration;
+
 use kurbo::Point;
 use mappd_engine::engine::{Engine, Ids, Options};
 use mappd_fake_engine::sample_document;
 use mappd_model::doc::{ElementId, Paint, ShapeKind};
 use mappd_model::engine::{
     Action, Changes, Coalesce, EditError, Engine as Contract, EngineMode, Field, FieldValue, Flag,
-    GestureIntent, Outcome, Patch, ROWS_PAGE, RowFilter, SameBy, Scalar, SelectIntent, Slice,
+    GestureIntent, Keep, Outcome, Patch, ROWS_PAGE, RowFilter, SameBy, Scalar, SelectIntent, Slice,
 };
 
 fn sample() -> Engine {
     let mut engine = Engine::new(Options { ids: Ids::new("n") });
     let (document, camera) = sample_document();
-    engine.load(document, camera);
+    let mut prepared = engine.prepare(document, Keep::Fresh);
+    assert!(prepared.step(Duration::MAX));
+    engine.install(prepared).expect("install");
+    engine.set_mode(EngineMode::Ready);
+    if let Some(camera) = camera {
+        engine.move_camera(camera);
+    }
     engine
 }
 

@@ -120,7 +120,7 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
     out.extend([
         ("id", Field::Text(&element.id.0)),
         ("orderKey", Field::Text(&element.order_key)),
-        ("name", Field::Text(base.name.as_deref().unwrap_or(""))),
+        ("name", Field::Text(&base.name)),
         ("locked", Field::Flag(base.locked)),
         ("visible", Field::Flag(base.visible)),
     ]);

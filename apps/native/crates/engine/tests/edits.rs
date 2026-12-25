@@ -5,15 +5,12 @@ use std::sync::Arc;
 
 use common::{Pick, base, id, loaded_engine, make_elements, order_key};
 use kurbo::{Point, Rect, Size, Vec2};
-use mappd_engine::document::{Content, default_canvas, empty_grid};
 use mappd_engine::edits::translated;
 use mappd_engine::engine::Engine;
-use mappd_engine::prepare::{Keep, Source};
 use mappd_engine::shape::shape_rect;
 use mappd_model::doc::{CircleShape, Element, ElementId, Frame, Paint, RectShape, Shape};
 use mappd_model::engine::{
-    Action, AlignTo, Coalesce, EditError, Engine as _, EngineMode, Outcome, Patch, Reorder,
-    SelectIntent, Side,
+    Action, AlignTo, Coalesce, EditError, Engine as _, Outcome, Patch, Reorder, SelectIntent, Side,
 };
 
 const SIZE: usize = 2048 + 500;
@@ -109,19 +106,7 @@ fn circle(name: &str, x: f64, y: f64, r: f64) -> Element {
 }
 
 fn engine_on(elements: Vec<Element>, width: f64, height: f64) -> Engine {
-    let mut engine = common::test_engine();
-    let mut canvas = default_canvas();
-    canvas.frame = Frame::new(0.0, 0.0, width, height);
-    let content = Content {
-        name: "Test".to_owned(),
-        canvas,
-        grid: empty_grid(),
-        elements: elements.into_iter().map(Arc::new).collect(),
-    };
-    let prepared = engine.prepare(Source::Load(content), Keep::Fresh).run();
-    engine.install(prepared).expect("install");
-    engine.set_mode(EngineMode::Ready);
-    engine
+    common::engine_with(common::document_on(elements, width, height))
 }
 
 fn get(engine: &Engine, name: &str) -> Element {
@@ -565,7 +550,7 @@ fn duplicates_above_the_top_with_fresh_names() {
                 .clone()
         })
         .collect();
-    assert_eq!(names, [Some("e0_1".to_owned()), Some("e2_1".to_owned())]);
+    assert_eq!(names, ["e0_1", "e2_1"]);
     assert_eq!(
         rect_of(&engine, &copies[0].0).origin(),
         Point::new(10.0, 10.0)

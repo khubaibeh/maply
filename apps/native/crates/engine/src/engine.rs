@@ -1,5 +1,6 @@
+use std::any::Any;
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kurbo::{Point, Rect, Vec2};
@@ -11,9 +12,9 @@ use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKin
 use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
     EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, KeyPlanInfo, Outcome,
-    Patch, PointPart, PointSelect, PointsInfo, RowFilter, RowsPage, Scalar, SelectIntent,
-    SelectedRow, SelectionInfo, Slice, Versions,
+    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyPlanInfo,
+    Outcome, Patch, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo,
+    RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_steps::guide::extend_guides;
 use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
@@ -25,16 +26,16 @@ use mappd_steps::turn::TurnStart;
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{remove_selection, set_fields, set_project_name};
-use crate::document::{Content, Document, RemotePatch, bits};
+use crate::document::{Document, RemotePatch, bits};
 use crate::edits::{
     add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
     restack, rotate_by, set_canvas, set_rotation,
 };
 use crate::gesture::{self, Gesture, Motion, Preview, Targets};
 use crate::history::{History, PAYLOAD_LIMIT, Record, measure};
-use crate::prepare::{Keep, Prepare, Prepared, Source};
+use crate::prepare::{Prepare, Ready};
 use crate::projections::{Projections, RowList, measure as measure_slots};
-use crate::session::{Selection, Session};
+use crate::session::{Selection, Session, SessionKeep};
 use crate::shape::{geom_of, with_geom};
 use crate::stats::Stats;
 
@@ -304,6 +305,7 @@ pub struct Engine {
     gesture: Option<Gesture>,
     targets: Option<Arc<Targets>>,
     turned: Option<Turned>,
+    resources: Resources,
     keys: u64,
     ids: Ids,
 }
@@ -327,6 +329,7 @@ impl Engine {
             gesture: None,
             targets: None,
             turned: None,
+            resources: Resources::default(),
             keys: 0,
             ids: options.ids,
         }
@@ -346,19 +349,6 @@ impl Engine {
 
     pub fn anchor(&self) -> Option<&ElementId> {
         self.session.anchor()
-    }
-
-    pub fn document_assets(&self) -> HashSet<&str> {
-        self.document
-            .elements()
-            .filter_map(|e| asset_of(e))
-            .collect()
-    }
-
-    pub fn live_assets(&self) -> HashSet<&str> {
-        let mut live = self.document_assets();
-        live.extend(self.history.pinned_assets());
-        live
     }
 
     pub fn pending(&self) -> Changes {
@@ -574,34 +564,37 @@ impl Engine {
             .order(&self.document, self.rows_revision, filter)
     }
 
-    pub fn prepare(&self, source: Source, keep: Keep) -> Prepare {
-        let kept = (keep == Keep::Session).then(|| self.session.keep());
-        Prepare::new(source, &self.document, kept)
+    pub fn prepare_patch(&self, patch: RemotePatch, keep: Keep) -> Prepare {
+        Prepare::patch(patch, &self.document, keep, self.kept(keep))
     }
 
-    pub fn install(&mut self, prepared: Prepared) -> Result<u64, EditError> {
+    fn kept(&self, keep: Keep) -> Option<SessionKeep> {
+        (keep == Keep::Session).then(|| self.session.keep())
+    }
+
+    fn install_prepared(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError> {
         if self.access.mode() == EngineMode::Closed {
             return Err(EditError::Closed);
         }
-        if self.gesture.is_some() {
+        if !prepared.done() || self.gesture.is_some() {
             return Err(EditError::Busy);
         }
+        let any: Box<dyn Any> = prepared;
+        let mut prepared = *any
+            .downcast::<Prepare>()
+            .map_err(|_| EditError::Invalid(InvalidReason::ForeignPrepare))?;
         if prepared
             .kept
             .as_ref()
             .is_some_and(|kept| kept.selection.revision() != self.session.selection().revision())
+            || prepared.is_stale_patch(&self.document)
         {
             return Err(EditError::Stale);
         }
-        if prepared.is_stale_patch(&self.document) {
-            return Err(EditError::Stale);
-        }
-        let Prepared {
-            kept,
-            content,
-            built,
-            ..
-        } = prepared;
+        let kept = prepared.kept.take();
+        let Some(Ready { content, built }) = prepared.take() else {
+            return Err(EditError::Busy);
+        };
         self.document.swap(content, built);
         self.stats = Stats::of(self.document.elements().map(Arc::as_ref));
         self.history.clear();
@@ -640,31 +633,6 @@ impl Engine {
             change_set,
         });
         Ok(())
-    }
-
-    pub fn end_session(&mut self) {
-        self.history.clear();
-    }
-
-    pub fn set_mode(&mut self, mode: EngineMode) {
-        self.access.set(mode);
-        if self
-            .gesture
-            .as_ref()
-            .is_some_and(|g| self.access.check(g.need).is_err())
-        {
-            self.gesture = None;
-            self.mark(Changes::NONE.with(Slice::Gesture));
-        }
-        self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
-    }
-
-    pub fn close(&mut self) {
-        self.access.close();
-        self.gesture = None;
-        self.history.clear();
-        self.pending = Changes::NONE;
-        self.scene.clear();
     }
 
     fn toggle(&mut self, flag: Flag) -> EditResult {
@@ -1003,6 +971,7 @@ impl Contract for Engine {
     fn doc(&self) -> DocInfo {
         self.projections.doc(|| DocInfo {
             generation: self.document.generation(),
+            revision: self.document.revision(),
             name: self.document.name().to_owned(),
             total: self.document.len(),
             kinds: self.stats.kinds(),
@@ -1023,7 +992,11 @@ impl Contract for Engine {
     }
 
     fn points(&self) -> PointsInfo {
-        PointsInfo::default()
+        PointsInfo {
+            generation: self.document.generation(),
+            revision: self.document.revision(),
+            ..PointsInfo::default()
+        }
     }
 
     fn gesture(&self) -> GestureInfo {
@@ -1070,6 +1043,7 @@ impl Contract for Engine {
     fn grid(&self) -> GridInfo {
         GridInfo {
             generation: self.document.generation(),
+            revision: self.document.revision(),
             headers: self.document.grid().headers.clone(),
             row_count: self.document.grid().rows.len(),
             ..GridInfo::default()
@@ -1079,6 +1053,7 @@ impl Contract for Engine {
     fn grid_rows(&self, _query: &GridQuery, _page: usize) -> GridPage {
         GridPage {
             generation: self.document.generation(),
+            revision: self.document.revision(),
             ..GridPage::default()
         }
     }
@@ -1099,21 +1074,80 @@ impl Contract for Engine {
         self.session.hovered().cloned()
     }
 
-    fn load(&mut self, document: doc::Document, camera: Option<Camera>) {
-        let content = Content {
-            name: document.name,
-            canvas: document.canvas,
-            grid: document.grid,
-            elements: document.elements.into_iter().map(Arc::new).collect(),
-        };
-        let prepared = self.prepare(Source::Load(content), Keep::Fresh).run();
-        if self.install(prepared).is_err() {
-            return;
+    fn resources(&self) -> ResourcesInfo {
+        ResourcesInfo {
+            generation: self.document.generation(),
+            revision: self.document.revision(),
+            resources: self.resources,
         }
-        self.camera = camera.unwrap_or_else(home);
-        if self.access.mode() == EngineMode::Loading {
-            self.set_mode(EngineMode::Ready);
+    }
+
+    fn stamp(&self) -> Stamp {
+        Stamp {
+            generation: self.document.generation(),
+            revision: self.document.revision(),
         }
+    }
+
+    fn document_assets(&self) -> Vec<String> {
+        let assets: BTreeSet<&str> = self
+            .document
+            .elements()
+            .filter_map(|e| asset_of(e))
+            .collect();
+        assets.into_iter().map(str::to_owned).collect()
+    }
+
+    fn live_assets(&self) -> BTreeSet<String> {
+        self.document
+            .elements()
+            .filter_map(|e| asset_of(e))
+            .chain(self.history.pinned_assets())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn prepare(&self, document: doc::Document, keep: Keep) -> Box<dyn Prepared> {
+        Box::new(Prepare::load(
+            document,
+            &self.document,
+            keep,
+            self.kept(keep),
+        ))
+    }
+
+    fn install(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError> {
+        self.install_prepared(prepared)
+    }
+
+    fn set_mode(&mut self, mode: EngineMode) {
+        self.access.set(mode);
+        if self
+            .gesture
+            .as_ref()
+            .is_some_and(|g| self.access.check(g.need).is_err())
+        {
+            self.gesture = None;
+            self.mark(Changes::NONE.with(Slice::Gesture));
+        }
+        self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
+    }
+
+    fn set_resources(&mut self, resources: Resources) {
+        self.resources = resources;
+        self.mark(Changes::NONE.with(Slice::Resources));
+    }
+
+    fn end_session(&mut self) {
+        self.history.clear();
+    }
+
+    fn close(&mut self) {
+        self.access.close();
+        self.gesture = None;
+        self.history.clear();
+        self.pending = Changes::NONE;
+        self.scene.clear();
     }
 
     fn dispatch(&mut self, action: Action) -> EditResult {

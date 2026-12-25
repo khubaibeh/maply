@@ -264,7 +264,7 @@ impl Document {
         let item = self.items.get(slot.index())?.as_ref()?;
         Some(
             item.lower
-                .get_or_init(|| Lower::of(item.element.shape.base().name.as_deref().unwrap_or(""))),
+                .get_or_init(|| Lower::of(&item.element.shape.base().name)),
         )
     }
 

@@ -2,20 +2,20 @@ mod common;
 
 use std::cmp::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::{
-    Pick, add_shapes, content, id, loaded_engine, make_elements, move_by, remove_ids, rename,
-    set_locked, test_engine, text_shape, to_front,
+    Pick, add_shapes, content, id, loaded_engine, make_elements, move_by, ready, remove_ids,
+    rename, set_locked, test_engine, text_shape, to_front,
 };
 use kurbo::{Point, Size};
 use mappd_engine::document::RemotePatch;
 use mappd_engine::engine::{Engine, Ran, SceneChange};
-use mappd_engine::prepare::{Keep, Source};
 use mappd_engine::shape::size_of;
 use mappd_model::doc::{Element, ElementId};
 use mappd_model::engine::{
-    Changes, EditError, Engine as _, EngineMode as Mode, InvalidReason, RowFilter, SelectIntent,
-    Slice,
+    Changes, EditError, Engine as _, EngineMode as Mode, InvalidReason, Keep, RowFilter,
+    SelectIntent, Slice,
 };
 
 fn search(text: &str) -> RowFilter {
@@ -177,7 +177,7 @@ fn narrows_a_longer_search_from_the_last_list_in_the_fresh_order() {
         .enumerate()
         .map(|(i, mut e)| {
             if i % 7 == 0 {
-                e.shape.base_mut().name = Some("Rect_1".to_owned());
+                e.shape.base_mut().name = "Rect_1".to_owned();
             }
             e
         })
@@ -209,14 +209,7 @@ fn ranked(engine: &Engine, text: &str) -> Vec<ElementId> {
         .rev()
         .enumerate()
         .filter_map(|(at, id)| {
-            let name = document
-                .get(id)?
-                .shape
-                .base()
-                .name
-                .clone()
-                .unwrap_or_default()
-                .to_lowercase();
+            let name = document.get(id)?.shape.base().name.to_lowercase();
             if !name.contains(lower.as_str()) {
                 return None;
             }
@@ -249,7 +242,7 @@ fn ranks_a_search_by_match_length_name_and_stack_however_its_rows_are_read() {
         .into_iter()
         .enumerate()
         .map(|(i, mut e)| {
-            e.shape.base_mut().name = Some(names[i % names.len()].to_owned());
+            e.shape.base_mut().name = names[i % names.len()].to_owned();
             e
         })
         .collect();
@@ -335,7 +328,7 @@ fn applies_remote_patches_only_when_read_only_and_reconciles_selection() {
 }
 
 #[test]
-fn prepares_off_the_engine_and_installs_with_the_surviving_selection() {
+fn prepares_in_steps_and_installs_with_the_surviving_selection() {
     let mut engine = loaded_engine(make_elements(500, 8));
     engine.set_mode(Mode::ReadOnly);
     engine
@@ -346,10 +339,11 @@ fn prepares_off_the_engine_and_installs_with_the_surviving_selection() {
         .filter(|e| e.id != id("e2"))
         .collect();
     next.reverse();
-    let prepare = engine.prepare(Source::Load(content(next)), Keep::Session);
-    let prepared = std::thread::spawn(move || prepare.run())
-        .join()
-        .expect("thread");
+    let pending = engine.prepare(content(Vec::new()), Keep::Session);
+    assert!(!pending.done());
+    assert_eq!(engine.install(pending), Err(EditError::Busy));
+    let mut prepared = engine.prepare(content(next), Keep::Session);
+    assert!(prepared.step(Duration::MAX));
     let generation = engine.document().generation();
     let installed = engine.install(prepared).expect("install");
     assert!(installed > generation);
@@ -368,9 +362,7 @@ fn prepares_off_the_engine_and_installs_with_the_surviving_selection() {
 #[test]
 fn refuses_a_prepare_made_before_the_selection_changed() {
     let mut engine = loaded_engine(make_elements(50, 8));
-    let prepared = engine
-        .prepare(Source::Load(content(make_elements(10, 1))), Keep::Session)
-        .run();
+    let prepared = ready(engine.prepare(content(make_elements(10, 1)), Keep::Session));
     engine
         .select(SelectIntent::Set(vec![id("e1")]))
         .expect("select");
@@ -382,13 +374,13 @@ fn lists_each_id_once_when_a_patch_prepares() {
     let mut engine = loaded_engine(make_elements(5000, 8));
     engine.set_mode(Mode::ReadOnly);
     let mut changed = Element::clone(engine.document().get(&id("e1")).expect("e1"));
-    changed.shape.base_mut().name = Some("changed".to_owned());
+    changed.shape.base_mut().name = "changed".to_owned();
     let patch = RemotePatch {
         elements: vec![Arc::new(changed)],
         removed: vec![id("e3")],
         ..RemotePatch::default()
     };
-    let prepared = engine.prepare(Source::Patch(patch), Keep::Session).run();
+    let prepared = ready(Box::new(engine.prepare_patch(patch, Keep::Session)));
     engine.install(prepared).expect("install");
     let order: Vec<&ElementId> = engine.document().ids().collect();
     let unique: std::collections::HashSet<&ElementId> = order.iter().copied().collect();
@@ -398,8 +390,7 @@ fn lists_each_id_once_when_a_patch_prepares() {
         engine
             .document()
             .get(&id("e1"))
-            .and_then(|e| e.shape.base().name.clone())
-            .as_deref(),
+            .map(|e| e.shape.base().name.as_str()),
         Some("changed")
     );
 }
@@ -407,9 +398,9 @@ fn lists_each_id_once_when_a_patch_prepares() {
 #[test]
 fn refuses_a_patch_prepared_on_an_older_revision() {
     let mut engine = loaded_engine(make_elements(50, 8));
-    let prepared = engine
-        .prepare(Source::Patch(RemotePatch::default()), Keep::Fresh)
-        .run();
+    let prepared = ready(Box::new(
+        engine.prepare_patch(RemotePatch::default(), Keep::Fresh),
+    ));
     engine.run(rename("e1", "moved_on")).expect("rename");
     assert_eq!(engine.install(prepared), Err(EditError::Stale));
 }

@@ -3,10 +3,10 @@ mod path;
 mod shape;
 
 pub use paint::{Paint, PaintError, Rgba};
-pub use path::{Node, PathData, PathError, Segment};
+pub use path::{Node, PathData, Segment};
 pub use shape::{
-    Base, CircleShape, ImageShape, MetaRule, NotBindable, PathShape, RectShape, Shape, ShapeError,
-    ShapeKind, TextShape, normalize_angle,
+    Base, CircleShape, ImageShape, MetaRule, NotBindable, PathShape, RectShape, Shape, ShapeKind,
+    TextShape, normalize_angle,
 };
 
 use kurbo::{Point, Size};
@@ -115,4 +115,35 @@ pub struct Document {
     pub canvas: Canvas,
     pub grid: NameGrid,
     pub elements: Vec<Element>,
+}
+
+pub const UNTITLED: &str = "Untitled";
+
+impl Canvas {
+    pub fn standard() -> Canvas {
+        Canvas {
+            frame: Frame::new(0.0, 0.0, 1920.0, 1080.0),
+            color: Paint::rgb(0xffffff),
+        }
+    }
+}
+
+impl NameGrid {
+    pub fn standard() -> NameGrid {
+        NameGrid {
+            headers: vec!["name".to_owned()],
+            rows: Vec::new(),
+        }
+    }
+}
+
+impl Document {
+    pub fn new_untitled() -> Document {
+        Document {
+            name: UNTITLED.to_owned(),
+            canvas: Canvas::standard(),
+            grid: NameGrid::standard(),
+            elements: Vec::new(),
+        }
+    }
 }

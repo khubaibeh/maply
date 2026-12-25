@@ -271,7 +271,7 @@ impl Seen<'_> {
 fn field_of(shape: &Shape, field: Field) -> Option<Seen<'_>> {
     let base = shape.base();
     match (field, shape) {
-        (Field::Name, _) => Some(Seen::Text(base.name.as_deref().unwrap_or(""))),
+        (Field::Name, _) => Some(Seen::Text(&base.name)),
         (Field::Locked, _) => Some(Seen::Bool(base.locked)),
         (Field::Visible, _) => Some(Seen::Bool(base.visible)),
         (Field::Fill, Shape::Rect(s)) => Some(Seen::Paint(s.fill)),
@@ -415,7 +415,8 @@ impl Projections {
     }
 
     pub(crate) fn selection(&self, document: &Document, selection: &Selection) -> SelectionInfo {
-        self.selection
+        let mut info = self
+            .selection
             .borrow_mut()
             .get_or_insert_with(|| {
                 let slots = selection.slots();
@@ -424,7 +425,9 @@ impl Projections {
                 let own = single.and_then(|e| own_box(&e.shape));
                 SelectionInfo {
                     generation: document.generation(),
-                    revision: selection.revision(),
+                    revision: document.revision(),
+                    selection_revision: selection.revision(),
+                    summary_ready: true,
                     size: selection.len(),
                     primary: selection.primary().cloned(),
                     kinds: KINDS
@@ -441,7 +444,9 @@ impl Projections {
                     rowless: 0,
                 }
             })
-            .clone()
+            .clone();
+        info.revision = document.revision();
+        info
     }
 
     pub(crate) fn order<'a>(
@@ -547,7 +552,7 @@ impl Projections {
                 let base = e.shape.base();
                 RowInfo {
                     id: e.id.clone(),
-                    name: base.name.clone().unwrap_or_default(),
+                    name: base.name.clone(),
                     kind: e.shape.kind(),
                     issues: Vec::new(),
                     visible: base.visible,
@@ -559,6 +564,7 @@ impl Projections {
             .collect();
         RowsPage {
             generation: document.generation(),
+            revision: document.revision(),
             total,
             start,
             rows,

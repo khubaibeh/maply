@@ -1,18 +1,19 @@
 #![allow(dead_code)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use kurbo::{Point, Size};
 use mappd_engine::change::{ChangeSet, ElementChange};
-use mappd_engine::document::{Content, default_canvas, empty_grid};
+use mappd_engine::document::{default_canvas, empty_grid};
 use mappd_engine::engine::{Context, EditPlan, Engine, Ids, Options, Planned};
-use mappd_engine::prepare::{Keep, Source};
 use mappd_model::doc::{
-    Base, CircleShape, Element, ElementId, Frame, Node, Paint, PathData, PathShape, RectShape,
-    Segment, Shape, TextShape,
+    Base, CircleShape, Document, Element, ElementId, Frame, Node, Paint, PathData, PathShape,
+    RectShape, Segment, Shape, TextShape,
 };
 use mappd_model::engine::{
-    Action, EditError, Engine as Contract, EngineMode as Mode, InvalidReason, SelectIntent,
+    Action, EditError, Engine as Contract, EngineMode as Mode, InvalidReason, Keep, Prepared,
+    SelectIntent,
 };
 
 pub fn random(seed: u32) -> impl FnMut() -> f64 {
@@ -31,7 +32,7 @@ pub fn id(s: &str) -> ElementId {
 
 pub fn base(name: &str) -> Base {
     Base {
-        name: Some(name.to_owned()),
+        name: name.to_owned(),
         locked: false,
         visible: true,
     }
@@ -189,25 +190,36 @@ pub fn test_engine() -> Engine {
     Engine::new(Options { ids: Ids::new("t") })
 }
 
-pub fn content(elements: Vec<Element>) -> Content {
+pub fn document_on(elements: Vec<Element>, width: f64, height: f64) -> Document {
     let mut canvas = default_canvas();
-    canvas.frame = Frame::new(0.0, 0.0, 10_000.0, 10_000.0);
-    Content {
+    canvas.frame = Frame::new(0.0, 0.0, width, height);
+    Document {
         name: "Test".to_owned(),
         canvas,
         grid: empty_grid(),
-        elements: elements.into_iter().map(Arc::new).collect(),
+        elements,
     }
 }
 
-pub fn loaded_engine(elements: Vec<Element>) -> Engine {
+pub fn content(elements: Vec<Element>) -> Document {
+    document_on(elements, 10_000.0, 10_000.0)
+}
+
+pub fn ready(mut prepared: Box<dyn Prepared>) -> Box<dyn Prepared> {
+    assert!(prepared.step(Duration::MAX));
+    prepared
+}
+
+pub fn engine_with(document: Document) -> Engine {
     let mut engine = test_engine();
-    let prepared = engine
-        .prepare(Source::Load(content(elements)), Keep::Fresh)
-        .run();
+    let prepared = ready(engine.prepare(document, Keep::Fresh));
     engine.install(prepared).expect("install");
     engine.set_mode(Mode::Ready);
     engine
+}
+
+pub fn loaded_engine(elements: Vec<Element>) -> Engine {
+    engine_with(content(elements))
 }
 
 pub type Command = Box<dyn FnOnce(&Context) -> Result<Planned, EditError>>;
@@ -239,7 +251,7 @@ pub fn rename(target: &str, name: &str) -> Command {
         let before = lookup(context, &target)?;
         let mut set = ChangeSet::new("Rename");
         set.elements
-            .push(update(&before, |e| e.shape.base_mut().name = Some(name)));
+            .push(update(&before, |e| e.shape.base_mut().name = name));
         plan(set)
     })
 }
