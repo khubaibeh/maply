@@ -1,4 +1,5 @@
 mod cell_text;
+mod js_number;
 
 use std::fmt;
 use std::io::Cursor;
