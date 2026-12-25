@@ -34,14 +34,15 @@ The workspace globs `crates/*`, so a new crate joins by its folder alone. Packag
 | Crate | Package | Role |
 | --- | --- | --- |
 | `crates/theme` | `mappd-theme` | Design tokens, assets, icons, CSS-parity layout helpers |
-| `crates/model` | `mappd-model` | Document types, web-exact wire formats, the engine API contract |
+| `crates/model` | `mappd-model` | Document types, web-exact wire writers, the engine API contract |
+| `crates/formats` | `mappd-formats` | Zip, XML, CSV, sheet ingest, image headers |
+| `crates/transfer` | `mappd-transfer` | The one reader for projects, clips and SVG, plus their writers |
 | `crates/fake-engine` | `mappd-fake-engine` | In-memory `Engine` over the sample project, for tests and `--snap` |
 | `crates/app` | `mappd-app` | The `mappd` binary: shell, regions, feature modules |
 
 Other ICs own these folders. Do not create them from this branch:
 
 - `crates/engine` (`mappd-engine`): the real engine, which implements `mappd_model::engine::Engine`.
-- `crates/formats`: zip, XML, CSV, sheet ingest, image headers.
 - `crates/geom`: geometry, bounds, rotation and bezier math on `kurbo`.
 - `crates/names`: names, grid, reading, delimited parse, grid import.
 - `crates/raster`: the tiny-skia tile renderer.
@@ -59,8 +60,9 @@ Other ICs own these folders. Do not create them from this branch:
 | `mappd_theme::CursorArt`, `LOGO_SVG`, `STARRY_NIGHT_DEMO` | `stage/cursors/*.svg`, `public/logo.svg`, `demos/starry-night.bin` |
 | `mappd_theme::layout` | Tailwind utilities and CSS defaults that rune lacks |
 | `mappd_model::doc` | `domain/model.ts`, `domain/path/path.ts` (data only), `domain/rotation.ts` (`normalize_angle`) |
-| `mappd_model::wire::project` | `transfer/projectFile.ts` (manifest and shape lines; the zip lives in `crates/formats`) |
-| `mappd_model::wire::clip` | `stage/input/clipboard.ts` (payload, HTML form, versions) |
+| `mappd_model::wire::project` | `transfer/projectFile.ts` (manifest and shape line writers only) |
+| `mappd_model::wire::clip` | `stage/input/clipboard.ts` (payload and HTML writers only) |
+| `mappd_transfer` | `transfer/*`, `parseShape`, `stage/input/clipboard.ts` readers |
 | `mappd_model::wire::demo` | `demos/starryNight.ts` (binary layout and marks) |
 | `mappd_model::wire::json` | `JSON.stringify` number output |
 | `mappd_model::engine` | `engine/access.ts`, `actions.ts`, `commands.ts`, `topics.ts`, `projections.ts`, `session.ts`, `queries/views.ts`, `components/engineAction.ts` |
@@ -85,7 +87,9 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 
 **Idiomatic Rust, exact behavior.** Match the web app's behavior, look and external data formats exactly. Do not copy the TypeScript structure. Use enums, traits and `Result`. Do not port Effect services, layers, topic bitmasks or string-keyed records unless that is also the natural Rust design.
 
-**External formats are exact.** These read and write exactly what the web app does: the `.mappd` project file and zip, SVG, CSV, the clipboard payload, sheet import and the demo `.bin`. Keep internal types free and put `serde` renames at the boundary. `mappd_model::wire::json::to_js_string` prints numbers the way `JSON.stringify` does. The model tests compare output byte for byte with files the web code wrote.
+**External formats are exact.** These read and write exactly what the web app does: the `.mappd` project file and zip, SVG, CSV, the clipboard payload, sheet import and the demo `.bin`. Keep internal types free and put `serde` renames at the boundary. `mappd_model::wire::json::to_js_string` prints numbers the way `JSON.stringify` does. The tests compare output byte for byte with files the web code wrote.
+
+**One shape parser.** `mappd_transfer::shape::parse_shape` is the only shape reader, and it matches web `parseShape`. `mappd_transfer` reads every project, clip and SVG. `mappd_model` keeps the types and the writers, and has no `Deserialize` for shapes, manifests or clips.
 
 **Geometry uses `kurbo`.** Internal types use `Point`, `Size`, `Rect`, `Vec2` and `Affine`. The wire keeps web field names through `#[serde(flatten)]`. For example, `RectShape` holds `origin: Point` and `size: Size`, and the wire still reads `x`, `y`, `width` and `height`. `Frame` is the web `{x, y, width, height}` box. Use `Frame::rect()` for a `kurbo::Rect`.
 
@@ -106,14 +110,16 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 
 **Change notification.** The engine collects a `Changes` set of `Slice` values and keeps per-slice `Versions`. `shell::poll` calls `engine.take_changes()` once per frame and stores `engine.versions()` in `App::versions`. Use `versions.of(&[Slice::Rows, Slice::Selection])` as a memo key for views that read those slices.
 
-**Errors are values.** Parsers return typed errors (`ProjectError`, `ClipError`, `DemoError`, `ShapeError`, `PaintError`, `PathError`). Engine calls return `Result<_, EditError>`.
+**Errors are values.** Parsers return typed errors (`ProjectReadError`, `ClipRead`, `DemoError`, `PaintError`). Engine calls return `Result<_, EditError>`.
 
 **Code style.** Write no code comments. Names use only letters, digits, `_` and `-`. Run `cargo fmt --all` and `cargo lint` before each commit.
 
 **Tests.** Each crate keeps integration tests in its `tests/` folder:
 
 - `crates/theme/tests/tokens.rs`: every color var in `apps/web/src/tailwind.css` has a token with the same light and dark value.
-- `crates/model/tests/wire.rs`: byte-exact round trips of the sample manifest, shape lines, both clips and the clip HTML, plus the demo layout.
+- `crates/model/tests/demo.rs`: the demo layout.
+- `crates/model/tests/defaults.rs`: the untitled document and the history limits.
+- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, the model writers, both clips and the clip HTML.
 - `crates/fake-engine/tests/contract.rs`: the fake satisfies `Engine`, pages rows, records actions and fires changes.
 - `crates/app/tests/shell.rs`: headless shell geometry in light and dark, the panel, prefs and scenes.
 
@@ -186,7 +192,7 @@ node apps/native/fixtures/generate.ts
 
 **Status.** `SaveState`, `LockState` and `ProjectInfo` describe storage and tab state. The store IC provides them. They are not part of `Engine`.
 
-**The fake engine.** `FakeEngine::sample()` loads `fixtures/sample` and gives each element an id `e{index}`. It serves counts, rows, selection and the grid. It applies `Select`, `Toggle`, `RenameProject` and `Snap`, and runs the prepare, install, mode, resources and close life cycle. It records every call in `calls()` and reports changes. It refuses edits in read-only mode. It has no undo, names, keys or geometry edits.
+**The fake engine.** `FakeEngine::sample()` reads `fixtures/sample.mappd` through `mappd_transfer::project::parse_project`, which gives each element an id `e{index}`. It serves counts, rows, selection and the grid. It applies `Select`, `Toggle`, `RenameProject` and `Snap`, and runs the prepare, install, mode, resources and close life cycle. It records every call in `calls()` and reports changes. It refuses edits in read-only mode. It has no undo, names, keys or geometry edits.
 
 ## Token table
 
@@ -343,4 +349,3 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
 - Name cleaning (`cleanName`) and default names on load belong to `crates/names`. The model keeps a missing name as `None`.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.
-- The image header check and SHA-256 check on project load belong to `crates/formats`.

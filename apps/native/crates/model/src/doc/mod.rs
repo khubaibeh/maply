@@ -3,10 +3,10 @@ mod path;
 mod shape;
 
 pub use paint::{Paint, PaintError, Rgba};
-pub use path::{Node, PathData, PathError, Segment};
+pub use path::{Node, PathData, Segment};
 pub use shape::{
-    Base, CircleShape, ImageShape, MetaRule, NotBindable, PathShape, RectShape, Shape, ShapeError,
-    ShapeKind, TextShape, normalize_angle,
+    Base, CircleShape, ImageShape, MetaRule, NotBindable, PathShape, RectShape, Shape, ShapeKind,
+    TextShape, normalize_angle,
 };
 
 use kurbo::{Point, Size};

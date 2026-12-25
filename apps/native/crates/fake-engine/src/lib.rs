@@ -11,10 +11,10 @@ use mappd_model::engine::{
     PointSelect, PointsInfo, Prepared, ROWS_PAGE, Resources, ResourcesInfo, RowBind, RowFilter,
     RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
-use mappd_model::wire::project::{Manifest, parse_lines};
+use mappd_transfer::project::parse_project;
+use mappd_transfer::shape::KeepModes;
 
-const SAMPLE_MANIFEST: &str = include_str!("../../../fixtures/sample/mappd.json");
-const SAMPLE_LINES: &str = include_str!("../../../fixtures/sample/elements.jsonl");
+const SAMPLE: &[u8] = include_bytes!("../../../fixtures/sample.mappd");
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
@@ -54,39 +54,8 @@ pub struct FakeEngine {
 }
 
 pub fn sample_document() -> (Document, Option<Camera>) {
-    let manifest = Manifest::parse(SAMPLE_MANIFEST.as_bytes()).expect("sample manifest parses");
-    let shapes = parse_lines(SAMPLE_LINES, manifest.shapes).expect("sample lines parse");
-    let elements = shapes
-        .into_iter()
-        .enumerate()
-        .map(|(i, mut shape)| {
-            if shape.base().name.is_none() {
-                shape.base_mut().name = Some(format!("{}_{}", prefix(shape.kind()), i + 1));
-            }
-            Element {
-                id: ElementId(format!("e{i}")),
-                order_key: format!("{i:08}"),
-                shape,
-            }
-        })
-        .collect();
-    let document = Document {
-        name: manifest.name,
-        canvas: manifest.canvas,
-        grid: manifest.grid,
-        elements,
-    };
-    (document, manifest.camera)
-}
-
-fn prefix(kind: ShapeKind) -> &'static str {
-    match kind {
-        ShapeKind::Rect => "rect",
-        ShapeKind::Circle => "circle",
-        ShapeKind::Path => "path",
-        ShapeKind::Text => "text",
-        ShapeKind::Image => "image",
-    }
+    let parsed = parse_project(SAMPLE, |_| false, &KeepModes).expect("sample project parses");
+    (parsed.document, parsed.camera)
 }
 
 pub fn bounds(shape: &Shape) -> Rect {

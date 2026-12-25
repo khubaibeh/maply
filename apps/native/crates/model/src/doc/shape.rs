@@ -1,26 +1,18 @@
-use std::fmt;
-
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::Value;
-
-use super::path::{PathData, PathError, PathWire};
 use kurbo::{Point, Size};
+use serde::{Serialize, Serializer};
 
-use super::{Frame, Paint, is_size};
+use super::path::{PathData, PathOut};
+use super::{Frame, Paint};
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Base {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_name"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub locked: bool,
     pub visible: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RectShape {
     #[serde(flatten)]
@@ -33,11 +25,11 @@ pub struct RectShape {
     pub stroke: Paint,
     pub stroke_width: f64,
     pub bindable: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CircleShape {
     #[serde(flatten)]
@@ -51,14 +43,14 @@ pub struct CircleShape {
     pub bindable: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PathShape {
     #[serde(flatten)]
     pub base: Base,
     #[serde(flatten)]
     pub origin: Point,
-    #[serde(serialize_with = "path_out", deserialize_with = "path_in")]
+    #[serde(serialize_with = "path_out")]
     pub path: PathData,
     pub closed: bool,
     pub fill: Paint,
@@ -67,7 +59,7 @@ pub struct PathShape {
     pub bindable: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextShape {
     #[serde(flatten)]
@@ -79,13 +71,12 @@ pub struct TextShape {
     pub text: String,
     pub font_size: f64,
     pub fill: Paint,
-    #[serde(skip_deserializing)]
     pub bindable: NotBindable,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageShape {
     #[serde(flatten)]
@@ -96,9 +87,8 @@ pub struct ImageShape {
     pub size: Size,
     pub asset_id: Option<String>,
     pub crop: Frame,
-    #[serde(skip_deserializing)]
     pub bindable: NotBindable,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
 }
 
@@ -129,27 +119,6 @@ pub enum ShapeKind {
     Text,
     Image,
 }
-
-#[derive(Debug)]
-pub enum ShapeError {
-    Malformed(serde_json::Error),
-    Path(PathError),
-    Turned(ShapeKind),
-    OutOfRange(&'static str),
-}
-
-impl fmt::Display for ShapeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ShapeError::Malformed(e) => write!(f, "shape is malformed: {e}"),
-            ShapeError::Path(e) => write!(f, "{e}"),
-            ShapeError::Turned(kind) => write!(f, "{kind:?} shapes cannot turn"),
-            ShapeError::OutOfRange(field) => write!(f, "{field} is out of range"),
-        }
-    }
-}
-
-impl std::error::Error for ShapeError {}
 
 impl Shape {
     pub fn kind(&self) -> ShapeKind {
@@ -194,120 +163,12 @@ impl Shape {
     pub fn is_turned(&self) -> bool {
         self.rotation().is_some()
     }
-
-    pub fn from_value(value: Value, meta: MetaRule) -> Result<Shape, ShapeError> {
-        let kind = value.get("type").and_then(Value::as_str).map(str::to_owned);
-        let turned = value.get("rotation").is_some();
-        let has_meta = value.get("path").and_then(|p| p.get("meta")).is_some();
-        let mut shape = match kind.as_deref() {
-            Some("rect") => {
-                Shape::Rect(serde_json::from_value(value).map_err(ShapeError::Malformed)?)
-            }
-            Some("circle") => {
-                Shape::Circle(serde_json::from_value(value).map_err(ShapeError::Malformed)?)
-            }
-            Some("path") => {
-                if meta == MetaRule::Required && !has_meta {
-                    return Err(ShapeError::Path(PathError::MissingMeta));
-                }
-                let mut value = value;
-                if meta == MetaRule::Ignored
-                    && let Some(path) = value.get_mut("path").and_then(Value::as_object_mut)
-                {
-                    path.remove("meta");
-                }
-                Shape::Path(serde_json::from_value(value).map_err(ShapeError::Malformed)?)
-            }
-            Some("text") => {
-                Shape::Text(serde_json::from_value(value).map_err(ShapeError::Malformed)?)
-            }
-            Some("image") => {
-                Shape::Image(serde_json::from_value(value).map_err(ShapeError::Malformed)?)
-            }
-            _ => {
-                return Err(ShapeError::Malformed(serde::de::Error::custom(
-                    "unknown shape type",
-                )));
-            }
-        };
-        if turned && matches!(shape.kind(), ShapeKind::Circle | ShapeKind::Path) {
-            return Err(ShapeError::Turned(shape.kind()));
-        }
-        shape.check()?;
-        shape.normalize_rotation();
-        Ok(shape)
-    }
-
-    fn check(&self) -> Result<(), ShapeError> {
-        let need = |ok: bool, field: &'static str| {
-            if ok {
-                Ok(())
-            } else {
-                Err(ShapeError::OutOfRange(field))
-            }
-        };
-        let sized = |s: Size| is_size(s.width) && is_size(s.height);
-        let turn = |r: Option<f64>| r.is_none_or(f64::is_finite);
-        match self {
-            Shape::Rect(s) => {
-                need(s.origin.is_finite(), "position")?;
-                need(sized(s.size), "size")?;
-                need(is_size(s.stroke_width), "strokeWidth")?;
-                need(turn(s.rotation), "rotation")
-            }
-            Shape::Circle(s) => {
-                need(s.center.is_finite(), "center")?;
-                need(is_size(s.r), "r")?;
-                need(is_size(s.stroke_width), "strokeWidth")
-            }
-            Shape::Path(s) => {
-                need(s.origin.is_finite(), "position")?;
-                need(is_size(s.stroke_width), "strokeWidth")?;
-                need(
-                    s.path
-                        .nodes
-                        .iter()
-                        .all(|n| n.points.iter().all(|p| p.is_finite())),
-                    "coords",
-                )
-            }
-            Shape::Text(s) => {
-                need(s.origin.is_finite(), "position")?;
-                need(sized(s.size), "size")?;
-                need(s.font_size.is_finite() && s.font_size > 0.0, "fontSize")?;
-                need(turn(s.rotation), "rotation")
-            }
-            Shape::Image(s) => {
-                need(s.origin.is_finite(), "position")?;
-                need(sized(s.size), "size")?;
-                need(s.crop.is_unit(), "crop")?;
-                need(turn(s.rotation), "rotation")
-            }
-        }
-    }
-
-    fn normalize_rotation(&mut self) {
-        let slot = match self {
-            Shape::Rect(s) => &mut s.rotation,
-            Shape::Text(s) => &mut s.rotation,
-            Shape::Image(s) => &mut s.rotation,
-            Shape::Circle(_) | Shape::Path(_) => return,
-        };
-        *slot = slot.map(normalize_angle).filter(|a| *a != 0.0);
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetaRule {
     Required,
     Ignored,
-}
-
-impl<'de> Deserialize<'de> for Shape {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Shape, D::Error> {
-        Shape::from_value(Value::deserialize(d)?, MetaRule::Required)
-            .map_err(serde::de::Error::custom)
-    }
 }
 
 pub fn normalize_angle(degrees: f64) -> f64 {
@@ -332,27 +193,15 @@ pub fn normalize_angle(degrees: f64) -> f64 {
     if a == 0.0 { 0.0 } else { a }
 }
 
-fn lenient_name<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::String(s) => Some(s),
-        _ => None,
-    })
-}
-
 fn path_out<S: Serializer>(path: &PathData, s: S) -> Result<S::Ok, S::Error> {
-    PathWire::from(path).serialize(s)
-}
-
-fn path_in<'de, D: Deserializer<'de>>(d: D) -> Result<PathData, D::Error> {
-    let wire = PathWire::deserialize(d)?;
-    PathData::try_from(wire).map_err(serde::de::Error::custom)
+    PathOut::from(path).serialize(s)
 }
 
 mod center {
     use kurbo::Point;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde::{Serialize, Serializer};
 
-    #[derive(Serialize, Deserialize)]
+    #[derive(Serialize)]
     struct Center {
         cx: f64,
         cy: f64,
@@ -360,10 +209,5 @@ mod center {
 
     pub fn serialize<S: Serializer>(p: &Point, s: S) -> Result<S::Ok, S::Error> {
         Center { cx: p.x, cy: p.y }.serialize(s)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Point, D::Error> {
-        let c = Center::deserialize(d)?;
-        Ok(Point::new(c.cx, c.cy))
     }
 }
