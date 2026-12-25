@@ -2,17 +2,19 @@
 
 Pure byte and text formats for the native app. The crate matches the web app's output and errors. It has no UI, storage or model code.
 
+It depends on `mappd-names` for delimited text, the ingest table and the ingest limits.
+
 ## Public API
 
 | Module | Items |
 | --- | --- |
 | `zip` | `write_zip`, `open_zip`, `ZipArchive::{entries, entry, read}`, `ZipInput`, `ZipMethod`, `ZipLimits`, `ZipEntry`, `ZipError`, `ZipFailure` |
 | `xml` | `parse_xml`, `XmlElement`, `XmlNode`, `XmlError`, `XmlFailure`, `attribute`, `content`, `has_forbidden`, `drop_forbidden`, `escape_data`, `unescape_data` |
-| `csv` | `encode_cell`, `encode_rows`, `to_tsv`, `csv_file`, `mapping_csv`, `names_csv`, `FormulaGuard`, `MappingStatus`, `MappingRow` |
-| `ingest` | `ingest_bytes`, `read_workbook`, `decode_text`, `is_ingest_name`, `general_number`, `Ingested`, `IngestFailure`, `Sheet`, `TableLimits`, `DecodedText`, `TextEncoding`, `Fallback`, `WorkbookError`, `INGEST_FILE_BYTES`, `INGEST_TABLE_LIMITS`, `INGEST_TYPES` |
+| `csv` | `mapping_csv`, `names_csv`, `MappingStatus`, `MappingRow` |
+| `ingest` | `ingest_bytes`, `read_workbook`, `decode_text`, `is_ingest_name`, `DecodedText`, `WorkbookError`, `INGEST_TYPES` |
 | `image_header` | `read_image_header`, `ImageHeader`, `ImageType::{ALL, mime, parse}`, `IMAGE_PIXEL_LIMIT` |
 
-Every failure is a value. `ZipFailure`, `XmlFailure` and `IngestFailure` give the web reason strings through `as_str`.
+Every failure is a value. `ZipFailure` and `XmlFailure` give the web reason strings through `as_str`. `IngestFailure` comes from `mappd-names` and gives them through `key`.
 
 ## Web to Rust
 
@@ -31,10 +33,6 @@ Every failure is a value. `ZipFailure`, `XmlFailure` and `IngestFailure` give th
 | `transfer/svgFormat.ts` `dropForbidden` | `xml::drop_forbidden` |
 | `transfer/svgFormat.ts` `escapeData` | `xml::escape_data` |
 | `transfer/svgFormat.ts` `unescapeData` | `xml::unescape_data` |
-| `domain/delimited.ts` `encodeCell` | `csv::encode_cell` |
-| `domain/delimited.ts` `encodeRows` | `csv::encode_rows` |
-| `domain/delimited.ts` `toTsv` | `csv::to_tsv` |
-| `domain/delimited.ts` `csvFile` | `csv::csv_file` |
 | `transfer/csvExport.ts` `mappingCsv` | `csv::mapping_csv` |
 | `transfer/csvExport.ts` `namesCsv` | `csv::names_csv` |
 | `transfer/csvExport.ts` `statusWords` | `csv::MappingStatus::word` |
@@ -42,7 +40,7 @@ Every failure is a value. `ZipFailure`, `XmlFailure` and `IngestFailure` give th
 | `transfer/ingest/workbook.ts` `readWorkbook` | `ingest::read_workbook` |
 | `transfer/ingest/ingest.ts` `ingestBytes` | `ingest::ingest_bytes` |
 | `transfer/ingest/ingest.ts` `isIngestName` | `ingest::is_ingest_name` |
-| `transfer/ingest/ingest.ts` `ingestLimits` | `ingest::INGEST_FILE_BYTES`, `ingest::INGEST_TABLE_LIMITS` |
+| `transfer/ingest/ingest.ts` `ingestLimits` | `mappd_names::ingest::INGEST_LIMITS` |
 | `transfer/ingest/ingest.ts` `ingestTypes` | `ingest::INGEST_TYPES` |
 | `transfer/imageHeader.ts` `readImageHeader` | `image_header::read_image_header` |
 | `transfer/imageHeader.ts` `imageTypes`, `isImageType` | `image_header::ImageType::{ALL, parse}` |
@@ -53,7 +51,7 @@ Not ported:
 - `transfer/measure.ts` needs canvas text measure.
 - `csvExport.ts` `mappingFileName` needs `fileStem` from the project file code.
 - `csvExport.ts` `csvBlob` belongs to the UI.
-- `ingest.ts` `ingestText` parses delimited text. The delimited package owns it.
+- `ingest.ts` `ingestText` and `domain/delimited.ts` live in `mappd-names`. This crate calls them and keeps no copies.
 
 ## What the caller must supply
 
@@ -63,8 +61,7 @@ Not ported:
 - `write_zip` takes one byte slice per entry. The caller joins the parts the web app passes.
 - `open_zip` takes the limits. The web app uses `projectLimits` in `transfer/projectFile.ts`.
 - `parse_xml` takes the node limit. The web app uses `svgLimits.nodes`, which is 2,000,000.
-- `ingest_bytes` returns `Ingested::Text` for text files. The caller hands the text to the delimited parser with `INGEST_TABLE_LIMITS`. That parser decides the "empty" outcome for text.
-- `IngestFailure` has no "type" variant. The web app never returns it.
+- `ingest_bytes` returns the `mappd-names` `IngestTable`. Text files go through `mappd_names::ingest::ingest_text` with the decoded encoding.
 
 ## Differences from the web app
 
