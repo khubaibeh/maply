@@ -1129,6 +1129,39 @@ fn screen_tabs_lead_with_an_icon() {
     }
 }
 
+fn screen_tabs(prefix: &str) -> Segmented {
+    Segmented::new(format!("{prefix}tabs"), "Screen")
+        .kind(Kind::Tabs)
+        .segment(Segment::new(format!("{prefix}canvas"), "Canvas").icon(Icon::Rect))
+        .segment(Segment::new(format!("{prefix}names"), "Names").icon(Icon::Grid))
+        .selected(Some(0))
+}
+
+fn tab_fit_view(_: &(), _: &mut Cx<()>) -> El {
+    let t = theme();
+    col()
+        .padding(20.0)
+        .gap(20.0)
+        .child(row().child(screen_tabs("").build(t)))
+        .child(row().child(screen_tabs("wide-").build(t).w(400.0)))
+}
+
+#[test]
+fn screen_tabs_fit_their_labels() {
+    let mut rt = Runtime::new((), tab_fit_view, (600.0, 300.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt.frame(STEP);
+    let label = |key: &str| texts_in(&rt, key).remove(0).rect[2];
+    for name in ["canvas", "names"] {
+        assert_eq!(
+            label(name),
+            label(&format!("wide-{name}")),
+            "{name} label is cut"
+        );
+    }
+    assert_eq!(rect(&rt, "canvas")[2], rect(&rt, "names")[2]);
+}
+
 #[derive(Default)]
 struct LiveApp {
     ui: Ui,

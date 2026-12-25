@@ -285,8 +285,7 @@ fn segments(t: &Theme) -> El {
                 .tip("Names  N"),
         )
         .selected(Some(0))
-        .build(t)
-        .w(160.0);
+        .build(t);
     let none = Segmented::new("seg-none", "Mode")
         .segment(Segment::new("seg-a", "Corner"))
         .segment(Segment::new("seg-b", "Smooth"))
