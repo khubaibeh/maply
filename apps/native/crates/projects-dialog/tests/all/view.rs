@@ -76,7 +76,7 @@ fn row_tools_show_only_on_a_lit_row() {
         &rt,
         "This removes the project and its 1 shape from this browser. You cannot undo it."
     ));
-    let confirm = find(&rt, "button", "Delete").expect("delete button");
+    let confirm = keyed(&rt, "projects-delete").expect("delete button");
     click(&mut rt, &confirm);
     let s = &mut rt.state;
     assert_eq!(s.names(), ["Harbor", "Coast"]);
