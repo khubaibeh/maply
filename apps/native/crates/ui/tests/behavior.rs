@@ -662,6 +662,28 @@ fn tooltip_waits_then_warms() {
 }
 
 #[test]
+fn tooltip_holds_all_its_keys() {
+    let mut rt = tip_runtime();
+    hover(&mut rt, "a");
+    wait(&mut rt, 0.6);
+    assert!(tip_shown(&rt, "a"));
+    let tip = rect(&rt, &tip_key("a"));
+    let caps: Vec<ElementInfo> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with(&format!("{}-key-", tip_key("a"))))
+        })
+        .collect();
+    assert!(!caps.is_empty(), "tip has no key caps");
+    for cap in caps {
+        assert!(inside(tip, cap.rect), "{:?} cut from {tip:?}", cap.key);
+    }
+}
+
+#[test]
 fn tooltip_goes_cold_after_warm_window() {
     let mut rt = tip_runtime();
     hover(&mut rt, "a");

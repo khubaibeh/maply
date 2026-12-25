@@ -347,10 +347,16 @@ impl Ui {
             let root = build(cx);
             self.0.borrow_mut().finish();
             let hub = self.0.clone();
-            let layer = self.1.view::<S>("mappd-tip-layer", move |_, _| {
-                let open = hub.borrow_mut().open();
-                el().children(tip_layer(t, open))
-            });
+            let layer = self
+                .1
+                .view::<S>("mappd-tip-layer", move |_, _| {
+                    let open = hub.borrow_mut().open();
+                    el().w_full().h_full().children(tip_layer(t, open))
+                })
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .inert();
             observe_input::<S>(el().w_full().h_full().child(root).child(layer))
         })
     }
