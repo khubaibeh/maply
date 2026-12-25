@@ -33,10 +33,12 @@ fn target(raw: &str, name: &str, count: u64) -> Target {
     }
 }
 
+type Case = (fn(&mut App), DialogEvent);
+
 #[test]
 fn the_requests_close_the_dialog_and_say_what_the_user_asked_for() {
     let mut rt = runtime(app());
-    let cases: [(fn(&mut App), DialogEvent); 4] = [
+    let cases: [Case; 4] = [
         (close, DialogEvent::RequestedClose),
         (new_project, DialogEvent::RequestedNew),
         (open_file, DialogEvent::RequestedOpenFile),
@@ -46,7 +48,7 @@ fn the_requests_close_the_dialog_and_say_what_the_user_asked_for() {
         ),
     ];
     for (run, event) in cases {
-        rt.update(|s, tx| open_all(s, tx));
+        rt.update(open_all);
         rt.update(|s, _| run(s));
         settle(&mut rt);
         let s = &mut rt.state;
@@ -58,7 +60,7 @@ fn the_requests_close_the_dialog_and_say_what_the_user_asked_for() {
 #[test]
 fn a_rename_trims_the_name_and_skips_empty_or_unchanged_names() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     for draft in ["   ", " Town "] {
         rename(&mut rt, "p_b", "Town", draft);
     }
@@ -87,7 +89,7 @@ fn escape_cancels_a_rename() {
 #[test]
 fn a_failed_rename_says_so() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     rt.state.fail = true;
     rename(&mut rt, "p_b", "Town", "City");
     assert_eq!(
@@ -178,7 +180,7 @@ fn a_broken_store_shows_an_empty_list() {
     let mut app = app();
     app.broken = true;
     let mut rt = runtime(app);
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     assert!(shows(&rt, "No projects yet"));
 }

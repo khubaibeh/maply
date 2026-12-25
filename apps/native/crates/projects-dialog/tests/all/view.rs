@@ -22,7 +22,7 @@ fn app() -> App {
 fn nothing_shows_until_the_dialog_opens() {
     let mut rt = runtime(app());
     assert!(keyed(&rt, "projects-dialog").is_none());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     assert!(keyed(&rt, "projects-dialog").is_some());
     assert!(keyed(&rt, SEARCH_INPUT).is_some_and(|input| input.focused));
@@ -31,7 +31,7 @@ fn nothing_shows_until_the_dialog_opens() {
 #[test]
 fn the_list_shows_rows_newest_first_with_their_meta() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     assert!(shows(&rt, "3 projects"));
     assert!(shows(&rt, "Open now"));
@@ -48,7 +48,7 @@ fn the_list_shows_rows_newest_first_with_their_meta() {
 #[test]
 fn a_click_on_a_row_asks_to_open_it() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     let town = find(&rt, "button", "Open Town").expect("town row");
     click(&mut rt, &town);
@@ -63,7 +63,7 @@ fn a_click_on_a_row_asks_to_open_it() {
 #[test]
 fn row_tools_show_only_on_a_lit_row() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     assert!(find(&rt, "button", "Delete Town").is_none());
     let town = find(&rt, "button", "Open Town").expect("town row");
@@ -94,7 +94,7 @@ fn the_rename_tool_of_the_open_project_is_off_when_read_only() {
     let mut app = app();
     app.read_only = true;
     let mut rt = runtime(app);
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     let harbor = find(&rt, "button", "Open Harbor").expect("current row");
     hover(&mut rt, &harbor);
@@ -104,7 +104,7 @@ fn the_rename_tool_of_the_open_project_is_off_when_read_only() {
 #[test]
 fn search_filters_the_rows_and_offers_a_clear_button() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_all(s, tx));
+    rt.update(open_all);
     settle(&mut rt);
     press(&mut rt, Key::Text("ow".to_owned()), Mods::NONE);
     assert!(shows(&rt, "1 of 3 projects"));
@@ -120,7 +120,7 @@ fn search_filters_the_rows_and_offers_a_clear_button() {
 #[test]
 fn the_delete_only_dialog_targets_the_open_project() {
     let mut rt = runtime(app());
-    rt.update(|s, tx| open_delete(s, tx));
+    rt.update(open_delete);
     settle(&mut rt);
     assert_eq!(rt.state.dialog.open(), Some(Open::Delete));
     assert!(shows(&rt, "Delete “Harbor”?"));
@@ -134,7 +134,7 @@ fn the_delete_only_dialog_targets_the_open_project() {
 #[test]
 fn an_empty_project_leaves_the_shapes_out_of_the_warning() {
     let mut rt = runtime(App::new(vec![summary("p_a", "Blank", NOW, 0)], Some("p_a")));
-    rt.update(|s, tx| open_delete(s, tx));
+    rt.update(open_delete);
     settle(&mut rt);
     assert!(shows(
         &rt,
