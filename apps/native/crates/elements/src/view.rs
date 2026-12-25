@@ -179,7 +179,8 @@ fn filters<H: Host>(s: &H, t: &Theme, doc: &DocInfo) -> El {
                 .build(t)
         });
     let issues = (doc.issue_count > 0 || panel.issues_only).then(|| {
-        count_chip(Chip::new("filter-issues"), doc.issue_count)
+        Chip::new("filter-issues")
+            .count(short_count(doc.issue_count))
             .icon(Icon::Warn)
             .accent(Accent::Issues)
             .pressed(panel.issues_only)
@@ -193,7 +194,8 @@ fn filters<H: Host>(s: &H, t: &Theme, doc: &DocInfo) -> El {
             .build(t)
     });
     let unbound = (doc.unbound > 0 || panel.unbound_only).then(|| {
-        count_chip(Chip::new("filter-unbound"), doc.unbound)
+        Chip::new("filter-unbound")
+            .count(short_count(doc.unbound))
             .icon(Icon::Unlink)
             .pressed(panel.unbound_only)
             .tip(format!(
@@ -1445,11 +1447,4 @@ fn key_list<H: Host>(s: &H, t: &Theme) -> Option<El> {
             .children(items)
             .anchored(RENAME_INPUT, Side::Bottom, Align::Start, UNDER_GAP),
     )
-}
-
-fn count_chip(chip: Chip, n: usize) -> Chip {
-    match n < 1000 {
-        true => chip.count(n),
-        false => chip.label(short_count(n)),
-    }
 }

@@ -125,7 +125,6 @@ Rules for the host:
 
 ## Gaps
 
-- Chips with counts of 1000 and up show a short label, because the kit `Chip` count prints the exact number.
 - Some tips sit below their button, where the web puts them at the bottom end or the left.
 - The engine answers at once, so the list never shows skeleton rows.
 - Menu key hints show as text, not as key chips.
