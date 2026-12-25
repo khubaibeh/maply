@@ -260,8 +260,8 @@ impl<'a> Scanner<'a> {
         found
     }
 
-    fn position(&self) -> usize {
-        self.text[..self.at].encode_utf16().count()
+    fn position(&self, at: usize) -> usize {
+        self.text[..at].encode_utf16().count()
     }
 }
 
@@ -288,14 +288,14 @@ pub fn parse_xml(text: &str, node_limit: usize) -> Result<XmlElement, XmlError> 
             break;
         }
         if scan.rest().starts_with("<!--") {
-            let at = scan.position();
+            let at = scan.at;
             if !scan.comment() {
-                return syntax(format!("bad comment at {at}"));
+                return syntax(format!("bad comment at {}", scan.position(at)));
             }
             continue;
         }
         if scan.rest().starts_with("</") {
-            let at = scan.position();
+            let at = scan.at;
             scan.at += 2;
             let name = scan.name();
             scan.spaces();
@@ -305,7 +305,7 @@ pub fn parse_xml(text: &str, node_limit: usize) -> Result<XmlElement, XmlError> 
                     .last()
                     .is_some_and(|open| Some(open.name.as_str()) == name);
             if !closes {
-                return syntax(format!("bad close tag at {at}"));
+                return syntax(format!("bad close tag at {}", scan.position(at)));
             }
             let done = stack.pop().expect("close tag matched an open element");
             match stack.last_mut() {
@@ -315,10 +315,10 @@ pub fn parse_xml(text: &str, node_limit: usize) -> Result<XmlElement, XmlError> 
             continue;
         }
         if scan.rest().starts_with('<') {
-            let at = scan.position();
+            let at = scan.at;
             scan.at += 1;
             let Some(name) = scan.name() else {
-                return syntax(format!("bad tag at {at}"));
+                return syntax(format!("bad tag at {}", scan.position(at)));
             };
             nodes += 1;
             if nodes > node_limit {
@@ -329,7 +329,7 @@ pub fn parse_xml(text: &str, node_limit: usize) -> Result<XmlElement, XmlError> 
             }
             let mut attributes: Vec<(String, String)> = Vec::new();
             loop {
-                let at = scan.position();
+                let at = scan.at;
                 let Some((key, raw)) = scan.attribute() else {
                     break;
                 };
@@ -337,14 +337,14 @@ pub fn parse_xml(text: &str, node_limit: usize) -> Result<XmlElement, XmlError> 
                 let taken = attributes.iter().any(|(existing, _)| existing == key);
                 match value {
                     Some(value) if !taken => attributes.push((key.to_string(), value)),
-                    _ => return syntax(format!("bad attribute {key} at {at}")),
+                    _ => return syntax(format!("bad attribute {key} at {}", scan.position(at))),
                 }
             }
-            let at = scan.position();
+            let at = scan.at;
             scan.spaces();
             let closed = scan.eat("/");
             if !scan.eat(">") {
-                return syntax(format!("bad tag end at {at}"));
+                return syntax(format!("bad tag end at {}", scan.position(at)));
             }
             let element = XmlElement {
                 name: name.to_string(),
@@ -361,14 +361,14 @@ pub fn parse_xml(text: &str, node_limit: usize) -> Result<XmlElement, XmlError> 
             }
             continue;
         }
-        let at = scan.position();
+        let at = scan.at;
         let length = scan.rest().find('<').unwrap_or(scan.rest().len());
         let raw = &scan.rest()[..length];
         let Some(parent) = stack.last_mut() else {
-            return syntax(format!("text outside the root at {at}"));
+            return syntax(format!("text outside the root at {}", scan.position(at)));
         };
         let Some(value) = decode_entities(&normalize_newlines(raw)) else {
-            return syntax(format!("bad text at {at}"));
+            return syntax(format!("bad text at {}", scan.position(at)));
         };
         parent.children.push(XmlNode::Text(value));
         scan.at += length;

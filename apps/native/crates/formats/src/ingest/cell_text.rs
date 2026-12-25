@@ -216,7 +216,7 @@ fn general_fraction(value: f64) -> String {
     strip_decimal(normalize_exponent(text.to_uppercase()))
 }
 
-pub fn general_number(value: f64) -> String {
+fn general_number(value: f64) -> String {
     let small_integer =
         value.fract() == 0.0 && (-2_147_483_648.0..2_147_483_648.0).contains(&value);
     if small_integer {
@@ -309,5 +309,27 @@ pub fn cell_text(cell: &Data) -> String {
         Data::Bool(false) => "FALSE".into(),
         Data::Error(error) => error_text(error),
         Data::DateTime(stamp) => date_text(stamp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::general_number;
+
+    #[test]
+    fn formats_numbers_like_the_sheetjs_general_format() {
+        let pairs: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/data/numbers.json")).unwrap();
+        for pair in pairs.as_array().unwrap() {
+            let value: f64 = pair[0].as_str().unwrap().parse().unwrap();
+            assert_eq!(
+                general_number(value),
+                pair[1].as_str().unwrap(),
+                "{value:e}"
+            );
+        }
+        assert_eq!(general_number(-0.0), "0");
+        assert_eq!(general_number(f64::NAN), "#NUM!");
+        assert_eq!(general_number(f64::INFINITY), "#DIV/0!");
     }
 }

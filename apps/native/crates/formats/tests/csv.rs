@@ -1,7 +1,4 @@
-use mappd_formats::csv::{
-    FormulaGuard, MappingRow, MappingStatus, csv_file, encode_cell, encode_rows, mapping_csv,
-    names_csv, to_tsv,
-};
+use mappd_formats::csv::{MappingRow, MappingStatus, mapping_csv, names_csv};
 
 fn holders(key: &str) -> Vec<String> {
     match key {
@@ -48,35 +45,4 @@ fn writes_a_names_csv() {
         "\u{feff}name\r\na\r\n'@b\r\n\"c\"\"d\"\r\n"
     );
     assert_eq!(names_csv(Vec::<String>::new()), "\u{feff}name\r\n");
-}
-
-#[test]
-fn quotes_and_guards_cells() {
-    assert_eq!(encode_cell("plain", ',', FormulaGuard::Off), "plain");
-    assert_eq!(encode_cell("=1", ',', FormulaGuard::Off), "=1");
-    assert_eq!(encode_cell("=1", ',', FormulaGuard::On), "'=1");
-    assert_eq!(encode_cell("+1", ',', FormulaGuard::On), "'+1");
-    assert_eq!(encode_cell("@x", ',', FormulaGuard::On), "'@x");
-    assert_eq!(encode_cell("\tx", ',', FormulaGuard::On), "'\tx");
-    assert_eq!(encode_cell("\rx", ',', FormulaGuard::On), "\"'\rx\"");
-    assert_eq!(encode_cell("a\nb", ',', FormulaGuard::Off), "\"a\nb\"");
-    assert_eq!(encode_cell("a;b", ';', FormulaGuard::Off), "\"a;b\"");
-    assert_eq!(encode_cell("a;b", ',', FormulaGuard::Off), "a;b");
-    assert_eq!(
-        encode_cell("say \"hi\"", ',', FormulaGuard::Off),
-        "\"say \"\"hi\"\"\""
-    );
-    assert_eq!(encode_cell("", ',', FormulaGuard::On), "");
-}
-
-#[test]
-fn joins_rows() {
-    let rows = [vec!["a", "b\tc"], vec!["=d", ""]];
-    assert_eq!(to_tsv(&rows), "a\t\"b\tc\"\n=d\t");
-    assert_eq!(
-        encode_rows(&rows, ',', FormulaGuard::On, "\r\n"),
-        "a,b\tc\r\n'=d,"
-    );
-    assert_eq!(csv_file(&rows), "\u{feff}a,b\tc\r\n'=d,\r\n");
-    assert_eq!(csv_file(&Vec::<Vec<String>>::new()), "\u{feff}\r\n");
 }

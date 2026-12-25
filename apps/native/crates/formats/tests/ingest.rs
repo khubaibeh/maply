@@ -2,9 +2,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use mappd_formats::ingest::{
-    DecodedText, Fallback, INGEST_FILE_BYTES, INGEST_TABLE_LIMITS, IngestFailure, Ingested, Sheet,
-    TableLimits, TextEncoding, decode_text, general_number, ingest_bytes, is_ingest_name,
-    read_workbook,
+    DecodedText, decode_text, ingest_bytes, is_ingest_name, read_workbook,
+};
+use mappd_names::delimited::{Delimiter, TableLimits};
+use mappd_names::ingest::{
+    Decoding, INGEST_LIMITS, IngestFailure, IngestSheet, IngestTable, TextEncoding,
 };
 use serde_json::Value;
 
@@ -23,20 +25,19 @@ fn json(name: &str) -> Value {
     serde_json::from_slice(&bytes(name)).unwrap()
 }
 
-fn decoded(text: &str, encoding: TextEncoding, fallback: Fallback) -> DecodedText {
+fn decoded(text: &str, encoding: TextEncoding, fallback: bool) -> DecodedText {
     DecodedText {
         text: text.into(),
-        encoding,
-        fallback,
+        decoding: Decoding { encoding, fallback },
     }
 }
 
-fn sheets_of(value: &Value) -> Vec<Sheet> {
+fn sheets_of(value: &Value) -> Vec<IngestSheet> {
     value
         .as_array()
         .unwrap()
         .iter()
-        .map(|sheet| Sheet {
+        .map(|sheet| IngestSheet {
             name: sheet["name"].as_str().unwrap().into(),
             rows: sheet["rows"]
                 .as_array()
@@ -50,7 +51,7 @@ fn sheets_of(value: &Value) -> Vec<Sheet> {
                         .collect()
                 })
                 .collect(),
-            cut: sheet["cut"].as_u64().unwrap(),
+            cut: usize::try_from(sheet["cut"].as_u64().unwrap()).unwrap(),
         })
         .collect()
 }
@@ -60,19 +61,26 @@ const SMALL: TableLimits = TableLimits {
     columns: 2,
 };
 
+fn rows(cells: &[&[&str]]) -> Vec<Vec<String>> {
+    cells
+        .iter()
+        .map(|row| row.iter().map(|cell| (*cell).to_owned()).collect())
+        .collect()
+}
+
 #[test]
 fn follows_a_byte_order_mark() {
     assert_eq!(
         decode_text(&[0xef, 0xbb, 0xbf, 0x61, 0xc3, 0xa9]),
-        decoded("aé", TextEncoding::Utf8, Fallback::No)
+        decoded("aé", TextEncoding::Utf8, false)
     );
     assert_eq!(
         decode_text(&[0xff, 0xfe, 0x61, 0x00, 0xe9, 0x00]),
-        decoded("aé", TextEncoding::Utf16Le, Fallback::No)
+        decoded("aé", TextEncoding::Utf16Le, false)
     );
     assert_eq!(
         decode_text(&[0xfe, 0xff, 0x00, 0x61, 0x00, 0xe9]),
-        decoded("aé", TextEncoding::Utf16Be, Fallback::No)
+        decoded("aé", TextEncoding::Utf16Be, false)
     );
 }
 
@@ -80,47 +88,65 @@ fn follows_a_byte_order_mark() {
 fn reads_strict_utf8_and_falls_back_to_windows_1252() {
     assert_eq!(
         decode_text("café".as_bytes()),
-        decoded("café", TextEncoding::Utf8, Fallback::No)
+        decoded("café", TextEncoding::Utf8, false)
     );
     assert_eq!(
         decode_text(&[0x63, 0x61, 0x66, 0xe9, 0x80]),
-        decoded("café€", TextEncoding::Windows1252, Fallback::Yes)
+        decoded("café€", TextEncoding::Windows1252, true)
     );
-    assert_eq!(TextEncoding::Windows1252.as_str(), "windows-1252");
 }
 
 #[test]
 fn fails_on_a_file_over_the_cap() {
     assert_eq!(
-        ingest_bytes("a.csv", &vec![0u8; INGEST_FILE_BYTES + 1]),
+        ingest_bytes("a.csv", &vec![0u8; INGEST_LIMITS.file_bytes + 1]),
         Err(IngestFailure::TooBig)
     );
-    assert_eq!(IngestFailure::TooBig.as_str(), "too-big");
 }
 
 #[test]
-fn hands_text_files_to_the_table_reader() {
+fn hands_text_files_to_the_names_ingest() {
+    assert_eq!(ingest_bytes("a.csv", b"\n\n"), Err(IngestFailure::Empty));
     assert_eq!(
-        ingest_bytes("a.csv", b"\n\n"),
-        Ok(Ingested::Text(decoded(
-            "\n\n",
-            TextEncoding::Utf8,
-            Fallback::No
-        )))
+        ingest_bytes("a.csv", b"key;name\n1;caf\xe9\n"),
+        Ok(IngestTable {
+            name: "a.csv".into(),
+            sheets: vec![IngestSheet {
+                name: "a.csv".into(),
+                rows: rows(&[&["key", "name"], &["1", "café"]]),
+                cut: 0,
+            }],
+            encoding: Some(TextEncoding::Windows1252),
+            fallback: true,
+            delimiter: Some(Delimiter::Semicolon),
+        })
     );
 }
 
 #[test]
 fn reads_an_xls_workbook_and_a_workbook_named_csv_by_its_bytes() {
-    let rows = vec![vec!["key".to_string()], vec!["a".to_string()]];
-    let expected = Ok(Ingested::Workbook(vec![Sheet {
-        name: "One".into(),
-        rows,
-        cut: 0,
-    }]));
-    assert_eq!(ingest_bytes("book.xls", &bytes("key.xls")), expected);
-    assert_eq!(ingest_bytes("book.csv", &bytes("key.xlsx")), expected);
-    assert_eq!(ingest_bytes("book", &bytes("key.ods")), expected);
+    let table = |name: &str| {
+        Ok(IngestTable {
+            name: name.into(),
+            sheets: vec![IngestSheet {
+                name: "One".into(),
+                rows: rows(&[&["key"], &["a"]]),
+                cut: 0,
+            }],
+            encoding: None,
+            fallback: false,
+            delimiter: None,
+        })
+    };
+    assert_eq!(
+        ingest_bytes("book.xls", &bytes("key.xls")),
+        table("book.xls")
+    );
+    assert_eq!(
+        ingest_bytes("book.csv", &bytes("key.xlsx")),
+        table("book.csv")
+    );
+    assert_eq!(ingest_bytes("book", &bytes("key.ods")), table("book"));
 }
 
 #[test]
@@ -155,13 +181,6 @@ fn accepts_the_ingest_names() {
     for name in ["a.ods", "a.json", "a.", "x.csv.zip"] {
         assert!(!is_ingest_name(name), "{name}");
     }
-    assert_eq!(
-        INGEST_TABLE_LIMITS,
-        TableLimits {
-            rows: 1_000_001,
-            columns: 50
-        }
-    );
 }
 
 #[test]
@@ -172,7 +191,7 @@ fn matches_sheetjs_on_xlsx_and_xls_workbooks() {
             let file = format!("{book}.{kind}");
             let found = bytes(&file);
             assert_eq!(
-                read_workbook(&found, INGEST_TABLE_LIMITS).unwrap(),
+                read_workbook(&found, INGEST_LIMITS.table()).unwrap(),
                 sheets_of(&expected[&file]["big"]),
                 "{file}"
             );
@@ -189,7 +208,7 @@ fn matches_sheetjs_on_xlsx_and_xls_workbooks() {
 fn matches_sheetjs_on_ods_text_cells() {
     let expected = json("workbooks.json");
     let file = "mixed.ods";
-    let found = read_workbook(&bytes(file), INGEST_TABLE_LIMITS).unwrap();
+    let found = read_workbook(&bytes(file), INGEST_LIMITS.table()).unwrap();
     let wanted = sheets_of(&expected[file]["big"]);
     assert_eq!(
         found.iter().map(|sheet| &sheet.name).collect::<Vec<_>>(),
@@ -205,19 +224,4 @@ fn matches_sheetjs_on_ods_text_cells() {
             }
         }
     }
-}
-
-#[test]
-fn formats_numbers_like_the_sheetjs_general_format() {
-    for pair in json("numbers.json").as_array().unwrap() {
-        let value: f64 = pair[0].as_str().unwrap().parse().unwrap();
-        assert_eq!(
-            general_number(value),
-            pair[1].as_str().unwrap(),
-            "{value:e}"
-        );
-    }
-    assert_eq!(general_number(-0.0), "0");
-    assert_eq!(general_number(f64::NAN), "#NUM!");
-    assert_eq!(general_number(f64::INFINITY), "#DIV/0!");
 }
