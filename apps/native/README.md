@@ -27,6 +27,15 @@ Build times on the dev machine, with rune already compiled:
 - `cargo test --workspace` after the same change: about 50 s.
 - The first build with a warm rune cache took 2 min 35 s. A cold rune build takes longer.
 
+## SQLite
+
+`mappd-store` does not compile SQLite on Windows. It links the official prebuilt SQLite 3.55.0 instead.
+
+- Windows builds need `E:\dev\sqlite` (`sqlite3.dll`, `sqlite3.lib`, `sqlite3.def`). The cargo `[env]` table points `SQLITE3_LIB_DIR` at it. Without it, the store build script stops with an error.
+- The build script copies `sqlite3.dll` next to the exes in the profile folder, for example `target/debug`. Tests and `cargo run` find it with no PATH change.
+- The app ships with `sqlite3.dll` next to `mappd.exe`.
+- Linux, macOS and WSL builds still compile SQLite through rusqlite's `bundled` feature.
+
 ## Crates
 
 The workspace globs `crates/*`, so a new crate joins by its folder alone. Package names use the `mappd-` prefix.
