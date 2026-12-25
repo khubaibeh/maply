@@ -73,6 +73,8 @@ See STG-14. Order: in-app clip, image file, plain text, stored clip. Context men
 
 ## FLW-10 Two tabs
 
+- Status: deferred by user. The native app stays single instance for now. A multi-tab or multi-window flow comes later.
+
 1. The first tab owns the project. A second tab opens it read-only and follows changes (PER-07, PER-08).
 2. The read-only tab shows a banner with Take over (SCR-08, SCR-14).
 3. Take over asks the owner to flush and hand off. Results:
@@ -176,8 +178,8 @@ Errors (TXT-04): not a project, newer version, damaged, too big; SVG foreign, ch
 | busy | Storage is busy. Reload the page to try again. |
 | corrupt | The saved data could not be read. Your other projects are safe. |
 | install-rejected | This project could not be loaded. |
-| not-owner | Another tab is editing this project. |
-| fenced | Another tab took over this project. |
+| not-owner | Another tab is editing this project. (deferred by user) |
+| fenced | Another tab took over this project. (deferred by user) |
 | unsaved | Could not save this project. It stays open. |
 | not-created | Could not save the new project. The last one stays open. |
 
