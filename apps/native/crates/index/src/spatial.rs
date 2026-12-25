@@ -227,7 +227,7 @@ impl<K: Hash + Eq> Spatial<K> {
             self.ensure(top.index() + 1);
         }
         let mut usable = [false; GROUP_SLOTS];
-        for g in 1..GROUP_SLOTS {
+        for (g, usable_g) in usable.iter_mut().enumerate().skip(1) {
             let Some(then) = record.groups[g] else {
                 continue;
             };
@@ -235,10 +235,10 @@ impl<K: Hash + Eq> Spatial<K> {
                 None => {
                     self.groups[g] = Some(Group { size: 0, ..then });
                     self.active_groups += 1;
-                    usable[g] = true;
+                    *usable_g = true;
                 }
                 Some(now) if now.matrix == then.matrix && now.margin == then.margin => {
-                    usable[g] = true
+                    *usable_g = true
                 }
                 Some(_) => {}
             }
@@ -358,12 +358,12 @@ impl<K: Hash + Eq> Spatial<K> {
                 sizes[usize::from(*g)] += 1;
             }
         }
-        for g in 1..GROUP_SLOTS {
+        for (g, &size) in sizes.iter().enumerate().skip(1) {
             if let Some(group) = self.groups[g].as_mut() {
-                if sizes[g] == 0 {
+                if size == 0 {
                     self.groups[g] = None;
                 } else {
-                    group.size = sizes[g];
+                    group.size = size;
                 }
             }
         }
@@ -456,8 +456,8 @@ impl<K: Hash + Eq> Spatial<K> {
                 self.active_groups -= 1;
             }
         }
-        for g in 1..GROUP_SLOTS {
-            if targets[g] != Some(g as u8) {
+        for (g, &target) in targets.iter().enumerate().skip(1) {
+            if target != Some(g as u8) {
                 continue;
             }
             let Some(group) = self.groups[g] else {

@@ -4,6 +4,8 @@ Paths are under `apps/web/` unless noted.
 
 ## NET-01 Cloudflare worker
 
+- Status: deferred by user. The native app leaves out the visit ping for good.
+
 - Source: `worker/index.ts`, `cloudflare.config.ts`.
 - Worker name `mappd`, compatibility date `2026-11-23`, observability on, workers.dev off.
 - Static assets serve the SPA; unknown paths fall back to `index.html` (`notFoundHandling: "single-page-application"`).
@@ -15,6 +17,8 @@ Paths are under `apps/web/` unless noted.
   - Else it logs "User accessed the app" and returns 204.
 
 ## NET-02 Visit ping
+
+- Status: deferred by user. The native app leaves out the visit ping for good.
 
 - Source: `src/visit.ts`.
 - Once per local day (`en-CA` date), the app POSTs `/api/visit` with `keepalive`. On a 2xx reply it stores the day in `mappd:last-visit`.
@@ -67,7 +71,7 @@ Zip, CRC32, SVG parse, XML escape, CSV, text decode and the binary codecs are in
 |---|---|---|---|
 | WEB-01a | IndexedDB | project storage (PER-02) | `src/persistence/service.ts`, `src/root.ts` |
 | WEB-01b | Web Locks (`navigator.locks`) | project owner lease | `src/persistence/ownership.ts` |
-| WEB-01c | BroadcastChannel `mappd` | tab hints | `src/persistence/service.ts` |
+| WEB-01c | BroadcastChannel `mappd` | tab hints (deferred by user) | `src/persistence/service.ts` |
 | WEB-01d | localStorage | prefs (STA-05) | `src/App.ts`, `src/persistence/workspace.ts`, `src/stage/camera/cameraStore.ts`, `src/visit.ts` |
 | WEB-01e | Worker (module) | raster worker, ingest worker | `src/stage/raster/port.ts`, `src/transfer/ingest/port.ts` |
 | WEB-01f | OffscreenCanvas, Canvas 2D | tile render, text measure | `src/stage/raster/*`, `src/transfer/measure.ts` |
