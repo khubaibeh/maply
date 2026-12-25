@@ -4,7 +4,7 @@ use mappd_app::state::{Request, ToastTone, ViewKind};
 use mappd_app::text::{
     SaveProblem, StorageProblem, grouped, save_state_text, save_text, title, zoom_label,
 };
-use mappd_app::top_strip::lock_text;
+use mappd_app::top_strip::{BRAND, lock_text};
 use mappd_fake_engine::FakeEngine;
 use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
 use mappd_theme::{Scheme, Theme};
@@ -279,7 +279,7 @@ fn toast_undo_needs_the_matching_label() {
 #[test]
 fn top_strip_matches_web_sizes() {
     let s = Shell::ready(false);
-    let brand = s.rect(&brand_key(&s));
+    let brand = s.rect(BRAND);
     assert_eq!(brand, [12.0, 11.0, 22.0, 22.0]);
     let name = s.rect("project-name");
     assert_eq!(name[0], 12.0 + 22.0 - 4.0 + 10.0);
@@ -292,14 +292,6 @@ fn top_strip_matches_web_sizes() {
     let tabs = s.info("screen-tabs").expect("tabs");
     assert_eq!(tabs.role, "tablist");
     assert!(s.shows("Canvas") && s.shows("Names"));
-}
-
-fn brand_key(s: &Shell) -> String {
-    s.rt.elements()
-        .into_iter()
-        .filter_map(|e| e.key)
-        .find(|k| k.starts_with("brand-"))
-        .expect("brand")
 }
 
 #[test]
