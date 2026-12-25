@@ -246,7 +246,7 @@ fn log(value: f64) -> f64 {
         if f == 0.0 {
             return if k == 0 { 0.0 } else { dk * LN2_HI + dk * LN2_LO };
         }
-        let r = f * f * (0.5 - 0.333_333_333_333_333_33 * f);
+        let r = f * f * (0.5 - f64::from_bits(0x3fd5_5555_5555_5555) * f);
         return if k == 0 {
             f - r
         } else {
