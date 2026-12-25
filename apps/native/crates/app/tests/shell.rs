@@ -6,7 +6,7 @@ use mappd_app::text::{
 };
 use mappd_app::top_strip::lock_text;
 use mappd_fake_engine::FakeEngine;
-use mappd_model::engine::{EngineMode, LockState, SaveState};
+use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
 use mappd_theme::{Scheme, Theme};
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;

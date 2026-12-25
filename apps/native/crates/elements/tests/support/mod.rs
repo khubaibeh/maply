@@ -1,18 +1,29 @@
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
+use std::time::Duration;
+
 use kurbo::{Point, Rect, Size};
 use mappd_elements::{Host, Panel};
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Base, Camera, Document, Element, ElementId, Paint, RectShape, Shape};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
-    GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, KeyPlanInfo, Outcome,
-    PointPart, PointSelect, PointsInfo, RowFilter, RowsPage, SelectIntent, SelectedRow,
-    SelectionInfo, Side, Versions,
+    GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo,
+    Outcome, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter,
+    RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp, Versions,
 };
 use mappd_theme::{Scheme, Theme};
 use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, row};
+
+fn install(engine: &mut FakeEngine, document: Document, keep: Keep) {
+    let mut prepared = engine.prepare(document, keep);
+    while !prepared.done() {
+        prepared.step(Duration::from_millis(16));
+    }
+    engine.install(prepared).expect("fake engine installs");
+}
 
 pub struct TestEngine {
     inner: FakeEngine,
@@ -26,7 +37,7 @@ pub struct TestEngine {
 fn rect(name: &str, at: f64) -> Shape {
     Shape::Rect(RectShape {
         base: Base {
-            name: Some(name.to_owned()),
+            name: name.to_owned(),
             locked: false,
             visible: true,
         },
@@ -71,7 +82,7 @@ impl TestEngine {
             .elements
             .iter()
             .find(|e| e.id.0 == id)
-            .and_then(|e| e.shape.base().name.clone())
+            .map(|e| e.shape.base().name.clone())
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -94,7 +105,7 @@ impl TestEngine {
     pub fn rename(&mut self, id: &str, name: &str) {
         self.edit(|doc| {
             if let Some(e) = doc.elements.iter_mut().find(|e| e.id.0 == id) {
-                e.shape.base_mut().name = Some(name.to_owned());
+                e.shape.base_mut().name = name.to_owned();
             }
         });
     }
@@ -113,7 +124,7 @@ impl TestEngine {
             .filter(|id| document.elements.iter().any(|e| &e.id == id))
             .collect();
         self.document = document;
-        self.inner.load(self.document.clone(), None);
+        install(&mut self.inner, self.document.clone(), Keep::Session);
         let _ = self
             .inner
             .dispatch(Action::Select(SelectIntent::Set(selected)));
@@ -218,9 +229,44 @@ impl Engine for TestEngine {
         self.inner.hovered()
     }
 
-    fn load(&mut self, document: Document, camera: Option<Camera>) {
-        self.document = document.clone();
-        self.inner.load(document, camera)
+    fn resources(&self) -> ResourcesInfo {
+        self.inner.resources()
+    }
+
+    fn stamp(&self) -> Stamp {
+        self.inner.stamp()
+    }
+
+    fn document_assets(&self) -> Vec<String> {
+        self.inner.document_assets()
+    }
+
+    fn live_assets(&self) -> BTreeSet<String> {
+        self.inner.live_assets()
+    }
+
+    fn prepare(&self, document: Document, keep: Keep) -> Box<dyn Prepared> {
+        self.inner.prepare(document, keep)
+    }
+
+    fn install(&mut self, prepared: Box<dyn Prepared>) -> Result<u64, EditError> {
+        self.inner.install(prepared)
+    }
+
+    fn set_mode(&mut self, mode: EngineMode) {
+        self.inner.set_mode(mode)
+    }
+
+    fn set_resources(&mut self, resources: Resources) {
+        self.inner.set_resources(resources)
+    }
+
+    fn end_session(&mut self) {
+        self.inner.end_session()
+    }
+
+    fn close(&mut self) {
+        self.inner.close()
     }
 
     fn dispatch(&mut self, action: Action) -> EditResult {
@@ -245,7 +291,7 @@ impl Engine for TestEngine {
                 let name = patch.name.unwrap_or_default();
                 self.edit(|doc| {
                     for e in doc.elements.iter_mut().filter(|e| ids.contains(&e.id)) {
-                        e.shape.base_mut().name = Some(name.clone());
+                        e.shape.base_mut().name = name.clone();
                     }
                 });
                 Ok(Outcome::Applied { label })

@@ -1,5 +1,5 @@
 use mappd_fake_engine::FakeEngine;
-use mappd_model::engine::{EngineMode, LockState, SaveState};
+use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
 use mappd_theme::{Theme, border, shell, typography, window, z};
 use mappd_ui::tip::tip_look;
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};

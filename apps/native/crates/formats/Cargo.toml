@@ -1,0 +1,15 @@
+[package]
+name = "mappd-formats"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+calamine = "0.32"
+crc32fast = "1"
+encoding_rs = "0.8"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+mappd-names = { path = "../names" }
+
+[dev-dependencies]
+serde_json = "1"
