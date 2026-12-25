@@ -17,6 +17,10 @@ The engine has one owner per fact:
 | `stats` | Kind counts and the largest element size. It updates them with each change set. |
 | `prepare` | Load and patch work that runs off the engine. `Prepare` is `Send`, so a worker thread can run it. |
 | `commands` | The edit commands the engine dispatches itself. |
+| `edits` | Move, place, resize, rotate, align, order, duplicate, add and canvas plans. Each plan ends with the canvas confine step. |
+| `gesture` | Move, resize, rotate, marquee and style gestures, with snap targets, guides and the gesture slice. |
+| `order` | Fractional order keys for the paint order. |
+| `shape` | The bridge from model shapes to `mappd-geom` shapes for hit tests and bounds. |
 | `engine` | The `Engine` struct, the edit pipeline and the trait impl. |
 
 ### Edit pipeline
@@ -36,21 +40,18 @@ The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag
 
 ### Load
 
-`Engine::prepare` builds a `Prepare` from the current state. `Prepare::run` sorts and merges with no access to the engine. `Engine::install` swaps the result in. It refuses the result if the selection or the revision moved since `prepare`. The trait `load` runs all three steps on the calling thread.
+`Engine::prepare` builds a `Prepare` from a document and the current state. `Prepared::step` sorts and merges with no access to the engine. `Engine::install` swaps the result in. It refuses the result if the selection or the revision moved since `prepare`.
 
-## Plug-in seams
+## Still fake
 
-Later packages plug in here. None of them exist yet.
-
-| Package | Seam |
+| Area | State |
 | --- | --- |
-| `crates/index` | `pick_at`, `pick_handle`, `pick_turn` and `query_rect` return nothing. Replace them with index lookups. `SelectionInfo.bounds` scans the members on each selection change. An index can cache element bounds there. |
-| Selection and hit tests | `SelectIntent::Rect` and `SelectIntent::Key` leave the selection as it is. Add them in `Session::resolve`. |
-| Edit operations | Move, place, resize, rotate, align, reorder, restack, duplicate, add, paste and canvas return `Unchanged`. Write each one as a command in `commands` and route it in `dispatch`. `Options.confine` takes the canvas clamp. Large moves need a bulk move field on `ChangeSet`, as the web has. |
+| Selection | `SelectIntent::Key` leaves the selection as it is. |
+| Moves | Each move writes one change per element. The web compact move for 2048 or more members is not ported. |
 | Names and grid | `Patch.name`, rename, fix names, keys, cell writes, rows and columns return `Unchanged`. `suggest_name`, `key_options`, `key_plan`, `grid_rows` and `binding` return empty values. `RowInfo.bind` is `RowBind::None`, and the issue counts are zero. `GridChange` and `apply_grid` already apply and undo grid edits. |
 | Point editing | `points` returns the default. `select_points` and `hover_point` do nothing. The point actions return `Unchanged`. |
-| Gestures | `start_gesture` checks the mode and returns an id. Move and commit do nothing. |
-| Clipboard | `Copy` and `Cut` return `Unchanged`. |
+| Clipboard | `Copy`, `Cut` and `Paste` return `Unchanged`. |
+| Load | `Prepared::step` does all its work in the first call and ignores the budget. |
 
 The row filter ignores `issues_only` and `unbound_only` until names land.
 
@@ -58,11 +59,13 @@ The row filter ignores `issues_only` and `unbound_only` until names land.
 
 Real:
 
-- `mode`, `doc`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`
-- `load`, `hover`, `move_camera`, `take_changes`, `versions`
-- `dispatch` for `Undo`, `Redo`, `Select` (`Set`, `Add`, `Toggle`, `Range`, `Listed`, `Same`, `All`, `None`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `RenameProject` and `Snap`
+- `mode`, `doc`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`, `gesture`
+- `pick_at`, `pick_handle`, `pick_turn` and `query_rect` through the spatial index
+- `prepare`, `install`, `hover`, `move_camera`, `take_changes`, `versions`
+- `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` for move, resize, rotate, marquee and style gestures, with snap guides
+- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject` and `Snap`
 
-Still fake: everything in the seam table above.
+Still fake: everything in the table above.
 
 ## Web to Rust
 
@@ -93,4 +96,5 @@ Still fake: everything in the seam table above.
 - `tests/engine.rs` ports the in-scope cases of `engine.test.ts`.
 - `tests/history.rs` ports `history.test.ts`. It checks the byte count against an independent count over 1,500 random steps.
 - `tests/contract.rs` drives the trait with the sample project.
+- `tests/edits.rs`, `tests/gestures.rs` and `tests/queries.rs` cover the edit plans, the gestures and the hit tests.
 - `tests/starry.rs` loads the 200,000-element starry-night demo and times each read. Run `cargo test --release -p mappd-engine --test starry -- --nocapture` to see the numbers.
