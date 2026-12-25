@@ -1,13 +1,15 @@
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
-    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Flag,
-    GRID_PAGE, GestureId, GestureIntent, GestureSample, GridFilter, GridInfo, GridPage, GridQuery,
-    GridRowInfo, Handle, KeyPlanInfo, KindCounts, Outcome, PointPart, PointSelect, PointsInfo,
-    ROWS_PAGE, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow,
-    SelectionInfo, Slice, Versions,
+    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Field,
+    FieldValue, Flag, GRID_PAGE, GestureId, GestureIntent, GestureSample, GridFilter, GridInfo,
+    GridPage, GridQuery, GridRowInfo, Handle, KeyPlanInfo, KindCounts, Outcome, PointPart,
+    PointSelect, PointsInfo, ROWS_PAGE, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, Scalar,
+    SelectIntent, SelectedRow, SelectionInfo, Slice, Versions,
 };
 use mappd_model::wire::project::{Manifest, parse_lines};
 
@@ -28,6 +30,23 @@ pub enum Call {
     HoverPoint(Option<PointPart>),
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Journal(Rc<RefCell<Vec<Call>>>);
+
+impl Journal {
+    fn push(&self, call: Call) {
+        self.0.borrow_mut().push(call);
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.0.borrow().clone()
+    }
+
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
 pub struct FakeEngine {
     mode: EngineMode,
     document: Document,
@@ -41,7 +60,9 @@ pub struct FakeEngine {
     next_gesture: u64,
     pending: Changes,
     versions: Versions,
-    calls: Vec<Call>,
+    calls: Journal,
+    points: PointsInfo,
+    binding: Option<BindingInfo>,
 }
 
 pub fn sample_document() -> (Document, Option<Camera>) {
@@ -99,6 +120,83 @@ pub fn bounds(shape: &Shape) -> Rect {
     }
 }
 
+fn turn_of(element: &Element) -> Option<f64> {
+    match &element.shape {
+        Shape::Rect(s) => Some(s.rotation.unwrap_or(0.0)),
+        Shape::Text(s) => Some(s.rotation.unwrap_or(0.0)),
+        Shape::Image(s) => Some(s.rotation.unwrap_or(0.0)),
+        Shape::Circle(_) | Shape::Path(_) => None,
+    }
+}
+
+fn own_size(shape: &Shape) -> Option<Size> {
+    match shape {
+        Shape::Rect(s) => s.rotation.map(|_| s.size),
+        Shape::Text(s) => s.rotation.map(|_| s.size),
+        Shape::Image(s) => s.rotation.map(|_| s.size),
+        Shape::Circle(_) | Shape::Path(_) => None,
+    }
+}
+
+fn bindable_of(element: &Element) -> Option<bool> {
+    match &element.shape {
+        Shape::Rect(s) => Some(s.bindable),
+        Shape::Circle(s) => Some(s.bindable),
+        Shape::Path(s) => Some(s.bindable),
+        Shape::Text(_) | Shape::Image(_) => None,
+    }
+}
+
+fn scalars(element: &Element) -> Vec<(Field, Scalar)> {
+    let base = element.shape.base();
+    let mut out = vec![
+        (Field::Locked, Scalar::Bool(base.locked)),
+        (Field::Visible, Scalar::Bool(base.visible)),
+    ];
+    if let Some(name) = &base.name {
+        out.push((Field::Name, Scalar::Text(name.clone())));
+    }
+    let paints = match &element.shape {
+        Shape::Rect(s) => Some((s.fill, Some((s.stroke, s.stroke_width)))),
+        Shape::Circle(s) => Some((s.fill, Some((s.stroke, s.stroke_width)))),
+        Shape::Path(s) => Some((s.fill, Some((s.stroke, s.stroke_width)))),
+        Shape::Text(s) => Some((s.fill, None)),
+        Shape::Image(_) => None,
+    };
+    if let Some((fill, stroke)) = paints {
+        out.push((Field::Fill, Scalar::Text(fill.to_string())));
+        if let Some((stroke, width)) = stroke {
+            out.push((Field::Stroke, Scalar::Text(stroke.to_string())));
+            out.push((Field::StrokeWidth, Scalar::Number(width)));
+        }
+    }
+    if let Shape::Text(s) = &element.shape {
+        out.push((Field::FontSize, Scalar::Number(s.font_size)));
+        out.push((Field::Text, Scalar::Text(s.text.clone())));
+    }
+    if let Some(bindable) = bindable_of(element) {
+        out.push((Field::Bindable, Scalar::Bool(bindable)));
+    }
+    out
+}
+
+fn fields_of(chosen: &[&Element]) -> BTreeMap<Field, FieldValue> {
+    let mut fields = BTreeMap::new();
+    for element in chosen {
+        for (field, value) in scalars(element) {
+            fields
+                .entry(field)
+                .and_modify(|seen: &mut FieldValue| {
+                    if *seen != FieldValue::Same(value.clone()) {
+                        *seen = FieldValue::Mixed;
+                    }
+                })
+                .or_insert(FieldValue::Same(value));
+        }
+    }
+    fields
+}
+
 fn name_of(element: &Element) -> &str {
     element.shape.base().name.as_deref().unwrap_or_default()
 }
@@ -132,12 +230,28 @@ impl FakeEngine {
             next_gesture: 0,
             pending: Changes::ALL,
             versions: Versions::default(),
-            calls: Vec::new(),
+            calls: Journal::default(),
+            points: PointsInfo::default(),
+            binding: None,
         }
     }
 
-    pub fn calls(&self) -> &[Call] {
-        &self.calls
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.calls()
+    }
+
+    pub fn journal(&self) -> Journal {
+        self.calls.clone()
+    }
+
+    pub fn set_points(&mut self, points: PointsInfo) {
+        self.points = points;
+        self.pending.insert(Slice::Points);
+    }
+
+    pub fn set_binding(&mut self, binding: Option<BindingInfo>) {
+        self.binding = binding;
+        self.pending.insert(Slice::Selection);
     }
 
     pub fn set_mode(&mut self, mode: EngineMode) {
@@ -265,6 +379,10 @@ impl Engine for FakeEngine {
             .iter()
             .filter(|e| self.selection.contains(&e.id))
             .collect();
+        let single = match chosen.as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        };
         let mut kinds: Vec<ShapeKind> = chosen.iter().map(|e| e.shape.kind()).collect();
         kinds.sort_by_key(|k| *k as u8);
         kinds.dedup();
@@ -278,13 +396,25 @@ impl Engine for FakeEngine {
                 .iter()
                 .map(|e| bounds(&e.shape))
                 .reduce(|a, b| a.union(b)),
+            angle: single.and_then(turn_of),
+            own_size: single.and_then(|e| own_size(&e.shape)),
             locked: chosen.iter().any(|e| e.shape.base().locked),
+            fields: fields_of(&chosen),
+            asset: single.and_then(|e| match &e.shape {
+                Shape::Image(image) => image.asset_id.clone(),
+                _ => None,
+            }),
+            bindable: chosen
+                .iter()
+                .filter(|e| bindable_of(e) == Some(true))
+                .count(),
+            rowless: 0,
             ..SelectionInfo::default()
         }
     }
 
     fn points(&self) -> PointsInfo {
-        PointsInfo::default()
+        self.points.clone()
     }
 
     fn camera(&self) -> Camera {
@@ -395,7 +525,7 @@ impl Engine for FakeEngine {
     }
 
     fn binding(&self) -> Option<BindingInfo> {
-        None
+        self.binding.clone()
     }
 
     fn element(&self, id: &ElementId) -> Option<Element> {
@@ -413,7 +543,7 @@ impl Engine for FakeEngine {
     fn load(&mut self, document: Document, camera: Option<Camera>) {
         self.calls.push(Call::Load);
         *self = FakeEngine {
-            calls: std::mem::take(&mut self.calls),
+            calls: self.calls.clone(),
             ..FakeEngine::new(document, camera)
         };
     }

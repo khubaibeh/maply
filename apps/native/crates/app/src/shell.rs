@@ -65,6 +65,7 @@ pub struct App {
     pub panel_open: bool,
     pub screen: Screen,
     pub versions: Versions,
+    pub inspector: inspector::Inspector,
     prefs: Prefs,
     applied: Option<ThemeChoice>,
 }
@@ -77,6 +78,7 @@ impl App {
             panel_open: prefs.get::<String>(PANEL_KEY).as_deref() != Some("closed"),
             screen: Screen::Canvas,
             versions: Versions::default(),
+            inspector: inspector::Inspector::default(),
             prefs,
             applied: None,
         }
@@ -117,6 +119,7 @@ pub fn poll(app: &mut App, _seconds: f64, tx: &mut Tx) -> bool {
     }
     let changes = app.engine.take_changes();
     app.versions = app.engine.versions();
+    inspector::sync(app);
     !changes.is_empty()
 }
 

@@ -17,6 +17,8 @@ rune.workspace = true
 mappd-theme.workspace = true
 mappd-model.workspace = true
 mappd-fake-engine.workspace = true
+mappd-ui = { path = "../ui" }
+mappd-names = { path = "../names" }
 
 [lints]
 workspace = true
