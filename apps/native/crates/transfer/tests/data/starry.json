@@ -1,0 +1,15 @@
+{
+ "name": "starry-night",
+ "canvas": {
+  "x": 0,
+  "y": 0,
+  "width": 3200,
+  "height": 2528,
+  "color": "#595f71"
+ },
+ "shapes": 200000,
+ "lines": "514bc424360eff310684744f213adb3daf759719949b70c3c22fb6239a639176",
+ "svg": "34567e7ca295dc6120aa68a768358b0ce825ed885c3ad66b7d2d2612206c5c99",
+ "manifest": "{\"kind\":\"mappd-project\",\"format\":1,\"app\":\"mappd-web\",\"name\":\"starry-night\",\"canvas\":{\"x\":0,\"y\":0,\"width\":3200,\"height\":2528,\"color\":\"#595f71\"},\"grid\":{\"headers\":[\"name\"],\"rows\":[]},\"shapes\":200000,\"images\":[]}",
+ "elements": "514bc424360eff310684744f213adb3daf759719949b70c3c22fb6239a639176"
+}
