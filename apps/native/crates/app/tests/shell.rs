@@ -1,62 +1,517 @@
-use mappd_app::shell::{self, App, ThemeChoice};
+use mappd_app::bottom_strip::counts_text;
+use mappd_app::shell::{self, App, Phase, Screen, ThemeChoice, TopMenu};
+use mappd_app::state::{Request, ToastTone, ViewKind};
+use mappd_app::text::{
+    SaveProblem, StorageProblem, grouped, save_state_text, save_text, title, zoom_label,
+};
+use mappd_app::top_strip::lock_text;
 use mappd_fake_engine::FakeEngine;
-use mappd_theme::Scheme;
+use mappd_model::engine::{EngineMode, LockState, SaveState};
+use mappd_theme::{Scheme, Theme};
 use rune::prefs::Prefs;
+use rune::runtime::ElementInfo;
 use rune::{Env, Runtime};
 
 const SIZE: (f32, f32) = (1440.0, 900.0);
+const STEP: f64 = 0.05;
 
-fn runtime(app: App, system_dark: bool) -> Runtime<App> {
-    let mut rt = Runtime::new(app, shell::view, SIZE, Env::new(system_dark, 1.0));
-    rt.frame(0.0);
-    rt
+struct Shell {
+    rt: Runtime<App>,
+    clock: f64,
+}
+
+impl Shell {
+    fn new(app: App, dark: bool) -> Shell {
+        let mut rt = Runtime::new(app, shell::view, SIZE, Env::new(dark, 1.0));
+        rt.frame(0.0);
+        let mut shell = Shell { rt, clock: 0.0 };
+        shell.poll();
+        shell
+    }
+
+    fn ready(dark: bool) -> Shell {
+        let mut app = app();
+        app.settle();
+        Shell::new(app, dark)
+    }
+
+    fn poll(&mut self) {
+        let clock = self.clock;
+        self.rt.update(|s, tx| {
+            shell::poll(s, clock, tx);
+        });
+        self.rt.frame(0.0);
+    }
+
+    fn step(&mut self, secs: f64) {
+        let steps = (secs / STEP).round() as usize;
+        for _ in 0..steps {
+            self.clock += STEP;
+            self.rt.frame(STEP);
+            self.poll();
+        }
+    }
+
+    fn act(&mut self, f: impl FnOnce(&mut App, f64)) {
+        let clock = self.clock;
+        self.rt.update(|s, _| f(s, clock));
+        self.poll();
+    }
+
+    fn state(&self) -> &App {
+        &self.rt.state
+    }
+
+    fn info(&self, key: &str) -> Option<ElementInfo> {
+        self.rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.info(key).is_some_and(|e| !e.exiting)
+    }
+
+    fn target(&self, key: &str) -> [f32; 4] {
+        self.info(key)
+            .unwrap_or_else(|| panic!("{key} exists"))
+            .target
+    }
+
+    fn inner(&self, key: &str) -> [f32; 4] {
+        let [x, y, w, h] = self.rect(key);
+        [x + 1.0, y + 1.0, w - 2.0, h - 2.0]
+    }
+
+    fn rect(&self, key: &str) -> [f32; 4] {
+        self.rt
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is presented"))
+            .0
+    }
+
+    fn texts(&self) -> Vec<String> {
+        self.rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect()
+    }
+
+    fn shows(&self, text: &str) -> bool {
+        self.texts().iter().any(|t| t == text)
+    }
+
+    fn click(&mut self, key: &str) {
+        let [x, y, w, h] = self.rect(key);
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.rt.frame(0.0);
+        self.poll();
+    }
 }
 
 fn app() -> App {
     App::new(Box::new(FakeEngine::sample()), Prefs::memory())
 }
 
-fn rect(rt: &Runtime<App>, key: &str) -> [f32; 4] {
-    rt.presented(key)
-        .unwrap_or_else(|| panic!("{key} is presented"))
-        .0
+fn app_with(setup: impl FnOnce(&mut FakeEngine)) -> App {
+    let mut engine = FakeEngine::sample();
+    setup(&mut engine);
+    App::new(Box::new(engine), Prefs::memory())
 }
 
 #[test]
 fn shell_regions_match_the_web_grid() {
-    let rt = runtime(app(), false);
-    assert_eq!(rect(&rt, "top-strip"), [0.0, 0.0, 1440.0, 44.0]);
-    assert_eq!(rect(&rt, "bottom-strip"), [0.0, 866.0, 1440.0, 34.0]);
-    assert_eq!(rect(&rt, "element-list"), [6.0, 44.0, 250.0, 822.0]);
+    let s = Shell::ready(false);
+    assert_eq!(s.rect("top-strip"), [0.0, 0.0, 1440.0, 44.0]);
+    assert_eq!(s.rect("bottom-strip"), [0.0, 866.0, 1440.0, 34.0]);
+    assert_eq!(s.rect("left-slot"), [6.0, 44.0, 250.0, 822.0]);
     assert_eq!(
-        rect(&rt, "stage"),
+        s.rect("stage"),
         [262.0, 44.0, 1440.0 - 256.0 - 274.0 - 12.0, 822.0]
     );
-    assert_eq!(rect(&rt, "inspector"), [1440.0 - 274.0, 44.0, 268.0, 822.0]);
+    assert_eq!(s.rect("right-slot"), [1440.0 - 274.0, 44.0, 268.0, 822.0]);
 }
 
 #[test]
-fn closed_panel_gives_the_stage_the_room() {
-    let mut app = app();
-    app.set_panel(false);
-    let rt = runtime(app, false);
-    assert!(rt.presented("inspector").is_none());
+fn closing_the_panel_snaps_and_opening_waits_for_the_drawer() {
+    let mut s = Shell::ready(false);
+    s.click("panel-toggle");
+    assert!(!s.state().panel_open);
+    assert!(!s.has("right-slot"));
+    assert_eq!(s.target("stage")[2], 1440.0 - 256.0 - 6.0 - 12.0);
+    s.click("panel-toggle");
+    assert!(s.has("right-slot"));
+    assert_eq!(s.target("stage")[2], 1440.0 - 256.0 - 6.0 - 12.0);
+    s.step(0.25);
+    assert_eq!(s.target("stage")[2], 1440.0 - 256.0 - 6.0 - 12.0);
+    s.step(0.1);
+    assert_eq!(s.target("stage")[2], 1440.0 - 256.0 - 274.0 - 12.0);
+}
+
+#[test]
+fn boot_cover_holds_half_a_second_after_the_first_open() {
+    let mut s = Shell::new(app(), false);
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert!(s.state().booting);
+    assert!(s.has("boot-cover"));
+    assert!(s.shows("Opening mappd…"));
+    assert_eq!(s.rect("boot-cover"), [0.0, 0.0, 1440.0, 900.0]);
+    s.step(0.45);
+    assert!(s.has("boot-cover"));
+    s.step(0.1);
+    assert!(!s.state().booting);
+    assert!(!s.has("boot-cover"));
+}
+
+#[test]
+fn opening_cover_waits_for_the_engine() {
+    let mut app = app_with(|e| e.set_mode(EngineMode::Loading));
+    app.booting = false;
+    let mut s = Shell::new(app, false);
+    assert_eq!(s.state().phase, Phase::Opening);
+    assert!(s.has("opening-cover"));
+    assert!(s.shows("Opening project…"));
+    assert!(s.shows("Opening…"));
+    assert_eq!(s.state().window_title(), "mappd");
+    assert_eq!(s.rect("opening-cover"), s.inner("stage"));
+    s.act(|app, _| app.engine = Box::new(FakeEngine::sample()));
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert!(!s.has("opening-cover"));
+    assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::Open));
+}
+
+#[test]
+fn window_title_follows_the_project_name() {
+    let s = Shell::ready(false);
+    let name = s.state().engine.doc().name;
+    assert_eq!(s.state().title, format!("{name} · mappd"));
+    assert_eq!(title(None), "mappd");
+}
+
+#[test]
+fn failed_cover_shows_the_reason_and_retries() {
+    let mut s = Shell::ready(false);
+    s.act(|app, now| app.storage_failed(now, StorageProblem::Corrupt));
+    assert_eq!(s.state().phase, Phase::Failed);
+    assert!(s.has("failed-cover"));
+    assert!(s.shows("This project failed to open"));
+    assert!(s.shows(StorageProblem::Corrupt.text()));
+    assert_eq!(s.info("failed-cover").map(|e| e.role), Some("alert"));
+    s.click("failed-all");
+    assert_eq!(s.state().requests, vec![Request::AllProjects]);
+    s.click("failed-retry");
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert!(!s.has("failed-cover"));
+}
+
+#[test]
+fn storage_problems_that_keep_the_project_raise_a_toast() {
+    let mut s = Shell::ready(false);
+    s.act(|app, now| app.storage_failed(now, StorageProblem::NotCreated));
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert!(s.shows(StorageProblem::NotCreated.text()));
+    assert_eq!(s.info("toast").map(|e| e.role), Some("alert"));
+}
+
+#[test]
+fn import_cover_names_the_file_and_cancels() {
+    let mut s = Shell::ready(false);
+    s.act(|app, _| {
+        app.start_import("Lake map.svg");
+    });
+    assert!(s.shows("Importing Lake map.svg…"));
+    s.act(|app, _| {
+        app.start_import("trip.mappd");
+    });
+    assert!(s.shows("Opening trip.mappd…"));
+    s.click("import-cancel");
+    assert!(s.state().importing.is_none());
+    assert!(!s.has("import-cover"));
+}
+
+#[test]
+fn toast_dismisses_after_four_seconds_by_id() {
+    let mut s = Shell::ready(false);
+    s.act(|app, now| app.notice(now, "First.", ToastTone::Info, None));
+    s.step(3.0);
+    s.act(|app, now| app.notice(now, "Second.", ToastTone::Ok, None));
+    s.step(1.5);
+    assert!(s.shows("Second."));
+    s.step(2.6);
+    assert!(!s.has("toast"));
+}
+
+#[test]
+fn toast_sits_at_the_stage_bottom_centre() {
+    let mut s = Shell::ready(false);
+    s.act(|app, now| app.notice(now, "Saved.", ToastTone::Ok, None));
+    let stage = s.rect("stage");
+    let toast = s.rect("toast");
+    assert!(toast[2] >= 320.0 && toast[2] <= 520.0);
+    assert!((toast[0] + toast[2] / 2.0 - (stage[0] + stage[2] / 2.0)).abs() < 1.0);
+    assert!((stage[1] + stage[3] - (toast[1] + toast[3]) - 17.0).abs() < 1.0);
+    let colors = &Theme::get(Scheme::Light).colors;
+    assert_eq!(s.info("toast").map(|e| e.fill), Some(colors.raised));
     assert_eq!(
-        rect(&rt, "stage"),
-        [262.0, 44.0, 1440.0 - 256.0 - 6.0 - 12.0, 822.0]
+        s.info("toast-icon").and_then(|e| e.text_color),
+        Some(colors.ok)
     );
+    s.click("toast-close");
+    assert!(!s.has("toast"));
 }
 
 #[test]
-fn theme_follows_the_system_until_chosen() {
-    assert_eq!(ThemeChoice::System.scheme(true), Scheme::Dark);
-    assert_eq!(ThemeChoice::System.scheme(false), Scheme::Light);
-    assert_eq!(ThemeChoice::Light.scheme(true), Scheme::Light);
-    assert_eq!(ThemeChoice::Dark.scheme(false), Scheme::Dark);
+fn toast_undo_needs_the_matching_label() {
+    let mut app = app_with(|e| e.set_history(Some("Rename"), None));
+    app.settle();
+    let mut s = Shell::new(app, false);
+    s.act(|app, now| app.notice(now, "Renamed.", ToastTone::Ok, Some("Rename".into())));
+    assert!(s.has("toast-undo"));
+    s.act(|app, now| app.notice(now, "Moved.", ToastTone::Ok, Some("Move".into())));
+    assert!(!s.has("toast-undo"));
+}
+
+#[test]
+fn top_strip_matches_web_sizes() {
+    let s = Shell::ready(false);
+    let brand = s.rect(&brand_key(&s));
+    assert_eq!(brand, [12.0, 11.0, 22.0, 22.0]);
+    let name = s.rect("project-name");
+    assert_eq!(name[0], 12.0 + 22.0 - 4.0 + 10.0);
+    assert_eq!(name[3], 24.0);
+    assert!(name[2] >= 48.0 && name[2] <= 320.0);
+    assert_eq!(s.rect("tab-canvas")[3], 24.0);
+    assert_eq!(s.rect("undo")[2], 28.0);
+    let toggle = s.rect("panel-toggle");
+    assert_eq!(toggle[0] + toggle[2], 1440.0 - 10.0);
+    let tabs = s.info("screen-tabs").expect("tabs");
+    assert_eq!(tabs.role, "tablist");
+    assert!(s.shows("Canvas") && s.shows("Names"));
+}
+
+fn brand_key(s: &Shell) -> String {
+    s.rt.elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| k.starts_with("brand-"))
+        .expect("brand")
+}
+
+#[test]
+fn bottom_strip_matches_web_sizes_and_text() {
+    let s = Shell::ready(false);
+    let total = s.state().engine.doc().total;
+    assert!(s.shows(&zoom_label(s.state().engine.camera().zoom)));
+    assert_eq!(
+        s.info("counts").and_then(|e| e.text),
+        Some(counts_text(total, 0))
+    );
+    assert!(s.shows("Snap"));
+    assert!(s.shows("Not saved"));
+    let zoom = s.rect("zoom-value");
+    assert_eq!(zoom[3], 24.0);
+    assert!(zoom[2] >= 46.0);
+    assert_eq!(s.rect("zoom-out")[0], 12.0 - 4.0);
+    assert_eq!(s.rect("zoom-out")[2], 22.0);
+    assert_eq!(s.rect("snap")[3], 24.0);
+    let save = s.rect("save-state");
+    assert!(save[2] >= 64.0);
+    assert_eq!(save[0] + save[2], 1440.0 - 12.0);
+    assert_eq!(s.rect("save-dot")[2], 6.0);
+}
+
+#[test]
+fn bottom_strip_actions_reach_the_engine_and_stage() {
+    let mut s = Shell::ready(false);
+    assert!(s.state().engine.doc().snap);
+    s.click("snap");
+    assert!(!s.state().engine.doc().snap);
+    s.click("zoom-in");
+    assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::In));
+    s.click("zoom-value");
+    assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::Actual));
+    s.click("zoom-fit");
+    assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::Fit));
+}
+
+#[test]
+fn shell_colors_follow_the_theme() {
     for dark in [false, true] {
-        let rt = runtime(app(), dark);
-        assert!(rt.presented("stage").is_some());
+        let s = Shell::ready(dark);
+        let colors = &Theme::get(if dark { Scheme::Dark } else { Scheme::Light }).colors;
+        assert_eq!(s.info("shell").map(|e| e.fill), Some(colors.chrome));
+        assert_eq!(s.info("top-strip").map(|e| e.fill), Some(colors.chrome));
+        assert_eq!(s.info("bottom-strip").map(|e| e.fill), Some(colors.chrome));
+        assert_eq!(s.info("stage").map(|e| e.fill), Some(colors.stage));
+        assert_eq!(
+            s.info("counts").and_then(|e| e.text_color),
+            Some(colors.text_2)
+        );
+        assert_eq!(s.info("save-dot").map(|e| e.fill), Some(colors.muted));
     }
+}
+
+#[test]
+fn rename_commits_trimmed_text_and_skips_empty_or_same() {
+    let mut s = Shell::ready(false);
+    let old = s.state().engine.doc().name;
+    s.click("project-name");
+    assert!(s.has("project-input"));
+    s.act(|app, _| app.rename.as_mut().expect("editing").text = "   ".into());
+    s.act(|app, _| app.commit_rename());
+    assert_eq!(s.state().engine.doc().name, old);
+    s.act(|app, _| {
+        app.start_rename();
+    });
+    s.act(|app, _| app.rename.as_mut().expect("editing").text = "  Lake map  ".into());
+    s.act(|app, _| app.commit_rename());
+    assert_eq!(s.state().engine.doc().name, "Lake map");
+    assert!(s.has("project-name"));
+    assert_eq!(s.state().title, "Lake map · mappd");
+    s.act(|app, _| {
+        app.start_rename();
+    });
+    s.act(|app, _| app.cancel_rename());
+    assert!(!s.has("project-input"));
+}
+
+#[test]
+fn read_only_engine_blocks_rename_and_marks_the_doc() {
+    let mut s = Shell::ready(false);
+    s.act(|app, _| {
+        app.engine = Box::new({
+            let mut e = FakeEngine::sample();
+            e.set_mode(EngineMode::ReadOnly);
+            e
+        })
+    });
+    assert!(s.state().read_only());
+    assert!(!s.state().can_rename());
+    s.click("project-name");
+    assert!(s.state().rename.is_none());
+}
+
+#[test]
+fn undo_and_redo_carry_labels_and_lock_out_readers() {
+    let mut app = app_with(|e| e.set_history(Some("Move"), None));
+    app.settle();
+    let mut s = Shell::new(app, false);
+    assert_eq!(s.info("undo").map(|e| e.disabled), Some(false));
+    assert_eq!(s.info("redo").map(|e| e.disabled), Some(true));
+    assert_eq!(
+        s.info("undo").and_then(|e| e.label).as_deref(),
+        Some(&*format!(
+            "Undo Move  {}",
+            mappd_app::text::combo(&[mappd_app::text::mod_key(), "Z"])
+        ))
+    );
+    s.act(|app, _| {
+        app.project.lock = LockState::Reader;
+    });
+    assert_eq!(s.info("undo").map(|e| e.disabled), Some(true));
+    assert!(s.shows("Open in another tab. You can look but not edit."));
+    assert!(s.shows("Take over"));
+    s.click("lock-action");
+    assert_eq!(s.state().requests, vec![Request::TakeOver]);
+}
+
+#[test]
+fn lock_notices_use_the_web_text() {
+    let cases = [
+        (
+            LockState::Reader,
+            Some("Open in another tab. You can look but not edit."),
+        ),
+        (LockState::Waiting, Some("Asking the other tab to let go…")),
+        (LockState::Moved, Some("Editing moved to another tab.")),
+        (
+            LockState::Removed,
+            Some("Another tab deleted this project."),
+        ),
+        (
+            LockState::Behind,
+            Some("Could not read the other tab's changes."),
+        ),
+        (
+            LockState::Closed,
+            Some("A newer mappd opened in another tab."),
+        ),
+        (LockState::Owner, None),
+        (LockState::None, None),
+    ];
+    for (lock, text) in cases {
+        assert_eq!(lock_text(lock), text);
+    }
+}
+
+#[test]
+fn screen_tabs_switch_views() {
+    let mut s = Shell::ready(false);
+    assert!(!s.has("names-slot"));
+    s.click("tab-names");
+    assert_eq!(s.state().screen, Screen::Names);
+    assert!(s.has("names-slot"));
+    assert_eq!(s.rect("names-slot"), s.inner("stage"));
+    s.click("tab-canvas");
+    assert_eq!(s.state().screen, Screen::Canvas);
+}
+
+#[test]
+fn scheme_menu_picks_and_saves_the_theme() {
+    let mut s = Shell::ready(false);
+    s.click("scheme-trigger");
+    assert_eq!(s.state().menu, Some(TopMenu::Scheme));
+    assert!(s.has("scheme-dark"));
+    s.click("scheme-dark");
+    assert_eq!(s.state().theme, ThemeChoice::Dark);
+    assert_eq!(s.state().menu, None);
+    let colors = &Theme::get(Scheme::Dark).colors;
+    assert_eq!(s.info("shell").map(|e| e.fill), Some(colors.chrome));
+}
+
+#[test]
+fn project_menu_lists_the_web_items() {
+    let mut s = Shell::ready(false);
+    s.click("project-trigger");
+    assert_eq!(s.state().menu, Some(TopMenu::Project));
+    for label in [
+        "Rename",
+        "New project",
+        "All projects",
+        "New 50k demo",
+        "50,000",
+        "Starry Night demo",
+        "200,000",
+        "Open file",
+        ".mappd, .svg",
+        "Import SVG",
+        "Download project",
+        "Export SVG",
+        "Delete project",
+    ] {
+        assert!(s.shows(label), "{label}");
+    }
+    assert_eq!(s.info("pm-delete").map(|e| e.disabled), Some(true));
+    s.click("pm-new");
+    assert_eq!(s.state().requests, vec![Request::NewProject]);
+    assert_eq!(s.state().menu, None);
+}
+
+#[test]
+fn updating_pill_shows_while_another_tab_writes() {
+    let mut s = Shell::ready(false);
+    assert!(!s.has("updating"));
+    s.act(|app, _| app.project.updating = true);
+    assert!(s.shows("Other tab is updating"));
+    let pill = s.rect("updating");
+    let stage = s.rect("stage");
+    assert_eq!(pill[1], stage[1] + 1.0 + 12.0);
+    assert_eq!(pill[3], 24.0);
 }
 
 #[test]
@@ -72,19 +527,58 @@ fn preferences_round_trip() {
     assert_eq!(app.theme, ThemeChoice::Dark);
     assert!(!app.panel_open);
     app.set_theme(ThemeChoice::System);
-    app.set_panel(true);
+    app.set_panel(0.0, true);
     assert_eq!(app.theme, ThemeChoice::System);
     assert!(app.panel_open);
+    assert_eq!(ThemeChoice::System.scheme(true), Scheme::Dark);
+    assert_eq!(ThemeChoice::System.scheme(false), Scheme::Light);
+    assert_eq!(ThemeChoice::Light.scheme(true), Scheme::Light);
 }
 
 #[test]
-fn scenes_cover_both_schemes() {
+fn text_matches_the_web() {
+    assert_eq!(zoom_label(1.0), "100%");
+    assert_eq!(zoom_label(0.0555), "5.6%");
+    assert_eq!(zoom_label(0.05), "5%");
+    assert_eq!(zoom_label(2.345), "235%");
+    assert_eq!(grouped(1_234_567), "1,234,567");
+    assert_eq!(grouped(999), "999");
+    assert_eq!(counts_text(0, 0), "Empty");
+    assert_eq!(counts_text(1, 0), "1 element");
+    assert_eq!(
+        counts_text(50_000, 1_200),
+        "50,000 elements · 1,200 selected"
+    );
+    assert_eq!(save_text(None), "Saved.");
+    assert_eq!(
+        save_text(Some(SaveProblem::NotOwner)),
+        "This tab cannot save. Take over first."
+    );
+    assert_eq!(
+        save_text(Some(SaveProblem::Io)),
+        "Save failed. Your work is still here."
+    );
+    assert_eq!(save_state_text(SaveState::Saving), "Saving…");
+    assert_eq!(save_state_text(SaveState::Unsaved), "Unsaved changes");
+    assert_eq!(
+        StorageProblem::Io.text(),
+        "Storage failed. Reload the page to try again."
+    );
+    assert_eq!(
+        StorageProblem::NotCreated.text(),
+        "Could not save the new project. The last one stays open."
+    );
+    assert_eq!(StorageProblem::ALL.len(), 8);
+}
+
+#[test]
+fn every_scene_renders() {
     let names: Vec<&str> = shell::SCENES.iter().map(|(name, _)| *name).collect();
     assert!(names.contains(&"light") && names.contains(&"dark"));
-    for (_, apply) in shell::SCENES {
+    for (name, apply) in shell::SCENES {
         let mut app = app();
         apply(&mut app);
-        let rt = runtime(app, false);
-        assert!(rt.presented("shell").is_some());
+        let s = Shell::new(app, false);
+        assert!(s.has("shell"), "{name}");
     }
 }
