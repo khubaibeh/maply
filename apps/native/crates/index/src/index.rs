@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use kurbo::{Affine, Point, Rect};
 
 use crate::flat_tree::FlatTree;
+use crate::order::JsOrder;
 use crate::slots::{Slot, SlotTable};
 use crate::spatial::Spatial;
 
@@ -358,7 +359,7 @@ impl<Id: Hash + Eq + Clone, K: Hash + Eq + Clone> Index<Id, K> {
         into.len()
     }
 
-    pub fn pick<O: Ord>(
+    pub fn pick<O: JsOrder>(
         &mut self,
         point: Point,
         tolerance: f64,
@@ -366,7 +367,7 @@ impl<Id: Hash + Eq + Clone, K: Hash + Eq + Clone> Index<Id, K> {
         mut hits: impl FnMut(Slot) -> bool,
     ) -> Option<Id>
     where
-        Id: Ord,
+        Id: JsOrder,
     {
         let reach = tolerance + 1.0;
         let area = Rect::new(
@@ -383,8 +384,8 @@ impl<Id: Hash + Eq + Clone, K: Hash + Eq + Clone> Index<Id, K> {
             };
             if let Some((top, top_slot)) = &best {
                 let below = order
-                    .cmp(top)
-                    .then_with(|| table.id(slot).cmp(table.id(*top_slot)));
+                    .js_cmp(top)
+                    .then_with(|| table.id(slot).js_cmp(table.id(*top_slot)));
                 if below == Ordering::Less {
                     return ControlFlow::Continue(());
                 }
