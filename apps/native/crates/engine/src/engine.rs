@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use kurbo::{Point, Rect, Vec2};
 use mappd_geom::fit::{self, Change, ConfineMode};
+use mappd_geom::hit::hit_shape;
 use mappd_geom::shape::Shape as Geom;
-use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape};
+use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
     EngineMode, Field, FieldValue, Flag, GestureId, GestureIntent, GestureSample, GridInfo,
@@ -13,14 +14,15 @@ use mappd_model::engine::{
     PointSelect, PointsInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo,
     Slice, Versions,
 };
+use mappd_steps::handles::{SelectionBox, handle_at, turn_at};
 
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{remove_selection, set_fields, set_project_name};
 use crate::document::{Content, Document, RemotePatch};
 use crate::edits::{
-    add_elements, align, canvas_box, duplicate, move_by, reorder, resize, restack, rotate_by,
-    set_canvas, set_rotation,
+    add_elements, align, box_of, canvas_box, duplicate, move_by, reorder, resize, restack,
+    rotate_by, set_canvas, set_rotation,
 };
 use crate::history::{History, PAYLOAD_LIMIT, Record, measure};
 use crate::prepare::{Keep, Prepare, Prepared, Source};
@@ -626,6 +628,35 @@ impl Engine {
             .into())
     }
 
+    fn selection_box(&self) -> Option<(SelectionBox, Vec<ShapeKind>)> {
+        let info = self.selection();
+        if info.locked {
+            return None;
+        }
+        let selection = self.session.selection();
+        let own = (selection.len() == 1)
+            .then(|| {
+                selection
+                    .primary_slot()
+                    .and_then(|slot| self.document.at(slot))
+            })
+            .flatten()
+            .and_then(|element| geom_of(&element.shape).body())
+            .and_then(|body| {
+                body.rotation.map(|angle| SelectionBox {
+                    frame: body.frame,
+                    angle: Some(angle),
+                })
+            });
+        let found = own.or_else(|| {
+            info.bounds.map(|bounds| SelectionBox {
+                frame: box_of(bounds),
+                angle: None,
+            })
+        })?;
+        Some((found, info.kinds))
+    }
+
     fn selection_bounds(&self) -> Option<Rect> {
         measure_slots(&self.document, self.session.selection().slots()).bounds
     }
@@ -893,20 +924,32 @@ impl Contract for Engine {
 
     fn hover_point(&mut self, _part: Option<PointPart>) {}
 
-    fn pick_at(&self, _at: Point, _tolerance: f64) -> Option<ElementId> {
-        None
+    fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId> {
+        self.access.check(Need::Point).ok()?;
+        self.document.pick(
+            at,
+            tolerance,
+            |element, fact| fact.open().then_some(element.order_key.as_str()),
+            |element| hit_shape(&geom_of(&element.shape), at, tolerance),
+        )
     }
 
-    fn pick_handle(&self, _at: Point) -> Option<Handle> {
-        None
+    fn pick_handle(&self, at: Point) -> Option<Handle> {
+        self.access.check(Need::Point).ok()?;
+        let (selection, _) = self.selection_box()?;
+        handle_at(selection, self.camera.zoom, at)
     }
 
-    fn pick_turn(&self, _at: Point) -> Option<Handle> {
-        None
+    fn pick_turn(&self, at: Point) -> Option<Handle> {
+        self.access.check(Need::Point).ok()?;
+        let (selection, kinds) = self.selection_box()?;
+        turn_at(selection, &kinds, self.camera.zoom, at)
     }
 
-    fn query_rect(&self, _rect: Rect, _limit: usize) -> Vec<ElementId> {
-        Vec::new()
+    fn query_rect(&self, rect: Rect, limit: usize) -> Vec<ElementId> {
+        let mut found = Vec::new();
+        self.document.search_capped(rect, limit, &mut found);
+        found
     }
 
     fn take_changes(&mut self) -> Changes {

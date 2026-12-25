@@ -346,15 +346,16 @@ impl Document {
             .search_capped(area, limit, |slot| paint_of(items, slot), into)
     }
 
-    pub fn pick<O: Ord>(
-        &self,
+    pub fn pick<'a, O: Ord>(
+        &'a self,
         at: Point,
         tolerance: f64,
-        mut rank: impl FnMut(&Element, &Fact) -> Option<O>,
-        mut hits: impl FnMut(&Element) -> bool,
+        mut rank: impl FnMut(&'a Element, &'a Fact) -> Option<O>,
+        mut hits: impl FnMut(&'a Element) -> bool,
     ) -> Option<ElementId> {
         let items = &self.items;
-        let item = |slot: Slot| items.get(slot.index()).and_then(Option::as_ref);
+        let item =
+            |slot: Slot| -> Option<&'a Item> { items.get(slot.index()).and_then(Option::as_ref) };
         self.index.borrow_mut().pick(
             at,
             tolerance,
