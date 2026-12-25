@@ -1,18 +1,24 @@
 use mappd_theme::controls::brand::TINTS;
 use mappd_theme::controls::{menu as menu_tok, tip as tip_tok};
-use mappd_theme::{Scheme, Theme};
+use mappd_theme::{Icon, Scheme, Theme};
+use mappd_ui::bits::{Lead, Tone, notice, updating_pill};
 use mappd_ui::brand::{Access, brand};
 use mappd_ui::brand::{fnv1a, tint};
 use mappd_ui::button::Button;
+use mappd_ui::chip::Chip;
 use mappd_ui::field::{
     FieldEvent, FieldKind, FieldState, Handled, Props, eval_number, format_number, step_option,
 };
+use mappd_ui::keys::Platform;
 use mappd_ui::menu::{Dismiss, Menu, MenuItem, MenuSelect, Place};
 use mappd_ui::search::{SearchSize, search_box};
+use mappd_ui::segment::{Kind, Segment, Segmented};
 use mappd_ui::tip::{TipSide, key_chips, tip_key, tip_parts};
 use mappd_ui::ui::Ui;
 use rune::runtime::ElementInfo;
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col, el, row};
+use rune::{
+    Align, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, WheelEvent, col, el, row, text,
+};
 
 fn theme() -> &'static Theme {
     Theme::get(Scheme::Light)
@@ -273,6 +279,8 @@ struct MenuApp {
     picked: Vec<&'static str>,
     low: bool,
     pass: bool,
+    wide: bool,
+    end: bool,
     outside: u32,
 }
 
@@ -301,7 +309,11 @@ fn menu_page(s: &MenuApp, t: &Theme) -> El {
         );
     }
     if s.open {
-        let anchor = if s.low { "low" } else { "trigger" };
+        let anchor = match (s.low, s.end) {
+            (true, _) => "low",
+            (false, true) => "other",
+            (false, false) => "trigger",
+        };
         let place = if s.pass {
             Place::Point {
                 at: [120.0, 60.0],
@@ -322,11 +334,29 @@ fn menu_page(s: &MenuApp, t: &Theme) -> El {
         })
         .dismiss(dismiss)
         .item(MenuItem::new("one", "One").on_press(|s: &mut MenuApp, _| s.picked.push("one")))
-        .item(MenuItem::new("two", "Two").disabled(true))
+        .item(
+            MenuItem::new("two", "Two")
+                .disabled(true)
+                .tip("Nothing to paste"),
+        )
         .sep()
         .item(MenuItem::new("three", "Three").on_press(|s: &mut MenuApp, _| s.picked.push("three")))
         .item(MenuItem::new("four", "Four"));
-        root = root.child(menu.build(t));
+        let menu = match s.wide {
+            true => menu
+                .sep()
+                .header("Recent")
+                .item(MenuItem::new("starry", "Starry Night demo").hint("200,000 shapes in all"))
+                .item(MenuItem::new("keyed", "Copy").keys(["Ctrl", "C"])),
+            false => menu,
+        };
+        let menu = match s.end {
+            true => menu.align(Align::End),
+            false => menu,
+        };
+        root = root
+            .child(row().child(text("Starry Night demo").key("probe")))
+            .child(menu.build(t));
     }
     root
 }
@@ -412,7 +442,7 @@ fn menu_sits_under_its_trigger() {
     let menu = rect(&rt, "menu");
     assert!((menu[0] - trigger[0]).abs() < 0.5, "{menu:?} {trigger:?}");
     assert!(
-        (menu[1] - (trigger[1] + trigger[3] + 2.0)).abs() < 0.5,
+        (menu[1] - (trigger[1] + trigger[3] + menu_tok::SIDE_OFFSET)).abs() < 0.5,
         "{menu:?} {trigger:?}"
     );
     assert!(menu[2] >= menu_tok::MIN_W);
@@ -426,7 +456,7 @@ fn menu_flips_above_near_the_bottom() {
     let trigger = rect(&rt, "low");
     let menu = rect(&rt, "menu");
     assert!(
-        (menu[1] + menu[3] - (trigger[1] - 2.0)).abs() < 0.5,
+        (menu[1] + menu[3] - (trigger[1] - menu_tok::SIDE_OFFSET)).abs() < 0.5,
         "{menu:?} {trigger:?}"
     );
 }
@@ -487,7 +517,7 @@ fn menu_grows_from_its_trigger() {
     );
     let gap = menu.rect[1] - (trigger[1] + trigger[3]);
     assert!(
-        (0.0..=2.5).contains(&gap),
+        (0.0..=menu_tok::SIDE_OFFSET + 0.5).contains(&gap),
         "top holds near the trigger: {gap}"
     );
 }
@@ -501,7 +531,7 @@ fn flipped_menu_grows_from_its_bottom() {
     assert!(menu.scale < 0.999, "still popping: {}", menu.scale);
     let gap = trigger[1] - (menu.rect[1] + menu.rect[3]);
     assert!(
-        (0.0..=2.5).contains(&gap),
+        (0.0..=menu_tok::SIDE_OFFSET + 0.5).contains(&gap),
         "bottom holds near the trigger: {gap}"
     );
 }
@@ -560,6 +590,19 @@ fn tip_view(s: &TipApp, cx: &mut Cx<TipApp>) -> El {
             .child(
                 Button::text("end", "End wide button")
                     .tip("Hide")
+                    .tip_side(TipSide::DownEnd)
+                    .build(t),
+            )
+            .child(
+                Button::icon("quiet", Icon::Close, "Close")
+                    .no_tip()
+                    .build(t),
+            )
+            .child(
+                Chip::new("chip-end")
+                    .label("Bound")
+                    .count("1.2k")
+                    .tip("Bound shapes")
                     .tip_side(TipSide::DownEnd)
                     .build(t),
             )
@@ -870,4 +913,377 @@ fn brand_lifts_in_one_motion_on_hover() {
     hover(&mut rt, "away");
     settle(&mut rt);
     assert!((turn(&rt).scale - 1.0).abs() < 1e-3);
+}
+
+fn menu_with(wide: bool, end: bool) -> Runtime<MenuApp> {
+    let app = MenuApp {
+        wide,
+        end,
+        ..MenuApp::default()
+    };
+    let mut rt = Runtime::new(app, menu_view, (600.0, 400.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    click(&mut rt, "trigger");
+    settle(&mut rt);
+    rt
+}
+
+fn inside(outer: [f32; 4], inner: [f32; 4]) -> bool {
+    inner[0] >= outer[0] - 0.5
+        && inner[1] >= outer[1] - 0.5
+        && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
+        && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
+}
+
+fn texts_in<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<ElementInfo> {
+    let outer = rect(rt, key);
+    rt.elements()
+        .into_iter()
+        .filter(|e| e.text.is_some() && inside(outer, e.rect))
+        .collect()
+}
+
+#[test]
+fn menu_header_rows_sit_out_of_the_arrow_path() {
+    let mut rt = menu_with(true, false);
+    let header = texts_in(&rt, "menu")
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Recent"))
+        .expect("header row");
+    assert!(!header.focusable);
+    let four = rect(&rt, "four");
+    let starry = rect(&rt, "starry");
+    assert!(header.rect[1] > four[1] && header.rect[1] < starry[1]);
+    click(&mut rt, "four");
+    settle(&mut rt);
+    click(&mut rt, "trigger");
+    settle(&mut rt);
+    rt.key(press(Key::End));
+    rt.frame(STEP);
+    rt.key(press(Key::Up));
+    rt.frame(STEP);
+    assert_eq!(focused(&rt).as_deref(), Some("starry"));
+    rt.key(press(Key::Up));
+    rt.frame(STEP);
+    assert_eq!(focused(&rt).as_deref(), Some("four"));
+}
+
+#[test]
+fn menu_aligns_its_end_with_the_trigger() {
+    let rt = menu_with(false, true);
+    let trigger = rect(&rt, "other");
+    let menu = rect(&rt, "menu");
+    assert!(
+        (menu[0] + menu[2] - (trigger[0] + trigger[2])).abs() < 0.5,
+        "{menu:?} {trigger:?}"
+    );
+}
+
+#[test]
+fn menu_grows_to_fit_long_rows() {
+    let rt = menu_with(true, false);
+    let probe = rect(&rt, "probe");
+    let row = texts_in(&rt, "starry");
+    let label = row
+        .iter()
+        .find(|e| e.text.as_deref() == Some("Starry Night demo"))
+        .expect("label");
+    let hint = row
+        .iter()
+        .find(|e| e.text.as_deref() == Some("200,000 shapes in all"))
+        .expect("hint");
+    assert!(
+        label.rect[2] >= probe[2] - 0.5,
+        "{:?} {probe:?}",
+        label.rect
+    );
+    let menu = rect(&rt, "menu");
+    assert!(hint.rect[0] >= label.rect[0] + label.rect[2] - 0.5);
+    assert!(hint.rect[0] + hint.rect[2] <= menu[0] + menu[2], "{menu:?}");
+}
+
+#[test]
+fn menu_rows_show_key_chips() {
+    let rt = menu_with(true, false);
+    let keys: Vec<String> = texts_in(&rt, "keyed")
+        .into_iter()
+        .filter_map(|e| e.text)
+        .collect();
+    assert_eq!(keys, ["Copy", "Ctrl", "C"]);
+}
+
+#[test]
+fn platform_keys_follow_the_web() {
+    let other = Platform::Other;
+    assert_eq!(
+        other.combo(&[other.shift_key(), other.mod_key(), "Z"]),
+        "Shift+Ctrl+Z"
+    );
+    assert_eq!((other.alt_key(), other.delete_key()), ("Alt", "Del"));
+    let mac = Platform::Mac;
+    assert_eq!(mac.combo(&[mac.shift_key(), mac.mod_key(), "Z"]), "⇧⌘Z");
+    assert_eq!((mac.alt_key(), mac.delete_key()), ("⌥", "⌫"));
+}
+
+#[test]
+fn icon_button_can_skip_its_tip() {
+    let mut rt = tip_runtime();
+    hover(&mut rt, "quiet");
+    wait(&mut rt, 0.8);
+    assert!(info(&rt, &tip_key("quiet")).is_none());
+    assert_eq!(
+        info(&rt, "quiet").and_then(|e| e.label).as_deref(),
+        Some("Close")
+    );
+}
+
+#[test]
+fn chip_tip_takes_a_side() {
+    let mut rt = tip_runtime();
+    hover(&mut rt, "chip-end");
+    wait(&mut rt, 0.6);
+    let anchor = rect(&rt, "chip-end");
+    let tip = rect(&rt, &tip_key("chip-end"));
+    assert!(
+        (tip[0] + tip[2] - (anchor[0] + anchor[2])).abs() < 0.5,
+        "{tip:?} {anchor:?}"
+    );
+}
+
+#[derive(Default)]
+struct BitsApp {
+    ui: Ui,
+}
+
+fn bits_view(s: &BitsApp, cx: &mut Cx<BitsApp>) -> El {
+    let t = theme();
+    s.ui.view(t, cx, |_| {
+        col()
+            .padding(20.0)
+            .gap(20.0)
+            .child(updating_pill(t, "pill", "Other tab is updating"))
+            .child(
+                notice(
+                    t,
+                    Some(Lead::Pulse),
+                    "Asking the other tab to let go…",
+                    Tone::Plain,
+                )
+                .key("waiting"),
+            )
+            .child(
+                Segmented::new("tabs", "Screen")
+                    .kind(Kind::Tabs)
+                    .segment(Segment::new("tab-canvas", "Canvas").icon(Icon::Rect))
+                    .segment(Segment::new("tab-names", "Names").icon(Icon::Grid))
+                    .selected(Some(0))
+                    .build(t),
+            )
+    })
+}
+
+#[test]
+fn updating_pill_and_waiting_notice_pulse() {
+    let mut rt = Runtime::new(
+        BitsApp::default(),
+        bits_view,
+        (500.0, 300.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    settle(&mut rt);
+    for key in ["pill", "waiting"] {
+        let outer = rect(&rt, key);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.loop_phase.is_some() && inside(outer, e.rect)),
+            "{key} has no pulse"
+        );
+    }
+}
+
+#[test]
+fn screen_tabs_lead_with_an_icon() {
+    let mut rt = Runtime::new(
+        BitsApp::default(),
+        bits_view,
+        (500.0, 300.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    for key in ["tab-canvas", "tab-names"] {
+        let outer = rect(&rt, key);
+        let parts: Vec<ElementInfo> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.key.is_none() && e.rect[2] > 0.0 && inside(outer, e.rect))
+            .collect();
+        let label = parts.iter().find(|e| e.text.is_some()).expect("label");
+        assert!(
+            parts
+                .iter()
+                .any(|e| e.text.is_none() && e.rect[0] + e.rect[2] <= label.rect[0]),
+            "{key} has no icon"
+        );
+    }
+}
+
+#[derive(Default)]
+struct LiveApp {
+    ui: Ui,
+    shown: bool,
+    gone: bool,
+    picked: usize,
+}
+
+fn live_view(s: &LiveApp, cx: &mut Cx<LiveApp>) -> El {
+    let t = theme();
+    s.ui.view(t, cx, |_| {
+        let mut line = row()
+            .padding(40.0)
+            .gap(20.0)
+            .child(
+                Button::text("toggle", "Panel")
+                    .tip(if s.shown { "Hide" } else { "Show" })
+                    .on_press(|s: &mut LiveApp, _| s.shown = !s.shown)
+                    .build(t),
+            )
+            .child(
+                Button::text("drop", "Drop")
+                    .on_press(|s: &mut LiveApp, _| s.gone = true)
+                    .build(t),
+            );
+        if !s.gone {
+            line = line.child(Button::text("doomed", "Doomed").tip("Goes away").build(t));
+        }
+        col().child(line).child(
+            Segmented::new("seg", "Mode")
+                .segment(
+                    Segment::new("seg-a", "Corner").on_press(|s: &mut LiveApp, _| s.picked = 0),
+                )
+                .segment(
+                    Segment::new("seg-b", "Smooth").on_press(|s: &mut LiveApp, _| s.picked = 1),
+                )
+                .selected(Some(s.picked))
+                .build(t),
+        )
+    })
+}
+
+fn live_runtime() -> Runtime<LiveApp> {
+    let mut rt = Runtime::new(
+        LiveApp::default(),
+        live_view,
+        (700.0, 300.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    rt
+}
+
+fn focus_by_tab<S: 'static>(rt: &mut Runtime<S>, key: &str) {
+    for _ in 0..12 {
+        rt.key(press(Key::Tab));
+        rt.frame(STEP);
+        if focused(rt).as_deref() == Some(key) {
+            return;
+        }
+    }
+    panic!("{key} never took focus");
+}
+
+fn tip_text<S: 'static>(rt: &Runtime<S>, anchor: &str) -> String {
+    texts_in(rt, &tip_key(anchor))
+        .into_iter()
+        .filter_map(|e| e.text)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn tooltip_text_follows_its_anchor() {
+    let mut rt = live_runtime();
+    focus_by_tab(&mut rt, "toggle");
+    wait(&mut rt, 0.2);
+    assert!(tip_shown(&rt, "toggle"));
+    assert_eq!(tip_text(&rt, "toggle"), "Show");
+    rt.key(press(Key::Enter));
+    wait(&mut rt, 0.2);
+    assert!(rt.state.shown);
+    assert!(tip_shown(&rt, "toggle"));
+    assert_eq!(tip_text(&rt, "toggle"), "Hide");
+}
+
+#[test]
+fn tooltip_goes_with_its_anchor() {
+    let mut rt = live_runtime();
+    hover(&mut rt, "doomed");
+    wait(&mut rt, 0.6);
+    assert!(tip_shown(&rt, "doomed"));
+    focus_by_tab(&mut rt, "drop");
+    assert!(tip_shown(&rt, "doomed"));
+    rt.key(press(Key::Enter));
+    wait(&mut rt, 0.2);
+    assert!(rt.state.gone);
+    assert!(info(&rt, &tip_key("doomed")).is_none_or(|tip| tip.exiting));
+}
+
+#[test]
+fn tooltip_hides_on_wheel_and_blur() {
+    let mut rt = live_runtime();
+    hover(&mut rt, "doomed");
+    wait(&mut rt, 0.6);
+    assert!(tip_shown(&rt, "doomed"));
+    let (x, y) = centre(&rt, "doomed");
+    rt.wheel_event(WheelEvent::new(0.0, 12.0).at(x, y));
+    wait(&mut rt, 0.1);
+    assert!(tip_hidden(&rt, "doomed"));
+    rt.pointer_move(5.0, 5.0);
+    wait(&mut rt, 0.5);
+    hover(&mut rt, "doomed");
+    wait(&mut rt, 0.6);
+    assert!(tip_shown(&rt, "doomed"));
+    rt.window_focus(false);
+    wait(&mut rt, 0.1);
+    assert!(tip_hidden(&rt, "doomed"));
+}
+
+#[test]
+fn segment_pill_skips_motion_after_keys() {
+    let mut rt = live_runtime();
+    focus_by_tab(&mut rt, "seg-b");
+    rt.key(press(Key::Enter));
+    rt.frame(STEP);
+    assert_eq!(rt.state.picked, 1);
+    let pill = info(&rt, "seg-pill").expect("pill");
+    assert!(
+        (pill.rect[0] - pill.target[0]).abs() < 0.5,
+        "{:?} {:?}",
+        pill.rect,
+        pill.target
+    );
+    click(&mut rt, "seg-a");
+    rt.frame(STEP);
+    let pill = info(&rt, "seg-pill").expect("pill");
+    assert!(
+        (pill.rect[0] - pill.target[0]).abs() > 0.5,
+        "pointer slides"
+    );
+}
+
+#[test]
+fn escape_closes_the_stage_menu_and_its_tip_at_once() {
+    let mut rt = menu_runtime(false);
+    rt.state.pass = true;
+    click(&mut rt, "trigger");
+    settle(&mut rt);
+    assert!(rt.state.open);
+    hover(&mut rt, "two");
+    wait(&mut rt, 0.6);
+    assert!(tip_shown(&rt, "two"));
+    rt.key(press(Key::Escape));
+    settle(&mut rt);
+    assert!(!rt.state.open);
+    assert!(tip_hidden(&rt, "two"));
 }

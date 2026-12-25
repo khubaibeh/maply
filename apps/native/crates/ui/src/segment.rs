@@ -5,6 +5,7 @@ use rune::{Color, Curve, El, GridTrack, Shadow, Tx, TxHandler, el, row, text};
 use crate::focus::{FocusRing, pressed_inset};
 use crate::glyph::glyph;
 use crate::tip::Tip;
+use crate::ui::{InputKind, InputWatch};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -16,6 +17,7 @@ pub enum Kind {
 pub struct Segment {
     key: String,
     label: String,
+    icon: Option<Icon>,
     tip: Option<String>,
     unavailable: bool,
     press: Option<TxHandler>,
@@ -26,10 +28,16 @@ impl Segment {
         Segment {
             key: key.into(),
             label: label.into(),
+            icon: None,
             tip: None,
             unavailable: false,
             press: None,
         }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Segment {
+        self.icon = Some(icon);
+        self
     }
 
     pub fn tip(mut self, tip: impl Into<String>) -> Segment {
@@ -93,10 +101,8 @@ impl Segmented {
             t,
         )
         .opacity(if self.selected.is_some() { 1.0 } else { 0.0 })
-        .frame_motion(Curve::tween(
-            motion::dur::SLIDE.as_secs_f32(),
-            motion::ease::IN_OUT.easing(),
-        ))
+        .frame_motion(slide(motion::ease::IN_OUT))
+        .opacity_motion(slide(motion::ease::CSS_EASE))
         .inert();
         let tray = el()
             .key(self.key)
@@ -127,6 +133,13 @@ impl Segmented {
             .fold(tray, |tray, (i, segment)| {
                 tray.child(segment_button(t, kind, segment, i, selected == Some(i)))
             })
+    }
+}
+
+fn slide(ease: motion::Bezier) -> Curve {
+    match InputWatch::now().kind() {
+        InputKind::Key => Curve::tween(0.0, motion::ease::LINEAR.easing()),
+        InputKind::Pointer => Curve::tween(motion::dur::SLIDE.as_secs_f32(), ease.easing()),
     }
 }
 
@@ -162,8 +175,16 @@ fn segment_button(t: &Theme, kind: Kind, segment: Segment, column: usize, on: bo
         .focusable(true)
         .press_on_return()
         .focus_ring_web(t)
-        .aria_disabled(segment.unavailable)
-        .child(label.flex_item());
+        .aria_disabled(segment.unavailable);
+    if let Some(icon) = segment.icon {
+        button = button.child(
+            glyph(icon)
+                .color(if on { c.text } else { c.text_2 })
+                .group_color(c.text)
+                .a11y_hidden(),
+        );
+    }
+    button = button.child(label.flex_item());
     if !on && !segment.unavailable && kind == Kind::Buttons {
         button = button.press_fill(c.active);
     }

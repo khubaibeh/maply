@@ -4,7 +4,7 @@ use rune::{Color, El, Shadow, Tx, TxHandler, row, text};
 
 use crate::focus::FocusRing;
 use crate::glyph::glyph;
-use crate::tip::Tip;
+use crate::tip::{Tip, TipSide};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Accent {
@@ -17,11 +17,12 @@ pub struct Chip {
     key: String,
     icon: Option<Icon>,
     label: Option<String>,
-    count: Option<usize>,
+    count: Option<String>,
     accent: Accent,
     pressed: bool,
     disabled: bool,
     tip: Option<String>,
+    tip_side: TipSide,
     press: Option<TxHandler>,
 }
 
@@ -36,6 +37,7 @@ impl Chip {
             pressed: false,
             disabled: false,
             tip: None,
+            tip_side: TipSide::Down,
             press: None,
         }
     }
@@ -50,8 +52,8 @@ impl Chip {
         self
     }
 
-    pub fn count(mut self, count: usize) -> Chip {
-        self.count = Some(count);
+    pub fn count(mut self, count: impl Into<String>) -> Chip {
+        self.count = Some(count.into());
         self
     }
 
@@ -72,6 +74,11 @@ impl Chip {
 
     pub fn tip(mut self, tip: impl Into<String>) -> Chip {
         self.tip = Some(tip.into());
+        self
+    }
+
+    pub fn tip_side(mut self, side: TipSide) -> Chip {
+        self.tip_side = side;
         self
     }
 
@@ -142,7 +149,7 @@ impl Chip {
         }
         if let Some(count) = self.count {
             chip = chip.child(
-                text(count.to_string())
+                text(count)
                     .font(typography::numeric(
                         typography::size::SM,
                         typography::weight::NORMAL,
@@ -154,7 +161,7 @@ impl Chip {
             chip = chip.layer_opacity(opacity::O35);
         }
         if let Some(tip) = &self.tip {
-            chip = chip.label(tip.clone()).tip(tip);
+            chip = chip.label(tip.clone()).tip_on(tip, self.tip_side);
         }
         match self.press {
             Some(press) if !self.disabled => chip.on_press(press),

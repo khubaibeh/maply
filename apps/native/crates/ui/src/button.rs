@@ -43,8 +43,15 @@ pub fn raised_look(look: Look, scheme: Scheme) -> Option<&'static Raised> {
 }
 
 enum Content {
-    Label { text: String, lead: Option<Icon> },
-    Icon { icon: Icon, tone: Tone },
+    Label {
+        text: String,
+        lead: Option<Icon>,
+    },
+    Icon {
+        icon: Icon,
+        tone: Tone,
+        label: String,
+    },
 }
 
 pub struct Button {
@@ -71,14 +78,16 @@ impl Button {
     }
 
     pub fn icon(key: impl Into<String>, icon: Icon, label: impl Into<String>) -> Button {
+        let label = label.into();
         let mut button = Button::with(
             key,
             Content::Icon {
                 icon,
                 tone: Tone::Normal,
+                label: label.clone(),
             },
         );
-        button.tip = Some(label.into());
+        button.tip = Some(label);
         button
     }
 
@@ -132,6 +141,11 @@ impl Button {
 
     pub fn tip(mut self, tip: impl Into<String>) -> Button {
         self.tip = Some(tip.into());
+        self
+    }
+
+    pub fn no_tip(mut self) -> Button {
+        self.tip = None;
         self
     }
 
@@ -252,10 +266,10 @@ impl Button {
                 };
                 button.child(tint(text(label).font(font)))
             }
-            Content::Icon { icon, .. } => button.child(tint(glyph(icon))),
+            Content::Icon { icon, label, .. } => button.label(label).child(tint(glyph(icon))),
         };
         if let Some(tip) = &self.tip {
-            button = button.label(tip.clone()).tip_on(tip, self.tip_side);
+            button = button.tip_on(tip, self.tip_side);
         }
         match self.press {
             Some(press) if !self.disabled => button.on_press(press),

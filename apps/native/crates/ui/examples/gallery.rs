@@ -1,11 +1,13 @@
+use mappd_theme::controls::menu as menu_tok;
 use mappd_theme::{Icon, Scheme, Theme, sp, typography};
-use mappd_ui::bits::{self, EmptyTone, PulseSize, Tone};
+use mappd_ui::bits::{self, EmptyTone, Lead, PulseSize, Tone};
 use mappd_ui::brand::{Access, brand};
 use mappd_ui::button::{Button, Look, Size, Tone as IconTone};
 use mappd_ui::chip::{Accent, Chip};
 use mappd_ui::dialog::{Dialog, FootKind, dialog_foot, dialog_head};
 use mappd_ui::field::{Field, FieldEvent, FieldKind, FieldState, Props};
 use mappd_ui::kbd::{kbd, key_chips};
+use mappd_ui::keys::Platform;
 use mappd_ui::menu::{Mark, Menu, MenuAction, MenuItem, MenuSelect, Place};
 use mappd_ui::search::{SearchSize, project_input, search_box};
 use mappd_ui::segment::{ArrowButton, Kind, Segment, Segmented, arrow_group};
@@ -117,6 +119,8 @@ fn area(s: &Gallery, t: &Theme) -> El {
     ])
 }
 
+const MAC: Platform = Platform::Mac;
+
 fn menu(t: &Theme) -> El {
     Menu::new(
         "menu",
@@ -126,17 +130,31 @@ fn menu(t: &Theme) -> El {
         },
         |_: &mut Gallery, _| {},
     )
-    .item(MenuItem::action("m-cut", "Cut", MenuAction::Cut).hint("⌘X"))
-    .item(MenuItem::action("m-copy", "Copy", MenuAction::Copy).hint("⌘C"))
+    .offset(menu_tok::SIDE_OFFSET)
+    .header("Untitled project")
+    .item(MenuItem::action("m-cut", "Cut", MenuAction::Cut).keys([MAC.mod_key(), "X"]))
+    .item(MenuItem::action("m-copy", "Copy", MenuAction::Copy).keys([MAC.mod_key(), "C"]))
     .item(
         MenuItem::action("m-paste", "Paste", MenuAction::Paste)
-            .hint("⌘V")
+            .keys([MAC.mod_key(), "V"])
             .disabled(true),
     )
     .sep()
     .item(MenuItem::new("m-grid", "Show grid").mark(Mark::Check))
     .item(MenuItem::new("m-plain", "Plain row"))
-    .item(MenuItem::action("m-del", "Delete", MenuAction::Delete).hint("⌫"))
+    .item(
+        MenuItem::new("m-starry", "Starry Night demo")
+            .mark(Mark::Icon(Icon::Star))
+            .hint("200,000"),
+    )
+    .item(MenuItem::action("m-del", "Delete", MenuAction::Delete).keys([MAC.delete_key()]))
+    .sep()
+    .header("Recent")
+    .item(
+        MenuItem::new("m-recent", "Field notes")
+            .mark(Mark::Icon(Icon::Map))
+            .hint("2 min ago"),
+    )
     .build(t)
 }
 
@@ -146,7 +164,9 @@ fn dialog(t: &Theme) -> El {
         .part(dialog_head(
             t,
             "Delete project?",
-            [Button::icon("dlg-x", Icon::Close, "Close").build(t)],
+            [Button::icon("dlg-x", Icon::Close, "Close")
+                .no_tip()
+                .build(t)],
         ))
         .part(
             col()
@@ -254,8 +274,16 @@ fn segments(t: &Theme) -> El {
         .w(300.0);
     let tabs = Segmented::new("tabs", "Screen")
         .kind(Kind::Tabs)
-        .segment(Segment::new("tab-canvas", "Canvas"))
-        .segment(Segment::new("tab-names", "Names"))
+        .segment(
+            Segment::new("tab-canvas", "Canvas")
+                .icon(Icon::Rect)
+                .tip("Canvas  N"),
+        )
+        .segment(
+            Segment::new("tab-names", "Names")
+                .icon(Icon::Grid)
+                .tip("Names  N"),
+        )
         .selected(Some(0))
         .build(t)
         .w(160.0);
@@ -287,16 +315,18 @@ fn segments(t: &Theme) -> El {
 
 fn chips(t: &Theme) -> El {
     line([
-        Chip::new("chip-all").label("All").count(42).build(t),
+        Chip::new("chip-all").label("All").count("1,204").build(t),
         Chip::new("chip-on")
             .label("Bound")
-            .count(7)
+            .count("7")
             .pressed(true)
             .build(t),
         Chip::new("chip-issues")
             .icon(Icon::Warn)
-            .count(3)
+            .count("1.2k")
             .accent(Accent::Issues)
+            .tip("3 issues")
+            .tip_side(TipSide::DownEnd)
             .build(t),
         Chip::new("chip-icon").icon(Icon::Search).build(t),
         Chip::new("chip-off").label("Off").disabled(true).build(t),
@@ -315,11 +345,21 @@ fn status(t: &Theme) -> El {
     col()
         .gap(sp(2.0))
         .child(line([
-            bits::notice(t, Some(Icon::Info), "Saved a copy", Tone::Plain),
-            bits::notice(t, Some(Icon::Warn), "Read only in this tab", Tone::Warn),
+            bits::notice(
+                t,
+                Some(Lead::Pulse),
+                "Asking the other tab to let go…",
+                Tone::Plain,
+            ),
+            bits::notice(
+                t,
+                Some(Lead::Icon(Icon::Warn)),
+                "Read only in this tab",
+                Tone::Warn,
+            ),
             bits::badge(t, None, "12", Tone::Plain),
             bits::badge(t, Some(Icon::Warn), "3 issues", Tone::Warn),
-            bits::updating_pill(t, "updating", "Updating"),
+            bits::updating_pill(t, "updating", "Other tab is updating"),
         ]))
         .child(line([
             bits::spinner(t),
@@ -405,6 +445,10 @@ fn main() {
             }),
         ],
         fonts: &[typography::FONT_FILE],
+        on_key: Some(|s, event, tx| {
+            s.ui.key(event, tx);
+            false
+        }),
         ..AppSpec::new("mappd-ui gallery", (1100.0, 960.0), Gallery::default, view)
     });
 }

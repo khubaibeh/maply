@@ -150,9 +150,14 @@ pub mod search {
 pub mod menu {
     pub const MIN_W: f32 = 230.0;
     pub const SELECT_MAX_H: f32 = 320.0;
+    pub const SELECT_MAX_W: f32 = 320.0;
+    pub const MARGIN: f32 = 8.0;
     pub const ITEM_H: f32 = 28.0;
     pub const CHECK: f32 = 14.0;
-    pub const SIDE_OFFSET: f32 = 2.0;
+    pub const SIDE_OFFSET: f32 = 6.0;
+    pub const SELECT_OFFSET: f32 = 4.0;
+    pub const HEADER_PT: f32 = 6.0;
+    pub const HEADER_PB: f32 = 4.0;
     pub const POP_SCALE: f32 = 0.96;
 }
 

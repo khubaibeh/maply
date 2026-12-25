@@ -316,7 +316,7 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | `solidFull` light, dark | `controls::btn::{SOLID_LIGHT, SOLID_DARK}` (`Raised` with rest and hover `Face`, text, shadow) |
 | `outlineFull` light, dark | `controls::btn::{OUTLINE_LIGHT, OUTLINE_DARK}` |
 | `dangerFull` light, dark | `controls::btn::{DANGER_LIGHT, DANGER_DARK}` |
-| tip `gap` 6, `margin` 8 | `controls::tip::{GAP, MARGIN}` |
+| tip `gap` 6, window `margin` 8 | `controls::tip::{GAP, MARGIN}` |
 | tip `min-h-[26px]`, `max-w-[260px]`, `px-2`, `py-1`, `gap-2`, keys `gap-[3px]`, `leading-[1.4]` | `controls::tip::{MIN_H, MAX_W, PX, PY, GAP_INNER, KEYS_GAP, LEADING}` |
 | tip arrow `size-2`, `rounded-[1px]`, `-3px`, clamp 10 | `controls::tip::{ARROW, ARROW_RADIUS, ARROW_OUT, ARROW_EDGE}` |
 | tip delay 450ms, warm 300ms | `controls::tip::{DELAY_SECS, WARM_SECS}` |
@@ -331,8 +331,9 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | area `min-h-[48px]`, key list `min-w-[160px]`, `max-h-[320px]`, gap 2, dashed 3 | `controls::field::{AREA_MIN_H, LIST_MIN_W, LIST_MAX_H, LIST_GAP, DASH}` |
 | `search` `h-[26px]`, tall `h-[30px]` | `controls::search::{H, H_TALL}` |
 | `projectInput` `h-6`, `min-w-[48px]`, `max-w-[320px]` | `controls::search::{PROJECT_H, PROJECT_MIN_W, PROJECT_MAX_W}` |
-| `menuPopup` `min-w-[230px]`, select `max-h-[320px]`, item `h-7`, check `size-3.5` | `controls::menu::{MIN_W, SELECT_MAX_H, ITEM_H, CHECK}` |
-| menu `sideOffset` 2, pop scale .96 | `controls::menu::{SIDE_OFFSET, POP_SCALE}` |
+| `menuPopup` `min-w-[230px]`, select `max-h-[320px]` `max-w-[320px]`, item `h-7`, check `size-3.5`, window margin 8 | `controls::menu::{MIN_W, SELECT_MAX_H, SELECT_MAX_W, ITEM_H, CHECK, MARGIN}` |
+| top strip menu `sideOffset` 6, select `sideOffset` 4, pop scale .96 | `controls::menu::{SIDE_OFFSET, SELECT_OFFSET, POP_SCALE}` |
+| menu header `p-[6px_8px_4px]` | `controls::menu::{HEADER_PT, HEADER_PB}` |
 | `dialog` `w-[720px]`, `rounded-[14px]`, `px-6`, `py-12`, pop scale .97 | `controls::dialog::{W, RADIUS, PX, PY, POP_SCALE}` |
 | `spinner`, `pulse`, `progress` | `controls::status::{SPINNER, PULSE, PULSE_SM, BAR_W, BAR_H}` |
 | `notice` `h-[30px]`, `btnNotice` `h-[22px]`, `badge` `h-[18px]` | `controls::status::{NOTICE_H, NOTICE_BTN_H, BADGE_H}` |
