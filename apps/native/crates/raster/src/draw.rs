@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use tiny_skia::{
-    FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, PixmapMut,
-    SpreadMode, Transform,
+    FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut,
+    PixmapPaint, SpreadMode, Transform,
 };
 
 use crate::assets::Assets;
@@ -84,6 +84,10 @@ impl Affine {
             e: self.a * inner.e + self.c * inner.f + self.e,
             f: self.b * inner.e + self.d * inner.f + self.f,
         }
+    }
+
+    fn map(self, x: f64, y: f64) -> (f64, f64) {
+        (self.a * x + self.c * y + self.e, self.b * x + self.d * y + self.f)
     }
 
     fn skia(self) -> Transform {
@@ -382,9 +386,20 @@ impl Pen<'_, '_> {
         let Some(clip_path) = box_path(0.0, 0.0, rect.width, rect.height) else {
             return;
         };
-        let Some(mut clip) = Mask::new(self.pixmap.width(), self.pixmap.height()) else {
+        let corners = [(0.0, 0.0), (rect.width, 0.0), (0.0, rect.height), (rect.width, rect.height)].map(|(x, y)| at.map(x, y));
+        let x0 = corners.iter().map(|c| c.0).fold(f64::INFINITY, f64::min).floor().max(0.0);
+        let y0 = corners.iter().map(|c| c.1).fold(f64::INFINITY, f64::min).floor().max(0.0);
+        let x1 = corners.iter().map(|c| c.0).fold(f64::NEG_INFINITY, f64::max).ceil().min(f64::from(self.pixmap.width()));
+        let y1 = corners.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max).ceil().min(f64::from(self.pixmap.height()));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        let (Some(mut clip), Some(mut patch)) = (Mask::new(w, h), Pixmap::new(w, h)) else {
             return;
         };
+        let shift = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: -x0, f: -y0 };
+        let at = shift.then(at);
         clip.fill_path(&clip_path, FillRule::Winding, true, at.skia());
         let lines = self.text.wrap(text, rect.width, font_size);
         let step = font_size * 1.25;
@@ -406,9 +421,16 @@ impl Pen<'_, '_> {
                 e: 0.0,
                 f: y,
             });
-            self.pixmap
-                .fill_path(path, &color, FillRule::Winding, place.skia(), Some(&clip));
+            patch.fill_path(path, &color, FillRule::Winding, place.skia(), Some(&clip));
         }
+        self.pixmap.draw_pixmap(
+            x0 as i32,
+            y0 as i32,
+            patch.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
     }
 }
 

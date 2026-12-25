@@ -38,7 +38,7 @@ buffers. Rune takes that format through `Pixels::from_rgba`.
 | tile world size | `512 / scale` | `tileWorld` |
 | `Scale::for_zoom` | step `ceil(log2(zoom * dpr) * 2 - 1e-9)`, scale `2^(step / 2)` | `bucketFor` |
 | `BUDGET_BYTES` | 134,217,728 (128 tiles, trim at 112) | `tileLimits.budgetBytes` |
-| `IN_FLIGHT` | 2 | `tileLimits.inFlight` |
+| `IN_FLIGHT` | 2 jobs | `tileLimits.inFlight` |
 | `PER_JOB` | 4 | `tileLimits.perJob` |
 | `ZOOM_WAIT_MS` | 150 | `tileLimits.zoomWaitMs` |
 | `EXACT_WITHIN_MS` | 1000 | `tileLimits.exactWithinMs` |
@@ -75,7 +75,7 @@ Map the document model like this:
 ## Consume tiles
 
 1. Each frame, compute `VisibleRange::of(camera, width, height, dpr)`.
-2. Call `missing_tiles` and send up to `PER_JOB` specs per `tiles` call while `in_flight()` stays under your cap.
+2. Call `missing_tiles` and send up to `PER_JOB` specs per `tiles` call while `in_flight()` stays under your cap. `in_flight()` counts jobs, like the web port. A tile job ends when its last tile lands.
 3. Call `deliver()` once per frame. It returns at most `FRAME_BYTES` of output, and always at least one item. This cap stops a zoom from landing a dozen uploads in one frame.
 4. Put each `Output::Tile` into a `TileCache` with its `Stamp` generation and revision. Convert the `Bitmap` to rune `Pixels` first.
 5. Call `TileCache::invalidate` with an `Edit` for each document change. Use `Damage::of_changes` for element changes, `Damage::shifted` for a large certified move, and `Damage::Everything` for canvas or slot moves. Call `process` before you plan.
@@ -106,8 +106,8 @@ Map the document model like this:
 Text uses `cosmic-text` for shaping and glyph outlines. It asks for `Segoe UI`, which is what
 `system-ui` means on Windows, and falls back to other system fonts. Glyph outlines fill as
 paths, so rotation and zoom stay sharp. Line wrap, the `1.25` line step, the clip to the box
-and the tiny-text bar follow `drawPlain`. The `top` baseline uses the font em ascent,
-`ascent / (ascent + descent)`.
+and the tiny-text bar follow `drawPlain`. The `top` baseline uses the em ascent from the OS/2 table,
+`sTypoAscender / (sTypoAscender - sTypoDescender)`. For Segoe UI that is 1491 / (1491 + 431). The text clip uses a mask the size of the text box.
 
 ## Tests
 

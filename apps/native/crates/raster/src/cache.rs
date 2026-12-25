@@ -32,6 +32,7 @@ pub struct Entry<T> {
     bitmap: T,
     used: Cell<u64>,
     dirty: bool,
+    born: u64,
 }
 
 impl<T> Entry<T> {
@@ -117,6 +118,7 @@ pub struct TileCache<T> {
     revision: u64,
     frame: u64,
     edits: u64,
+    born: u64,
 }
 
 impl<T> Default for TileCache<T> {
@@ -135,6 +137,7 @@ impl<T> TileCache<T> {
             revision: 0,
             frame: 0,
             edits: 0,
+            born: 0,
         }
     }
 
@@ -214,16 +217,28 @@ impl<T> TileCache<T> {
             .is_some_and(|e| e.revision == revision && !e.dirty)
     }
 
+    fn born_order(map: &HashMap<TileKey, Entry<T>>) -> Vec<&Entry<T>> {
+        let mut order: Vec<&Entry<T>> = map.values().collect();
+        order.sort_by_key(|e| e.born);
+        order
+    }
+
+    fn next_born(&mut self) -> u64 {
+        self.born += 1;
+        self.born
+    }
+
     pub fn scales(&self, variant: Variant) -> Vec<Scale> {
-        let mut seen: Vec<Scale> = self
-            .entries
-            .values()
-            .chain(self.previous.values())
-            .filter(|e| e.key.variant == variant)
-            .map(|e| e.key.spec.scale)
-            .collect();
-        seen.sort_unstable();
-        seen.dedup();
+        let mut seen = Vec::new();
+        for entry in Self::born_order(&self.entries)
+            .into_iter()
+            .chain(Self::born_order(&self.previous))
+        {
+            let scale = entry.key.spec.scale;
+            if entry.key.variant == variant && !seen.contains(&scale) {
+                seen.push(scale);
+            }
+        }
         seen
     }
 
@@ -231,15 +246,25 @@ impl<T> TileCache<T> {
         if generation != self.generation {
             return Put::Refused;
         }
-        if let Some(old) = self.entries.remove(&key) {
+        let mut born = None;
+        if let Some(mut old) = self.entries.remove(&key) {
             if old.revision > revision {
                 self.entries.insert(key, old);
                 return Put::Refused;
             }
+            born = Some(old.born);
             if old.from < revision && !old.dirty {
+                old.born = match self.previous.get(&key) {
+                    Some(p) => p.born,
+                    None => self.next_born(),
+                };
                 self.previous.insert(key, old);
             }
         }
+        let born = match born {
+            Some(b) => b,
+            None => self.next_born(),
+        };
         self.edits += 1;
         self.entries.insert(
             key,
@@ -250,6 +275,7 @@ impl<T> TileCache<T> {
                 bitmap,
                 used: Cell::new(self.frame),
                 dirty: false,
+                born,
             },
         );
         Put::Stored
@@ -273,11 +299,19 @@ impl<T> TileCache<T> {
         self.edits += 1;
         self.drop_previous_of(from);
         self.drop_previous_of(to);
-        let moved: Vec<TileKey> = self.entries.keys().filter(|k| k.variant == from).copied().collect();
+        let moved: Vec<TileKey> = Self::born_order(&self.entries)
+            .into_iter()
+            .filter(|e| e.key.variant == from)
+            .map(|e| e.key)
+            .collect();
         for key in moved {
             if let Some(mut entry) = self.entries.remove(&key) {
                 let target = TileKey { variant: to, ..key };
                 entry.key = target;
+                entry.born = match self.entries.get(&target) {
+                    Some(e) => e.born,
+                    None => self.next_born(),
+                };
                 self.entries.insert(target, entry);
             }
         }
@@ -325,9 +359,9 @@ impl<T> TileCache<T> {
         if self.entries.len() <= limit {
             return;
         }
-        let mut order: Vec<(u64, TileKey)> = self.entries.values().map(|e| (e.used.get(), e.key)).collect();
-        order.sort_by_key(|&(used, _)| used);
-        for (_, key) in order {
+        let mut order: Vec<(u64, u64, TileKey)> = self.entries.values().map(|e| (e.used.get(), e.born, e.key)).collect();
+        order.sort_unstable_by_key(|&(used, born, _)| (used, born));
+        for (_, _, key) in order {
             if self.entries.len() <= limit {
                 break;
             }
