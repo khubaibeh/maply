@@ -11,12 +11,12 @@ The native port needs a storage backend in place of IndexedDB. PER-01..PER-12 de
 | IndexedDB | db "mappd", version 3 | projects, see PER-02 | `persistence/service.ts:100`, `format/records.ts:105` |
 | localStorage | `mappd:theme` | "light" or "dark" (absent = system) | `App.ts:200` |
 | localStorage | `mappd:panel` | "closed" when panels are hidden | `App.ts:209, 297` |
-| localStorage | `mappd:last-visit` | en-CA date of last visit ping | `visit.ts:6-8` |
+| localStorage | `mappd:last-visit` | en-CA date of last visit ping (NET-02, deferred by user) | `visit.ts:6-8` |
 | localStorage | `mappd:project` | last opened project id | `persistence/workspace.ts:12, 39` |
 | localStorage | `mappd:demo:starry-night` | project id made from the demo | `persistence/workspace.ts:13, 99` |
 | localStorage | `mappd:camera:<project>` | JSON `{x, y, zoom}` (zoom clamped), written 500ms after the last move | `stage/camera/cameraStore.ts:5-93` |
 | Web Locks | `mappd:project:<id>` | exclusive owner lock per project | `persistence/ownership.ts:33` |
-| BroadcastChannel | "mappd" | hints between tabs (PER-09) | `persistence/service.ts:121` |
+| BroadcastChannel | "mappd" | hints between tabs (PER-09) (deferred by user) | `persistence/service.ts:121` |
 | URL query | `?starry-night-demo=true` | opens the demo | `demos/starryNight.ts:12-22` |
 
 ## PER-02 IndexedDB object stores (`persistence/format/records.ts`)
@@ -86,6 +86,8 @@ ref = u16 table index, or 0xFFFF followed by str
 
 ## PER-07 Ownership and tabs (`ownership.ts`, `takeover.ts`, `state.ts`)
 
+- Status: deferred by user. The native app stays single instance for now. A multi-tab or multi-window flow comes later.
+
 - Open: try `navigator.locks.request(name, {ifAvailable: true})`. Got it → owner (claim: epoch + 1). Else → follower (read only).
 - Roles: owner, follower, taking-over, handing-off, removed. `TabStatus` for UI: none, closed, owner, handing-off, taking-over, follower {moved, behind}, removed.
 - Take over (follower clicks "Edit here"): post `takeover {requestId, targetEpoch}`, wait for the lock. The owner flushes, becomes a follower and posts `handoff released` (or `failed`). The new owner reloads a fresh snapshot, claims, and turns editable. Results: granted, cancelled, declined, failed {removed, handoff-failed, corrupt, busy, closed, storage}.
@@ -93,11 +95,15 @@ ref = u16 table index, or 0xFFFF followed by str
 
 ## PER-08 Follow mode (`follow.ts`, `follower.ts`)
 
+- Status: deferred by user. The native app stays single instance for now. A multi-tab or multi-window flow comes later.
+
 - Followers poll every 5000ms (and on hint, visible, focus, pageshow, resume). `readChanges` reads slots since the base head; gap (> 256 saves, reload slot, other incarnation, > 1000 records or > 262,144 bytes) → full reload.
 - Patch: decode changed pages and payloads, compute removed ids, meta name and canvas, grid. Up to 2000 changes apply inline (`applyRemote`); more go through a sliced `prepare` / `install`. Busy → retry after 200ms.
 - `synced` = "patch" | "reload" shows in the UI as "Updated from another tab".
 
 ## PER-09 Tab hints (BroadcastChannel "mappd", `state.ts:32-36`)
+
+- Status: deferred by user. The native app stays single instance for now. A multi-tab or multi-window flow comes later.
 
 - `{kind: "saved", project, incarnation, epoch, seq}`
 - `{kind: "deleted", project}`
