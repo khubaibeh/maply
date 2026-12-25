@@ -133,15 +133,11 @@ fn starry() -> FakeEngine {
 fn view(s: &Snap, cx: &mut Cx<Snap>) -> El {
     let t = s.theme();
     cx.help_look(tip_look(t));
-    row()
-        .w_full()
-        .h_full()
-        .fill(t.colors.chrome)
-        .child(
-            mappd_elements::view(s)
-                .ml(shell::GUTTER)
-                .w(shell::LEFT - shell::GUTTER),
-        )
+    row().w_full().h_full().fill(t.colors.chrome).child(
+        mappd_elements::view(s)
+            .ml(shell::GUTTER)
+            .w(shell::LEFT - shell::GUTTER),
+    )
 }
 
 fn poll(s: &mut Snap, _: f64, tx: &mut Tx) -> bool {
@@ -167,11 +163,6 @@ fn main() {
         ],
         fonts: &[typography::FONT_FILE],
         poll: Some(poll),
-        ..AppSpec::new(
-            "mappd-elements",
-            (shell::LEFT, 720.0),
-            Snap::default,
-            view,
-        )
+        ..AppSpec::new("mappd-elements", (shell::LEFT, 720.0), Snap::default, view)
     });
 }

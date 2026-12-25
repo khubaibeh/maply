@@ -36,7 +36,7 @@ pub fn grouped(n: usize) -> String {
         .chars()
         .enumerate()
         .flat_map(|(i, c)| {
-            let comma = i > 0 && (i + 3 - lead) % 3 == 0;
+            let comma = i > 0 && (i + 3 - lead).is_multiple_of(3);
             comma.then_some(',').into_iter().chain([c])
         })
         .collect()

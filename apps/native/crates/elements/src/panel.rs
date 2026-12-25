@@ -289,7 +289,13 @@ pub(crate) fn pick_key<H: Host>(s: &mut H, name: String) {
     };
     s.panel_mut().touch();
     if !read_only(s) {
-        run(s, Action::RenameTo { id: rename.id, name });
+        run(
+            s,
+            Action::RenameTo {
+                id: rename.id,
+                name,
+            },
+        );
     }
 }
 
@@ -338,9 +344,10 @@ pub(crate) fn place<H: Host>(s: &mut H) {
     let content = y - top - LIST_PAD + panel.scroll.get();
     let count = panel.total(s.engine());
     let spot = drag::drop_gap(content, count, ROW_HEIGHT).and_then(|gap| {
-        panel
-            .row(s.engine(), gap.target)
-            .map(|row| Spot { target: row.id, gap })
+        panel.row(s.engine(), gap.target).map(|row| Spot {
+            target: row.id,
+            gap,
+        })
     });
     if let Some(press) = s.panel_mut().press.as_mut() {
         press.spot = spot;

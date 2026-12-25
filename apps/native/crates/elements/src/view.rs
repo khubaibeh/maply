@@ -17,7 +17,7 @@ use mappd_ui::menu::{Menu, MenuAction, MenuItem, Place, UNDER_GAP};
 use mappd_ui::search::HEIGHT as SEARCH_HEIGHT;
 use mappd_ui::tip::{Tip, TipSide};
 use rune::{
-    Align, Cursor, LiveRegion, Drag, El, GrowthSpec, Key, KeyEvent, Mods, Phase, PointerPress,
+    Align, Cursor, Drag, El, GrowthSpec, Key, KeyEvent, LiveRegion, Mods, Phase, PointerPress,
     ScrollPos, ScrollSpec, Shadow, Side, Span, Tx, col, el, row, text, text_input,
 };
 
@@ -246,12 +246,7 @@ fn filters<H: Host>(s: &H, t: &Theme, doc: &DocInfo) -> El {
         .child(all)
         .children(kinds)
         .child(el().grow(1.0))
-        .child(
-            row()
-                .gap(2.0)
-                .children(issues)
-                .children(unbound),
-        )
+        .child(row().gap(2.0).children(issues).children(unbound))
 }
 
 fn has_filter<H: Host>(s: &H) -> bool {
@@ -644,9 +639,7 @@ fn row_main<H: Host>(s: &H, t: &Theme, info: &RowInfo, index: usize, frozen: boo
         .gap(sp(2.0))
         .items_center()
         .focusable(true)
-        .on_press(move |s: &mut H, tx: &mut Tx| {
-            select(s, SelectIntent::Set(vec![id.clone()]), tx)
-        })
+        .on_press(move |s: &mut H, tx: &mut Tx| select(s, SelectIntent::Set(vec![id.clone()]), tx))
         .on_press_with(Mods::SHIFT, move |s: &mut H, tx: &mut Tx| {
             let filter = s.panel().filter();
             select(
@@ -841,7 +834,14 @@ fn more_tool<H: Host>(t: &Theme, state: RowState) -> El {
         false,
         false,
         move |s: &mut H, tx: &mut Tx| {
-            open_menu(s, state.clone(), Place::Under { anchor: key.clone() }, tx)
+            open_menu(
+                s,
+                state.clone(),
+                Place::Under {
+                    anchor: key.clone(),
+                },
+                tx,
+            )
         },
     )
 }
@@ -1006,7 +1006,12 @@ struct Entry {
     edit: bool,
 }
 
-fn entry(key: &'static str, label: impl Into<String>, action: MenuAction, hint: &'static str) -> Entry {
+fn entry(
+    key: &'static str,
+    label: impl Into<String>,
+    action: MenuAction,
+    hint: &'static str,
+) -> Entry {
     Entry {
         key,
         label: label.into(),
@@ -1030,9 +1035,19 @@ fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
         first.push(entry("fixNames", label, MenuAction::FixNames, ""));
     }
     if selected.size > 1 && info.bind != RowBind::None {
-        first.push(entry("assignKeys", "Assign keys…", MenuAction::AssignKeys, ""));
+        first.push(entry(
+            "assignKeys",
+            "Assign keys…",
+            MenuAction::AssignKeys,
+            "",
+        ));
     }
-    first.push(entry("selectAll", "Select all", MenuAction::SelectAll, "⌘A"));
+    first.push(entry(
+        "selectAll",
+        "Select all",
+        MenuAction::SelectAll,
+        "⌘A",
+    ));
     let mut groups = vec![first];
     if info.bind != RowBind::None {
         let off = info.bind == RowBind::Off;
@@ -1057,9 +1072,24 @@ fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
         entry("back", "Send to back", MenuAction::Back, "⌘["),
     ]);
     groups.push(vec![
-        entry("rotateRight", "Rotate 90° right", MenuAction::RotateRight, "⇧R"),
-        entry("rotateLeft", "Rotate 90° left", MenuAction::RotateLeft, "⌥⇧R"),
-        entry("resetRotation", "Reset rotation", MenuAction::ResetRotation, ""),
+        entry(
+            "rotateRight",
+            "Rotate 90° right",
+            MenuAction::RotateRight,
+            "⇧R",
+        ),
+        entry(
+            "rotateLeft",
+            "Rotate 90° left",
+            MenuAction::RotateLeft,
+            "⌥⇧R",
+        ),
+        entry(
+            "resetRotation",
+            "Reset rotation",
+            MenuAction::ResetRotation,
+            "",
+        ),
     ]);
     groups.push(vec![
         entry(
@@ -1079,7 +1109,9 @@ fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
                 true => "Unlock",
                 false => "Lock",
             },
-            MenuAction::Lock { locked: info.locked },
+            MenuAction::Lock {
+                locked: info.locked,
+            },
             "⇧⌘L",
         ),
     ]);
@@ -1279,13 +1311,21 @@ fn fix_menu<H: Host>(s: &H, t: &Theme) -> Option<El> {
                 .font(typography::BASE)
                 .color(ink(apply_off))
         }
-        None => text("No suggestion").font(typography::BASE).color(ink(true)),
+        None => text("No suggestion")
+            .font(typography::BASE)
+            .color(ink(true)),
     }
     .wrap()
     .max_lines(1)
     .min_w(0.0);
     let id = fix.id.clone();
-    let mut apply = item_row(t, "fix-apply".to_owned(), Icon::Wand, apply_label, apply_off);
+    let mut apply = item_row(
+        t,
+        "fix-apply".to_owned(),
+        Icon::Wand,
+        apply_label,
+        apply_off,
+    );
     if !apply_off {
         apply = apply.on_press(move |s: &mut H, _: &mut Tx| apply_suggestion(s, id.clone(), None));
     }
