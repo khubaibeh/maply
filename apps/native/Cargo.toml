@@ -1,0 +1,47 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+indexmap = { version = "2", features = ["serde"] }
+kurbo = { version = "0.13", features = ["serde"] }
+flate2 = "1"
+mappd-theme = { path = "crates/theme" }
+mappd-model = { path = "crates/model" }
+mappd-fake-engine = { path = "crates/fake-engine" }
+mappd-formats = { path = "crates/formats" }
+mappd-transfer = { path = "crates/transfer" }
+sha2 = "0.11"
+mappd-geom = { path = "crates/geom" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
+[profile.dev.package.cosmic-text]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
+[profile.dev.package.mappd-raster]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3

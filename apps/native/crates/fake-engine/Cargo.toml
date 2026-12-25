@@ -1,0 +1,13 @@
+[package]
+name = "mappd-fake-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mappd-model.workspace = true
+mappd-transfer.workspace = true
+kurbo.workspace = true
+
+[lints]
+workspace = true

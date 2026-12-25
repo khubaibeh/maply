@@ -46,12 +46,14 @@ Paths are under `apps/web/src/`.
 |---|---|---|
 | `mappd:theme` | `light` or `dark`; absent means system | `App.ts:192` |
 | `mappd:panel` | `closed` when the right panel is hidden | `App.ts:205` |
-| `mappd:last-visit` | `YYYY-MM-DD` of the last visit ping | `visit.ts:3` |
+| `mappd:last-visit` | `YYYY-MM-DD` of the last visit ping (NET-02, deferred by user) | `visit.ts:3` |
 | `mappd:project` | last open project id | `persistence/workspace.ts` (PER-11) |
 | `mappd:demo:starry-night` | Starry Night demo project id | `demos/starryNight.ts` |
 | `mappd:camera:<project>` | saved view | `stage/camera/cameraStore.ts` |
 
 ## STA-06 Tabs and multi-tab state
+
+- Status: deferred by user. The native app stays single instance for now. A multi-tab or multi-window flow comes later.
 
 - One tab owns a project at a time (Web Lock `mappd:project:<id>`). Others follow in read-only mode and poll changes (PER-07, PER-08).
 - BroadcastChannel `mappd` sends hints between tabs (PER-09).

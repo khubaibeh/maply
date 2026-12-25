@@ -172,3 +172,30 @@ fn copies_tsv_and_writes_csv_files() {
         "\u{feff}name,'=x\r\na,b\r\n"
     );
 }
+
+#[test]
+fn quotes_and_guards_single_cells() {
+    let on = |value| encode_cell(value, Delimiter::Comma, FormulaGuard::On);
+    let off = |value| encode_cell(value, Delimiter::Comma, FormulaGuard::Off);
+    assert_eq!(on("\tx"), "'\tx");
+    assert_eq!(on("\rx"), "\"'\rx\"");
+    assert_eq!(on(""), "");
+    assert_eq!(off("a\nb"), "\"a\nb\"");
+    assert_eq!(off("say \"hi\""), "\"say \"\"hi\"\"\"");
+    assert_eq!(
+        encode_cell("a;b", Delimiter::Semicolon, FormulaGuard::Off),
+        "\"a;b\""
+    );
+    assert_eq!(off("a;b"), "a;b");
+}
+
+#[test]
+fn joins_rows_and_writes_an_empty_csv_file() {
+    let table = rows(&[&["a", "b\tc"], &["=d", ""]]);
+    assert_eq!(
+        encode_rows(&table, Delimiter::Comma, FormulaGuard::On, LineEnd::CrLf),
+        "a,b\tc\r\n'=d,"
+    );
+    assert_eq!(csv_file(&table), "\u{feff}a,b\tc\r\n'=d,\r\n");
+    assert_eq!(csv_file(&Vec::<Vec<String>>::new()), "\u{feff}\r\n");
+}

@@ -1,0 +1,299 @@
+use std::time::Duration;
+
+use kurbo::{Point, Vec2};
+use mappd_fake_engine::{Call, FakeEngine, sample_document};
+use mappd_model::doc::{Document, ElementId, ShapeKind};
+use mappd_model::engine::{
+    Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureSample, GridQuery,
+    InvalidReason, Keep, Outcome, Prepared, ROWS_PAGE, Resources, RowFilter, SelectIntent, Slice,
+    Stamp,
+};
+
+fn engine() -> Box<dyn Engine> {
+    Box::new(FakeEngine::sample())
+}
+
+#[test]
+fn the_fake_satisfies_the_trait_with_sample_data() {
+    let engine = engine();
+    let doc = engine.doc();
+    assert_eq!(doc.name, "Plan B");
+    assert_eq!(doc.total, 122);
+    assert_eq!(doc.mode, EngineMode::Ready);
+    assert!(doc.kinds.get(ShapeKind::Image) >= 1);
+    assert_eq!(engine.camera().zoom, 2.0);
+    assert_eq!(engine.grid().headers, ["name", "room"]);
+    let mut painted = 0;
+    engine.paint_order(&mut |_| painted += 1);
+    assert_eq!(painted, 122);
+}
+
+#[test]
+fn rows_page_and_filter() {
+    let engine = engine();
+    let first = engine.rows(&RowFilter::default(), 0);
+    assert_eq!(first.total, 122);
+    assert_eq!(first.rows.len(), ROWS_PAGE);
+    let second = engine.rows(&RowFilter::default(), 1);
+    assert_eq!(second.start, ROWS_PAGE);
+    assert_eq!(second.rows.len(), 122 - ROWS_PAGE);
+    let images = engine.rows(
+        &RowFilter {
+            kinds: vec![ShapeKind::Image],
+            ..RowFilter::default()
+        },
+        0,
+    );
+    assert!(images.rows.iter().all(|r| r.kind == ShapeKind::Image));
+    let named = engine.rows(
+        &RowFilter {
+            search: "PHOTO".to_owned(),
+            ..RowFilter::default()
+        },
+        0,
+    );
+    assert_eq!(named.rows[0].name, "photo_1");
+}
+
+#[test]
+fn actions_are_recorded_and_notify() {
+    let mut fake = FakeEngine::sample();
+    assert_eq!(fake.take_changes(), Changes::ALL);
+    assert!(fake.take_changes().is_empty());
+    let pick = vec![ElementId("e0".to_owned()), ElementId("e1".to_owned())];
+    let select = Action::Select(SelectIntent::Set(pick.clone()));
+    assert_eq!(fake.dispatch(select.clone()), Ok(Outcome::Unchanged));
+    let changes = fake.take_changes();
+    assert!(changes.contains(Slice::Selection) && !changes.contains(Slice::Camera));
+    assert_eq!(fake.selection().size, 2);
+    assert_eq!(fake.selection().primary, Some(pick[1].clone()));
+    let before = fake.versions().get(Slice::Doc);
+    assert!(matches!(
+        fake.dispatch(Action::Toggle(Flag::Locked)),
+        Ok(Outcome::Applied { .. })
+    ));
+    assert!(fake.take_changes().contains(Slice::Doc));
+    assert_eq!(fake.versions().get(Slice::Doc), before + 1);
+    assert!(fake.selection().locked);
+    let nudge = Action::MoveBy {
+        delta: Vec2::new(1.0, 0.0),
+        coalesce: None,
+    };
+    assert_eq!(fake.dispatch(nudge.clone()), Ok(Outcome::Unchanged));
+    assert_eq!(
+        fake.calls(),
+        [
+            Call::Dispatch(select),
+            Call::Dispatch(Action::Toggle(Flag::Locked)),
+            Call::Dispatch(nudge)
+        ]
+    );
+}
+
+#[test]
+fn read_only_refuses_edits() {
+    let mut fake = FakeEngine::sample();
+    fake.set_mode(EngineMode::ReadOnly);
+    assert_eq!(fake.dispatch(Action::Remove), Err(EditError::ReadOnly));
+    assert_eq!(
+        fake.dispatch(Action::Select(SelectIntent::All)),
+        Ok(Outcome::Unchanged)
+    );
+    assert_eq!(
+        fake.start_gesture(GestureIntent::Move { at: Point::ZERO }),
+        Err(EditError::ReadOnly)
+    );
+}
+
+#[test]
+fn gestures_and_picks() {
+    let mut fake = FakeEngine::sample();
+    let id = fake
+        .start_gesture(GestureIntent::Marquee { at: Point::ZERO })
+        .expect("gesture starts");
+    let sample = GestureSample {
+        at: Point::new(5.0, 5.0),
+        shift: false,
+        alt: false,
+        mods: false,
+        value: None,
+    };
+    fake.move_gesture(id, sample).expect("gesture moves");
+    assert_eq!(fake.commit_gesture(id, None), Ok(Outcome::Unchanged));
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    let image = fake
+        .element(&ElementId("e120".to_owned()))
+        .expect("image exists");
+    assert_eq!(image.shape.kind(), ShapeKind::Image);
+    assert!(
+        fake.query_rect(kurbo::Rect::new(-1e6, -1e6, 1e6, 1e6), 10)
+            .len()
+            == 10
+    );
+}
+
+struct Stranger;
+
+impl Prepared for Stranger {
+    fn base_generation(&self) -> u64 {
+        0
+    }
+
+    fn base_revision(&self) -> u64 {
+        0
+    }
+
+    fn keep(&self) -> Keep {
+        Keep::Fresh
+    }
+
+    fn done(&self) -> bool {
+        true
+    }
+
+    fn step(&mut self, _budget: Duration) -> bool {
+        true
+    }
+
+    fn cancel(&mut self) {}
+}
+
+#[test]
+fn every_slice_carries_generation_and_revision() {
+    let mut fake = FakeEngine::sample();
+    let start = fake.stamp();
+    assert!(
+        fake.dispatch(Action::RenameProject("Next".to_owned()))
+            .is_ok()
+    );
+    let stamp = fake.stamp();
+    assert_eq!(stamp.generation, start.generation);
+    assert_eq!(stamp.revision, start.revision + 1);
+    let doc = fake.doc();
+    let selection = fake.selection();
+    let points = fake.points();
+    let rows = fake.rows(&RowFilter::default(), 0);
+    let grid = fake.grid();
+    let page = fake.grid_rows(&GridQuery::default(), 0);
+    let resources = fake.resources();
+    for (generation, revision) in [
+        (doc.generation, doc.revision),
+        (selection.generation, selection.revision),
+        (points.generation, points.revision),
+        (rows.generation, rows.revision),
+        (grid.generation, grid.revision),
+        (page.generation, page.revision),
+        (resources.generation, resources.revision),
+    ] {
+        assert_eq!(
+            Stamp {
+                generation,
+                revision
+            },
+            stamp
+        );
+    }
+    assert!(selection.summary_ready);
+}
+
+#[test]
+fn resources_read_back_and_notify() {
+    let mut fake = FakeEngine::sample();
+    fake.take_changes();
+    assert_eq!(fake.resources().resources, Resources::default());
+    assert!(fake.resources().resources.fonts_ready);
+    let next = Resources {
+        fonts_ready: false,
+        pending_images: 3,
+    };
+    fake.set_resources(next);
+    assert_eq!(fake.resources().resources, next);
+    assert!(fake.take_changes().contains(Slice::Resources));
+}
+
+#[test]
+fn prepare_then_install_swaps_the_document() {
+    let mut fake = FakeEngine::sample();
+    let before = fake.stamp().generation;
+    let mut prepared = fake.prepare(Document::new_untitled(), Keep::Fresh);
+    assert!(!prepared.done());
+    assert_eq!(prepared.base_generation(), before);
+    let early = fake.prepare(Document::new_untitled(), Keep::Fresh);
+    assert_eq!(fake.install(early).err(), Some(EditError::Busy));
+    assert!(prepared.step(Duration::from_millis(8)));
+    let generation = fake.install(prepared).expect("install works");
+    assert_eq!(generation, before + 1);
+    assert_eq!(fake.doc().name, "Untitled");
+    assert_eq!(fake.doc().total, 0);
+    assert!(fake.document_assets().is_empty());
+    assert_eq!(fake.take_changes(), Changes::ALL);
+}
+
+#[test]
+fn install_refuses_stale_foreign_and_closed() {
+    let mut fake = FakeEngine::sample();
+    let mut kept = fake.prepare(Document::new_untitled(), Keep::Session);
+    kept.step(Duration::ZERO);
+    assert!(fake.dispatch(Action::Select(SelectIntent::All)).is_ok());
+    assert_eq!(fake.install(kept).err(), Some(EditError::Stale));
+    assert_eq!(
+        fake.install(Box::new(Stranger)).err(),
+        Some(EditError::Invalid(InvalidReason::ForeignPrepare))
+    );
+    let mut cancelled = fake.prepare(Document::new_untitled(), Keep::Fresh);
+    cancelled.cancel();
+    assert!(!cancelled.step(Duration::ZERO));
+    assert_eq!(fake.install(cancelled).err(), Some(EditError::Busy));
+    fake.close();
+    assert_eq!(fake.mode(), EngineMode::Closed);
+    let mut late = fake.prepare(Document::new_untitled(), Keep::Fresh);
+    late.step(Duration::ZERO);
+    assert_eq!(fake.install(late).err(), Some(EditError::Closed));
+}
+
+#[test]
+fn session_keep_holds_surviving_ids() {
+    let mut fake = FakeEngine::sample();
+    let pick = vec![ElementId("e0".to_owned())];
+    assert!(
+        fake.dispatch(Action::Select(SelectIntent::Set(pick.clone())))
+            .is_ok()
+    );
+    let (document, _) = sample_document();
+    let mut kept = fake.prepare(document, Keep::Session);
+    kept.step(Duration::ZERO);
+    fake.install(kept).expect("install works");
+    assert_eq!(fake.selection().primary, Some(pick[0].clone()));
+}
+
+#[test]
+fn mode_change_ends_a_forbidden_gesture() {
+    let mut fake = FakeEngine::sample();
+    let first = fake
+        .start_gesture(GestureIntent::Move { at: Point::ZERO })
+        .expect("gesture starts");
+    let mut prepared = fake.prepare(Document::new_untitled(), Keep::Fresh);
+    prepared.step(Duration::ZERO);
+    assert_eq!(fake.install(prepared).err(), Some(EditError::Busy));
+    fake.set_mode(EngineMode::ReadOnly);
+    fake.set_mode(EngineMode::Ready);
+    let second = fake
+        .start_gesture(GestureIntent::Move { at: Point::ZERO })
+        .expect("gesture starts again");
+    assert_ne!(first, second);
+    fake.end_session();
+    assert!(fake.calls().contains(&Call::EndSession));
+}
+
+#[test]
+fn image_assets_are_listed() {
+    let fake = FakeEngine::sample();
+    let assets = fake.document_assets();
+    assert!(!assets.is_empty());
+    assert_eq!(
+        fake.live_assets(),
+        assets
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+    );
+}
