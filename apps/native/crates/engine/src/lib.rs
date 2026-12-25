@@ -4,6 +4,7 @@ pub mod commands;
 pub mod document;
 pub mod edits;
 pub mod engine;
+mod gesture;
 pub mod history;
 mod order;
 pub mod prepare;

@@ -5,31 +5,65 @@ use std::sync::Arc;
 use kurbo::{Point, Rect, Vec2};
 use mappd_geom::fit::{self, Change, ConfineMode};
 use mappd_geom::hit::hit_shape;
+use mappd_geom::rotation::centre_of;
 use mappd_geom::shape::Shape as Geom;
 use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
-    EngineMode, Field, FieldValue, Flag, GestureId, GestureIntent, GestureSample, GridInfo,
-    GridPage, GridQuery, Handle, InvalidReason, KeyPlanInfo, Outcome, Patch, PointPart,
-    PointSelect, PointsInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo,
-    Slice, Versions,
+    EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
+    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, KeyPlanInfo, Outcome,
+    Patch, PointPart, PointSelect, PointsInfo, RowFilter, RowsPage, Scalar, SelectIntent,
+    SelectedRow, SelectionInfo, Slice, Versions,
 };
-use mappd_steps::handles::{SelectionBox, handle_at, turn_at};
+use mappd_steps::guide::extend_guides;
+use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
+use mappd_steps::resize::{OwnStart, Ratio, ResizeStart, TurnFrame};
+use mappd_steps::rules::{Member, Need as StepNeed, keeps_ratio, need_of, snaps_for};
+use mappd_steps::snap::{Snapping, StepContext};
+use mappd_steps::turn::TurnStart;
 
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{remove_selection, set_fields, set_project_name};
-use crate::document::{Content, Document, RemotePatch};
+use crate::document::{Content, Document, RemotePatch, bits};
 use crate::edits::{
-    add_elements, align, box_of, canvas_box, duplicate, move_by, reorder, resize, restack,
-    rotate_by, set_canvas, set_rotation,
+    add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
+    restack, rotate_by, set_canvas, set_rotation,
 };
+use crate::gesture::{self, Gesture, Motion, Preview, Targets};
 use crate::history::{History, PAYLOAD_LIMIT, Record, measure};
 use crate::prepare::{Keep, Prepare, Prepared, Source};
 use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session};
 use crate::shape::{geom_of, with_geom};
 use crate::stats::Stats;
+
+#[derive(Clone, Copy, Debug)]
+struct Turned {
+    selection: u64,
+    revision: u64,
+    pivot: Point,
+    sum: f64,
+}
+
+fn kind_of(intent: &GestureIntent) -> GestureKind {
+    match intent {
+        GestureIntent::Move { .. } => GestureKind::Move,
+        GestureIntent::Marquee { .. } => GestureKind::Marquee,
+        GestureIntent::Resize { .. } => GestureKind::Resize,
+        GestureIntent::Rotate { .. } => GestureKind::Rotate,
+        GestureIntent::Style(_) => GestureKind::Style,
+        GestureIntent::PointMarquee { .. } => GestureKind::PointMarquee,
+        GestureIntent::Anchors { .. } => GestureKind::Anchors,
+        GestureIntent::PointHandle { .. } => GestureKind::PointHandle,
+        GestureIntent::Bend { .. } => GestureKind::Bend,
+        GestureIntent::PointBox { .. } => GestureKind::PointBox,
+    }
+}
+
+fn turnable(shape: &Shape) -> bool {
+    matches!(shape, Shape::Rect(_) | Shape::Text(_) | Shape::Image(_))
+}
 
 pub struct Ids {
     base: String,
@@ -267,6 +301,9 @@ pub struct Engine {
     versions: Versions,
     scene: Vec<SceneChange>,
     gestures: u64,
+    gesture: Option<Gesture>,
+    targets: Option<Arc<Targets>>,
+    turned: Option<Turned>,
     keys: u64,
     ids: Ids,
 }
@@ -287,6 +324,9 @@ impl Engine {
             versions: Versions::default(),
             scene: Vec::new(),
             gestures: 0,
+            gesture: None,
+            targets: None,
+            turned: None,
             keys: 0,
             ids: options.ids,
         }
@@ -346,7 +386,7 @@ impl Engine {
         &mut self,
         command: impl FnOnce(&Context) -> Result<Planned, EditError>,
     ) -> Result<Ran, EditError> {
-        self.access.check(Need::Edit)?;
+        self.gate(Need::Edit)?;
         let context = Context {
             document: &self.document,
             selection: self.session.selection(),
@@ -492,7 +532,7 @@ impl Engine {
     }
 
     pub fn undo(&mut self) -> Result<Ran, EditError> {
-        self.access.check(Need::Edit)?;
+        self.gate(Need::Edit)?;
         let Some(entry) = self.history.take_undo() else {
             return Ok(Ran::Unchanged);
         };
@@ -511,7 +551,7 @@ impl Engine {
     }
 
     pub fn redo(&mut self) -> Result<Ran, EditError> {
-        self.access.check(Need::Edit)?;
+        self.gate(Need::Edit)?;
         let Some(entry) = self.history.take_redo() else {
             return Ok(Ran::Unchanged);
         };
@@ -542,6 +582,9 @@ impl Engine {
     pub fn install(&mut self, prepared: Prepared) -> Result<u64, EditError> {
         if self.access.mode() == EngineMode::Closed {
             return Err(EditError::Closed);
+        }
+        if self.gesture.is_some() {
+            return Err(EditError::Busy);
         }
         if prepared
             .kept
@@ -605,11 +648,20 @@ impl Engine {
 
     pub fn set_mode(&mut self, mode: EngineMode) {
         self.access.set(mode);
+        if self
+            .gesture
+            .as_ref()
+            .is_some_and(|g| self.access.check(g.need).is_err())
+        {
+            self.gesture = None;
+            self.mark(Changes::NONE.with(Slice::Gesture));
+        }
         self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
     }
 
     pub fn close(&mut self) {
         self.access.close();
+        self.gesture = None;
         self.history.clear();
         self.pending = Changes::NONE;
         self.scene.clear();
@@ -628,26 +680,283 @@ impl Engine {
             .into())
     }
 
+    fn gate(&self, need: Need) -> Result<(), EditError> {
+        self.access.check(need)?;
+        if self.gesture.is_some() {
+            return Err(EditError::Busy);
+        }
+        Ok(())
+    }
+
+    fn context(&self) -> Context<'_> {
+        Context {
+            document: &self.document,
+            selection: self.session.selection(),
+            ids: &self.ids,
+        }
+    }
+
+    fn single(&self) -> Option<&Arc<Element>> {
+        let selection = self.session.selection();
+        if selection.len() != 1 {
+            return None;
+        }
+        selection
+            .primary_slot()
+            .and_then(|slot| self.document.at(slot))
+    }
+
+    fn own_frame(&self) -> Option<TurnFrame> {
+        let body = geom_of(&self.single()?.shape).body()?;
+        body.rotation.map(|angle| TurnFrame {
+            frame: body.frame,
+            angle,
+        })
+    }
+
+    fn snap_targets(&mut self) -> Arc<Targets> {
+        let selection = self.session.selection();
+        if let Some(targets) = &self.targets
+            && targets.revision == self.document.revision()
+            && targets.selection == selection.revision()
+        {
+            return Arc::clone(targets);
+        }
+        let mut xs = Vec::with_capacity(self.document.len() * 3);
+        let mut ys = Vec::with_capacity(self.document.len() * 3);
+        for slot in self.document.order() {
+            let Some(fact) = self.document.fact(*slot) else {
+                continue;
+            };
+            if fact.bits & bits::HIDDEN != 0 || selection.holds(*slot) {
+                continue;
+            }
+            let r = fact.rect;
+            xs.extend([r.x0, r.x0 + (r.x1 - r.x0) / 2.0, r.x1]);
+            ys.extend([r.y0, r.y0 + (r.y1 - r.y0) / 2.0, r.y1]);
+        }
+        xs.sort_unstable_by(f64::total_cmp);
+        ys.sort_unstable_by(f64::total_cmp);
+        let targets = Arc::new(Targets {
+            revision: self.document.revision(),
+            selection: selection.revision(),
+            xs,
+            ys,
+        });
+        self.targets = Some(Arc::clone(&targets));
+        targets
+    }
+
+    fn turn_start(&self, bounds: Option<Rect>) -> Option<TurnStart> {
+        let bounds = box_of(bounds?);
+        if let Some(frame) = self.own_frame() {
+            return Some(TurnStart {
+                pivot: centre_of(frame.frame),
+                base: frame.angle,
+                frame,
+            });
+        }
+        let frame = TurnFrame {
+            frame: bounds,
+            angle: 0.0,
+        };
+        let centre = centre_of(bounds);
+        if self
+            .single()
+            .is_some_and(|e| e.shape.rotation().is_none() && turnable(&e.shape))
+        {
+            return Some(TurnStart {
+                pivot: centre,
+                base: 0.0,
+                frame,
+            });
+        }
+        let selection = self.session.selection();
+        match self.turned {
+            Some(kept)
+                if kept.selection == selection.revision()
+                    && kept.revision == self.document.revision() =>
+            {
+                Some(TurnStart {
+                    pivot: kept.pivot,
+                    base: kept.sum,
+                    frame,
+                })
+            }
+            _ => Some(TurnStart {
+                pivot: centre,
+                base: 0.0,
+                frame,
+            }),
+        }
+    }
+
+    fn keep_turn(&mut self, change_set: &ChangeSet, pivot: Point, sum: f64) {
+        let shift = match change_set.elements.first() {
+            Some(ElementChange::Update { after, .. }) => self
+                .document
+                .get(&after.id)
+                .map(|now| geom_of(&now.shape).anchor() - geom_of(&after.shape).anchor())
+                .unwrap_or(Vec2::ZERO),
+            _ => Vec2::ZERO,
+        };
+        self.turned = Some(Turned {
+            selection: self.session.selection().revision(),
+            revision: self.document.revision(),
+            pivot: pivot + shift,
+            sum,
+        });
+    }
+
+    fn token(&self, id: GestureId) -> Result<&Gesture, EditError> {
+        let gesture = self
+            .gesture
+            .as_ref()
+            .filter(|g| g.id == id)
+            .ok_or(EditError::Stale)?;
+        self.access.check(gesture.need)?;
+        Ok(gesture)
+    }
+
+    fn step_context(&self) -> StepContext<'static> {
+        StepContext {
+            canvas: canvas_box(self.document.canvas()),
+            snap: None,
+            snapping: if self.snap {
+                Snapping::On
+            } else {
+                Snapping::Off
+            },
+            zoom: self.camera.zoom,
+        }
+    }
+
+    fn preview(&mut self, sample: &GestureSample) {
+        let context = self.step_context();
+        let Some(gesture) = self.gesture.as_mut() else {
+            return;
+        };
+        gesture.preview(&context, sample);
+        if gesture.guides.is_empty() || gesture.kind == GestureKind::Marquee {
+            return;
+        }
+        let document = &self.document;
+        let selection = &gesture.selection;
+        let mut found = Vec::new();
+        gesture.guides = extend_guides(&gesture.guides, context.canvas, context.zoom, |strip| {
+            found.clear();
+            document.search(strip.edges(), &mut found);
+            found
+                .iter()
+                .map(|id| {
+                    let slot = document.slot_of(id)?;
+                    let fact = document.fact(slot)?;
+                    (fact.bits & bits::HIDDEN == 0 && !selection.holds(slot))
+                        .then(|| box_of(fact.rect))
+                })
+                .collect::<Vec<_>>()
+        });
+    }
+
+    fn begin(&mut self, intent: GestureIntent) -> Result<Gesture, EditError> {
+        let need = match need_of(&intent) {
+            StepNeed::Select => Need::Select,
+            StepNeed::Edit => Need::Edit,
+        };
+        self.gate(need)?;
+        let selection = Arc::clone(self.session.selection());
+        let info = self.selection();
+        let kind = kind_of(&intent);
+        if matches!(
+            kind,
+            GestureKind::Move | GestureKind::Resize | GestureKind::Rotate | GestureKind::Style
+        ) {
+            if selection.is_empty() {
+                return Err(EditError::Invalid(InvalidReason::EmptySelection));
+            }
+            if kind == GestureKind::Rotate && turns_nothing(&info.kinds) {
+                return Err(EditError::Invalid(InvalidReason::NoTurn));
+            }
+            if kind != GestureKind::Style {
+                locked_in(&self.context())?;
+            }
+        }
+        let bounds = matches!(
+            kind,
+            GestureKind::Move | GestureKind::Resize | GestureKind::Rotate
+        )
+        .then_some(info.bounds)
+        .flatten();
+        let motion = match intent {
+            GestureIntent::Move { at } => Motion::Move { at },
+            GestureIntent::Marquee { at } => Motion::Marquee { at },
+            GestureIntent::Style(field) => Motion::Style(field),
+            GestureIntent::Rotate { at } => {
+                let start = self
+                    .turn_start(bounds)
+                    .ok_or(EditError::Invalid(InvalidReason::NoTurn))?;
+                Motion::Turn { at, start }
+            }
+            GestureIntent::Resize { at, handle } => {
+                let held = bounds.map(box_of);
+                let own = self.own_frame().zip(held).map(|(frame, held)| {
+                    OwnStart::new(frame, held, canvas_box(self.document.canvas()))
+                });
+                let keep = match own {
+                    Some(own) if !own.quarter() => self
+                        .single()
+                        .is_some_and(|e| e.shape.kind() == ShapeKind::Image),
+                    _ => {
+                        let members: Vec<Member> = selection
+                            .slots()
+                            .iter()
+                            .filter_map(|slot| self.document.at(*slot))
+                            .map(|e| Member {
+                                kind: e.shape.kind(),
+                                angle: e.shape.rotation().unwrap_or(0.0),
+                            })
+                            .collect();
+                        keeps_ratio(&members)
+                    }
+                };
+                let ratio = if keep { Ratio::Keep } else { Ratio::Free };
+                Motion::Resize(ResizeStart::new(at, handle, held, own, ratio))
+            }
+            GestureIntent::PointMarquee { .. }
+            | GestureIntent::Anchors { .. }
+            | GestureIntent::PointHandle { .. }
+            | GestureIntent::Bend { .. }
+            | GestureIntent::PointBox { .. } => {
+                return Err(EditError::Invalid(InvalidReason::Edit(
+                    "not-editing".to_owned(),
+                )));
+            }
+        };
+        let snaps = self.snap
+            && snaps_for(&intent)
+            && !matches!(&motion, Motion::Resize(start) if !start.snaps());
+        let snap = snaps.then(|| self.snap_targets());
+        self.gestures += 1;
+        Ok(Gesture::new(
+            GestureId(self.gestures),
+            kind,
+            need,
+            selection,
+            bounds.map(box_of),
+            snap,
+            motion,
+        ))
+    }
+
     fn selection_box(&self) -> Option<(SelectionBox, Vec<ShapeKind>)> {
         let info = self.selection();
         if info.locked {
             return None;
         }
-        let selection = self.session.selection();
-        let own = (selection.len() == 1)
-            .then(|| {
-                selection
-                    .primary_slot()
-                    .and_then(|slot| self.document.at(slot))
-            })
-            .flatten()
-            .and_then(|element| geom_of(&element.shape).body())
-            .and_then(|body| {
-                body.rotation.map(|angle| SelectionBox {
-                    frame: body.frame,
-                    angle: Some(angle),
-                })
-            });
+        let own = self.own_frame().map(|own| SelectionBox {
+            frame: own.frame,
+            angle: Some(own.angle),
+        });
         let found = own.or_else(|| {
             info.bounds.map(|bounds| SelectionBox {
                 frame: box_of(bounds),
@@ -715,6 +1024,12 @@ impl Contract for Engine {
 
     fn points(&self) -> PointsInfo {
         PointsInfo::default()
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        self.gesture
+            .as_ref()
+            .map_or_else(GestureInfo::default, Gesture::info)
     }
 
     fn camera(&self) -> Camera {
@@ -806,7 +1121,7 @@ impl Contract for Engine {
             Action::Undo => Ok(self.undo()?.into()),
             Action::Redo => Ok(self.redo()?.into()),
             Action::Select(intent) => {
-                self.access.check(Need::Select)?;
+                self.gate(Need::Select)?;
                 self.change_selection(intent);
                 Ok(Outcome::Unchanged)
             }
@@ -898,25 +1213,50 @@ impl Contract for Engine {
     }
 
     fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
-        let need = match intent {
-            GestureIntent::Marquee { .. } | GestureIntent::PointMarquee { .. } => Need::Select,
-            _ => Need::Edit,
+        let gesture = self.begin(intent)?;
+        let id = gesture.id;
+        self.gesture = Some(gesture);
+        self.mark(Changes::NONE.with(Slice::Gesture));
+        Ok(id)
+    }
+
+    fn move_gesture(&mut self, id: GestureId, sample: GestureSample) -> Result<(), EditError> {
+        self.token(id)?;
+        self.preview(&sample);
+        self.mark(Changes::NONE.with(Slice::Gesture));
+        Ok(())
+    }
+
+    fn commit_gesture(&mut self, id: GestureId, sample: Option<GestureSample>) -> EditResult {
+        self.token(id)?;
+        if let Some(sample) = &sample {
+            self.preview(sample);
+        }
+        let Some(gesture) = self.gesture.take() else {
+            return Ok(Outcome::Unchanged);
         };
-        self.access.check(need)?;
-        self.gestures += 1;
-        Ok(GestureId(self.gestures))
+        self.mark(Changes::NONE.with(Slice::Gesture));
+        let planned = gesture::plan(&gesture, &self.context())?;
+        self.access.check(gesture.need)?;
+        let Planned::Plan(plan) = planned else {
+            return Ok(Outcome::Unchanged);
+        };
+        let ran = self.commit_plan(*plan)?;
+        if let (Ran::Applied(commit), Preview::Turn(step), Motion::Turn { start, .. }) =
+            (&ran, &gesture.preview, &gesture.motion)
+        {
+            let change_set = Arc::clone(&commit.change_set);
+            self.keep_turn(&change_set, start.pivot, step.to);
+        }
+        Ok(ran.into())
     }
 
-    fn move_gesture(&mut self, _id: GestureId, _sample: GestureSample) -> Result<(), EditError> {
-        self.access.check(Need::Point)
+    fn cancel_gesture(&mut self, id: GestureId) {
+        if self.token(id).is_ok() {
+            self.gesture = None;
+            self.mark(Changes::NONE.with(Slice::Gesture));
+        }
     }
-
-    fn commit_gesture(&mut self, _id: GestureId, _sample: Option<GestureSample>) -> EditResult {
-        self.access.check(Need::Point)?;
-        Ok(Outcome::Unchanged)
-    }
-
-    fn cancel_gesture(&mut self, _id: GestureId) {}
 
     fn select_points(&mut self, _intent: PointSelect) -> Result<(), EditError> {
         self.access.check(Need::Point)

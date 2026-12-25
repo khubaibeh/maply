@@ -4,7 +4,7 @@ use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Flag,
-    GRID_PAGE, GestureId, GestureIntent, GestureSample, GridFilter, GridInfo, GridPage, GridQuery,
+    GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureSample, GridFilter, GridInfo, GridPage, GridQuery,
     GridRowInfo, Handle, KeyPlanInfo, KindCounts, Outcome, PointPart, PointSelect, PointsInfo,
     ROWS_PAGE, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow,
     SelectionInfo, Slice, Versions,
@@ -518,6 +518,10 @@ impl Engine for FakeEngine {
 
     fn pick_turn(&self, _at: Point) -> Option<Handle> {
         None
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        GestureInfo::default()
     }
 
     fn query_rect(&self, rect: Rect, limit: usize) -> Vec<ElementId> {

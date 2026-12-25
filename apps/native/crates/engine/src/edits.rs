@@ -52,7 +52,7 @@ fn invalid(reason: InvalidReason) -> Result<Planned, EditError> {
     Err(EditError::Invalid(reason))
 }
 
-fn locked_in(context: &Context) -> Result<(), EditError> {
+pub(crate) fn locked_in(context: &Context) -> Result<(), EditError> {
     let selection = context.selection;
     let locked: Vec<ElementId> = selection
         .slots()
@@ -73,7 +73,7 @@ fn locked_in(context: &Context) -> Result<(), EditError> {
     }
 }
 
-fn reshaped(element: &Element, geom: &Geom) -> Element {
+pub(crate) fn reshaped(element: &Element, geom: &Geom) -> Element {
     Element {
         id: element.id.clone(),
         order_key: element.order_key.clone(),
@@ -89,7 +89,7 @@ fn tidied(element: &Element) -> Element {
     reshaped(element, &tidy(&geom_of(&element.shape)))
 }
 
-fn problem_of(problem: GeomProblem) -> ScaleProblem {
+pub(crate) fn problem_of(problem: GeomProblem) -> ScaleProblem {
     match problem {
         GeomProblem::NonFinite => ScaleProblem::NonFinite,
         GeomProblem::Shear => ScaleProblem::Shear,
@@ -165,7 +165,7 @@ fn name_of(element: &Element) -> &str {
 pub fn copies_of(
     context: &Context,
     sources: Vec<&Arc<Element>>,
-    map: impl Fn(&Element) -> Element,
+    mut map: impl FnMut(&Element) -> Element,
 ) -> Vec<Element> {
     let document = context.document;
     let mut sorted: Vec<(usize, &Arc<Element>)> = sources
