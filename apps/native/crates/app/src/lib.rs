@@ -1,6 +1,9 @@
 pub mod bottom_strip;
-pub mod element_list;
-pub mod inspector;
+pub mod covers;
 pub mod shell;
+pub mod slots;
 pub mod stage;
+pub mod state;
+pub mod text;
+pub mod toast;
 pub mod top_strip;
