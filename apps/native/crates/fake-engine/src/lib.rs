@@ -43,6 +43,8 @@ pub struct FakeEngine {
     primary: Option<ElementId>,
     hovered: Option<ElementId>,
     snap: bool,
+    undo: Option<String>,
+    redo: Option<String>,
     resources: Resources,
     generation: u64,
     revision: u64,
@@ -106,6 +108,8 @@ impl FakeEngine {
             primary: None,
             hovered: None,
             snap: true,
+            undo: None,
+            redo: None,
             resources: Resources::default(),
             generation: 1,
             revision: 0,
@@ -120,6 +124,12 @@ impl FakeEngine {
 
     pub fn calls(&self) -> &[Call] {
         &self.calls
+    }
+
+    pub fn set_history(&mut self, undo: Option<&str>, redo: Option<&str>) {
+        self.undo = undo.map(str::to_owned);
+        self.redo = redo.map(str::to_owned);
+        self.pending.insert(Slice::Doc);
     }
 
     fn edit_check(&self) -> Result<(), EditError> {
@@ -235,8 +245,8 @@ impl Engine for FakeEngine {
             unbound: 0,
             canvas: self.document.canvas.clone(),
             min_size: Size::new(1.0, 1.0),
-            undo: None,
-            redo: None,
+            undo: self.undo.clone(),
+            redo: self.redo.clone(),
             mode: self.mode,
             snap: self.snap,
         }

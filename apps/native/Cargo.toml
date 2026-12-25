@@ -23,6 +23,7 @@ mappd-steps = { path = "crates/steps" }
 mappd-path = { path = "crates/path" }
 mappd-index = { path = "crates/index" }
 mappd-names = { path = "crates/names" }
+mappd-elements = { path = "crates/elements" }
 mappd-formats = { path = "crates/formats" }
 mappd-transfer = { path = "crates/transfer" }
 mappd-store = { path = "crates/store" }
