@@ -10,3 +10,4 @@ pub mod shape;
 pub mod svg_export;
 mod svg_format;
 pub mod svg_import;
+pub mod text;

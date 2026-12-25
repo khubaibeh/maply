@@ -41,6 +41,16 @@ It does no file dialogs, no OS clipboard calls, no drag and drop and no CSV mapp
 | `SvgReadError::{Svg(SvgImportError), ShapeTooBig(ShapeTooBig)}` | `SvgFailure::{Foreign, Changed, Newer, TooBig}`. |
 | `SVG_FILE_BYTES`, `SVG_NODES` | 256 MiB, 2,000,000 nodes. |
 
+### User text (`text`)
+
+| Item | Use |
+| --- | --- |
+| `transfer_text(&TransferError) -> String` | The web sentence for a failed open, import or export (`ui/text.ts` `transferText`). |
+| `TransferError::{Project, Svg, ShapeTooBig, Export}` | Built with `.into()` from `OpenError`, `ProjectReadError`, `SvgReadError`, `ProjectFileError`, `SvgImportError`, `ShapeTooBig` or `ZipError`. |
+| `missing_images_text(names) -> Option<String>` | The notice for images with no data. It names three images and counts the rest (`ui/text.ts` `missingImagesText`). |
+
+Shape sizes show in MB, which is bytes / 1,048,576. They show at most one fraction digit, rounded half up, with comma groups, as `toLocaleString("en")` does. The web storage errors stay with the storage package.
+
 ### Clipboard payload (`clip`)
 
 | Item | Use |
