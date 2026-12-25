@@ -33,11 +33,13 @@ impl Compound<'_> {
     }
 
     fn chain(&self, first: u32, table: &[u32]) -> Vec<u32> {
+        let mut seen = vec![false; table.len()];
         let mut out = Vec::new();
-        let mut at = first;
-        while (at as usize) < table.len() && out.len() <= table.len() {
-            out.push(at);
-            at = table[at as usize];
+        let mut at = first as usize;
+        while at < table.len() && !seen[at] {
+            seen[at] = true;
+            out.push(at as u32);
+            at = table[at] as usize;
         }
         out
     }
