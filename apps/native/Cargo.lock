@@ -710,6 +710,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-demos"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-model",
+ "mappd-theme",
+ "mappd-transfer",
+ "sha2",
+]
+
+[[package]]
 name = "mappd-elements"
 version = "0.0.1"
 dependencies = [
@@ -804,6 +815,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-projects-dialog"
+version = "0.0.1"
+dependencies = [
+ "mappd-store",
+ "mappd-theme",
+ "mappd-ui",
+ "mappd-workspace",
+ "rune",
+]
+
+[[package]]
 name = "mappd-raster"
 version = "0.0.1"
 dependencies = [
@@ -891,6 +913,21 @@ version = "0.0.1"
 dependencies = [
  "mappd-theme",
  "rune",
+]
+
+[[package]]
+name = "mappd-workspace"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-demos",
+ "mappd-fake-engine",
+ "mappd-model",
+ "mappd-store",
+ "mappd-transfer",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

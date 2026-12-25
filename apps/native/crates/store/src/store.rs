@@ -105,12 +105,8 @@ impl Store {
         let blobs = root.join(BLOB_FOLDER);
         std::fs::create_dir_all(&blobs).map_err(io_error)?;
         let lock = lock_folder(root)?;
-        let mut conn = Connection::open(root.join(DATABASE_FILE)).db()?;
-        conn.busy_timeout(BUSY_TIMEOUT).db()?;
-        conn.pragma_update(None, "journal_mode", "WAL").db()?;
-        conn.pragma_update(None, "synchronous", "NORMAL").db()?;
-        conn.pragma_update(None, "foreign_keys", "ON").db()?;
-        migrate(&mut conn)?;
+        let conn = open_database(&root.join(DATABASE_FILE))
+            .map_err(|error| StorageError::new(Problem::Io, error.detail))?;
         Ok(Self {
             conn,
             blobs,
@@ -531,6 +527,16 @@ fn system_wall() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or_default()
+}
+
+fn open_database(path: &Path) -> Result<Connection, StorageError> {
+    let mut conn = Connection::open(path).db()?;
+    conn.busy_timeout(BUSY_TIMEOUT).db()?;
+    conn.pragma_update(None, "journal_mode", "WAL").db()?;
+    conn.pragma_update(None, "synchronous", "NORMAL").db()?;
+    conn.pragma_update(None, "foreign_keys", "ON").db()?;
+    migrate(&mut conn)?;
+    Ok(conn)
 }
 
 fn migrate(conn: &mut Connection) -> Result<(), StorageError> {

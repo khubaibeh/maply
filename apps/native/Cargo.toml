@@ -25,6 +25,10 @@ mappd-index = { path = "crates/index" }
 mappd-names = { path = "crates/names" }
 mappd-formats = { path = "crates/formats" }
 mappd-transfer = { path = "crates/transfer" }
+mappd-store = { path = "crates/store" }
+mappd-demos = { path = "crates/demos" }
+mappd-workspace = { path = "crates/workspace" }
+mappd-projects-dialog = { path = "crates/projects-dialog" }
 sha2 = "0.11"
 mappd-raster = { path = "crates/raster" }
 mappd-stage = { path = "crates/stage" }
