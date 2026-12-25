@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
 
@@ -217,6 +217,7 @@ pub struct ZipEntry {
 pub struct ZipArchive<'a> {
     bytes: &'a [u8],
     entries: Vec<ZipEntry>,
+    index: HashMap<String, usize>,
 }
 
 impl<'a> ZipArchive<'a> {
@@ -225,7 +226,7 @@ impl<'a> ZipArchive<'a> {
     }
 
     pub fn entry(&self, name: &str) -> Option<&ZipEntry> {
-        self.entries.iter().find(|entry| entry.name == name)
+        self.index.get(name).map(|&at| &self.entries[at])
     }
 
     pub fn read(&self, entry: &ZipEntry) -> Result<Vec<u8>, ZipError> {
@@ -303,7 +304,7 @@ pub fn open_zip(bytes: &[u8], limits: ZipLimits) -> Result<ZipArchive<'_>, ZipEr
         return fail(ZipFailure::Truncated, "central directory out of range");
     }
     let mut entries = Vec::new();
-    let mut seen = HashSet::new();
+    let mut index = HashMap::new();
     let mut total = 0u64;
     let mut at = start;
     for _ in 0..count {
@@ -327,7 +328,7 @@ pub fn open_zip(bytes: &[u8], limits: ZipLimits) -> Result<ZipArchive<'_>, ZipEr
         if packed == u32::MAX || unpacked == u32::MAX || offset == u32::MAX {
             return fail(ZipFailure::Zip64, name);
         }
-        if seen.contains(&name) {
+        if index.contains_key(&name) {
             return fail(ZipFailure::Duplicate, name);
         }
         if ignored(&name) {
@@ -358,7 +359,7 @@ pub fn open_zip(bytes: &[u8], limits: ZipLimits) -> Result<ZipArchive<'_>, ZipEr
         if method == STORE && packed != unpacked {
             return fail(ZipFailure::Truncated, format!("{name} size mismatch"));
         }
-        seen.insert(name.clone());
+        index.insert(name.clone(), entries.len());
         entries.push(ZipEntry {
             name,
             method,
@@ -368,7 +369,11 @@ pub fn open_zip(bytes: &[u8], limits: ZipLimits) -> Result<ZipArchive<'_>, ZipEr
             offset: data_at,
         });
     }
-    Ok(ZipArchive { bytes, entries })
+    Ok(ZipArchive {
+        bytes,
+        entries,
+        index,
+    })
 }
 
 fn inflate(data: &[u8], cap: usize) -> Result<Vec<u8>, ZipError> {

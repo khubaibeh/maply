@@ -1,8 +1,4 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormulaGuard {
-    Off,
-    On,
-}
+use mappd_names::delimited::csv_file;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MappingStatus {
@@ -24,52 +20,6 @@ impl MappingStatus {
 pub struct MappingRow {
     pub status: MappingStatus,
     pub holders: Vec<String>,
-}
-
-fn starts_formula(value: &str) -> bool {
-    value.starts_with(['=', '+', '-', '@', '\t', '\r'])
-}
-
-pub fn encode_cell(value: &str, delimiter: char, guard: FormulaGuard) -> String {
-    let safe = match guard {
-        FormulaGuard::On if starts_formula(value) => format!("'{value}"),
-        _ => value.to_string(),
-    };
-    if safe.contains([delimiter, '"', '\n', '\r']) {
-        format!("\"{}\"", safe.replace('"', "\"\""))
-    } else {
-        safe
-    }
-}
-
-pub fn encode_rows<R: AsRef<[S]>, S: AsRef<str>>(
-    rows: &[R],
-    delimiter: char,
-    guard: FormulaGuard,
-    end: &str,
-) -> String {
-    let separator = delimiter.to_string();
-    rows.iter()
-        .map(|row| {
-            row.as_ref()
-                .iter()
-                .map(|value| encode_cell(value.as_ref(), delimiter, guard))
-                .collect::<Vec<_>>()
-                .join(&separator)
-        })
-        .collect::<Vec<_>>()
-        .join(end)
-}
-
-pub fn to_tsv<R: AsRef<[S]>, S: AsRef<str>>(rows: &[R]) -> String {
-    encode_rows(rows, '\t', FormulaGuard::Off, "\n")
-}
-
-pub fn csv_file<R: AsRef<[S]>, S: AsRef<str>>(rows: &[R]) -> String {
-    format!(
-        "\u{feff}{}\r\n",
-        encode_rows(rows, ',', FormulaGuard::On, "\r\n")
-    )
 }
 
 pub fn mapping_csv<R: AsRef<[S]>, S: AsRef<str>>(

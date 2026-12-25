@@ -288,3 +288,32 @@ fn rejects_encrypted_and_unknown_methods() {
         (ZipFailure::Method, "a uses method 12")
     );
 }
+
+#[test]
+fn finds_each_of_many_entries_by_name_quickly() {
+    let names: Vec<String> = (0..60_000).map(|i| format!("assets/{i:064x}")).collect();
+    let inputs: Vec<ZipInput<'_>> = names
+        .iter()
+        .map(|name| ZipInput {
+            name,
+            data: b"x",
+            method: ZipMethod::Store,
+        })
+        .collect();
+    let zip = write_zip(&inputs).unwrap();
+    let archive = open_zip(&zip, PROJECT_LIMITS).unwrap();
+    let start = std::time::Instant::now();
+    let found = names
+        .iter()
+        .rev()
+        .filter(|name| {
+            archive
+                .entry(name)
+                .is_some_and(|entry| &entry.name == *name)
+        })
+        .count();
+    let spent = start.elapsed();
+    assert_eq!(found, names.len());
+    let scale = if cfg!(debug_assertions) { 10 } else { 1 };
+    assert!(spent < std::time::Duration::from_millis(100) * scale);
+}
