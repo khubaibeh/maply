@@ -727,27 +727,30 @@ fn rows_view(s: &RowsApp, cx: &mut Cx<RowsApp>) -> El {
             .child(text(format!("bumps {}", s.bumps)).key("bumps"))
             .child(
                 col()
-                    .key("rows")
-                    .growth(rune::GrowthSpec::default())
                     .w(300.0)
                     .h(200.0)
                     .scroll(rune::ScrollSpec {
                         stick_bottom: false,
                     })
-                    .virtual_rows(
-                        5,
-                        30.0,
-                        |_: &RowsApp, i| format!("row-{i}").into(),
-                        move |_: &RowsApp, i| {
-                            row()
-                                .key(format!("row-{i}"))
-                                .h(30.0)
-                                .w(300.0)
-                                .child(text(format!("Row {i}")))
-                                .tip_on(&format!("Row tip {i}"), TipSide::Down)
-                        },
-                    )
-                    .virtual_rows_version(1),
+                    .child(
+                        col()
+                            .key("rows")
+                            .growth(rune::GrowthSpec::default())
+                            .virtual_rows(
+                                5,
+                                30.0,
+                                |_: &RowsApp, i| format!("row-{i}").into(),
+                                move |_: &RowsApp, i| {
+                                    row()
+                                        .key(format!("row-{i}"))
+                                        .h(30.0)
+                                        .w(300.0)
+                                        .child(text(format!("Row {i}")))
+                                        .tip_on(&format!("Row tip {i}"), TipSide::Down)
+                                },
+                            )
+                            .virtual_rows_version(1),
+                    ),
             )
     })
 }
