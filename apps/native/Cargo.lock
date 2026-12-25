@@ -774,6 +774,7 @@ dependencies = [
  "mappd-fake-engine",
  "mappd-formats",
  "mappd-model",
+ "serde",
  "serde_json",
  "sha2",
 ]

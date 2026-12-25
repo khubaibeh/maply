@@ -43,7 +43,7 @@ The workspace globs `crates/*`, so a new crate joins by its folder alone. Packag
 | Crate | Package | Role |
 | --- | --- | --- |
 | `crates/theme` | `mappd-theme` | Design tokens, assets, icons, CSS-parity layout helpers |
-| `crates/model` | `mappd-model` | Document types, web-exact wire writers, the engine API contract |
+| `crates/model` | `mappd-model` | Document types, wire constants, the engine API contract |
 | `crates/formats` | `mappd-formats` | Zip, XML, CSV, sheet ingest, image headers |
 | `crates/transfer` | `mappd-transfer` | The one reader for projects, clips and SVG, plus their writers |
 | `crates/fake-engine` | `mappd-fake-engine` | In-memory `Engine` over the sample project, for tests and `--snap` |
@@ -69,8 +69,8 @@ Other ICs own these folders. Do not create them from this branch:
 | `mappd_theme::CursorArt`, `LOGO_SVG`, `STARRY_NIGHT_DEMO` | `stage/cursors/*.svg`, `public/logo.svg`, `demos/starry-night.bin` |
 | `mappd_theme::layout` | Tailwind utilities and CSS defaults that rune lacks |
 | `mappd_model::doc` | `domain/model.ts`, `domain/path/path.ts` (data only), `domain/rotation.ts` (`normalize_angle`) |
-| `mappd_model::wire::project` | `transfer/projectFile.ts` (manifest and shape line writers only) |
-| `mappd_model::wire::clip` | `stage/input/clipboard.ts` (payload and HTML writers only) |
+| `mappd_model::wire::project` | `transfer/projectFile.ts` (format constants and `fileStem` only) |
+| `mappd_model::wire::clip` | `stage/input/clipboard.ts` (the `Clip` type and its constants only) |
 | `mappd_transfer` | `transfer/*`, `parseShape`, `stage/input/clipboard.ts` readers |
 | `mappd_model::wire::demo` | `demos/starryNight.ts` (binary layout and marks) |
 | `mappd_model::wire::json` | `JSON.stringify` number output |
@@ -98,7 +98,7 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 
 **External formats are exact.** These read and write exactly what the web app does: the `.mappd` project file and zip, SVG, CSV, the clipboard payload, sheet import and the demo `.bin`. Keep internal types free and put `serde` renames at the boundary. `mappd_model::wire::json::to_js_string` prints numbers the way `JSON.stringify` does. The tests compare output byte for byte with files the web code wrote.
 
-**One shape parser.** `mappd_transfer::shape::parse_shape` is the only shape reader, and it matches web `parseShape`. `mappd_transfer` reads every project, clip and SVG. `mappd_model` keeps the types and the writers, and has no `Deserialize` for shapes, manifests or clips.
+**One shape parser.** `mappd_transfer::shape::parse_shape` is the only shape reader, and it matches web `parseShape`. `mappd_transfer` reads every project, clip and SVG. `mappd_transfer` also owns the manifest, shape line and clip writers. `mappd_model` keeps the types, with a `Serialize` derive on shapes for `encode_shape`, and has no `Deserialize` for shapes.
 
 **Every shape has a name.** `Base.name` is a `String`. Only the wire may lack a name. The project loader names each such shape with `NamePass` and reports the count in `ParsedProject.named`, as web `nameMissing` does. A single parsed shape, such as a clip element, takes the web `loadName` default.
 
@@ -130,7 +130,7 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 - `crates/theme/tests/tokens.rs`: every color var in `apps/web/src/tailwind.css` has a token with the same light and dark value.
 - `crates/model/tests/demo.rs`: the demo layout.
 - `crates/model/tests/defaults.rs`: the untitled document and the history limits.
-- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, the model writers, both clips and the clip HTML.
+- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, both clips and the clip HTML.
 - `crates/fake-engine/tests/contract.rs`: the fake satisfies `Engine`, pages rows, records actions and fires changes.
 - `crates/app/tests/shell.rs`: headless shell geometry in light and dark, the panel, prefs and scenes.
 

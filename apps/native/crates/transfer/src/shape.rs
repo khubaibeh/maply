@@ -5,13 +5,12 @@ use mappd_model::doc::{
     Base, CircleShape, Frame, ImageShape, MetaRule, Node, NotBindable, Paint, PathData, PathShape,
     RectShape, Segment, Shape, TextShape, normalize_angle,
 };
+use mappd_model::engine::PAYLOAD_BYTES;
 use mappd_model::wire::json::to_js_string;
 use serde_json::{Map, Value};
 
 use crate::names::{clean_name, default_name, utf16_len};
 use crate::path::{SEGMENT_BYTES, contour_ends, is_sound, normalize};
-
-pub const PAYLOAD_LIMIT: usize = 33_554_432;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeTooBig {
@@ -67,10 +66,10 @@ pub(crate) fn payload_size(shape: &Shape) -> usize {
 
 pub(crate) fn oversized(shape: &Shape) -> Option<ShapeTooBig> {
     let bytes = payload_size(shape);
-    (bytes > PAYLOAD_LIMIT).then(|| ShapeTooBig {
+    (bytes > PAYLOAD_BYTES).then(|| ShapeTooBig {
         name: shape.base().name.clone(),
         bytes,
-        limit: PAYLOAD_LIMIT,
+        limit: PAYLOAD_BYTES,
     })
 }
 
