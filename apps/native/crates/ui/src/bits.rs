@@ -83,7 +83,13 @@ pub enum Tone {
     Warn,
 }
 
-pub fn notice(t: &Theme, icon: Option<Icon>, message: impl Into<String>, tone: Tone) -> El {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lead {
+    Icon(Icon),
+    Pulse,
+}
+
+pub fn notice(t: &Theme, lead: Option<Lead>, message: impl Into<String>, tone: Tone) -> El {
     let c = &t.colors;
     let box_ = row()
         .h(tok::NOTICE_H)
@@ -96,11 +102,12 @@ pub fn notice(t: &Theme, icon: Option<Icon>, message: impl Into<String>, tone: T
         Tone::Plain => box_.fill(c.surface).css_border(border::HAIRLINE, c.border),
         Tone::Warn => box_.fill(c.warn_soft),
     };
-    let box_ = match icon {
-        Some(icon) => box_.child(glyph(icon).color(match tone {
+    let box_ = match lead {
+        Some(Lead::Icon(icon)) => box_.child(glyph(icon).color(match tone {
             Tone::Plain => c.text_2,
             Tone::Warn => c.warn,
         })),
+        Some(Lead::Pulse) => box_.child(pulse(t, PulseSize::Base)),
         None => box_,
     };
     box_.child(sm(t, |c| c.text_2, message).color(match tone {
@@ -165,6 +172,7 @@ pub fn updating_pill(t: &Theme, key: &str, label: impl Into<String>) -> El {
             .delay(motion::UPDATING_IN.delay.as_secs_f32()),
             Curve::tween(0.0, motion::ease::LINEAR.easing()),
         )
+        .child(pulse(t, PulseSize::Small))
         .child(sm(t, |c| c.text_2, label))
 }
 

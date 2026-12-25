@@ -1,10 +1,12 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use mappd_theme::Theme;
 use mappd_theme::controls::tip as tok;
-use rune::{Cx, El, Key, KeyEvent, Provided, Tx, el};
+use std::rc::Rc;
+
+use rune::{Cx, El, Key, KeyEvent, Provided, RegionToken, RetainedRegion, Tx, WheelHandler, el};
 
 use crate::tip::{TipSide, tip_layer};
 
@@ -23,53 +25,67 @@ pub(crate) struct OpenTip {
     pub delay: f64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    key: String,
+    delay: f64,
+}
+
 #[derive(Debug)]
 pub(crate) struct Hub {
-    tip: Option<OpenTip>,
+    tip: Option<Shown>,
     shown_at: f64,
     hidden_at: f64,
     input: InputKind,
+    anchors: HashMap<String, (String, TipSide)>,
+    tracked: HashSet<String>,
     hovered: HashSet<String>,
     focused: HashSet<String>,
+    layer: RegionToken,
 }
 
-impl Default for Hub {
-    fn default() -> Hub {
+impl Hub {
+    fn new(layer: RegionToken) -> Hub {
         Hub {
             tip: None,
             shown_at: 0.0,
             hidden_at: f64::NEG_INFINITY,
             input: InputKind::Pointer,
+            anchors: HashMap::new(),
+            tracked: HashSet::new(),
             hovered: HashSet::new(),
             focused: HashSet::new(),
+            layer,
         }
     }
 }
 
 impl Hub {
-    fn show(&mut self, key: &str, text: &str, side: TipSide, delay: f64, now: f64) {
-        self.tip = Some(OpenTip {
+    fn show(&mut self, key: &str, delay: f64, now: f64) {
+        self.tip = Some(Shown {
             key: key.to_owned(),
-            text: text.to_owned(),
-            side,
             delay,
         });
         self.shown_at = now + delay;
     }
 
-    fn enter(&mut self, key: &str, text: &str, side: TipSide, now: f64) {
+    fn enter(&mut self, key: &str, now: f64) {
         let delay = if now - self.hidden_at < tok::WARM_SECS {
             0.0
         } else {
             tok::DELAY_SECS
         };
-        self.show(key, text, side, delay, now);
+        self.show(key, delay, now);
     }
 
-    fn hide(&mut self, now: f64) {
-        if self.tip.take().is_some() && now >= self.shown_at {
+    fn hide(&mut self, now: f64) -> bool {
+        let Some(_) = self.tip.take() else {
+            return false;
+        };
+        if now >= self.shown_at {
             self.hidden_at = now;
         }
+        true
     }
 
     fn leave(&mut self, key: &str, now: f64) {
@@ -78,18 +94,50 @@ impl Hub {
         }
     }
 
+    fn redraw_tip(&self, tx: &mut Tx) {
+        tx.invalidate_region(self.layer.clone());
+    }
+
     fn press(&mut self) {
         self.tip = None;
         self.hidden_at = f64::NEG_INFINITY;
         self.input = InputKind::Pointer;
     }
 
-    fn key(&mut self, event: &KeyEvent, now: f64) {
+    fn key(&mut self, event: &KeyEvent, tx: &mut Tx) {
         if !matches!(event.key, Key::Modifier { .. } | Key::CapsLock) {
             self.input = InputKind::Key;
         }
-        if event.key == Key::Escape {
-            self.hide(now);
+        if event.key == Key::Escape && self.hide(tx.clock()) {
+            self.redraw_tip(tx);
+        }
+    }
+
+    fn begin(&mut self) {
+        self.anchors.clear();
+        self.tracked.clear();
+    }
+
+    fn finish(&mut self) {
+        let tracked = std::mem::take(&mut self.tracked);
+        self.hovered.retain(|key| tracked.contains(key));
+        self.focused.retain(|key| tracked.contains(key));
+        self.tracked = tracked;
+    }
+
+    fn open(&mut self) -> Option<OpenTip> {
+        let shown = self.tip.as_ref()?;
+        match self.anchors.get(&shown.key) {
+            Some((text, side)) => Some(OpenTip {
+                key: shown.key.clone(),
+                text: text.clone(),
+                side: *side,
+                delay: shown.delay,
+            }),
+            None => {
+                self.tip = None;
+                None
+            }
         }
     }
 }
@@ -105,10 +153,6 @@ fn refresh(tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
 }
 
-pub(crate) fn open_tip() -> Option<OpenTip> {
-    hub().and_then(|hub| hub.borrow().tip.clone())
-}
-
 pub(crate) fn is_hovered(key: &str) -> bool {
     hub().is_some_and(|hub| hub.borrow().hovered.contains(key))
 }
@@ -121,15 +165,17 @@ pub(crate) fn with_tip(el: El, key: &str, text: &str, side: TipSide) -> El {
     let Some(hub) = hub() else {
         return el;
     };
+    hub.borrow_mut()
+        .anchors
+        .insert(key.to_owned(), (text.to_owned(), side));
     let (hover_hub, focus_hub, press_hub) = (hub.clone(), hub.clone(), hub);
     let (hover_key, focus_key) = (key.to_owned(), key.to_owned());
-    let (hover_text, focus_text) = (text.to_owned(), text.to_owned());
     el.description(text.to_owned())
         .on_hover_change_any(move |on, tx| {
             let now = tx.clock();
             let mut hub = hover_hub.borrow_mut();
             if on {
-                hub.enter(&hover_key, &hover_text, side, now);
+                hub.enter(&hover_key, now);
             } else {
                 hub.leave(&hover_key, now);
             }
@@ -140,7 +186,7 @@ pub(crate) fn with_tip(el: El, key: &str, text: &str, side: TipSide) -> El {
             let now = tx.clock();
             let mut hub = focus_hub.borrow_mut();
             if on && tx.focus_visible() {
-                hub.show(&focus_key, &focus_text, side, 0.0, now);
+                hub.show(&focus_key, 0.0, now);
             } else if !on {
                 hub.leave(&focus_key, now);
             }
@@ -155,10 +201,15 @@ pub(crate) fn with_tip(el: El, key: &str, text: &str, side: TipSide) -> El {
         })
 }
 
+fn tracked(hub: &Shared, key: &str) {
+    hub.borrow_mut().tracked.insert(key.to_owned());
+}
+
 pub(crate) fn track_hover(el: El, key: &str) -> El {
     let Some(hub) = hub() else {
         return el;
     };
+    tracked(&hub, key);
     let key = key.to_owned();
     el.on_hover_change_any(move |on, tx| {
         let mut hub = hub.borrow_mut();
@@ -176,6 +227,7 @@ pub(crate) fn track_focus_within(el: El, key: &str) -> El {
     let Some(hub) = hub() else {
         return el;
     };
+    tracked(&hub, key);
     let key = key.to_owned();
     el.on_focus_within_change_any(move |on, tx| {
         let mut hub = hub.borrow_mut();
@@ -215,9 +267,18 @@ impl InputWatch {
         }
     }
 
-    fn key(&self, event: &KeyEvent, now: f64) {
+    fn key(&self, event: &KeyEvent, tx: &mut Tx) {
         if let Some(hub) = &self.0 {
-            hub.borrow_mut().key(event, now);
+            hub.borrow_mut().key(event, tx);
+        }
+    }
+
+    fn hide(&self, tx: &mut Tx) {
+        if let Some(hub) = &self.0 {
+            let mut hub = hub.borrow_mut();
+            if hub.hide(tx.clock()) {
+                hub.redraw_tip(tx);
+            }
         }
     }
 }
@@ -225,27 +286,40 @@ impl InputWatch {
 pub(crate) fn observe_keys<S: 'static>(el: El, watch: &InputWatch) -> El {
     let watch = watch.clone();
     el.on_key_preview::<S>(move |_, event, tx| {
-        watch.key(event, tx.clock());
-        refresh(tx);
+        watch.key(event, tx);
         false
     })
 }
 
 fn observe_input<S: 'static>(el: El) -> El {
     let watch = InputWatch::now();
-    let press = watch.clone();
-    observe_keys::<S>(el, &watch).on_any_press::<S>(move |_, _, _, tx| {
-        press.press();
-        refresh(tx);
-    })
+    let (press, wheel, blur) = (watch.clone(), watch.clone(), watch.clone());
+    observe_keys::<S>(el, &watch)
+        .on_any_press::<S>(move |_, _, _, tx| {
+            press.press();
+            refresh(tx);
+        })
+        .on_wheel_handler(WheelHandler::new(move |_: &mut S, _, tx: &mut Tx| {
+            wheel.hide(tx);
+            false
+        }))
+        .on_window_focus::<S>(move |_, focused, tx| {
+            if !focused {
+                blur.hide(tx);
+            }
+        })
 }
 
 #[derive(Clone, Debug)]
-pub struct Ui(Shared);
+pub struct Ui(Shared, Rc<RetainedRegion>);
 
 impl Default for Ui {
     fn default() -> Ui {
-        Ui(Provided::new(RefCell::new(Hub::default())))
+        let layer = RetainedRegion::new();
+        Ui(
+            Provided::new(RefCell::new(Hub::new(layer.token()))),
+            Rc::new(layer),
+        )
     }
 }
 
@@ -258,29 +332,32 @@ impl Ui {
         self.0.borrow().input
     }
 
+    pub fn key(&self, event: &KeyEvent, tx: &mut Tx) {
+        self.0.borrow_mut().key(event, tx);
+    }
+
     pub fn view<S: 'static>(
         &self,
-        t: &Theme,
+        t: &'static Theme,
         cx: &mut Cx<S>,
         build: impl FnOnce(&mut Cx<S>) -> El,
     ) -> El {
         cx.provide(&self.0, |cx| {
+            self.0.borrow_mut().begin();
             let root = build(cx);
-            let layer = tip_layer(t, open_tip());
-            let escape = layer.is_some().then(|| {
-                let hub = self.0.clone();
-                el().key("mappd-tip-escape")
-                    .absolute(0.0, 0.0)
-                    .size(0.0, 0.0)
-                    .on_escape::<S>(move |_, tx| hub.borrow_mut().hide(tx.clock()))
-            });
-            observe_input::<S>(
-                el().w_full()
-                    .h_full()
-                    .child(root)
-                    .children(layer)
-                    .children(escape),
-            )
+            self.0.borrow_mut().finish();
+            let hub = self.0.clone();
+            let layer = self
+                .1
+                .view::<S>("mappd-tip-layer", move |_, _| {
+                    let open = hub.borrow_mut().open();
+                    el().w_full().h_full().children(tip_layer(t, open))
+                })
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .inert();
+            observe_input::<S>(el().w_full().h_full().child(root).child(layer))
         })
     }
 }
