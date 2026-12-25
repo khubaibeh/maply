@@ -8,11 +8,11 @@ use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Field,
-    FieldValue, Flag, GRID_PAGE, GestureId, GestureIntent, GestureSample, GridFilter, GridInfo,
-    GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyPlanInfo, KindCounts,
-    Outcome, PointPart, PointSelect, PointsInfo, Prepared, ROWS_PAGE, Resources, ResourcesInfo,
-    RowBind, RowFilter, RowInfo, RowStatus, RowsPage, Scalar, SelectIntent, SelectedRow,
-    SelectionInfo, Slice, Stamp, Versions,
+    FieldValue, Flag, GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample,
+    GridFilter, GridInfo, GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep,
+    KeyPlanInfo, KindCounts, Outcome, PointPart, PointSelect, PointsInfo, Prepared, ROWS_PAGE,
+    Resources, ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, Scalar,
+    SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_transfer::project::parse_project;
 use mappd_transfer::shape::KeepModes;
@@ -69,7 +69,7 @@ pub struct FakeEngine {
     revision: u64,
     selection_revision: u64,
     next_gesture: u64,
-    gesture: Option<GestureId>,
+    gesture: Option<(GestureId, GestureKind)>,
     pending: Changes,
     versions: Versions,
     calls: Journal,
@@ -327,7 +327,7 @@ impl FakeEngine {
     }
 
     fn end_gesture(&mut self, id: GestureId) {
-        if self.gesture == Some(id) {
+        if self.gesture.is_some_and(|(active, _)| active == id) {
             self.gesture = None;
         }
     }
@@ -696,6 +696,7 @@ impl Engine for FakeEngine {
     }
 
     fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
+        let kind = intent.kind();
         self.calls.push(Call::StartGesture(intent));
         self.edit_check()?;
         if self.gesture.is_some() {
@@ -703,7 +704,7 @@ impl Engine for FakeEngine {
         }
         self.next_gesture += 1;
         let id = GestureId(self.next_gesture);
-        self.gesture = Some(id);
+        self.gesture = Some((id, kind));
         self.pending.insert(Slice::Gesture);
         Ok(id)
     }
@@ -754,6 +755,15 @@ impl Engine for FakeEngine {
 
     fn pick_turn(&self, _at: Point) -> Option<Handle> {
         None
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        GestureInfo {
+            generation: self.generation,
+            revision: self.revision,
+            kind: self.gesture.map(|(_, kind)| kind),
+            ..GestureInfo::default()
+        }
     }
 
     fn query_rect(&self, rect: Rect, limit: usize) -> Vec<ElementId> {

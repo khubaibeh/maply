@@ -1,0 +1,17 @@
+[package]
+name = "mappd-demos"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mappd-model.workspace = true
+mappd-transfer.workspace = true
+kurbo.workspace = true
+
+[dev-dependencies]
+mappd-theme.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
