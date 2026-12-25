@@ -58,7 +58,7 @@ fn page(app: &App, t: &'static Theme) -> El {
         .key("shell")
         .w_full()
         .h_full()
-        .fill(c.chrome)
+        .fill(t.colors.chrome)
         .grid_rows(&[
             GridTrack::fixed(shell::TOP),
             GridTrack::new(0.0, 1.0),
