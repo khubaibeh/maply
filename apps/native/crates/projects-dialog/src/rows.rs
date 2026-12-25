@@ -22,7 +22,7 @@ pub fn rows_of(list: Vec<ProjectSummary>, current: Option<&ProjectId>) -> Vec<Ro
             count: entry.count,
         })
         .collect();
-    rows.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.saved_at));
     rows
 }
 

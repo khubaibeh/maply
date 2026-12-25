@@ -158,10 +158,9 @@ fn bar(t: &Theme, key: &str, label: &str, name: String) -> El {
         .child(sep(t).a11y_hidden())
 }
 
-fn press<S: 'static>(
-    on: &Rc<dyn Fn(&mut S, Bar, &mut Tx)>,
-    what: Bar,
-) -> impl Fn(&mut S, &mut Tx) + 'static {
+type OnBar<S> = Rc<dyn Fn(&mut S, Bar, &mut Tx)>;
+
+fn press<S: 'static>(on: &OnBar<S>, what: Bar) -> impl Fn(&mut S, &mut Tx) + 'static {
     let on = on.clone();
     move |s: &mut S, tx: &mut Tx| on(s, what, tx)
 }
@@ -172,7 +171,7 @@ pub fn selection_bar<S: 'static>(
     menu_open: bool,
     on: impl Fn(&mut S, Bar, &mut Tx) + 'static,
 ) -> El {
-    let on: Rc<dyn Fn(&mut S, Bar, &mut Tx)> = Rc::new(on);
+    let on: OnBar<S> = Rc::new(on);
     let mut bar = bar(t, SELECTION_BAR_KEY, "Selection", selection_name(selection)).child(
         Button::text("selection-duplicate", "Duplicate")
             .lead(Icon::Copy)
@@ -202,7 +201,7 @@ pub fn point_bar<S: 'static>(
     points: &PointsInfo,
     on: impl Fn(&mut S, Bar, &mut Tx) + 'static,
 ) -> El {
-    let on: Rc<dyn Fn(&mut S, Bar, &mut Tx)> = Rc::new(on);
+    let on: OnBar<S> = Rc::new(on);
     let reason = |edit: PointEdit| points.disabled.get(&PointAction::Edit(edit)).cloned();
     let mode = |edit: PointEdit| {
         matches!(
