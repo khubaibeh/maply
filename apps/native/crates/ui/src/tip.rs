@@ -1,15 +1,10 @@
-use mappd_theme::{Css, Theme, radius, sp, typography};
-use rune::{Color, El, HelpLook, Shadow, Side};
+use mappd_theme::controls::tip as tok;
+use mappd_theme::{Theme, motion, radius, typography};
+use rune::{Align, AnimExt, Curve, El, Side, Transition, el, memo, row, text};
 
-pub const DELAY_SECS: f64 = 0.45;
-pub const WARM_SECS: f64 = 0.3;
-pub const GAP: f32 = 6.0;
-pub const MARGIN: f32 = 8.0;
-pub const MAX_WIDTH: f32 = 260.0;
-pub const MIN_HEIGHT: f32 = 26.0;
-pub const FADE_IN_SECS: f64 = 0.1;
-const ARROW: f32 = 4.66;
-const LINE_HEIGHT: f32 = 1.4;
+use crate::kbd::tip_kbd;
+use crate::ui::{OpenTip, with_tip};
+
 const MAX_KEYS_LEN: usize = 14;
 const MODIFIERS: [char; 4] = ['⌘', '⇧', '⌥', '⌃'];
 
@@ -27,12 +22,16 @@ pub enum TipSide {
 }
 
 impl TipSide {
-    fn side(self) -> Side {
+    fn place(self) -> (Side, Align) {
         match self {
-            TipSide::Down | TipSide::DownStart | TipSide::DownEnd => Side::Bottom,
-            TipSide::Up | TipSide::UpStart | TipSide::UpEnd => Side::Top,
-            TipSide::Left => Side::Left,
-            TipSide::Right => Side::Right,
+            TipSide::Down => (Side::Bottom, Align::Center),
+            TipSide::DownStart => (Side::Bottom, Align::Start),
+            TipSide::DownEnd => (Side::Bottom, Align::End),
+            TipSide::Up => (Side::Top, Align::Center),
+            TipSide::UpStart => (Side::Top, Align::Start),
+            TipSide::UpEnd => (Side::Top, Align::End),
+            TipSide::Left => (Side::Left, Align::Center),
+            TipSide::Right => (Side::Right, Align::Center),
         }
     }
 }
@@ -95,37 +94,89 @@ fn split_plus(text: &str) -> Vec<String> {
     parts
 }
 
-pub fn tip_look(t: &Theme) -> HelpLook {
+pub fn tip_key(anchor: &str) -> String {
+    format!("mappd-tip-{anchor}")
+}
+
+fn arrow_at(anchor: &str, tip: &str, side: Side) -> Option<(f32, f32)> {
+    let [ax, ay, aw, ah] = memo::layout(anchor)?;
+    let [tx, ty, tw, th] = memo::layout(tip)?;
+    let side = memo::anchor_placement(tip).map_or(side, |(side, _)| side);
+    let half = tok::ARROW / 2.0;
+    let along = |centre: f32, start: f32, size: f32| {
+        (centre - start).clamp(
+            tok::ARROW_EDGE,
+            (size - tok::ARROW_EDGE).max(tok::ARROW_EDGE),
+        ) - half
+    };
+    let x = along(ax + aw / 2.0, tx, tw);
+    let y = along(ay + ah / 2.0, ty, th);
+    let far = |size: f32| size - tok::ARROW + tok::ARROW_OUT;
+    Some(match side {
+        Side::Bottom => (x, -tok::ARROW_OUT),
+        Side::Top => (x, far(th)),
+        Side::Left => (far(tw), y),
+        Side::Right => (-tok::ARROW_OUT, y),
+    })
+}
+
+pub(crate) fn tip_layer(t: &Theme, open: Option<OpenTip>) -> Option<El> {
+    let open = open?;
+    let c = &t.colors;
+    let key = tip_key(&open.key);
+    let (side, align) = open.side.place();
+    let parts = tip_parts(&open.text);
     let size = typography::size::SM;
-    let line = size * LINE_HEIGHT;
-    let key_font = typography::style(typography::size::XS, typography::weight::MEDIUM)
-        .lh(typography::size::XS)
-        .features(typography::NUMERIC_FEATURES);
-    HelpLook::system(t.scheme == mappd_theme::Scheme::Dark)
-        .fill(t.colors.tip)
-        .ink(t.colors.tip_text)
-        .ring(0.0, Color::TRANSPARENT)
-        .radius(radius::MD)
-        .padding(sp(2.0), (MIN_HEIGHT - line) / 2.0)
-        .font(typography::style(size, typography::weight::MEDIUM).lh(line))
-        .max_width(Some(MAX_WIDTH))
-        .gap(GAP - ARROW)
-        .arrow(ARROW)
-        .margin(MARGIN)
-        .delay(DELAY_SECS)
-        .skip_delay(WARM_SECS)
-        .on_focus(true)
-        .fade(FADE_IN_SECS, 0.0, 1.0)
-        .shadows([Shadow {
-            x: 0.0,
-            y: 4.0,
-            blur: 12.0,
-            spread: -2.0,
-            color: Css::rgba(0, 0, 0, 0.25).color(),
-            inset: false,
-        }])
-        .keycaps(Color::WHITE.alpha(0.05), t.colors.tip_text, key_font, false)
-        .keycap_shape(18.0, 5.0, 4.0, 3.0, sp(2.0))
+    let label = text(parts.label)
+        .font(typography::style(size, typography::weight::MEDIUM).lh(size * tok::LEADING))
+        .color(c.tip_text)
+        .wrap();
+    let keys = (!parts.keys.is_empty()).then(|| {
+        parts
+            .keys
+            .iter()
+            .enumerate()
+            .fold(row().gap(tok::KEYS_GAP).items_center(), |keys, (i, cap)| {
+                keys.child(tip_kbd(t, cap).key(format!("{key}-key-{i}")))
+            })
+    });
+    let arrow = arrow_at(&open.key, &key, side).map(|(x, y)| {
+        el().key(format!("{key}-arrow"))
+            .absolute(x, y)
+            .size(tok::ARROW, tok::ARROW)
+            .radius(tok::ARROW_RADIUS)
+            .fill(c.tip)
+            .rotate(std::f32::consts::FRAC_PI_4)
+    });
+    Some(
+        row()
+            .key(key)
+            .items_center()
+            .gap(tok::GAP_INNER)
+            .px(tok::PX)
+            .py(tok::PY)
+            .min_h(tok::MIN_H)
+            .max_w(tok::MAX_W)
+            .radius(radius::MD)
+            .fill(c.tip)
+            .box_shadow(tok::SHADOW.shadow())
+            .anchored(open.key.clone(), side, align, tok::GAP)
+            .anchored_flip_align(false)
+            .inert()
+            .a11y_hidden()
+            .transition(Transition::opacity())
+            .transition_motion(
+                Curve::tween(
+                    motion::TIP_IN.duration.as_secs_f32(),
+                    motion::TIP_IN.easing.easing(),
+                )
+                .delay(open.delay as f32),
+                Curve::tween(0.0, motion::ease::LINEAR.easing()),
+            )
+            .children(arrow)
+            .child(label)
+            .children(keys),
+    )
 }
 
 pub trait Tip {
@@ -139,15 +190,9 @@ impl Tip for El {
     }
 
     fn tip_on(self, text: &str, side: TipSide) -> El {
-        if text.is_empty() {
-            return self;
-        }
-        let parts = tip_parts(text);
-        let el = self.help(parts.label).help_side(side.side());
-        if parts.keys.is_empty() {
-            el
-        } else {
-            el.help_keys(parts.keys)
+        match self.key_ref().map(str::to_owned) {
+            Some(key) if !text.is_empty() => with_tip(self, &key, text, side),
+            _ => self,
         }
     }
 }

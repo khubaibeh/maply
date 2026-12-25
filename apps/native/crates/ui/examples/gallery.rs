@@ -10,12 +10,15 @@ use mappd_ui::menu::{Mark, Menu, MenuAction, MenuItem, MenuSelect, Place};
 use mappd_ui::search::{SearchSize, project_input, search_box};
 use mappd_ui::segment::{ArrowButton, Kind, Segment, Segmented, arrow_group};
 use mappd_ui::switch::{SwitchState, switch};
-use mappd_ui::tip::tip_look;
-use rune::{AppSpec, Cx, El, TextEdit, Tx, col, row, text};
+use mappd_ui::tip::TipSide;
+use mappd_ui::ui::Ui;
+use rune::{AppSpec, Cx, El, TextEdit, Tx, col, el, row, scene_focus, scene_hover, text};
 
 struct Gallery {
+    ui: Ui,
     scheme: Scheme,
     dialog: bool,
+    menu: bool,
     x: FieldState,
     name: FieldState,
     bad: FieldState,
@@ -30,8 +33,10 @@ impl Default for Gallery {
         let mut x = FieldState::default();
         x.focus(&x_props());
         Gallery {
+            ui: Ui::new(),
             scheme: Scheme::Light,
             dialog: false,
+            menu: true,
             x,
             name: FieldState::default(),
             bad: FieldState::default(),
@@ -71,20 +76,25 @@ fn fields(s: &Gallery, t: &Theme) -> El {
         Field::new("f-off", "Locked", off)
             .build(t, &s.off, |s: &mut Gallery| &mut s.off, ignore)
             .w(120.0),
-        MenuSelect::<Gallery>::new("sel", "Unit", 120.0, "mm")
-            .option("px", "Pixels")
-            .option("mm", "Millimetres")
-            .build(t),
+        el().w(120.0).child(
+            MenuSelect::<Gallery>::new("sel", "Unit", "mm")
+                .option("px", "Pixels")
+                .option("mm", "Millimetres")
+                .build(t),
+        ),
         search_box(
             t,
             "find",
             "Search",
             &s.query,
+            |s: &mut Gallery| &mut s.query,
             "Search layers",
             SearchSize::Base,
         )
         .w(200.0),
-        project_input(t, "rename", "Project name", &s.rename),
+        project_input(t, "rename", "Project name", &s.rename, |s: &mut Gallery| {
+            &mut s.rename
+        }),
     ])
 }
 
@@ -97,9 +107,9 @@ fn area(s: &Gallery, t: &Theme) -> El {
         )
         .build(t, &s.note, |s: &mut Gallery| &mut s.note, ignore)
         .w(260.0),
-        brand(None, Access::Edit),
-        brand(Some("abc"), Access::Edit),
-        brand(Some("project-7"), Access::Read),
+        brand("brand-none", None, Access::Edit),
+        brand("brand-abc", Some("abc"), Access::Edit),
+        brand("brand-read", Some("project-7"), Access::Read),
         Button::text("menu-trigger", "Actions")
             .lead(Icon::More)
             .pressed(true)
@@ -224,6 +234,12 @@ fn buttons(t: &Theme) -> El {
         Button::icon("icon-off", Icon::Redo, "Redo")
             .disabled(true)
             .build(t),
+        Button::icon("icon-start", Icon::Layers, "Show layers  ⇧⌘L")
+            .tip_side(TipSide::DownStart)
+            .build(t),
+        Button::icon("icon-end", Icon::Fit, "Zoom to fit  ⇧1")
+            .tip_side(TipSide::DownEnd)
+            .build(t),
     ]);
     rows.chain([icons]).fold(col().gap(sp(2.0)), El::child)
 }
@@ -338,7 +354,10 @@ fn status(t: &Theme) -> El {
 
 fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     let t = Theme::get(s.scheme);
-    cx.help_look(tip_look(t));
+    s.ui.view(t, cx, |_| page(s, t))
+}
+
+fn page(s: &Gallery, t: &Theme) -> El {
     let root = col()
         .w_full()
         .h_full()
@@ -356,10 +375,10 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(heading(t, "Fields, select, search, brand, menu"))
         .child(fields(s, t))
         .child(area(s, t));
-    if s.dialog {
-        root.child(dialog(t))
-    } else {
-        root.child(menu(t))
+    match (s.dialog, s.menu) {
+        (true, _) => root.child(dialog(t)),
+        (false, true) => root.child(menu(t)),
+        (false, false) => root,
     }
 }
 
@@ -372,6 +391,17 @@ fn main() {
             ("dark-dialog", |s| {
                 s.scheme = Scheme::Dark;
                 s.dialog = true;
+            }),
+            ("light-hover", |s| {
+                s.menu = false;
+                scene_focus("icon-start", true);
+                scene_hover("brand-abc");
+            }),
+            ("dark-hover", |s| {
+                s.scheme = Scheme::Dark;
+                s.menu = false;
+                scene_focus("icon-end", true);
+                scene_hover("brand-abc");
             }),
         ],
         fonts: &[typography::FONT_FILE],

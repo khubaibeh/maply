@@ -1,13 +1,6 @@
+use mappd_theme::controls::dialog as tok;
 use mappd_theme::{Theme, border, layout::CssLayout, motion, sp, typography};
 use rune::{Curve, El, Transition, Tx, col, el, row, text};
-
-pub const WIDTH: f32 = 720.0;
-pub const RADIUS: f32 = 14.0;
-pub const SIDE_ROOM: f32 = 24.0;
-pub const END_ROOM: f32 = 48.0;
-const POP_SCALE: f32 = 0.97;
-const POP_SECS: f32 = 0.16;
-const SCRIM_SECS: f32 = 0.14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FootKind {
@@ -72,7 +65,7 @@ impl Dialog {
         Dialog {
             key: key.into(),
             label: label.into(),
-            width: WIDTH,
+            width: tok::W,
             parts: Vec::new(),
         }
     }
@@ -98,28 +91,28 @@ impl Dialog {
                 .w(self.width)
                 .max_w_full()
                 .max_h_full()
-                .radius(RADIUS)
+                .radius(tok::RADIUS)
                 .fill(c.raised)
                 .border_gradient(border::HAIRLINE, c.pop_top, c.pop_bot)
                 .shadows(&t.shadows.dialog)
-                .clip_rounded(RADIUS)
+                .clip_rounded(tok::RADIUS)
                 .modal_tx(true, close)
-                .transition(Transition::scale(POP_SCALE))
+                .transition(Transition::scale(tok::POP_SCALE))
                 .transition_motion(
-                    Curve::tween(POP_SECS, ease),
+                    Curve::tween(motion::POP_IN.duration.as_secs_f32(), ease),
                     Curve::tween(0.0, motion::ease::LINEAR.easing()),
                 ),
             El::child,
         );
         el().key(self.key)
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .px(SIDE_ROOM)
-            .py(END_ROOM)
+            .px(tok::PX)
+            .py(tok::PY)
             .fill(c.scrim)
             .center()
             .transition(Transition::opacity())
             .transition_motion(
-                Curve::tween(SCRIM_SECS, ease),
+                Curve::tween(motion::FADE_IN.duration.as_secs_f32(), ease),
                 Curve::tween(0.0, motion::ease::LINEAR.easing()),
             )
             .child(sheet)

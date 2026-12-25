@@ -1,14 +1,10 @@
+use mappd_theme::controls::{field, search as tok};
 use mappd_theme::{Icon, Theme, border, radius, sp, typography};
 use rune::{El, Shadow, TextEdit, row, text_input};
 
-use crate::field::RING;
+use crate::field::{FieldLook, field_box};
 use crate::glyph::glyph;
-
-pub const HEIGHT: f32 = 26.0;
-pub const TALL: f32 = 30.0;
-pub const PROJECT_HEIGHT: f32 = 24.0;
-pub const PROJECT_MIN: f32 = 48.0;
-pub const PROJECT_MAX: f32 = 320.0;
+use crate::ui::{has_focus_within, track_focus_within};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchSize {
@@ -16,40 +12,30 @@ pub enum SearchSize {
     Tall,
 }
 
-fn inset(t: &Theme) -> Shadow {
-    Shadow {
-        x: 0.0,
-        y: 1.0,
-        blur: 1.0,
-        spread: 0.0,
-        color: t.colors.f_in,
-        inset: true,
-    }
-}
-
 fn ring(t: &Theme) -> Shadow {
     Shadow {
         x: 0.0,
         y: 0.0,
         blur: 0.0,
-        spread: RING,
+        spread: field::RING,
         color: t.colors.ff_ring,
         inset: false,
     }
 }
 
-pub fn search_box(
+pub fn search_box<S: 'static>(
     t: &Theme,
     key: &str,
     label: &str,
     edit: &TextEdit,
+    access: fn(&mut S) -> &mut TextEdit,
     placeholder: &str,
     size: SearchSize,
 ) -> El {
     let c = &t.colors;
     let (height, font) = match size {
-        SearchSize::Base => (HEIGHT, typography::size::SM),
-        SearchSize::Tall => (TALL, typography::size::BASE),
+        SearchSize::Base => (tok::H, typography::size::SM),
+        SearchSize::Tall => (tok::H_TALL, typography::size::BASE),
     };
     let input = text_input(edit, typography::style(font, typography::weight::NORMAL))
         .key(format!("{key}-input"))
@@ -57,26 +43,32 @@ pub fn search_box(
         .single_line()
         .color(c.text)
         .placeholder(placeholder.to_owned(), c.muted)
+        .on_edit(access)
         .grow(1.0)
         .min_w(0.0);
-    row()
+    let look = if has_focus_within(key) {
+        FieldLook::Focus
+    } else {
+        FieldLook::Rest
+    };
+    let search = field_box(t, look)
         .key(key.to_owned())
         .role("search")
         .h(height)
         .pl(sp(2.0) + border::HAIRLINE)
         .pr(sp(1.0) + border::HAIRLINE)
-        .gap(sp(2.0))
-        .items_center()
-        .radius(radius::MD)
-        .fill(c.fface)
-        .border_gradient(border::HAIRLINE, c.f_top, c.f_bot)
-        .box_shadow(inset(t))
-        .focus_within_ring(RING + border::HAIRLINE, -border::HAIRLINE, c.ff_ring)
         .child(glyph(Icon::Search).color(c.muted).inert())
-        .child(input)
+        .child(input);
+    track_focus_within(search, key)
 }
 
-pub fn project_input(t: &Theme, key: &str, label: &str, edit: &TextEdit) -> El {
+pub fn project_input<S: 'static>(
+    t: &Theme,
+    key: &str,
+    label: &str,
+    edit: &TextEdit,
+    access: fn(&mut S) -> &mut TextEdit,
+) -> El {
     let c = &t.colors;
     let input = text_input(
         edit,
@@ -86,10 +78,11 @@ pub fn project_input(t: &Theme, key: &str, label: &str, edit: &TextEdit) -> El {
     .label(label.to_owned())
     .single_line()
     .color(c.text)
-    .min_w(PROJECT_MIN - 2.0 * (6.0 + border::HAIRLINE))
-    .max_w(PROJECT_MAX - 2.0 * (6.0 + border::HAIRLINE));
+    .on_edit(access)
+    .min_w(tok::PROJECT_MIN_W - 2.0 * (6.0 + border::HAIRLINE))
+    .max_w(tok::PROJECT_MAX_W - 2.0 * (6.0 + border::HAIRLINE));
     row()
-        .h(PROJECT_HEIGHT)
+        .h(tok::PROJECT_H)
         .items_center()
         .px(6.0 + border::HAIRLINE)
         .radius(radius::MD)
