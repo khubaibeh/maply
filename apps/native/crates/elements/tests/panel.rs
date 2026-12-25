@@ -408,3 +408,163 @@ fn an_empty_document_shows_the_empty_state() {
     let export = keyed(&rt, "elements-export").expect("export button");
     assert!(export.disabled);
 }
+
+#[test]
+fn the_suggestion_button_applies_on_pointer_down_with_a_frame_before_up() {
+    let mut engine = TestEngine::named(&["door_1", "wall"]);
+    engine.suggest = Some("wall_2".to_owned());
+    let mut rt = runtime(engine);
+    let door = row_button(&rt, "door_1").expect("door row");
+    double_click_at(&mut rt, centre(&door));
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    type_text(&mut rt, "wall");
+    let apply = find(&rt, "button", "Rename to wall_2").expect("apply button");
+    let (x, y) = centre(&apply);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.engine.actions.contains(&Action::ApplySuggestion {
+        id: id("e0"),
+        draft: Some("wall".to_owned()),
+    }));
+    assert!(
+        !rt.state
+            .engine
+            .actions
+            .iter()
+            .any(|a| matches!(a, Action::RenameTo { name, .. } if name == "wall"))
+    );
+    assert_eq!(rt.state.engine.name_of("e0").as_deref(), Some("wall_2"));
+}
+
+fn keyed_engine() -> TestEngine {
+    let mut engine = TestEngine::named(&["door_1"]);
+    engine.keys = vec!["door".to_owned(), "door_a".to_owned(), "wall".to_owned()];
+    engine
+}
+
+fn open_keys(rt: &mut Runtime<support::App>) {
+    let door = row_button(rt, "door_1").expect("door row");
+    double_click_at(rt, centre(&door));
+    press(rt, Key::Command('a'), Mods::CMD);
+    type_text(rt, "do");
+}
+
+#[test]
+fn key_options_follow_the_arrows_and_enter_picks_one() {
+    let mut rt = runtime(keyed_engine());
+    open_keys(&mut rt);
+    assert!(keyed(&rt, "key-option-0").is_some());
+    assert!(keyed(&rt, "key-option-1").is_some());
+    assert!(keyed(&rt, "key-option-2").is_none());
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.state.engine.actions.contains(&Action::RenameTo {
+        id: id("e0"),
+        name: "door".to_owned(),
+    }));
+    assert_eq!(rt.state.engine.name_of("e0").as_deref(), Some("door"));
+}
+
+#[test]
+fn a_key_option_click_picks_it_with_a_frame_before_up() {
+    let mut rt = runtime(keyed_engine());
+    open_keys(&mut rt);
+    let option = keyed(&rt, "key-option-1").expect("second option");
+    let (x, y) = centre(&option);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.engine.actions.contains(&Action::RenameTo {
+        id: id("e0"),
+        name: "door_a".to_owned(),
+    }));
+    assert_eq!(rt.state.engine.name_of("e0").as_deref(), Some("door_a"));
+}
+
+#[test]
+fn the_note_icon_selects_on_click_and_renames_on_double_click() {
+    let mut rt = runtime(TestEngine::named(&["2door", "wall"]));
+    rt.update(|s, _| s.engine.actions.clear());
+    let note = keyed(&rt, "hint-e0").expect("note icon");
+    click_at(&mut rt, centre(&note));
+    assert_eq!(rt.state.engine.selected(), vec!["e0"]);
+    let note = keyed(&rt, "hint-e0").expect("note icon");
+    double_click_at(&mut rt, centre(&note));
+    assert!(find(&rt, "combobox", "New name for 2door").is_some());
+}
+
+#[test]
+fn the_menu_key_and_shift_f10_open_the_menu_under_the_row() {
+    let mut rt = runtime(TestEngine::named(&["a", "b"]));
+    let b = row_button(&rt, "b").expect("b row");
+    click_at(&mut rt, centre(&b));
+    press(&mut rt, Key::ContextMenu, Mods::NONE);
+    let menu = find(&rt, "menu", "Actions for b").expect("menu from the menu key");
+    let row = keyed(&rt, "row-e1").expect("b row");
+    assert!(
+        menu.rect[1] >= row.rect[1] + row.rect[3] - 0.5
+            || menu.rect[1] + menu.rect[3] <= row.rect[1] + 0.5
+    );
+    assert!(menu.rect[0] >= row.rect[0] + 20.0);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(find(&rt, "menu", "Actions for b").is_none());
+    let b = row_button(&rt, "b").expect("b row");
+    click_at(&mut rt, centre(&b));
+    press(&mut rt, Key::Function(10), Mods::SHIFT);
+    assert!(find(&rt, "menu", "Actions for b").is_some());
+}
+
+#[test]
+fn row_tools_show_only_on_a_lit_row() {
+    let mut rt = runtime(TestEngine::named(&["a", "b"]));
+    rt.pointer_move(1.0, 1.0);
+    settle(&mut rt);
+    assert!(find(&rt, "button", "Hide a").is_none());
+    assert!(find(&rt, "button", "Lock b").is_none());
+    let row = row_button(&rt, "a").expect("a row");
+    rt.pointer_move(centre(&row).0, centre(&row).1);
+    settle(&mut rt);
+    assert!(find(&rt, "button", "Hide a").is_some());
+    assert!(find(&rt, "button", "Hide b").is_none());
+}
+
+#[test]
+fn a_new_document_resets_the_scroll() {
+    let names: Vec<String> = (0..80).map(|i| format!("shape_{i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut rt = runtime_sized(TestEngine::named(&names), 360.0);
+    rt.update(|_, tx| tx.scroll_to_instant(VIEWPORT, 0.0, 600.0));
+    settle(&mut rt);
+    let before = rt
+        .scroll_offset_f64(VIEWPORT)
+        .map(|(_, y)| y)
+        .unwrap_or(0.0);
+    assert!(before > 0.0, "offset {before}");
+    rt.update(|s, _| s.engine.reopen());
+    settle(&mut rt);
+    let after = rt
+        .scroll_offset_f64(VIEWPORT)
+        .map(|(_, y)| y)
+        .unwrap_or(0.0);
+    assert_eq!(after, 0.0);
+}
+
+#[test]
+fn the_fix_menu_opens_under_its_row() {
+    let mut rt = runtime(TestEngine::named(&["a", "door 1", "b"]));
+    let mark = keyed(&rt, "mark-e1").expect("issue mark");
+    click_at(&mut rt, centre(&mark));
+    let menu = keyed(&rt, "fix-menu").expect("fix menu");
+    let row = keyed(&rt, "row-e1").expect("door row");
+    let below = menu.rect[1] >= row.rect[1] + row.rect[3] - 0.5;
+    let above = menu.rect[1] + menu.rect[3] <= row.rect[1] + 0.5;
+    assert!(below || above, "menu {:?} row {:?}", menu.rect, row.rect);
+    assert!((menu.rect[1] - (row.rect[1] + row.rect[3])).abs() < 12.0 || above);
+}

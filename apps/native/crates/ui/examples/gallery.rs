@@ -1,21 +1,26 @@
+use mappd_theme::controls::menu as menu_tok;
 use mappd_theme::{Icon, Scheme, Theme, sp, typography};
-use mappd_ui::bits::{self, EmptyTone, PulseSize, Tone};
+use mappd_ui::bits::{self, EmptyTone, Lead, PulseSize, Tone};
 use mappd_ui::brand::{Access, brand};
 use mappd_ui::button::{Button, Look, Size, Tone as IconTone};
 use mappd_ui::chip::{Accent, Chip};
 use mappd_ui::dialog::{Dialog, FootKind, dialog_foot, dialog_head};
 use mappd_ui::field::{Field, FieldEvent, FieldKind, FieldState, Props};
 use mappd_ui::kbd::{kbd, key_chips};
+use mappd_ui::keys::Platform;
 use mappd_ui::menu::{Mark, Menu, MenuAction, MenuItem, MenuSelect, Place};
 use mappd_ui::search::{SearchSize, project_input, search_box};
 use mappd_ui::segment::{ArrowButton, Kind, Segment, Segmented, arrow_group};
 use mappd_ui::switch::{SwitchState, switch};
-use mappd_ui::tip::tip_look;
-use rune::{AppSpec, Cx, El, TextEdit, Tx, col, row, text};
+use mappd_ui::tip::TipSide;
+use mappd_ui::ui::Ui;
+use rune::{AppSpec, Cx, El, TextEdit, Tx, col, el, row, scene_focus, scene_hover, text};
 
 struct Gallery {
+    ui: Ui,
     scheme: Scheme,
     dialog: bool,
+    menu: bool,
     x: FieldState,
     name: FieldState,
     bad: FieldState,
@@ -30,8 +35,10 @@ impl Default for Gallery {
         let mut x = FieldState::default();
         x.focus(&x_props());
         Gallery {
+            ui: Ui::new(),
             scheme: Scheme::Light,
             dialog: false,
+            menu: true,
             x,
             name: FieldState::default(),
             bad: FieldState::default(),
@@ -71,20 +78,25 @@ fn fields(s: &Gallery, t: &Theme) -> El {
         Field::new("f-off", "Locked", off)
             .build(t, &s.off, |s: &mut Gallery| &mut s.off, ignore)
             .w(120.0),
-        MenuSelect::<Gallery>::new("sel", "Unit", 120.0, "mm")
-            .option("px", "Pixels")
-            .option("mm", "Millimetres")
-            .build(t),
+        el().w(120.0).child(
+            MenuSelect::<Gallery>::new("sel", "Unit", "mm")
+                .option("px", "Pixels")
+                .option("mm", "Millimetres")
+                .build(t),
+        ),
         search_box(
             t,
             "find",
             "Search",
             &s.query,
+            |s: &mut Gallery| &mut s.query,
             "Search layers",
             SearchSize::Base,
         )
         .w(200.0),
-        project_input(t, "rename", "Project name", &s.rename),
+        project_input(t, "rename", "Project name", &s.rename, |s: &mut Gallery| {
+            &mut s.rename
+        }),
     ])
 }
 
@@ -97,15 +109,17 @@ fn area(s: &Gallery, t: &Theme) -> El {
         )
         .build(t, &s.note, |s: &mut Gallery| &mut s.note, ignore)
         .w(260.0),
-        brand(None, Access::Edit),
-        brand(Some("abc"), Access::Edit),
-        brand(Some("project-7"), Access::Read),
+        brand("brand-none", None, Access::Edit),
+        brand("brand-abc", Some("abc"), Access::Edit),
+        brand("brand-read", Some("project-7"), Access::Read),
         Button::text("menu-trigger", "Actions")
             .lead(Icon::More)
             .pressed(true)
             .build(t),
     ])
 }
+
+const MAC: Platform = Platform::Mac;
 
 fn menu(t: &Theme) -> El {
     Menu::new(
@@ -116,17 +130,31 @@ fn menu(t: &Theme) -> El {
         },
         |_: &mut Gallery, _| {},
     )
-    .item(MenuItem::action("m-cut", "Cut", MenuAction::Cut).hint("⌘X"))
-    .item(MenuItem::action("m-copy", "Copy", MenuAction::Copy).hint("⌘C"))
+    .offset(menu_tok::SIDE_OFFSET)
+    .header("Untitled project")
+    .item(MenuItem::action("m-cut", "Cut", MenuAction::Cut).keys([MAC.mod_key(), "X"]))
+    .item(MenuItem::action("m-copy", "Copy", MenuAction::Copy).keys([MAC.mod_key(), "C"]))
     .item(
         MenuItem::action("m-paste", "Paste", MenuAction::Paste)
-            .hint("⌘V")
+            .keys([MAC.mod_key(), "V"])
             .disabled(true),
     )
     .sep()
     .item(MenuItem::new("m-grid", "Show grid").mark(Mark::Check))
     .item(MenuItem::new("m-plain", "Plain row"))
-    .item(MenuItem::action("m-del", "Delete", MenuAction::Delete).hint("⌫"))
+    .item(
+        MenuItem::new("m-starry", "Starry Night demo")
+            .mark(Mark::Icon(Icon::Star))
+            .hint("200,000"),
+    )
+    .item(MenuItem::action("m-del", "Delete", MenuAction::Delete).keys([MAC.delete_key()]))
+    .sep()
+    .header("Recent")
+    .item(
+        MenuItem::new("m-recent", "Field notes")
+            .mark(Mark::Icon(Icon::Map))
+            .hint("2 min ago"),
+    )
     .build(t)
 }
 
@@ -136,7 +164,9 @@ fn dialog(t: &Theme) -> El {
         .part(dialog_head(
             t,
             "Delete project?",
-            [Button::icon("dlg-x", Icon::Close, "Close").build(t)],
+            [Button::icon("dlg-x", Icon::Close, "Close")
+                .no_tip()
+                .build(t)],
         ))
         .part(
             col()
@@ -224,6 +254,12 @@ fn buttons(t: &Theme) -> El {
         Button::icon("icon-off", Icon::Redo, "Redo")
             .disabled(true)
             .build(t),
+        Button::icon("icon-start", Icon::Layers, "Show layers  ⇧⌘L")
+            .tip_side(TipSide::DownStart)
+            .build(t),
+        Button::icon("icon-end", Icon::Fit, "Zoom to fit  ⇧1")
+            .tip_side(TipSide::DownEnd)
+            .build(t),
     ]);
     rows.chain([icons]).fold(col().gap(sp(2.0)), El::child)
 }
@@ -238,11 +274,18 @@ fn segments(t: &Theme) -> El {
         .w(300.0);
     let tabs = Segmented::new("tabs", "Screen")
         .kind(Kind::Tabs)
-        .segment(Segment::new("tab-canvas", "Canvas"))
-        .segment(Segment::new("tab-names", "Names"))
+        .segment(
+            Segment::new("tab-canvas", "Canvas")
+                .icon(Icon::Rect)
+                .tip("Canvas  N"),
+        )
+        .segment(
+            Segment::new("tab-names", "Names")
+                .icon(Icon::Grid)
+                .tip("Names  N"),
+        )
         .selected(Some(0))
-        .build(t)
-        .w(160.0);
+        .build(t);
     let none = Segmented::new("seg-none", "Mode")
         .segment(Segment::new("seg-a", "Corner"))
         .segment(Segment::new("seg-b", "Smooth"))
@@ -271,16 +314,18 @@ fn segments(t: &Theme) -> El {
 
 fn chips(t: &Theme) -> El {
     line([
-        Chip::new("chip-all").label("All").count(42).build(t),
+        Chip::new("chip-all").label("All").count("1,204").build(t),
         Chip::new("chip-on")
             .label("Bound")
-            .count(7)
+            .count("7")
             .pressed(true)
             .build(t),
         Chip::new("chip-issues")
             .icon(Icon::Warn)
-            .count(3)
+            .count("1.2k")
             .accent(Accent::Issues)
+            .tip("3 issues")
+            .tip_side(TipSide::DownEnd)
             .build(t),
         Chip::new("chip-icon").icon(Icon::Search).build(t),
         Chip::new("chip-off").label("Off").disabled(true).build(t),
@@ -299,11 +344,21 @@ fn status(t: &Theme) -> El {
     col()
         .gap(sp(2.0))
         .child(line([
-            bits::notice(t, Some(Icon::Info), "Saved a copy", Tone::Plain),
-            bits::notice(t, Some(Icon::Warn), "Read only in this tab", Tone::Warn),
+            bits::notice(
+                t,
+                Some(Lead::Pulse),
+                "Asking the other tab to let go…",
+                Tone::Plain,
+            ),
+            bits::notice(
+                t,
+                Some(Lead::Icon(Icon::Warn)),
+                "Read only in this tab",
+                Tone::Warn,
+            ),
             bits::badge(t, None, "12", Tone::Plain),
             bits::badge(t, Some(Icon::Warn), "3 issues", Tone::Warn),
-            bits::updating_pill(t, "updating", "Updating"),
+            bits::updating_pill(t, "updating", "Other tab is updating"),
         ]))
         .child(line([
             bits::spinner(t),
@@ -338,7 +393,10 @@ fn status(t: &Theme) -> El {
 
 fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     let t = Theme::get(s.scheme);
-    cx.help_look(tip_look(t));
+    s.ui.view(t, cx, |_| page(s, t))
+}
+
+fn page(s: &Gallery, t: &Theme) -> El {
     let root = col()
         .w_full()
         .h_full()
@@ -356,10 +414,10 @@ fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(heading(t, "Fields, select, search, brand, menu"))
         .child(fields(s, t))
         .child(area(s, t));
-    if s.dialog {
-        root.child(dialog(t))
-    } else {
-        root.child(menu(t))
+    match (s.dialog, s.menu) {
+        (true, _) => root.child(dialog(t)),
+        (false, true) => root.child(menu(t)),
+        (false, false) => root,
     }
 }
 
@@ -373,8 +431,23 @@ fn main() {
                 s.scheme = Scheme::Dark;
                 s.dialog = true;
             }),
+            ("light-hover", |s| {
+                s.menu = false;
+                scene_focus("icon-start", true);
+                scene_hover("brand-abc");
+            }),
+            ("dark-hover", |s| {
+                s.scheme = Scheme::Dark;
+                s.menu = false;
+                scene_focus("icon-end", true);
+                scene_hover("brand-abc");
+            }),
         ],
         fonts: &[typography::FONT_FILE],
+        on_key: Some(|s, event, tx| {
+            s.ui.key(event, tx);
+            false
+        }),
         ..AppSpec::new("mappd-ui gallery", (1100.0, 960.0), Gallery::default, view)
     });
 }

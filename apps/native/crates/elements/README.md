@@ -21,7 +21,7 @@ The panel holds:
 | `Panel` | The panel state. Keep one in the app state. `Panel::new()` or `Panel::default()`. |
 | `Host` | A trait for the app state: `panel`, `panel_mut`, `engine`, `engine_mut`, `theme`. |
 | `view(&host) -> El` | Builds the panel. Give it a width; it fills the height. |
-| `sync(&mut host, changes, tx)` | Call with the `Changes` from `Engine::take_changes`. It scrolls to a new selection. |
+| `sync(&mut host, changes, tx)` | Call with the `Changes` from `Engine::take_changes`. It scrolls to a new selection, and back to the top on a new document or a new search. |
 | `poll(&mut host, tx) -> bool` | Steps the edge scroll while a row drag runs. Returns `true` while it needs more frames. |
 | `reveal(&mut host, tx)` | Shows and focuses the selected row. Clears the filters if they hide it. |
 | `show_issues(&mut host, tx)` | Clears the filters and lists only rows with name issues. |
@@ -77,7 +77,7 @@ fn poll(s: &mut App, tx: &mut Tx) -> bool {
 
 Rules for the host:
 
-1. Call `take_changes` and `sync` once per frame. The row cache keys on `Engine::versions`, and these move only on `take_changes`.
+1. Call `take_changes` and `sync` once per frame. The row cache keys on `Engine::versions`, and these move only on `take_changes`. `sync` also resets the scroll when `Engine::stamp` gives a new generation.
 2. Call `poll` once per frame. Without it, the list does not scroll at the edges during a drag.
 3. Drain `take_events` and act on each event.
 4. Map `/` to `focus_search` when focus is outside a text field.
@@ -113,13 +113,20 @@ Rules for the host:
 | empty states | `view::empty` |
 | `LeftPanel.play.test.ts` | `tests/panel.rs` |
 
+## Behavior notes
+
+- The search field is the kit `search_box` from `mappd-ui`.
+- Row tools take no space unless the row has the pointer or the focus, or the tool stays on (a hidden or locked row).
+- The suggestion button and the key options act on pointer down and keep the focus in the rename field, as the web does with `mousedown` and `preventDefault`.
+- The Menu key and Shift+F10 open the row menu 24 points in from the row's left edge, under the row. The menu flips above the row when it has no room below.
+- Menu key hints follow the platform: symbols on macOS, words such as `Ctrl+A` elsewhere.
+- The row cache keeps only the pages near the visible range, as web `pagesFor` does, and rows build from borrowed data.
+- The note icon selects its row on a click and starts a rename on a double click.
+
 ## Gaps
 
-- The kit `search_box` has no `on_edit`, so the panel has its own copy of the search look.
-- Chips with counts of 1000 and up show a short label, because the kit `Chip` count prints the exact number.
 - Some tips sit below their button, where the web puts them at the bottom end or the left.
-- Row tools keep their space while hidden.
 - The engine answers at once, so the list never shows skeleton rows.
 - Menu key hints show as text, not as key chips.
-- A key option is picked on press, not on release.
-- A row menu opened from the keyboard sits at the bottom left of the row.
+- Row tools show for any focus inside the row, where the web shows them only for a visible keyboard focus.
+- The fix menu opens at the row's left edge, where the web opens it 24 points in.

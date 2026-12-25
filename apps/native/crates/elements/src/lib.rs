@@ -1,5 +1,6 @@
 mod drag;
 pub mod issues;
+mod keys;
 mod look;
 mod panel;
 mod view;
@@ -15,6 +16,20 @@ pub use panel::{
 pub use view::view;
 
 pub fn sync<H: Host>(host: &mut H, changes: Changes, tx: &mut Tx) {
+    let generation = host.engine().stamp().generation;
+    let panel = host.panel_mut();
+    if panel
+        .generation
+        .replace(generation)
+        .is_some_and(|seen| seen != generation)
+    {
+        panel.touch();
+        panel::reset_scroll(tx);
+    }
+    if panel.searched != panel.search.text {
+        panel.searched.clone_from(&panel.search.text);
+        panel::reset_scroll(tx);
+    }
     if changes.contains(Slice::Selection) {
         panel::reveal_selected(host, tx);
     }

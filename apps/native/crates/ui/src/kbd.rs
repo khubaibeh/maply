@@ -1,29 +1,33 @@
+use mappd_theme::controls::{kbd as tok, tip};
 use mappd_theme::{Theme, border, sp, typography};
-use rune::{El, row, text};
+use rune::{Color, El, row, text};
 
-pub const SIZE: f32 = 18.0;
-const PAD_X: f32 = 5.0;
-const RADIUS: f32 = 4.0;
-const GAP: f32 = 3.0;
+pub const SIZE: f32 = tok::SIZE;
 
-pub fn kbd(t: &Theme, key: &str) -> El {
+fn cap() -> El {
     row()
-        .min_w(SIZE)
-        .h(SIZE)
-        .px(PAD_X)
+        .min_w(tok::SIZE)
+        .h(tok::SIZE)
+        .px(tok::PX)
         .items_center()
         .justify_center()
-        .radius(RADIUS)
+        .radius(tok::RADIUS)
+}
+
+fn label(key: &str, ink: Color) -> El {
+    text(key.to_owned())
+        .font(
+            typography::numeric(typography::size::XS, typography::weight::MEDIUM)
+                .lh(typography::size::XS),
+        )
+        .color(ink)
+}
+
+pub fn kbd(t: &Theme, key: &str) -> El {
+    cap()
         .fill(t.colors.kbd_face)
         .border_gradient(border::HAIRLINE, t.colors.key_top, t.colors.key_bot)
-        .child(
-            text(key.to_owned())
-                .font(
-                    typography::numeric(typography::size::XS, typography::weight::MEDIUM)
-                        .lh(typography::size::XS),
-                )
-                .color(t.colors.text_2),
-        )
+        .child(label(key, t.colors.text_2))
 }
 
 pub fn key_chips(t: &Theme, keys: &[String]) -> El {
@@ -31,10 +35,17 @@ pub fn key_chips(t: &Theme, keys: &[String]) -> El {
         row()
             .grow(1.0)
             .justify_end()
-            .gap(GAP)
+            .gap(tok::GAP)
             .items_center()
             .pl(sp(4.0))
             .a11y_hidden(),
         |chips, key| chips.child(kbd(t, key)),
     )
+}
+
+pub fn tip_kbd(t: &Theme, key: &str) -> El {
+    cap()
+        .fill(tip::KEY_FACE.color())
+        .border_gradient(border::HAIRLINE, tip::KEY_TOP.color(), tip::KEY_BOT.color())
+        .child(label(key, t.colors.tip_text))
 }

@@ -1,12 +1,10 @@
+use mappd_theme::controls::chip as tok;
 use mappd_theme::{Icon, Theme, layout::CssLayout, opacity, radius, sp, typography};
 use rune::{Color, El, Shadow, Tx, TxHandler, row, text};
 
 use crate::focus::FocusRing;
 use crate::glyph::glyph;
-use crate::tip::Tip;
-
-pub const HEIGHT: f32 = 24.0;
-pub const MIN_WIDTH: f32 = 26.0;
+use crate::tip::{Tip, TipSide};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Accent {
@@ -19,11 +17,12 @@ pub struct Chip {
     key: String,
     icon: Option<Icon>,
     label: Option<String>,
-    count: Option<usize>,
+    count: Option<String>,
     accent: Accent,
     pressed: bool,
     disabled: bool,
     tip: Option<String>,
+    tip_side: TipSide,
     press: Option<TxHandler>,
 }
 
@@ -38,6 +37,7 @@ impl Chip {
             pressed: false,
             disabled: false,
             tip: None,
+            tip_side: TipSide::Down,
             press: None,
         }
     }
@@ -52,8 +52,8 @@ impl Chip {
         self
     }
 
-    pub fn count(mut self, count: usize) -> Chip {
-        self.count = Some(count);
+    pub fn count(mut self, count: impl Into<String>) -> Chip {
+        self.count = Some(count.into());
         self
     }
 
@@ -77,6 +77,11 @@ impl Chip {
         self
     }
 
+    pub fn tip_side(mut self, side: TipSide) -> Chip {
+        self.tip_side = side;
+        self
+    }
+
     pub fn on_press<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Chip {
         self.press = Some(TxHandler::new(f));
         self
@@ -91,8 +96,8 @@ impl Chip {
             .key(self.key)
             .role("button")
             .checked(self.pressed)
-            .h(HEIGHT)
-            .min_w(MIN_WIDTH)
+            .h(tok::H)
+            .min_w(tok::MIN_W)
             .gap(sp(1.5))
             .items_center()
             .justify_center()
@@ -104,7 +109,7 @@ impl Chip {
             .disabled(self.disabled)
             .focus_ring_web(t);
         chip = if lone_icon {
-            chip.w(MIN_WIDTH)
+            chip.w(tok::MIN_W)
         } else {
             chip.px(sp(2.0))
         };
@@ -144,7 +149,7 @@ impl Chip {
         }
         if let Some(count) = self.count {
             chip = chip.child(
-                text(count.to_string())
+                text(count)
                     .font(typography::numeric(
                         typography::size::SM,
                         typography::weight::NORMAL,
@@ -156,7 +161,7 @@ impl Chip {
             chip = chip.layer_opacity(opacity::O35);
         }
         if let Some(tip) = &self.tip {
-            chip = chip.label(tip.clone()).tip(tip);
+            chip = chip.label(tip.clone()).tip_on(tip, self.tip_side);
         }
         match self.press {
             Some(press) if !self.disabled => chip.on_press(press),

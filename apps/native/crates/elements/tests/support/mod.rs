@@ -1,8 +1,5 @@
 #![allow(dead_code)]
 
-use std::collections::BTreeSet;
-use std::time::Duration;
-
 use kurbo::{Point, Rect, Size};
 use mappd_elements::{Host, Panel};
 use mappd_fake_engine::FakeEngine;
@@ -13,17 +10,12 @@ use mappd_model::engine::{
     Outcome, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter,
     RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp, Versions,
 };
+use mappd_names::names::NameIssue;
 use mappd_theme::{Scheme, Theme};
+use mappd_ui::ui::Ui;
 use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, row};
-
-fn install(engine: &mut FakeEngine, document: Document, keep: Keep) {
-    let mut prepared = engine.prepare(document, keep);
-    while !prepared.done() {
-        prepared.step(Duration::from_millis(16));
-    }
-    engine.install(prepared).expect("fake engine installs");
-}
+use std::collections::BTreeSet;
 
 pub struct TestEngine {
     inner: FakeEngine,
@@ -31,6 +23,7 @@ pub struct TestEngine {
     history: Vec<Document>,
     pub actions: Vec<Action>,
     pub suggest: Option<String>,
+    pub keys: Vec<String>,
     versions: Versions,
 }
 
@@ -73,6 +66,7 @@ impl TestEngine {
             history: Vec::new(),
             actions: Vec::new(),
             suggest: None,
+            keys: Vec::new(),
             versions: Versions::default(),
         }
     }
@@ -110,6 +104,14 @@ impl TestEngine {
         });
     }
 
+    pub fn reopen(&mut self) {
+        let mut prepared = self.inner.prepare(self.document.clone(), Keep::Fresh);
+        while !prepared.done() {
+            prepared.step(std::time::Duration::from_millis(5));
+        }
+        self.inner.install(prepared).expect("install");
+    }
+
     pub fn undo(&mut self) {
         if let Some(previous) = self.history.pop() {
             self.reload(previous);
@@ -124,7 +126,7 @@ impl TestEngine {
             .filter(|id| document.elements.iter().any(|e| &e.id == id))
             .collect();
         self.document = document;
-        install(&mut self.inner, self.document.clone(), Keep::Session);
+        self.inner = FakeEngine::new(self.document.clone(), None);
         let _ = self
             .inner
             .dispatch(Action::Select(SelectIntent::Set(selected)));
@@ -186,7 +188,17 @@ impl Engine for TestEngine {
     }
 
     fn rows(&self, filter: &RowFilter, page: usize) -> RowsPage {
-        self.inner.rows(filter, page)
+        let mut rows = self.inner.rows(filter, page);
+        for row in &mut rows.rows {
+            if row.name.contains(' ') {
+                row.issues.push(NameIssue::Spaces.key().to_owned());
+            }
+            if row.name.starts_with(|c: char| c.is_ascii_digit()) {
+                row.issues
+                    .push(NameIssue::StartsWithNumber.key().to_owned());
+            }
+        }
+        rows
     }
 
     fn selected_row(&self, filter: &RowFilter) -> SelectedRow {
@@ -197,8 +209,13 @@ impl Engine for TestEngine {
         self.suggest.clone()
     }
 
-    fn key_options(&self, id: &ElementId, draft: &str) -> Vec<String> {
-        self.inner.key_options(id, draft)
+    fn key_options(&self, _id: &ElementId, draft: &str) -> Vec<String> {
+        let query = draft.to_lowercase();
+        self.keys
+            .iter()
+            .filter(|key| key.to_lowercase().contains(&query))
+            .cloned()
+            .collect()
     }
 
     fn key_plan(&self) -> KeyPlanInfo {
@@ -291,7 +308,7 @@ impl Engine for TestEngine {
                 let name = patch.name.unwrap_or_default();
                 self.edit(|doc| {
                     for e in doc.elements.iter_mut().filter(|e| ids.contains(&e.id)) {
-                        e.shape.base_mut().name = name.clone();
+                        e.shape.base_mut().name.clone_from(&name);
                     }
                 });
                 Ok(Outcome::Applied { label })
@@ -302,6 +319,21 @@ impl Engine for TestEngine {
                     label: "Reorder".to_owned(),
                 })
             }
+            Action::RenameTo { id, name } => {
+                self.rename(&id.0, &name);
+                Ok(Outcome::Applied {
+                    label: "Rename".to_owned(),
+                })
+            }
+            Action::ApplySuggestion { id, .. } => match self.suggest.clone() {
+                Some(name) => {
+                    self.rename(&id.0, &name);
+                    Ok(Outcome::Applied {
+                        label: "Rename".to_owned(),
+                    })
+                }
+                None => Ok(Outcome::Unchanged),
+            },
             Action::Undo => {
                 self.undo();
                 Ok(Outcome::Applied {
@@ -374,6 +406,7 @@ impl Engine for TestEngine {
 pub struct App {
     pub panel: Panel,
     pub engine: TestEngine,
+    ui: Ui,
 }
 
 impl Host for App {
@@ -398,11 +431,14 @@ impl Host for App {
     }
 }
 
-fn view(s: &App, _: &mut Cx<App>) -> El {
-    row()
-        .w_full()
-        .h_full()
-        .child(mappd_elements::view(s).w(244.0))
+fn view(s: &App, cx: &mut Cx<App>) -> El {
+    let t = s.theme();
+    s.ui.view(t, cx, |_| {
+        row()
+            .w_full()
+            .h_full()
+            .child(mappd_elements::view(s).w(244.0))
+    })
 }
 
 pub fn runtime(engine: TestEngine) -> Runtime<App> {
@@ -413,6 +449,7 @@ pub fn runtime_sized(engine: TestEngine, height: f32) -> Runtime<App> {
     let app = App {
         panel: Panel::new(),
         engine,
+        ui: Ui::new(),
     };
     let mut rt = Runtime::new(app, view, (300.0, height), Env::new(false, 1.0));
     settle(&mut rt);

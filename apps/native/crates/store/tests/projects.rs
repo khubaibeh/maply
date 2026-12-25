@@ -296,7 +296,7 @@ fn lets_only_one_process_use_a_data_folder() {
     assert_eq!(error.problem, Problem::InUse);
     assert_eq!(
         error.problem.text(),
-        "Another copy of this app holds the storage. Close it to continue."
+        "mappd is open in another window. Close it to continue."
     );
     drop(store);
     assert!(Store::open(dir.path()).is_ok());

@@ -1,14 +1,11 @@
+use mappd_theme::controls::seg as tok;
 use mappd_theme::{Icon, SegmentOn, Theme, layout::CssLayout, motion, radius, sp, typography};
 use rune::{Color, Curve, El, GridTrack, Shadow, Tx, TxHandler, el, row, text};
 
-use crate::focus::FocusRing;
+use crate::focus::{FocusRing, pressed_inset};
 use crate::glyph::glyph;
 use crate::tip::Tip;
-
-pub const TRAY_PAD: f32 = 3.0;
-pub const TRAY_RADIUS: f32 = 9.0;
-pub const SEGMENT_HEIGHT: f32 = 24.0;
-const ARROW_HEIGHT: f32 = 26.0;
+use crate::ui::{InputKind, InputWatch};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -20,6 +17,7 @@ pub enum Kind {
 pub struct Segment {
     key: String,
     label: String,
+    icon: Option<Icon>,
     tip: Option<String>,
     unavailable: bool,
     press: Option<TxHandler>,
@@ -30,10 +28,16 @@ impl Segment {
         Segment {
             key: key.into(),
             label: label.into(),
+            icon: None,
             tip: None,
             unavailable: false,
             press: None,
         }
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Segment {
+        self.icon = Some(icon);
+        self
     }
 
     pub fn tip(mut self, tip: impl Into<String>) -> Segment {
@@ -97,10 +101,8 @@ impl Segmented {
             t,
         )
         .opacity(if self.selected.is_some() { 1.0 } else { 0.0 })
-        .frame_motion(Curve::tween(
-            motion::dur::SLIDE.as_secs_f32(),
-            motion::ease::IN_OUT.easing(),
-        ))
+        .frame_motion(slide(motion::ease::IN_OUT))
+        .opacity_motion(slide(motion::ease::CSS_EASE))
         .inert();
         let tray = el()
             .key(self.key)
@@ -110,9 +112,9 @@ impl Segmented {
             })
             .label(self.label)
             .grid_columns(&tracks)
-            .gap(TRAY_PAD)
-            .padding(TRAY_PAD)
-            .radius(TRAY_RADIUS)
+            .gap(tok::TRAY_PAD)
+            .padding(tok::TRAY_PAD)
+            .radius(tok::TRAY_RADIUS)
             .fill(t.colors.tray)
             .box_shadow(Shadow {
                 x: 0.0,
@@ -134,6 +136,13 @@ impl Segmented {
     }
 }
 
+fn slide(ease: motion::Bezier) -> Curve {
+    match InputWatch::now().kind() {
+        InputKind::Key => Curve::tween(0.0, motion::ease::LINEAR.easing()),
+        InputKind::Pointer => Curve::tween(motion::dur::SLIDE.as_secs_f32(), ease.easing()),
+    }
+}
+
 fn segment_button(t: &Theme, kind: Kind, segment: Segment, column: usize, on: bool) -> El {
     let c = &t.colors;
     let font = match kind {
@@ -147,14 +156,14 @@ fn segment_button(t: &Theme, kind: Kind, segment: Segment, column: usize, on: bo
         .group_color(c.text)
         .truncate();
     let mut button = row()
-        .key(segment.key)
+        .key(segment.key.clone())
         .grid_place(column, 1, 0, 1)
         .role(match kind {
             Kind::Buttons => "button",
             Kind::Tabs => "tab",
         })
         .checked(on)
-        .h(SEGMENT_HEIGHT)
+        .h(tok::H)
         .min_w(0.0)
         .px(sp(2.5))
         .gap(sp(1.5))
@@ -166,10 +175,21 @@ fn segment_button(t: &Theme, kind: Kind, segment: Segment, column: usize, on: bo
         .focusable(true)
         .press_on_return()
         .focus_ring_web(t)
-        .aria_disabled(segment.unavailable)
-        .child(label.flex_item());
+        .aria_disabled(segment.unavailable);
+    if let Some(icon) = segment.icon {
+        button = button.child(
+            glyph(icon)
+                .color(if on { c.text } else { c.text_2 })
+                .group_color(c.text)
+                .a11y_hidden(),
+        );
+    }
+    button = button.child(label.flex_item());
     if !on && !segment.unavailable && kind == Kind::Buttons {
         button = button.press_fill(c.active);
+    }
+    if on && kind == Kind::Buttons {
+        button = button.child(pressed_inset(t, &segment.key, radius::MD));
     }
     if let Some(tip) = &segment.tip {
         button = button.tip(tip);
@@ -240,7 +260,7 @@ impl ArrowButton {
         let face = seg_on(
             el().absolute(0.0, 0.0)
                 .w_full()
-                .h(ARROW_HEIGHT)
+                .h(tok::ARROW_H)
                 .radius(radius::MD),
             t,
         )
@@ -258,7 +278,7 @@ impl ArrowButton {
             .label(self.tip.clone())
             .grow(1.0)
             .min_w(0.0)
-            .h(ARROW_HEIGHT)
+            .h(tok::ARROW_H)
             .items_center()
             .justify_center()
             .radius(radius::MD)

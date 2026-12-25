@@ -1,3 +1,4 @@
+use mappd_theme::controls::field as tok;
 use std::rc::Rc;
 
 use mappd_theme::{Icon, Theme, border, layout::CssLayout, radius, sp, typography};
@@ -7,17 +8,6 @@ use rune::{
 
 use crate::glyph::glyph;
 use crate::tip::Tip;
-
-pub const HEIGHT: f32 = 26.0;
-pub const RING: f32 = 3.0;
-pub const SCRUB_PIXELS: f32 = 2.0;
-pub const WIDE_TAG: f32 = 42.0;
-const TAG_MIN: f32 = 10.0;
-const AREA_MIN: f32 = 48.0;
-const LIST_MIN: f32 = 160.0;
-const LIST_MAX: f32 = 320.0;
-const LIST_GAP: f32 = 2.0;
-const DASH: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldLook {
@@ -57,7 +47,7 @@ pub fn field_box(t: &Theme, look: FieldLook) -> El {
         x: 0.0,
         y: 0.0,
         blur: 0.0,
-        spread: RING,
+        spread: tok::RING,
         color,
         inset: false,
     };
@@ -69,7 +59,6 @@ pub fn field_box(t: &Theme, look: FieldLook) -> El {
         FieldLook::Focus => base
             .fill(c.fface)
             .border(border::HAIRLINE, c.ff_line)
-            .box_shadow(inset)
             .box_shadow(ring(c.ff_ring)),
         FieldLook::Error => base
             .fill(c.fface)
@@ -78,11 +67,10 @@ pub fn field_box(t: &Theme, look: FieldLook) -> El {
         FieldLook::ErrorFocus => base
             .fill(c.fface)
             .border(border::HAIRLINE, c.fe_line)
-            .box_shadow(inset)
             .box_shadow(ring(c.fe_ring)),
         FieldLook::Disabled => base
             .border(border::HAIRLINE, c.border_strong)
-            .border_dash(DASH, DASH),
+            .border_dash(tok::DASH, tok::DASH),
     }
 }
 
@@ -393,7 +381,7 @@ impl FieldState {
 
     pub fn scrub_move(&mut self, props: &Props, x: f32, shift: bool) -> Option<FieldEvent> {
         let scrub = self.scrub.as_mut()?;
-        let steps = ((x - scrub.x) / SCRUB_PIXELS).trunc() as f64;
+        let steps = ((x - scrub.x) / tok::SCRUB_PX).trunc() as f64;
         let scale = if shift { 10.0 } else { 1.0 };
         let next = round2(scrub.base + steps * props.step * scale);
         if next == scrub.last {
@@ -623,7 +611,7 @@ impl Field {
             .w(0.0)
             .min_w(0.0);
         input = match area {
-            true => input.min_h(AREA_MIN).return_inserts_newline(true),
+            true => input.min_h(tok::AREA_MIN_H).return_inserts_newline(true),
             false => input.single_line(),
         };
         if let Some(n) = self.max_len {
@@ -653,7 +641,7 @@ impl Field {
         if area {
             field = field.items_start().px(10.0).py(7.0);
         } else {
-            field = field.h(HEIGHT);
+            field = field.h(tok::H);
         }
         if state.list_open(&props) {
             field = field.child(option_list(
@@ -692,7 +680,7 @@ fn tag<S: 'static>(
         } else {
             c.muted
         })
-        .min_w(if wide { WIDE_TAG } else { TAG_MIN })
+        .min_w(if wide { tok::TAG_WIDE } else { tok::TAG_MIN })
         .a11y_hidden();
     if !scrubbable {
         return label;
@@ -731,14 +719,14 @@ fn option_list<S: 'static>(
         .key(list_key.clone())
         .role("listbox")
         .label("Free keys")
-        .min_w(LIST_MIN)
-        .max_w(LIST_MAX)
+        .min_w(tok::LIST_MIN_W)
+        .max_w(tok::LIST_MAX_H)
         .padding(sp(1.0))
         .radius(radius::XXL)
         .fill(c.raised)
         .border_gradient(border::HAIRLINE, c.pop_top, c.pop_bot)
         .shadows(&t.shadows.pop)
-        .anchored(anchor.to_owned(), Side::Bottom, Align::Start, LIST_GAP)
+        .anchored(anchor.to_owned(), Side::Bottom, Align::Start, tok::LIST_GAP)
         .anchored_flip_align(false);
     for (index, option) in props.options.iter().enumerate() {
         let props = props.clone();
@@ -748,7 +736,7 @@ fn option_list<S: 'static>(
             .key(format!("{list_key}-{index}"))
             .role("option")
             .a11y_selected(on)
-            .h(crate::menu::ITEM_HEIGHT)
+            .h(mappd_theme::controls::menu::ITEM_H)
             .px(sp(2.0))
             .gap(sp(2.0))
             .items_center()

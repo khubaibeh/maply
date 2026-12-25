@@ -16,6 +16,7 @@ The crate treats the document as opaque records. The model decides what a record
 
 - `paths::default_root()` gives the per-user folder: `%LOCALAPPDATA%\mappd\data` on Windows (`directories` crate, local data dir). Rune's `AppDirs::data` is the long-term choice (rune.md G2). This crate cannot depend on rune yet, so the scaffold may swap the helper.
 - `Store::open(root)` creates the folder, takes the lock and creates the schema.
+- On Windows the crate links the prebuilt `sqlite3.dll` from `SQLITE3_LIB_DIR` (`E:\dev\sqlite`), and `build.rs` copies it next to the exes. Other systems compile SQLite through `bundled`.
 - The app runs as one instance (rune `single_instance`). The lock file stops a second process from writing the same folder.
 
 ## Schema
@@ -31,7 +32,9 @@ The crate treats the document as opaque records. The model decides what a record
 
 - `records`, `assets` and `cameras` cascade on project delete.
 - Pragmas: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, busy timeout 6000 ms (the web gives up after 20 reads 300 ms apart).
-- No migrations. The schema is new.
+- `PRAGMA user_version` holds the schema version, `SCHEMA_VERSION` (1). `Store::open` brings an older database up to date in one transaction:
+  - Version 0 lacks `view_x`, `view_y` and `view_zoom`. The step adds them and fills them from `cameras`, or `0, 0, 1` when a project has no camera row.
+  - A database with a newer version fails with `Problem::Corrupt`.
 
 ## What the model supplies
 
@@ -79,7 +82,7 @@ A save has three steps.
 
 - Every switch (`open_project`, `create`, `resume`, `install_demo`, `duplicate`) takes the open project as `Option<Closing>` or `Closing` and saves it first. A failed save returns `SwitchError::Kept` with the project. A later open failure returns `SwitchError::Lost`, as in the web app.
 - Errors: `StorageError { problem, detail }`. `Problem::text()` and `SaveProblem::text()` give the web texts (TXT-03, FLW-09). `SAVED_TEXT` is "Saved.". `DEMO_FAILED_TEXT` is "Could not load the Starry Night demo.".
-- `Problem::InUse` has no web text. Its text follows the web boot toast for a blocked upgrade.
+- `Problem::InUse` has no web text. Its text, "mappd is open in another window. Close it to continue.", names the product as the web boot toast does.
 
 ## Timing
 
