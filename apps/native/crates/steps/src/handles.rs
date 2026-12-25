@@ -35,6 +35,7 @@ const RING: [Handle; 8] = [
 pub struct SelectionBox {
     pub frame: Frame,
     pub angle: Option<f64>,
+    pub locked: bool,
 }
 
 impl SelectionBox {
@@ -51,6 +52,9 @@ pub fn turns_nothing(kinds: &[ShapeKind]) -> bool {
 }
 
 pub fn handle_at(selection: SelectionBox, zoom: f64, at: Point) -> Option<Handle> {
+    if selection.locked {
+        return None;
+    }
     let b = selection.frame;
     let p = selection.local(at);
     let reach = HANDLE_REACH / zoom;
@@ -113,7 +117,7 @@ pub fn turn_at(
     zoom: f64,
     at: Point,
 ) -> Option<Handle> {
-    if turns_nothing(kinds) {
+    if selection.locked || turns_nothing(kinds) {
         return None;
     }
     let b = selection.frame;
