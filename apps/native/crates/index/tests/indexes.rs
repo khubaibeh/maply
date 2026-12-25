@@ -746,8 +746,9 @@ fn a_log_trim_drops_a_pending_replay_and_keeps_results_right() {
     let stamp = doc.stamp();
     let shapes = &doc.shapes;
     assert_eq!(
-        doc.index.install(second.build(), stamp, |slot| shapes[slot.index()]
-            .map(|s| s.bounds())),
+        doc.index
+            .install(second.build(), stamp, |slot| shapes[slot.index()]
+                .map(|s| s.bounds())),
         Install::OverCap
     );
     assert!(doc.index.has_pending());
@@ -773,8 +774,9 @@ fn a_log_trim_drops_a_pending_replay_and_keeps_results_right() {
     let stamp = doc.stamp();
     let shapes = &doc.shapes;
     assert_eq!(
-        doc.index.install(fresh.build(), stamp, |slot| shapes[slot.index()]
-            .map(|s| s.bounds())),
+        doc.index
+            .install(fresh.build(), stamp, |slot| shapes[slot.index()]
+                .map(|s| s.bounds())),
         Install::Installed
     );
     doc.check(&mut rng, 40);
