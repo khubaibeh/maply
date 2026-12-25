@@ -49,6 +49,14 @@ fn starry_night_boxes() -> Vec<Rect> {
     out
 }
 
+fn limit(debug_ms: u64, release_ms: u64) -> Duration {
+    Duration::from_millis(if cfg!(debug_assertions) {
+        debug_ms
+    } else {
+        release_ms
+    })
+}
+
 fn report(label: &str, spent: Duration, runs: usize) {
     eprintln!(
         "{label}: total {:.2} ms, per run {:.3} us",
@@ -172,7 +180,8 @@ fn starry_night_scale_timings() {
     let started = Instant::now();
     let built = index.input(stamp, |slot| boxes[slot.index()]).build();
     let outcome = index.install(built, stamp, |slot| boxes[slot.index()]);
-    report("rebuild and install", started.elapsed(), 1);
+    let rebuild = started.elapsed();
+    report("rebuild and install", rebuild, 1);
     assert_eq!(outcome, Install::Installed);
 
     boxes[0] = None;
@@ -180,8 +189,12 @@ fn starry_night_scale_timings() {
     let n = index.search(area, |slot| boxes[slot.index()], &mut into);
     assert_eq!(n, count - 1);
 
-    assert!(load < Duration::from_secs(20));
-    assert!(region < Duration::from_secs(20));
-    assert!(hit < Duration::from_secs(20));
-    assert!(incremental < Duration::from_secs(20));
+    assert!(load < limit(3_000, 400), "bulk load {load:?}");
+    assert!(region < limit(16_000, 6_000), "region queries {region:?}");
+    assert!(hit < limit(1_000, 300), "hit queries {hit:?}");
+    assert!(
+        incremental < limit(15_000, 2_500),
+        "incremental edits {incremental:?}"
+    );
+    assert!(rebuild < limit(2_000, 250), "rebuild {rebuild:?}");
 }
