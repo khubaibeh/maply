@@ -185,20 +185,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "mappd-app"
-version = "0.0.1"
-dependencies = [
- "mappd-fake-engine",
- "mappd-model",
- "mappd-theme",
- "rune",
-]
 
 [[package]]
 name = "mappd-fake-engine"
@@ -206,6 +202,14 @@ version = "0.0.1"
 dependencies = [
  "kurbo",
  "mappd-model",
+]
+
+[[package]]
+name = "mappd-geom"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "libm",
 ]
 
 [[package]]
@@ -218,6 +222,15 @@ dependencies = [
  "serde",
  "serde_json",
  "zip",
+]
+
+[[package]]
+name = "mappd-steps"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-geom",
+ "mappd-model",
 ]
 
 [[package]]
