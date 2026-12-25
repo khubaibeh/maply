@@ -17,7 +17,8 @@ Pure name and name grid logic for the native app. It holds no state, opens no wi
 - `names`: `NAME_LIMIT`, `RESERVED_PREFIX`, `ElementKind` (`prefix`, `default_name`), `NameIssue` (`level`, `key`), `IssueLevel`, `NameIssues` (`of`, `with_duplicate`, `has_error`, `contains`, `iter`, `is_empty`), `clean_name`, `sanitize_name`, `TakenNames`, `next_free_name`, `NamePass` (`new`, `take`, `hold`, `has`).
 - `grid`: `MAX_COLUMNS`, `MAX_CELLS`, `CELL_LIMIT`, `KEY_HEADER`, `clean_cell`, `NameGrid` (`default`, `cells`, `normalize`), `NormalGrid`, `GridNotice` (`text`), `coerce_grid`.
 - `reading`: `Rect`, `reading_order`.
-- `delimited`: `Delimiter`, `DelimitedProblem`, `FormulaGuard`, `LineEnd`, `TableLimits`, `TEXT_LIMITS`, `Table`, `TextTable`, `detect_delimiter`, `parse_delimited`, `read_table`, `read_text`, `encode_cell`, `encode_rows`, `to_tsv`, `from_tsv`, `csv_file`.
+- `delimited`: `Delimiter`, `DelimitedProblem`, `FormulaGuard`, `LineEnd`, `TableLimits`, `Table`, `detect_delimiter`, `parse_delimited`, `read_table`, `square_rows`, `encode_cell`, `encode_rows`, `to_tsv`, `from_tsv`, `csv_file`.
+- `ingest`: `IngestLimits` (`table`), `INGEST_LIMITS`, `IngestFailure` (`key`), `TextEncoding` (`key`), `Decoding`, `IngestSheet`, `IngestTable` (`finish`), `ingest_text`.
 - `import`: `HEADER_WORDS`, `PREVIEW_ROWS`, `ImportMode` (`label`), `FirstRow`, `guess_first_row`, `guess_key_column`, `generated_header`, `incoming_grid`, `KeyStats`, `key_stats`, `MergeResult`, `merge_grid`, `ImportChoice`, `ImportPlan` (`new`, `mode`, `result`, `into_result`, `preview_rows`, `applied`, `report`), `ImportReport` (`lines`), `StatLine`, `Mark`, `ImportApplied` (`text`), `ImportFailure` (`text`), `preview_footer`, `applying_text`.
 
 ## Web to Rust
@@ -56,13 +57,19 @@ Pure name and name grid logic for the native app. It holds no state, opens no wi
 | `detectDelimiter` | `delimited::detect_delimiter` |
 | `parseDelimited` | `delimited::parse_delimited` |
 | `readTable` | `delimited::read_table` |
-| `squareRows` | inside `delimited::read_table` |
+| `squareRows` | `delimited::square_rows`. It squares the rows in place. |
 | `encodeCell` | `delimited::encode_cell` |
 | `encodeRows` | `delimited::encode_rows` |
 | `toTsv` | `delimited::to_tsv` |
 | `fromTsv` | `delimited::from_tsv` |
 | `csvFile` | `delimited::csv_file` |
-| `transfer/ingest/ingest.ts` `ingestText`, `ingestLimits` rows and columns | `delimited::read_text`, `delimited::TEXT_LIMITS` |
+| `transfer/ingest/ingest.ts` `ingestText` | `ingest::ingest_text`. It returns `Err(IngestFailure::Empty)` when the text has no rows and no cut cells. |
+| `ingestLimits` | `ingest::INGEST_LIMITS`. `IngestLimits::table` gives the rows and columns. |
+| `IngestFailure` | `ingest::IngestFailure` with `key` |
+| `IngestTable`, `IngestSheet` | `ingest::IngestTable`, `ingest::IngestSheet` |
+| `done` | `IngestTable::finish` |
+| `decode.ts` `TextEncoding` | `ingest::TextEncoding` with `key` |
+| `ingestText` `encoding` and `fallback` arguments | `Option<ingest::Decoding>`. Pass `None` for pasted text. |
 | `domain/gridImport.ts` `headerWords` | `import::HEADER_WORDS` |
 | `ImportMode` | `import::ImportMode` |
 | `previewRows` | `import::PREVIEW_ROWS` |
@@ -91,8 +98,8 @@ Pure name and name grid logic for the native app. It holds no state, opens no wi
 - Reading order: pairs of an id and a `reading::Rect` (x, y, width, height) with finite numbers. Any id type works.
 - Bound names: a closure `Fn(&str) -> bool` that is true when a key matches an element name (`bindCount > 0` in the web).
 - Stored grid: a `serde_json::Value` for `coerce_grid`.
-- Import sheet: square rows and the count of cut cells, from `delimited::read_text` or from the spreadsheet decoder.
-- Stale imports, the 20 MB file cap, file types and text decoding stay with the import service.
+- Import sheet: square rows and the count of cut cells, from `ingest::ingest_text` or from the spreadsheet decoder through `IngestTable::finish`.
+- Stale imports, the file cap check, file types, workbook reading and text decoding stay with the import service. The cap value is `INGEST_LIMITS.file_bytes`.
 
 ## Differences from the web code
 

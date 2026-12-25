@@ -226,6 +226,9 @@ impl<T: TakenNames + ?Sized> TakenNames for &T {
 }
 
 fn stem_of(name: &str) -> &str {
+    if name.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        return name;
+    }
     let without_digits = name.trim_end_matches(|c: char| c.is_ascii_digit());
     if without_digits.len() == name.len() {
         return name;

@@ -98,6 +98,11 @@ fn finds_free_names_from_the_stem() {
     assert_eq!(next_free_name("door_1", &taken), "door_2");
     assert_eq!(next_free_name("a_12", &taken), "a_1");
     assert_eq!(next_free_name("_5", &taken), "_5_1");
+    for line_break in ['\n', '\r', '\u{2028}', '\u{2029}'] {
+        let name = format!("a{line_break}b_2");
+        let taken = HashSet::from([name.clone()]);
+        assert_eq!(next_free_name(&name, &taken), format!("{name}_1"));
+    }
     let long = "b".repeat(300);
     let taken = HashSet::from([long.clone()]);
     assert_eq!(
