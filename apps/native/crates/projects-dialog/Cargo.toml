@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 rune.workspace = true
 mappd-theme.workspace = true
+mappd-model.workspace = true
 mappd-ui.workspace = true
 mappd-store.workspace = true
 mappd-workspace.workspace = true

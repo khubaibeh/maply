@@ -9,7 +9,7 @@
 | `codec` | The record layout of a document in the store: one record per element (order key, newline, shape JSON from `encode_shape`), grid rows in blocks of 256, and a meta head with the canvas and grid headers. `decode` reads it back and normalizes the grid. | `persistence/format/*` |
 | `workspace` | `pick(store, current, Fresh, project, picks)`: blank, demo, copy, Starry Night or resume. `adopt` stores an opened project file with its images and camera. | `workspace.ts` `makeWorkspace`, `adoptProject` |
 | `install` | `Install`: prepare, step and install a document into an `Engine`, up to 4 tries, then move the camera. | `install.ts` `prepareLoad`, `install` |
-| `notice` | Count grouping and the repair, name and grid notice text. | `ui/text.ts` |
+| `notice` | The repair, name and grid notice text. Counts use `mappd_model::text::grouped`. | `ui/text.ts` |
 
 ## Picks
 
