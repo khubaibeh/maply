@@ -111,6 +111,7 @@ pub enum GridChange {
 
 #[derive(Clone, Debug, Default)]
 pub struct ChangeSet {
+    pub key: u64,
     pub label: String,
     pub elements: Vec<ElementChange>,
     pub canvas: Option<Swap<Canvas>>,

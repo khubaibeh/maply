@@ -221,6 +221,7 @@ pub struct Engine {
     versions: Versions,
     scene: Vec<SceneChange>,
     gestures: u64,
+    keys: u64,
     ids: Ids,
     confine: Option<Confine>,
 }
@@ -241,6 +242,7 @@ impl Engine {
             versions: Versions::default(),
             scene: Vec::new(),
             gestures: 0,
+            keys: 0,
             ids: options.ids,
             confine: options.confine,
         }
@@ -281,6 +283,11 @@ impl Engine {
 
     pub fn take_scene(&mut self) -> Vec<SceneChange> {
         std::mem::take(&mut self.scene)
+    }
+
+    fn next_key(&mut self) -> u64 {
+        self.keys += 1;
+        self.keys
     }
 
     fn mark(&mut self, changes: Changes) {
@@ -331,10 +338,11 @@ impl Engine {
     }
 
     fn commit_plan(&mut self, plan: EditPlan) -> Result<Ran, EditError> {
-        let change_set = match self.confine {
+        let mut change_set = match self.confine {
             Some(confine) => confine(plan.change_set, self.document.canvas()),
             None => plan.change_set,
         };
+        change_set.key = self.next_key();
         if change_set.is_empty() {
             if let Some(intent) = plan.selection_after {
                 self.change_selection(intent);
@@ -388,10 +396,11 @@ impl Engine {
         }
         let bound = change_set.elements.iter().any(|change| match change {
             ElementChange::Update { before, after } => {
-                before.shape.base().name != after.shape.base().name
-                    || bindable(before) != bindable(after)
+                (bindable(before) || bindable(after))
+                    && (before.shape.base().name != after.shape.base().name
+                        || bindable(before) != bindable(after))
             }
-            _ => true,
+            ElementChange::Add(e) | ElementChange::Remove(e) => bindable(e),
         });
         if bound {
             mask.insert(Slice::Grid);
@@ -402,7 +411,10 @@ impl Engine {
         if change_set.name.is_some() || change_set.canvas.is_some() {
             mask.insert(Slice::Doc);
         }
-        mask.merge(self.session.reconcile(change_set, direction));
+        mask.merge(
+            self.session
+                .reconcile(change_set, direction, &self.document),
+        );
         mask
     }
 
@@ -503,11 +515,11 @@ impl Engine {
         let Prepared {
             kept,
             content,
-            sorted,
+            built,
             ..
         } = prepared;
-        self.stats = Stats::of(content.elements.iter().map(Arc::as_ref));
-        self.document.swap(content, sorted);
+        self.document.swap(content, built);
+        self.stats = Stats::of(self.document.elements().map(Arc::as_ref));
         self.history.clear();
         self.session.reset();
         if let Some(kept) = kept {
@@ -534,7 +546,9 @@ impl Engine {
         if self.document.generation() != expected_generation {
             return Err(EditError::Stale);
         }
-        let change_set = Arc::new(self.document.changes_from(patch));
+        let mut change_set = self.document.changes_from(patch);
+        change_set.key = self.next_key();
+        let change_set = Arc::new(change_set);
         let changes = self.apply(&change_set, Direction::Forward);
         self.mark(changes);
         self.scene.push(SceneChange::Remote {
@@ -561,10 +575,10 @@ impl Engine {
     }
 
     fn toggle(&mut self, flag: Flag) -> EditResult {
-        self.access.check(Need::Edit)?;
         if self.session.selection().is_empty() {
             return Ok(Outcome::Unchanged);
         }
+        self.access.check(Need::Edit)?;
         let on = self.selection().fields.get(&field_of(flag))
             == Some(&FieldValue::Same(Scalar::Bool(true)));
         let (_, patch, label) = toggle_patch(flag, on);
@@ -586,7 +600,6 @@ impl Engine {
             ..patch
         };
         if fields == Patch::default() {
-            self.access.check(Need::Edit)?;
             return Ok(Outcome::Unchanged);
         }
         Ok(self.run(set_fields(ids, fields, label, coalesce))?.into())

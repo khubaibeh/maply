@@ -5,7 +5,7 @@ use mappd_model::doc::{Element, Shape, ShapeKind};
 use mappd_model::engine::KindCounts;
 
 use crate::change::{ChangeSet, Direction, ElementChange};
-use crate::geometry::size_of;
+use crate::shape::size_of;
 
 fn same_size(a: &Shape, b: &Shape) -> bool {
     match (a, b) {

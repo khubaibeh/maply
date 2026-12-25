@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use mappd_model::doc::{Element, ElementId};
 
-use crate::document::{Content, Document, RemotePatch, compare_order};
+use crate::document::{Built, Content, Document, RemotePatch};
 use crate::session::SessionKeep;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -49,7 +49,7 @@ pub struct Prepared {
     base_generation: u64,
     pub(crate) kept: Option<SessionKeep>,
     pub(crate) content: Content,
-    pub(crate) sorted: Vec<ElementId>,
+    pub(crate) built: Built,
 }
 
 impl Prepare {
@@ -84,7 +84,7 @@ impl Prepare {
     }
 
     pub fn run(self) -> Prepared {
-        let content = match self.work {
+        let mut content = match self.work {
             Work::Load(content) => content,
             Work::Patch {
                 base,
@@ -112,18 +112,14 @@ impl Prepare {
                 content
             }
         };
-        let mut order: Vec<&Arc<Element>> = content.elements.iter().collect();
-        if !order.is_sorted_by(|a, b| compare_order(a, b).is_le()) {
-            order.sort_by(|a, b| compare_order(a, b));
-        }
-        let sorted = order.into_iter().map(|e| e.id.clone()).collect();
+        let built = Built::of(std::mem::take(&mut content.elements));
         Prepared {
             kind: self.kind,
             base_revision: self.base_revision,
             base_generation: self.base_generation,
             kept: self.kept,
             content,
-            sorted,
+            built,
         }
     }
 }

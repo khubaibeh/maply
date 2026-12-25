@@ -325,9 +325,8 @@ pub fn add_shapes(shapes: Vec<Shape>) -> Command {
     Box::new(move |context| {
         let top = context
             .document
-            .order()
+            .elements()
             .last()
-            .and_then(|last| context.document.get(last))
             .map_or_else(|| "a".to_owned(), |e| e.order_key.clone());
         let mut set = ChangeSet::new("Add");
         let mut added = Vec::new();
@@ -368,9 +367,8 @@ pub fn to_front(ids: Vec<ElementId>) -> Command {
     Box::new(move |context| {
         let top = context
             .document
-            .order()
+            .elements()
             .last()
-            .and_then(|last| context.document.get(last))
             .map_or_else(|| "a".to_owned(), |e| e.order_key.clone());
         let mut set = ChangeSet::new("Order");
         for (i, target) in ids.iter().enumerate() {

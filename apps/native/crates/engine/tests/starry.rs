@@ -97,6 +97,10 @@ fn starry_night() -> Document {
     }
 }
 
+fn web(upper_ms: u64) -> Duration {
+    Duration::from_millis(upper_ms * if cfg!(debug_assertions) { 40 } else { 2 })
+}
+
 fn timed<T>(label: &str, limit: Duration, work: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let out = work();
@@ -122,11 +126,11 @@ fn the_starry_night_demo_loads_and_answers_projections_fast() {
     assert_eq!(doc.total, total);
     assert!(doc.min_size.width > 0.0);
     timed("doc cached", Duration::from_millis(50), || engine.doc());
-    timed("select all", Duration::from_secs(10), || {
+    timed("select all", web(159), || {
         engine.dispatch(Action::Select(SelectIntent::All))
     })
     .expect("select");
-    let selection = timed("selection", Duration::from_secs(10), || engine.selection());
+    let selection = timed("selection", web(50), || engine.selection());
     assert_eq!(selection.size, total);
     assert!(selection.bounds.is_some());
     timed("selection cached", Duration::from_secs(1), || {
@@ -140,26 +144,17 @@ fn the_starry_night_demo_loads_and_answers_projections_fast() {
         search: text.to_owned(),
         ..RowFilter::default()
     };
-    let wide = timed("search", Duration::from_secs(10), || {
-        engine.rows(&search("stroke_l"), 0)
-    });
+    let wide = timed("search", web(130), || engine.rows(&search("stroke_l"), 0));
     assert!(wide.total > 0);
-    let narrow = timed("narrowed search", Duration::from_secs(10), || {
+    let narrow = timed("narrowed search", web(40), || {
         engine.rows(&search("stroke_l3"), 0)
     });
     assert!(narrow.total <= wide.total);
-    let locked = timed("lock all", Duration::from_secs(30), || {
+    let locked = timed("lock all", web(770), || {
         engine.dispatch(Action::Toggle(Flag::Locked))
     });
     assert!(matches!(locked, Ok(Outcome::Applied { .. })));
-    assert!(
-        timed("summary after edit", Duration::from_secs(10), || engine
-            .selection())
-        .locked
-    );
-    timed("undo", Duration::from_secs(30), || {
-        engine.dispatch(Action::Undo)
-    })
-    .expect("undo");
+    assert!(timed("summary after edit", web(225), || engine.selection()).locked);
+    timed("undo", web(329), || engine.dispatch(Action::Undo)).expect("undo");
     assert!(!engine.selection().locked);
 }

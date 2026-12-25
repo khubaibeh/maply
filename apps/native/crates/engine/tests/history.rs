@@ -207,7 +207,7 @@ fn bytes_match_a_brute_force_count_over_random_undo_redo_and_eviction() {
     let mut rand = random(4);
     let mut counted = Counted::default();
     let some_ids = |engine: &Engine, rand: &mut dyn FnMut() -> f64, n: usize| -> Vec<ElementId> {
-        let order = engine.document().order();
+        let order: Vec<&ElementId> = engine.document().ids().collect();
         (0..n)
             .map(|_| order[(rand() * order.len() as f64) as usize].clone())
             .collect()

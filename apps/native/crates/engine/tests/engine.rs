@@ -10,8 +10,8 @@ use common::{
 use kurbo::{Point, Size};
 use mappd_engine::document::RemotePatch;
 use mappd_engine::engine::{Engine, Ran, SceneChange};
-use mappd_engine::geometry::size_of;
 use mappd_engine::prepare::{Keep, Source};
+use mappd_engine::shape::size_of;
 use mappd_model::doc::{Element, ElementId};
 use mappd_model::engine::{
     Changes, EditError, Engine as _, EngineMode as Mode, InvalidReason, RowFilter, SelectIntent,
@@ -128,8 +128,8 @@ fn selects_all_unlocked_shown_elements_in_arrival_order_around_an_undone_delete(
         let selection = engine.selected();
         assert_eq!(selection.ids(), want.as_slice());
         assert_eq!(selection.primary(), want.last());
-        assert!(selection.contains(&selection.ids()[0]));
-        assert!(!selection.contains(&elements[2].id));
+        assert!(selection.contains(engine.document(), &selection.ids()[0]));
+        assert!(!selection.contains(engine.document(), &elements[2].id));
     };
     check(&mut engine);
     engine
@@ -205,8 +205,7 @@ fn ranked(engine: &Engine, text: &str) -> Vec<ElementId> {
     let lower = text.to_lowercase();
     let document = engine.document();
     let mut rows: Vec<(u8, usize, String, usize, ElementId)> = document
-        .order()
-        .iter()
+        .ids()
         .rev()
         .enumerate()
         .filter_map(|(at, id)| {
@@ -272,7 +271,7 @@ fn ranks_a_search_by_match_length_name_and_stack_however_its_rows_are_read() {
         }
         assert_eq!(list.index_of(&id("missing")), None);
     }
-    let fifth = engine.document().order()[5].clone();
+    let fifth = engine.document().ids().nth(5).cloned().expect("fifth");
     engine.run(rename(&fifth.0, "wall_0")).expect("rename");
     let want = ranked(&engine, "wall_");
     assert_eq!(
@@ -283,7 +282,7 @@ fn ranks_a_search_by_match_length_name_and_stack_however_its_rows_are_read() {
             .collect::<Vec<_>>(),
         want
     );
-    let order = engine.document().order().to_vec();
+    let order: Vec<ElementId> = engine.document().ids().cloned().collect();
     engine
         .select(SelectIntent::Set(vec![
             order[20].clone(),
@@ -391,8 +390,8 @@ fn lists_each_id_once_when_a_patch_prepares() {
     };
     let prepared = engine.prepare(Source::Patch(patch), Keep::Session).run();
     engine.install(prepared).expect("install");
-    let order = engine.document().order();
-    let unique: std::collections::HashSet<&ElementId> = order.iter().collect();
+    let order: Vec<&ElementId> = engine.document().ids().collect();
+    let unique: std::collections::HashSet<&ElementId> = order.iter().copied().collect();
     assert_eq!(unique.len(), order.len());
     assert_eq!(order.len(), 4999);
     assert_eq!(

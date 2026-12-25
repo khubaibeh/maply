@@ -468,9 +468,13 @@ dependencies = [
 name = "mappd-engine"
 version = "0.0.1"
 dependencies = [
+ "foldhash",
  "kurbo",
  "mappd-fake-engine",
+ "mappd-geom",
+ "mappd-index",
  "mappd-model",
+ "mappd-steps",
  "serde_json",
 ]
 

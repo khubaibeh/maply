@@ -417,6 +417,7 @@ fn merge_changes(first: &ChangeSet, second: &ChangeSet) -> ChangeSet {
         by_id.insert(id, merged);
     }
     ChangeSet {
+        key: first.key,
         label: first.label.clone(),
         elements: order
             .into_iter()

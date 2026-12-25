@@ -69,7 +69,7 @@ fn pages_and_filters_rows() {
     assert_eq!(first.rows.len(), ROWS_PAGE);
     assert_eq!(
         first.rows[0].id,
-        *engine.document().order().last().expect("top")
+        *engine.document().ids().last().expect("top")
     );
     let second = engine.rows(&RowFilter::default(), 1);
     assert_eq!(second.start, ROWS_PAGE);
