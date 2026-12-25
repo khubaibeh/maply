@@ -4,7 +4,7 @@ use mappd_app::shell::{self, App, ThemeChoice};
 use mappd_fake_engine::{Call, FakeEngine, Journal, sample_document};
 use mappd_model::doc::{ElementId, Paint};
 use mappd_model::engine::{
-    Action, AlignTo, EngineMode, Patch, PointEdit, PointsInfo, SelectIntent,
+    Action, AlignTo, Engine, EngineMode, Patch, PointEdit, PointsInfo, SelectIntent,
 };
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
@@ -27,7 +27,7 @@ fn select(ids: &[&str]) -> Action {
 fn rig(mut engine: FakeEngine, theme: ThemeChoice, ids: &[&str]) -> Rig {
     let journal = engine.journal();
     if !ids.is_empty() {
-        mappd_model::engine::Engine::dispatch(&mut engine, select(ids)).expect("select");
+        engine.dispatch(select(ids)).expect("select");
     }
     let mut app = App::new(Box::new(engine), Prefs::memory());
     app.theme = theme;

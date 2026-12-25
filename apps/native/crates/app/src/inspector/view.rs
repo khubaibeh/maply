@@ -818,7 +818,7 @@ fn selection_sections(ctx: &Ctx, selection: &SelectionInfo) -> Vec<El> {
     let name_key = if single {
         format!("name-{primary_key}")
     } else {
-        format!("names-{}", selection.revision)
+        format!("names-{}", selection.selection_revision)
     };
     let name_mixed = get(EngineField::Name) == Some(&FieldValue::Mixed);
     let options = match (&ctx.app.inspector.draft, &selection.primary) {

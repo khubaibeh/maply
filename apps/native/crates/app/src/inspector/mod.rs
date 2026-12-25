@@ -193,7 +193,7 @@ pub fn sync(app: &mut App) {
         .map_or("none".to_owned(), |id| id.0.clone());
     let name_key = match selection.size {
         1 => format!("name-{primary}"),
-        _ => format!("names-{}", selection.revision),
+        _ => format!("names-{}", selection.selection_revision),
     };
     let text_key = format!("text-{primary}");
     let inspector = &mut app.inspector;
