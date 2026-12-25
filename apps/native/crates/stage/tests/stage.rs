@@ -393,6 +393,21 @@ fn layout_tells_window_resizes_from_panel_changes() {
 }
 
 #[test]
+fn window_changes_wait_for_a_stage_change() {
+    let (mut rig, before) = panned_rig();
+    rig.stage.layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1000.0, 800.0));
+    rig.stage.layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1200.0, 800.0));
+    assert!(close(View::of(rig.engine.camera()), before));
+    rig.stage.layout(&mut rig.engine, 1200.0, 800.0, 1.0, (1200.0, 800.0));
+    let want = View {
+        x: before.x - 100.0,
+        ..before
+    };
+    let after = View::of(rig.engine.camera());
+    assert!(close(after, want), "{after:?} != {want:?}");
+}
+
+#[test]
 fn shift_wheel_pans_sideways() {
     let (mut rig, before) = panned_rig();
     let mut wheel = WheelEvent::default();

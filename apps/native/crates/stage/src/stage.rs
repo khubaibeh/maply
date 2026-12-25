@@ -388,6 +388,14 @@ impl Stage {
     }
 
     pub fn layout(&mut self, engine: &mut dyn Engine, width: f64, height: f64, dpr: f64, window: (f64, f64)) {
+        let next = Viewport {
+            width: width.max(1.0),
+            height: height.max(1.0),
+            dpr: dpr.clamp(DPR_MIN, DPR_MAX),
+        };
+        if self.sized && next == self.viewport {
+            return;
+        }
         let cause = if self.window.is_some_and(|w| w != window) {
             Resize::Window
         } else {
