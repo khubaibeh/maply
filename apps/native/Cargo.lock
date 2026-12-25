@@ -595,6 +595,7 @@ dependencies = [
  "flate2",
  "indexmap",
  "kurbo",
+ "mappd-index",
  "serde",
  "serde_json",
 ]
