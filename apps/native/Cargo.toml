@@ -18,6 +18,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 mappd-theme = { path = "crates/theme" }
 mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
+mappd-ui = { path = "crates/ui" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

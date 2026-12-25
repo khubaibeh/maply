@@ -1,0 +1,484 @@
+use mappd_model::engine::{
+    Action, Engine, EngineMode, LockState, ProjectInfo, SaveState, Versions,
+};
+use mappd_theme::{Scheme, motion};
+use rune::prefs::Prefs;
+use rune::{ColorScheme, TextEdit};
+
+use crate::text::{self, StorageProblem};
+
+pub const APP_ID: &str = "mappd";
+pub const THEME_KEY: &str = "mappd:theme";
+pub const PANEL_KEY: &str = "mappd:panel";
+pub const TOAST_SECS: f64 = 4.0;
+pub const BOOT_HOLD_SECS: f64 = 0.5;
+pub const NAME_LIMIT: usize = 120;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    pub const ALL: [ThemeChoice; 3] = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark];
+
+    pub fn scheme(self, system_dark: bool) -> Scheme {
+        match self {
+            ThemeChoice::Light => Scheme::Light,
+            ThemeChoice::Dark => Scheme::Dark,
+            ThemeChoice::System if system_dark => Scheme::Dark,
+            ThemeChoice::System => Scheme::Light,
+        }
+    }
+
+    pub fn load(prefs: &Prefs) -> ThemeChoice {
+        match prefs.get::<String>(THEME_KEY).as_deref() {
+            Some("light") => ThemeChoice::Light,
+            Some("dark") => ThemeChoice::Dark,
+            _ => ThemeChoice::System,
+        }
+    }
+
+    fn pref(self) -> Option<&'static str> {
+        match self {
+            ThemeChoice::System => None,
+            ThemeChoice::Light => Some("light"),
+            ThemeChoice::Dark => Some("dark"),
+        }
+    }
+
+    pub fn color_scheme(self) -> ColorScheme {
+        match self {
+            ThemeChoice::System => ColorScheme::System,
+            ThemeChoice::Light => ColorScheme::Light,
+            ThemeChoice::Dark => ColorScheme::Dark,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeChoice::System => "System",
+            ThemeChoice::Light => "Light",
+            ThemeChoice::Dark => "Dark",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Screen {
+    #[default]
+    Canvas,
+    Names,
+}
+
+impl Screen {
+    pub fn other(self) -> Screen {
+        match self {
+            Screen::Canvas => Screen::Names,
+            Screen::Names => Screen::Canvas,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Phase {
+    #[default]
+    Opening,
+    Ready,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ToastTone {
+    Ok,
+    Info,
+    Bad,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Toast {
+    pub id: u64,
+    pub text: String,
+    pub tone: ToastTone,
+    pub undo: Option<String>,
+    pub due: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ViewKind {
+    Fit,
+    In,
+    Out,
+    Actual,
+    Open,
+    Selection,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ViewRequest {
+    pub kind: ViewKind,
+    pub id: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Import {
+    pub token: u64,
+    pub name: String,
+}
+
+impl Import {
+    pub fn label(&self) -> String {
+        let svg = self.name.to_ascii_lowercase().ends_with(".svg");
+        let verb = if svg { "Importing" } else { "Opening" };
+        format!("{verb} {}…", self.name)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TopMenu {
+    Project,
+    Scheme,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Request {
+    NewProject,
+    NewDemo,
+    NewStarryNight,
+    AllProjects,
+    DeleteProject,
+    OpenFile,
+    ImportSvg,
+    DownloadProject,
+    ExportSvg,
+    Help,
+    TakeOver,
+    CancelTakeover,
+    SaveCopy,
+    Reload,
+}
+
+pub struct App {
+    pub engine: Box<dyn Engine>,
+    pub theme: ThemeChoice,
+    pub panel_open: bool,
+    pub panel_column: bool,
+    pub screen: Screen,
+    pub versions: Versions,
+    pub phase: Phase,
+    pub booting: bool,
+    pub error: Option<String>,
+    pub importing: Option<Import>,
+    pub toast: Option<Toast>,
+    pub seq: u64,
+    pub view: Option<ViewRequest>,
+    pub menu: Option<TopMenu>,
+    pub rename: Option<TextEdit>,
+    pub project: ProjectInfo,
+    pub save: SaveState,
+    pub requests: Vec<Request>,
+    pub title: String,
+    boot_due: Option<f64>,
+    panel_due: Option<f64>,
+    prefs: Prefs,
+}
+
+impl App {
+    pub fn new(engine: Box<dyn Engine>, prefs: Prefs) -> App {
+        let panel_open = prefs.get::<String>(PANEL_KEY).as_deref() != Some("closed");
+        App {
+            engine,
+            theme: ThemeChoice::load(&prefs),
+            panel_open,
+            panel_column: panel_open,
+            screen: Screen::Canvas,
+            versions: Versions::default(),
+            phase: Phase::Opening,
+            booting: true,
+            error: None,
+            importing: None,
+            toast: None,
+            seq: 0,
+            view: None,
+            menu: None,
+            rename: None,
+            project: ProjectInfo::default(),
+            save: SaveState::None,
+            requests: Vec::new(),
+            title: String::new(),
+            boot_due: None,
+            panel_due: None,
+            prefs,
+        }
+    }
+
+    fn next_id(&mut self) -> u64 {
+        self.seq += 1;
+        self.seq
+    }
+
+    pub fn read_only(&self) -> bool {
+        self.engine.mode() != EngineMode::Ready
+    }
+
+    pub fn lock(&self) -> LockState {
+        match self.phase {
+            Phase::Ready => self.project.lock,
+            Phase::Opening | Phase::Failed => LockState::None,
+        }
+    }
+
+    pub fn reader(&self) -> bool {
+        !matches!(self.lock(), LockState::Owner | LockState::None)
+    }
+
+    pub fn doc_name(&self) -> Option<String> {
+        match self.phase {
+            Phase::Opening => None,
+            Phase::Ready | Phase::Failed => Some(self.engine.doc().name),
+        }
+    }
+
+    pub fn window_title(&self) -> String {
+        text::title(self.doc_name().as_deref())
+    }
+
+    pub fn open(&mut self) {
+        self.phase = Phase::Opening;
+        self.error = None;
+        self.menu = None;
+        self.rename = None;
+        self.next_id();
+    }
+
+    pub fn opened(&mut self, now: f64, notice: Option<String>) {
+        self.phase = Phase::Ready;
+        self.error = None;
+        let id = self.next_id();
+        self.view = Some(ViewRequest {
+            kind: ViewKind::Open,
+            id,
+        });
+        if let Some(notice) = notice {
+            self.notice(now, notice, ToastTone::Info, None);
+        }
+        if self.booting {
+            self.boot_due = Some(now + BOOT_HOLD_SECS);
+        }
+    }
+
+    pub fn failed(&mut self, reason: impl Into<String>) {
+        self.phase = Phase::Failed;
+        self.booting = false;
+        self.boot_due = None;
+        self.error = Some(reason.into());
+    }
+
+    pub fn storage_failed(&mut self, now: f64, problem: StorageProblem) {
+        if problem.keeps_project() {
+            self.phase = Phase::Ready;
+            self.error = None;
+            self.notice(now, problem.text(), ToastTone::Bad, None);
+            if self.booting {
+                self.boot_due = Some(now + BOOT_HOLD_SECS);
+            }
+        } else {
+            self.failed(problem.text());
+        }
+    }
+
+    pub fn start_import(&mut self, name: impl Into<String>) -> u64 {
+        let token = self.next_id();
+        self.importing = Some(Import {
+            token,
+            name: name.into(),
+        });
+        token
+    }
+
+    pub fn cancel_import(&mut self) {
+        self.importing = None;
+    }
+
+    pub fn notice(
+        &mut self,
+        now: f64,
+        text: impl Into<String>,
+        tone: ToastTone,
+        undo: Option<String>,
+    ) {
+        let id = self.next_id();
+        self.toast = Some(Toast {
+            id,
+            text: text.into(),
+            tone,
+            undo,
+            due: now + TOAST_SECS,
+        });
+    }
+
+    pub fn dismiss_toast(&mut self) {
+        self.toast = None;
+    }
+
+    pub fn toast_undo(&mut self) {
+        self.toast = None;
+        self.undo();
+    }
+
+    pub fn toast_can_undo(&self) -> bool {
+        match &self.toast {
+            Some(Toast {
+                undo: Some(label), ..
+            }) => !self.read_only() && self.engine.doc().undo.as_deref() == Some(label.as_str()),
+            _ => false,
+        }
+    }
+
+    pub fn undo(&mut self) {
+        let _ = self.engine.dispatch(Action::Undo);
+    }
+
+    pub fn redo(&mut self) {
+        let _ = self.engine.dispatch(Action::Redo);
+    }
+
+    pub fn toggle_snap(&mut self) {
+        let on = !self.engine.doc().snap;
+        let _ = self.engine.dispatch(Action::Snap(on));
+    }
+
+    pub fn request_view(&mut self, kind: ViewKind) {
+        let id = self.next_id();
+        self.view = Some(ViewRequest { kind, id });
+    }
+
+    pub fn request(&mut self, request: Request) {
+        self.menu = None;
+        self.requests.push(request);
+    }
+
+    pub fn set_screen(&mut self, screen: Screen) {
+        self.screen = screen;
+    }
+
+    pub fn set_theme(&mut self, theme: ThemeChoice) {
+        self.menu = None;
+        if theme == self.theme {
+            return;
+        }
+        self.theme = theme;
+        let saved = match theme.pref() {
+            Some(value) => self.prefs.set(THEME_KEY, value),
+            None => self.prefs.remove(THEME_KEY),
+        };
+        if let Err(error) = saved {
+            eprintln!("mappd: theme preference not saved: {error}");
+        }
+    }
+
+    pub fn set_panel(&mut self, now: f64, open: bool) {
+        self.panel_open = open;
+        if open {
+            self.panel_due = Some(now + motion::dur::DRAWER.as_secs_f64());
+        } else {
+            self.panel_column = false;
+            self.panel_due = None;
+        }
+        let saved = if open {
+            self.prefs.remove(PANEL_KEY)
+        } else {
+            self.prefs.set(PANEL_KEY, "closed")
+        };
+        if let Err(error) = saved {
+            eprintln!("mappd: panel preference not saved: {error}");
+        }
+    }
+
+    pub fn toggle_menu(&mut self, menu: TopMenu) {
+        self.menu = if self.menu == Some(menu) {
+            None
+        } else {
+            Some(menu)
+        };
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    pub fn can_rename(&self) -> bool {
+        self.phase != Phase::Opening && self.engine.mode() == EngineMode::Ready
+    }
+
+    pub fn start_rename(&mut self) -> bool {
+        if !self.can_rename() {
+            return false;
+        }
+        self.menu = None;
+        self.rename = Some(TextEdit::new(self.engine.doc().name));
+        true
+    }
+
+    pub fn commit_rename(&mut self) {
+        let Some(edit) = self.rename.take() else {
+            return;
+        };
+        let name = edit.text.trim();
+        if name.is_empty() || self.phase == Phase::Opening || name == self.engine.doc().name {
+            return;
+        }
+        let _ = self.engine.dispatch(Action::RenameProject(name.to_owned()));
+    }
+
+    pub fn cancel_rename(&mut self) {
+        self.rename = None;
+    }
+
+    pub fn tick(&mut self, now: f64) -> bool {
+        let mut changed = false;
+        if self.phase == Phase::Opening
+            && self.importing.is_none()
+            && self.engine.mode() != EngineMode::Loading
+        {
+            self.opened(now, None);
+            changed = true;
+        }
+        if self.toast.as_ref().is_some_and(|toast| now >= toast.due) {
+            self.toast = None;
+            changed = true;
+        }
+        if self.boot_due.is_some_and(|due| now >= due) {
+            self.boot_due = None;
+            self.booting = false;
+            changed = true;
+        }
+        if self.panel_due.is_some_and(|due| now >= due) {
+            self.panel_due = None;
+            self.panel_column = self.panel_open;
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn deadlines(&self) -> impl Iterator<Item = f64> {
+        [
+            self.toast.as_ref().map(|toast| toast.due),
+            self.boot_due,
+            self.panel_due,
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub fn settle(&mut self) {
+        self.phase = Phase::Ready;
+        self.booting = false;
+        self.boot_due = None;
+        self.panel_due = None;
+        self.panel_column = self.panel_open;
+    }
+}
