@@ -1,8 +1,8 @@
 [package]
 name = "mappd-raster"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 
 [dependencies]
 cosmic-text = "0.19"
@@ -12,5 +12,8 @@ tiny-skia = "0.12"
 [dev-dependencies]
 flate2 = { workspace = true, features = ["zlib-rs"] }
 png = "0.18"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -34,7 +34,8 @@ The crate treats the document as opaque records. The model decides what a record
 - Pragmas: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, busy timeout 6000 ms (the web gives up after 20 reads 300 ms apart).
 - `PRAGMA user_version` holds the schema version, `SCHEMA_VERSION` (1). `Store::open` brings an older database up to date in one transaction:
   - Version 0 lacks `view_x`, `view_y` and `view_zoom`. The step adds them and fills them from `cameras`, or `0, 0, 1` when a project has no camera row.
-  - A database with a newer version fails with `Problem::Corrupt`.
+  - A database with a newer version fails with `Problem::Io`.
+- Any failure to open the database, run the pragmas or bring the schema up to date gives `Problem::Io`, as the web maps every failed open to `io`. Later reads and writes keep their own problem.
 
 ## What the model supplies
 

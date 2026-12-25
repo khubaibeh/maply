@@ -648,11 +648,11 @@ fn shows_the_web_texts_for_storage_and_save_problems() {
 }
 
 #[test]
-fn rejects_a_damaged_database_file_as_corrupt() {
+fn rejects_a_damaged_database_file_as_a_storage_failure() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("mappd.sqlite3"), vec![7u8; 8192]).unwrap();
     let error = Store::open(dir.path()).err().unwrap();
-    assert_eq!(error.problem, Problem::Corrupt);
+    assert_eq!(error.problem, Problem::Io);
 }
 
 #[test]

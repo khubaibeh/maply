@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::NonZeroUsize;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
 
 use crate::assets::{Assets, Image};
 use crate::cache::Variant;
@@ -29,10 +30,17 @@ pub struct Translate {
     pub dy: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chunk {
+    More,
+    Last,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Apply {
     pub generation: u64,
     pub revision: u64,
+    pub chunk: Chunk,
     pub put: Vec<Item>,
     pub remove: Vec<ItemId>,
     pub translate: Option<Translate>,
@@ -66,6 +74,7 @@ pub enum Output {
     Resync {
         generation: u64,
     },
+    Failed,
 }
 
 impl Output {
@@ -75,7 +84,7 @@ impl Output {
             Output::Overview { overview, .. } => {
                 overview.as_ref().map_or(0, |o| o.bitmap.byte_len())
             }
-            Output::Resync { .. } => 0,
+            Output::Resync { .. } | Output::Failed => 0,
         }
     }
 
@@ -84,7 +93,7 @@ impl Output {
             Output::Tile { stamp, .. }
             | Output::Layer { stamp, .. }
             | Output::Overview { stamp, .. } => Some(stamp.job),
-            Output::Resync { .. } => None,
+            Output::Resync { .. } | Output::Failed => None,
         }
     }
 }
@@ -143,6 +152,7 @@ pub struct Renderer {
     queue: VecDeque<Output>,
     core: Option<JoinHandle<()>>,
     jobs: HashMap<Job, usize>,
+    failed: bool,
 }
 
 impl Renderer {
@@ -159,6 +169,7 @@ impl Renderer {
             queue: VecDeque::new(),
             core: Some(core),
             jobs: HashMap::new(),
+            failed: false,
         }
     }
 
@@ -233,9 +244,22 @@ impl Renderer {
     }
 
     pub fn deliver(&mut self) -> Vec<Output> {
-        while let Ok(output) = self.results.try_recv() {
-            let output = self.take(output);
-            self.queue.push_back(output);
+        loop {
+            match self.results.try_recv() {
+                Ok(output) => {
+                    let output = self.take(output);
+                    self.queue.push_back(output);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    if !self.failed {
+                        self.failed = true;
+                        self.jobs.clear();
+                        self.queue.push_back(Output::Failed);
+                    }
+                    break;
+                }
+            }
         }
         let mut out = Vec::new();
         let mut bytes = 0;
@@ -369,7 +393,9 @@ impl Core {
                 if let Some(t) = apply.translate {
                     self.scene.translate(&t.ids, t.dx, t.dy);
                 }
-                self.revision = apply.revision;
+                if apply.chunk == Chunk::Last {
+                    self.revision = apply.revision;
+                }
             }
             Command::Lift { variant, ids } => self.lift = (variant, ids),
             Command::Split { variant, split } => self.split = Some((variant, split)),
@@ -422,7 +448,8 @@ fn worker(fonts: &Fonts, jobs: &Receiver<Work>, results: &Sender<Output>) {
             filter: &work.filter,
         };
         let stamp = work.stamp;
-        let output = match work.task {
+        let task = work.task;
+        let output = catch_unwind(AssertUnwindSafe(|| match task {
             Task::Tile { variant, spec } => Output::Tile {
                 stamp,
                 variant,
@@ -439,7 +466,8 @@ fn worker(fonts: &Fonts, jobs: &Receiver<Work>, results: &Sender<Output>) {
                 stamp,
                 overview: render_overview(&source, px, &mut text),
             },
-        };
+        }))
+        .unwrap_or(Output::Failed);
         if results.send(output).is_err() {
             return;
         }

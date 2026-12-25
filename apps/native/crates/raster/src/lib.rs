@@ -25,7 +25,7 @@ pub use layer::{
 pub use plan::{
     Backdrop, CellBox, Coverage, PaintOp, PaintPlan, Placed, Placement, missing_tiles, plan_paint,
 };
-pub use pool::{Apply, FRAME_BYTES, Job, Output, Renderer, Stamp, Translate};
+pub use pool::{Apply, Chunk, FRAME_BYTES, Job, Output, Renderer, Stamp, Translate};
 pub use scene::{Index, Scene, Stats};
 pub use text::{Fonts, Typesetter};
 pub use tile::{

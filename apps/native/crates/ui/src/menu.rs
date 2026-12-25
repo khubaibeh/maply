@@ -218,7 +218,7 @@ impl<S: 'static> MenuItem<S> {
             ))
             .color(ink);
         let label = match fit {
-            Fit::Content => label.grow(1.0),
+            Fit::Content | Fit::Fixed { .. } => label.grow(1.0),
             Fit::Select { .. } => label.wrap().max_lines(1).grow(1.0).shrink().min_w(0.0),
         };
         let item = row()
@@ -297,6 +297,7 @@ enum Entry<S> {
 
 enum Fit {
     Content,
+    Fixed { width: f32 },
     Select { width: f32 },
 }
 
@@ -308,6 +309,7 @@ pub struct Menu<S> {
     offset: f32,
     dismiss: Dismiss,
     fit: Fit,
+    back: Option<String>,
     close: Handler<S>,
     entries: Vec<Entry<S>>,
 }
@@ -385,6 +387,7 @@ impl<S: 'static> Menu<S> {
             offset: tok::SIDE_OFFSET,
             dismiss: Dismiss::Modal,
             fit: Fit::Content,
+            back: None,
             close: Rc::new(close),
             entries: Vec::new(),
         }
@@ -420,6 +423,16 @@ impl<S: 'static> Menu<S> {
         self
     }
 
+    pub fn width(mut self, width: f32) -> Self {
+        self.fit = Fit::Fixed { width };
+        self
+    }
+
+    pub fn focus_back(mut self, key: impl Into<String>) -> Self {
+        self.back = Some(key.into());
+        self
+    }
+
     fn select(mut self, width: f32) -> Self {
         self.fit = Fit::Select { width };
         self
@@ -437,7 +450,7 @@ impl<S: 'static> Menu<S> {
                 })
                 .sum::<f32>();
         match self.fit {
-            Fit::Content => full,
+            Fit::Content | Fit::Fixed { .. } => full,
             Fit::Select { .. } => full.min(tok::SELECT_MAX_H),
         }
     }
@@ -448,7 +461,7 @@ impl<S: 'static> Menu<S> {
         let size = memo::layout_size(&self.key).unwrap_or_else(|| {
             let w = match self.fit {
                 Fit::Content => tok::MIN_W,
-                Fit::Select { width } => width,
+                Fit::Fixed { width } | Fit::Select { width } => width,
             };
             [w, self.rest_height()]
         });
@@ -493,7 +506,7 @@ impl<S: 'static> Menu<S> {
             InputKind::Pointer => Transition::scale_anchor(tok::POP_SCALE, anchor),
         };
         let popup = match self.fit {
-            Fit::Content => row(),
+            Fit::Content | Fit::Fixed { .. } => row(),
             Fit::Select { .. } => col(),
         }
         .key(self.key.clone())
@@ -542,8 +555,8 @@ impl<S: 'static> Menu<S> {
                             outside(s, tx);
                         }
                     });
-                match keep {
-                    Some(keep) => popup.focus_return(keep),
+                match self.back.or(keep) {
+                    Some(back) => popup.focus_return(back),
                     None => popup,
                 }
             }
@@ -558,6 +571,7 @@ impl<S: 'static> Menu<S> {
                         .a11y_hidden(),
                 ),
             ),
+            Fit::Fixed { width } => popup.w(width).child(list.grow(1.0)),
             Fit::Select { width } => popup
                 .min_w(width)
                 .max_w(tok::SELECT_MAX_W)
