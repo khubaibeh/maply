@@ -749,6 +749,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-projects-dialog"
+version = "0.0.1"
+dependencies = [
+ "mappd-store",
+ "mappd-theme",
+ "mappd-ui",
+ "mappd-workspace",
+ "rune",
+]
+
+[[package]]
 name = "mappd-raster"
 version = "0.1.0"
 dependencies = [

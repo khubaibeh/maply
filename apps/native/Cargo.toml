@@ -24,6 +24,7 @@ mappd-transfer = { path = "crates/transfer" }
 mappd-store = { path = "crates/store" }
 mappd-demos = { path = "crates/demos" }
 mappd-workspace = { path = "crates/workspace" }
+mappd-projects-dialog = { path = "crates/projects-dialog" }
 sha2 = "0.11"
 mappd-geom = { path = "crates/geom" }
 
