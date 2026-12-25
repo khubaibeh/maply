@@ -6,8 +6,7 @@ use super::{Frame, Paint};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Base {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    pub name: String,
     pub locked: bool,
     pub visible: bool,
 }

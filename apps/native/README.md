@@ -91,6 +91,8 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 
 **One shape parser.** `mappd_transfer::shape::parse_shape` is the only shape reader, and it matches web `parseShape`. `mappd_transfer` reads every project, clip and SVG. `mappd_model` keeps the types and the writers, and has no `Deserialize` for shapes, manifests or clips.
 
+**Every shape has a name.** `Base.name` is a `String`. Only the wire may lack a name. The project loader names each such shape with `NamePass` and reports the count in `ParsedProject.named`, as web `nameMissing` does. A single parsed shape, such as a clip element, takes the web `loadName` default.
+
 **Geometry uses `kurbo`.** Internal types use `Point`, `Size`, `Rect`, `Vec2` and `Affine`. The wire keeps web field names through `#[serde(flatten)]`. For example, `RectShape` holds `origin: Point` and `size: Size`, and the wire still reads `x`, `y`, `width` and `height`. `Frame` is the web `{x, y, width, height}` box. Use `Frame::rect()` for a `kurbo::Rect`.
 
 **UI code depends only on the `Engine` trait.** Views read `app.engine` (a `Box<dyn Engine>`) and never name a concrete engine. `main.rs` is the composition root and picks the engine. Today that is `FakeEngine::sample()`. The real `mappd-engine` replaces it there and nowhere else.
@@ -187,6 +189,8 @@ node apps/native/fixtures/generate.ts
 - Added fields: `revision` on `DocInfo`, `RowsPage`, `GridInfo` and `GridPage`; `generation`, `revision` and `editor_revision` on `PointsInfo`; `selection_revision` and `summary_ready` on `SelectionInfo`.
 - Changed meaning: `SelectionInfo.revision` is now the document revision. The old value moved to `selection_revision`.
 - Moved: `FakeEngine::set_mode` is now the trait method.
+- Changed type: `Base.name` is now `String`, not `Option<String>`.
+- Removed readers: `Shape::from_value`, `Deserialize for Shape`, `ShapeError`, `PathError`, `Manifest::parse`, `parse_lines`, `ProjectError`, `Clip::parse`, `Clip::from_html`, `ClipError` and `is_hash`. Read through `mappd_transfer` instead.
 
 **Changes.** `take_changes()` returns the `Changes` since the last call. `versions()` returns a counter per `Slice`.
 
@@ -347,5 +351,4 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 
 - The right drawer has no open or close motion yet. The panel shows or hides at once.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
-- Name cleaning (`cleanName`) and default names on load belong to `crates/names`. The model keeps a missing name as `None`.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.

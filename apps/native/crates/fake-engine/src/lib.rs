@@ -78,7 +78,7 @@ pub fn bounds(shape: &Shape) -> Rect {
 }
 
 fn name_of(element: &Element) -> &str {
-    element.shape.base().name.as_deref().unwrap_or_default()
+    &element.shape.base().name
 }
 
 fn matches(element: &Element, filter: &RowFilter) -> bool {
