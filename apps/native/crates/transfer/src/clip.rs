@@ -171,7 +171,7 @@ pub fn plain_text(elements: &[Element]) -> String {
     if texts.is_empty() {
         let names: Vec<&str> = elements
             .iter()
-            .map(|element| element.shape.base().name.as_deref().unwrap_or(""))
+            .map(|element| element.shape.base().name.as_str())
             .collect();
         names.join("\n")
     } else {

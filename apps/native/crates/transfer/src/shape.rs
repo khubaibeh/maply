@@ -8,7 +8,7 @@ use mappd_model::doc::{
 use mappd_model::wire::json::to_js_string;
 use serde_json::{Map, Value};
 
-use crate::names::{clean_name, utf16_len};
+use crate::names::{clean_name, default_name, utf16_len};
 use crate::path::{SEGMENT_BYTES, contour_ends, is_sound, normalize};
 
 pub const PAYLOAD_LIMIT: usize = 33_554_432;
@@ -68,7 +68,7 @@ pub(crate) fn payload_size(shape: &Shape) -> usize {
 pub(crate) fn oversized(shape: &Shape) -> Option<ShapeTooBig> {
     let bytes = payload_size(shape);
     (bytes > PAYLOAD_LIMIT).then(|| ShapeTooBig {
-        name: shape.base().name.clone().unwrap_or_default(),
+        name: shape.base().name.clone(),
         bytes,
         limit: PAYLOAD_LIMIT,
     })
@@ -168,7 +168,7 @@ fn parse_path(value: Option<&Value>, rule: MetaRule) -> Option<PathData> {
 
 fn parse_fields(record: &Map<String, Value>, rule: MetaRule) -> Option<Shape> {
     let base = Base {
-        name: record.get("name").and_then(Value::as_str).map(clean_name),
+        name: String::new(),
         locked: flag(record.get("locked"))?,
         visible: flag(record.get("visible"))?,
     };
@@ -274,8 +274,37 @@ fn parse_fields(record: &Map<String, Value>, rule: MetaRule) -> Option<Shape> {
 }
 
 pub fn parse_shape(value: &Value, rule: MetaRule) -> Option<Shape> {
+    parse_draft(value, rule).map(Draft::load)
+}
+
+pub(crate) struct Draft {
+    pub(crate) name: Option<String>,
+    pub(crate) shape: Shape,
+}
+
+impl Draft {
+    pub(crate) fn named(mut self, name: String) -> Shape {
+        self.shape.base_mut().name = name;
+        self.shape
+    }
+
+    pub(crate) fn load(mut self) -> Shape {
+        let name = self
+            .name
+            .take()
+            .unwrap_or_else(|| default_name(self.shape.kind()));
+        self.named(name)
+    }
+}
+
+pub(crate) fn parse_draft(value: &Value, rule: MetaRule) -> Option<Draft> {
     let record = value.as_object()?;
-    let mut shape = parse_fields(record, rule)?;
+    let name = record.get("name").and_then(Value::as_str).map(clean_name);
+    let shape = turned(record, parse_fields(record, rule)?)?;
+    Some(Draft { name, shape })
+}
+
+fn turned(record: &Map<String, Value>, mut shape: Shape) -> Option<Shape> {
     let Some(turn) = record.get("rotation") else {
         return Some(shape);
     };

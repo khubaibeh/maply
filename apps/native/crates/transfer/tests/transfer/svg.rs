@@ -208,7 +208,7 @@ fn gives_error_free_bindable_shapes_their_name_as_id_and_keeps_hidden_bindable_s
     let out = parse(&svg).expect("parses");
     let kept: Vec<Shape> = shapes
         .iter()
-        .filter(|shape| shape.base().name.as_deref() != Some("ghost"))
+        .filter(|shape| shape.base().name != "ghost")
         .cloned()
         .collect();
     assert_eq!(encode_lines(out.shapes.iter()), encode_lines(kept.iter()));

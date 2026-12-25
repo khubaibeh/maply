@@ -71,7 +71,7 @@ fn can_bind(shape: &Shape) -> Option<bool> {
 }
 
 fn name_of(shape: &Shape) -> &str {
-    shape.base().name.as_deref().unwrap_or("")
+    &shape.base().name
 }
 
 pub fn is_exported(shape: &Shape) -> bool {

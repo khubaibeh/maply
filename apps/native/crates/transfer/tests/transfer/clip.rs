@@ -341,3 +341,17 @@ fn plain_text_prefers_texts_and_falls_back_to_names() {
     assert_eq!(plain_text(&[rect(), note()]), "line one\nline two");
     assert_eq!(plain_text(&[rect(), path()]), "box_1\npath_1");
 }
+
+#[test]
+fn a_shape_without_a_name_loads_with_the_default_name() {
+    let cache = AssetCache::new();
+    let mut out: Value =
+        serde_json::from_str(&cache.encode_clip("t9", &[rect()], bounds(), "").json).expect("json");
+    let item = out["elements"][0].as_object_mut().expect("element");
+    item.remove("name");
+    let payload = decode(&out.to_string()).expect("decodes");
+    assert_eq!(payload.elements[0].shape.base().name, "rect_1");
+    out["elements"][0]["name"] = json!(7);
+    let payload = decode(&out.to_string()).expect("decodes");
+    assert_eq!(payload.elements[0].shape.base().name, "rect_1");
+}

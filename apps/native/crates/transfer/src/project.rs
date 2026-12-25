@@ -17,7 +17,7 @@ use crate::images::{
 };
 use crate::keys::sequential_keys;
 use crate::names::{NamePass, default_name};
-use crate::shape::{ModeRepair, ShapeTooBig, encode_shape, oversized, parse_shape, repair};
+use crate::shape::{Draft, ModeRepair, ShapeTooBig, encode_shape, oversized, parse_draft, repair};
 
 pub const PROJECT_LIMITS: ZipLimits = ZipLimits {
     file_bytes: 1_073_741_824,
@@ -334,27 +334,24 @@ pub(crate) fn with_ids(shapes: Vec<Shape>) -> Vec<Element> {
         .collect()
 }
 
-fn name_missing(shapes: &mut [Shape]) -> usize {
-    let missing = shapes
+fn name_missing(drafts: Vec<Draft>) -> (Vec<Shape>, usize) {
+    let missing = drafts.iter().filter(|draft| draft.name.is_none()).count();
+    let taken: HashSet<String> = drafts
         .iter()
-        .filter(|shape| shape.base().name.is_none())
-        .count();
-    if missing == 0 {
-        return 0;
-    }
-    let taken: HashSet<String> = shapes
-        .iter()
-        .filter_map(|shape| shape.base().name.clone())
+        .filter_map(|draft| draft.name.clone())
         .collect();
     let mut pass = NamePass::new(taken);
-    for shape in shapes
-        .iter_mut()
-        .filter(|shape| shape.base().name.is_none())
-    {
-        let name = pass.take(default_name(shape.kind()));
-        shape.base_mut().name = Some(name);
-    }
-    missing
+    let shapes = drafts
+        .into_iter()
+        .map(|mut draft| match draft.name.take() {
+            Some(name) => draft.named(name),
+            None => {
+                let name = pass.take(default_name(draft.shape.kind()));
+                draft.named(name)
+            }
+        })
+        .collect();
+    (shapes, missing)
 }
 
 fn parse_lines(
@@ -366,21 +363,25 @@ fn parse_lines(
     if lines != count {
         return Err(broken(format!("{lines} shapes, header says {count}")).into());
     }
-    let mut shapes = Vec::with_capacity(count);
+    let mut drafts = Vec::with_capacity(count);
     let mut repaired = 0;
     for (i, line) in text.split('\n').take(count).enumerate() {
         let value: Value = serde_json::from_str(line)
             .map_err(|_| broken(format!("shape {} is not JSON", i + 1)))?;
-        let shape = parse_shape(&value, MetaRule::Required)
+        let draft = parse_draft(&value, MetaRule::Required)
             .ok_or_else(|| broken(format!("shape {} is not valid", i + 1)))?;
-        let (shape, fixed) = repair(shape, repairer);
-        if let Some(big) = oversized(&shape) {
+        let (shape, fixed) = repair(draft.shape, repairer);
+        let draft = Draft {
+            name: draft.name,
+            shape,
+        };
+        if let Some(big) = oversized(&draft.shape) {
             return Err(big.into());
         }
         repaired += fixed;
-        shapes.push(shape);
+        drafts.push(draft);
     }
-    let named = name_missing(&mut shapes);
+    let (shapes, named) = name_missing(drafts);
     Ok((shapes, repaired, named))
 }
 

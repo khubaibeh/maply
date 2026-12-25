@@ -375,10 +375,7 @@ fn names_nameless_shapes_and_drops_unknown_images() {
     );
     let out = parse(&zip_of(&with(json!({ "shapes": 2 })), lines)).expect("parses");
     assert_eq!(out.named, 1);
-    assert_eq!(
-        out.document.elements[0].shape.base().name.as_deref(),
-        Some("rect_1")
-    );
+    assert_eq!(out.document.elements[0].shape.base().name, "rect_1");
     let mappd_model::doc::Shape::Image(image) = &out.document.elements[1].shape else {
         panic!("image")
     };

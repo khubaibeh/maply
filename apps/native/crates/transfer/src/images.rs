@@ -114,7 +114,7 @@ pub(crate) fn collect_images(
         .iter()
         .filter_map(|shape| match shape {
             Shape::Image(image) if image.asset_id.as_ref().is_some_and(|id| lost.contains(id)) => {
-                Some(image.base.name.clone().unwrap_or_default())
+                Some(image.base.name.clone())
             }
             _ => None,
         })
