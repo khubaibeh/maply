@@ -18,9 +18,35 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 mappd-theme = { path = "crates/theme" }
 mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
+mappd-raster = { path = "crates/raster" }
+mappd-stage = { path = "crates/stage" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
+[profile.dev.package.cosmic-text]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
+[profile.dev.package.mappd-raster]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
