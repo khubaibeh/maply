@@ -32,6 +32,7 @@ struct Shown {
 #[derive(Debug)]
 pub(crate) struct Hub {
     tip: Option<Shown>,
+    dismissed: Option<String>,
     shown_at: f64,
     hidden_at: f64,
     input: InputKind,
@@ -45,6 +46,7 @@ impl Default for Hub {
     fn default() -> Hub {
         Hub {
             tip: None,
+            dismissed: None,
             shown_at: 0.0,
             hidden_at: f64::NEG_INFINITY,
             input: InputKind::Pointer,
@@ -58,6 +60,9 @@ impl Default for Hub {
 
 impl Hub {
     fn show(&mut self, key: &str, delay: f64, now: f64) {
+        if self.dismissed.as_deref() == Some(key) {
+            return;
+        }
         self.tip = Some(Shown {
             key: key.to_owned(),
             delay,
@@ -80,7 +85,17 @@ impl Hub {
         }
     }
 
+    fn dismiss(&mut self, now: f64) {
+        if let Some(tip) = &self.tip {
+            self.dismissed = Some(tip.key.clone());
+        }
+        self.hide(now);
+    }
+
     fn leave(&mut self, key: &str, now: f64) {
+        if self.dismissed.as_deref() == Some(key) {
+            self.dismissed = None;
+        }
         if self.tip.as_ref().is_some_and(|tip| tip.key == key) {
             self.hide(now);
         }
@@ -97,7 +112,7 @@ impl Hub {
             self.input = InputKind::Key;
         }
         if event.key == Key::Escape {
-            self.hide(now);
+            self.dismiss(now);
         }
     }
 
@@ -258,9 +273,9 @@ impl InputWatch {
         }
     }
 
-    fn hide(&self, tx: &mut Tx) {
+    fn dismiss(&self, tx: &mut Tx) {
         if let Some(hub) = &self.0 {
-            hub.borrow_mut().hide(tx.clock());
+            hub.borrow_mut().dismiss(tx.clock());
             refresh(tx);
         }
     }
@@ -284,12 +299,12 @@ fn observe_input<S: 'static>(el: El) -> El {
             refresh(tx);
         })
         .on_wheel_handler(WheelHandler::new(move |_: &mut S, _, tx: &mut Tx| {
-            wheel.hide(tx);
+            wheel.dismiss(tx);
             false
         }))
         .on_window_focus::<S>(move |_, focused, tx| {
             if !focused {
-                blur.hide(tx);
+                blur.dismiss(tx);
             }
         })
 }

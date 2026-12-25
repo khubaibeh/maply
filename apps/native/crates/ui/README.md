@@ -84,7 +84,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 ```
 
-Any keyed element takes a tooltip with `.tip(text)` or `.tip_on(text, TipSide::DownStart)`. Two spaces split the label from its keys, as on the web. The tooltip reads its text from the anchor on each build, so a toggle that changes its tip updates the open tooltip. It closes when its anchor is not built, on a press, a wheel, Escape and window blur.
+Any keyed element takes a tooltip with `.tip(text)` or `.tip_on(text, TipSide::DownStart)`. Two spaces split the label from its keys, as on the web. The tooltip reads its text from the anchor on each build, so a toggle that changes its tip updates the open tooltip. It closes when its anchor is not built, on a press, a wheel, Escape and window blur. After a wheel, Escape or blur, the same anchor shows no tooltip until the pointer or focus leaves it. Rune sends a fresh hover after each wheel, and the web shows a tip only on a new enter.
 
 A menu mounts while the app state says it is open. `close` runs on Escape, an outside click and after an item press. Focus goes back to the trigger. After key input the menu opens and closes with no motion, as the web does.
 

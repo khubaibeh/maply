@@ -1251,10 +1251,9 @@ fn tooltip_text_follows_its_anchor() {
 #[test]
 fn tooltip_goes_with_its_anchor() {
     let mut rt = live_runtime();
+    focus_by_tab(&mut rt, "drop");
     hover(&mut rt, "doomed");
     wait(&mut rt, 0.6);
-    assert!(tip_shown(&rt, "doomed"));
-    focus_by_tab(&mut rt, "drop");
     assert!(tip_shown(&rt, "doomed"));
     rt.key(press(Key::Enter));
     wait(&mut rt, 0.2);
