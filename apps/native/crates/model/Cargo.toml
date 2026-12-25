@@ -11,8 +11,5 @@ indexmap.workspace = true
 kurbo.workspace = true
 flate2.workspace = true
 
-[dev-dependencies]
-zip.workspace = true
-
 [lints]
 workspace = true
