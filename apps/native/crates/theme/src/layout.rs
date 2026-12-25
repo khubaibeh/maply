@@ -1,6 +1,6 @@
 use rune::{Color, El, LineCap, LineJoin, Path, Shape, StrokeStyle, TextStyle, el, text};
 
-use crate::theme::{Icon, ShadowLayer, shell};
+use crate::{Icon, ShadowLayer, shell};
 
 pub trait CssLayout: Sized {
     fn flex_item(self) -> Self;
@@ -24,7 +24,9 @@ impl CssLayout for El {
     }
 
     fn shadows(self, layers: &[ShadowLayer]) -> Self {
-        layers.iter().fold(self, |el, layer| el.box_shadow(layer.shadow()))
+        layers
+            .iter()
+            .fold(self, |el, layer| el.box_shadow(layer.shadow()))
     }
 
     fn paragraph(self) -> Self {
@@ -37,7 +39,9 @@ pub fn label(content: impl Into<String>, style: TextStyle, color: Color) -> El {
 }
 
 pub fn icon(icon: Icon, size: f32, color: Color) -> El {
-    let stroke = StrokeStyle::new().with_cap(LineCap::Round).with_join(LineJoin::Round);
+    let stroke = StrokeStyle::new()
+        .with_cap(LineCap::Round)
+        .with_join(LineJoin::Round);
     let shape = icon.paths().iter().fold(
         Shape::new().view_box(shell::ICON_VIEW_BOX, shell::ICON_VIEW_BOX),
         |shape, d| shape.stroke_path_styled(&Path::from_svg(d), shell::ICON_STROKE, &stroke, color),

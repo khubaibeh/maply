@@ -64,7 +64,13 @@ pub struct Animation {
 }
 
 const fn once(keyframes: Keyframes, ms: u64, easing: Bezier) -> Animation {
-    Animation { keyframes, duration: Duration::from_millis(ms), easing, delay: Duration::ZERO, repeat: Repeat::Once }
+    Animation {
+        keyframes,
+        duration: Duration::from_millis(ms),
+        easing,
+        delay: Duration::ZERO,
+        repeat: Repeat::Once,
+    }
 }
 
 pub const TIP_IN: Animation = once(Keyframes::TipIn, 100, ease::OUT_QUINT);
@@ -79,9 +85,26 @@ pub const UPDATING_IN: Animation = Animation {
     delay: Duration::from_millis(250),
     repeat: Repeat::Once,
 };
-pub const SPIN: Animation = Animation { repeat: Repeat::Forever, ..once(Keyframes::Spin, 800, ease::LINEAR) };
-pub const PULSE: Animation = Animation { repeat: Repeat::Forever, ..once(Keyframes::Pulse { low_opacity: 0.25 }, 900, ease::CSS_EASE_IN_OUT) };
+pub const SPIN: Animation = Animation {
+    repeat: Repeat::Forever,
+    ..once(Keyframes::Spin, 800, ease::LINEAR)
+};
+pub const PULSE: Animation = Animation {
+    repeat: Repeat::Forever,
+    ..once(
+        Keyframes::Pulse { low_opacity: 0.25 },
+        900,
+        ease::CSS_EASE_IN_OUT,
+    )
+};
 pub const SLIDE: Animation = Animation {
     repeat: Repeat::Forever,
-    ..once(Keyframes::Slide { from_x_frac: -1.0, to_x_frac: 2.5 }, 1100, ease::OUT_QUINT)
+    ..once(
+        Keyframes::Slide {
+            from_x_frac: -1.0,
+            to_x_frac: 2.5,
+        },
+        1100,
+        ease::OUT_QUINT,
+    )
 };

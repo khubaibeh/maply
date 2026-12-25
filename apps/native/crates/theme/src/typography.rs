@@ -1,7 +1,7 @@
 use rune::TextStyle;
 
 pub const FAMILY: &str = "Inter";
-pub const FONT_FILE: &[u8] = include_bytes!("../../assets/fonts/Inter.ttf");
+pub const FONT_FILE: &[u8] = include_bytes!("../assets/fonts/Inter.ttf");
 pub const FEATURES: &str = "'cv11' 1";
 pub const NUMERIC_FEATURES: &str = "'tnum' 1, 'zero' 1, 'cv11' 1";
 pub const VARIATIONS: &str = "'opsz' 14";
@@ -36,7 +36,10 @@ pub mod tracking {
 }
 
 pub const fn style(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).lh(size * ROOT_LINE_HEIGHT).features(FEATURES).variations(VARIATIONS)
+    TextStyle::new(size, weight)
+        .lh(size * ROOT_LINE_HEIGHT)
+        .features(FEATURES)
+        .variations(VARIATIONS)
 }
 
 pub const fn numeric(size: f32, weight: f32) -> TextStyle {

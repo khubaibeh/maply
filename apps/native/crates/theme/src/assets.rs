@@ -1,5 +1,5 @@
-pub const LOGO_SVG: &str = include_str!("../../assets/logo.svg");
-pub const STARRY_NIGHT_DEMO: &[u8] = include_bytes!("../../assets/starry-night.bin");
+pub const LOGO_SVG: &str = include_str!("../assets/logo.svg");
+pub const STARRY_NIGHT_DEMO: &[u8] = include_bytes!("../assets/starry-night.bin");
 
 pub const DROP_ICON_SVG: &str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{stroke}' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12'/></svg>";
 
@@ -44,18 +44,18 @@ impl CursorArt {
 
     pub fn svg(self) -> &'static str {
         match self {
-            CursorArt::Default => include_str!("../../assets/cursors/cursor.svg"),
-            CursorArt::Plus => include_str!("../../assets/cursors/cursor-plus.svg"),
-            CursorArt::Pen => include_str!("../../assets/cursors/pen-nib.svg"),
-            CursorArt::Text => include_str!("../../assets/cursors/cursor-text.svg"),
-            CursorArt::Hand => include_str!("../../assets/cursors/hand.svg"),
-            CursorArt::Grabbing => include_str!("../../assets/cursors/hand-grabbing.svg"),
-            CursorArt::AllScroll => include_str!("../../assets/cursors/all-scroll.svg"),
-            CursorArt::ResizeHorizontal => include_str!("../../assets/cursors/arrow-hor.svg"),
-            CursorArt::ResizeVertical => include_str!("../../assets/cursors/arrow-vert.svg"),
-            CursorArt::ResizeDiagonalDown => include_str!("../../assets/cursors/arrow-out-1.svg"),
-            CursorArt::ResizeDiagonalUp => include_str!("../../assets/cursors/arrow-out-2.svg"),
-            CursorArt::Turn => include_str!("../../assets/cursors/turn.svg"),
+            CursorArt::Default => include_str!("../assets/cursors/cursor.svg"),
+            CursorArt::Plus => include_str!("../assets/cursors/cursor-plus.svg"),
+            CursorArt::Pen => include_str!("../assets/cursors/pen-nib.svg"),
+            CursorArt::Text => include_str!("../assets/cursors/cursor-text.svg"),
+            CursorArt::Hand => include_str!("../assets/cursors/hand.svg"),
+            CursorArt::Grabbing => include_str!("../assets/cursors/hand-grabbing.svg"),
+            CursorArt::AllScroll => include_str!("../assets/cursors/all-scroll.svg"),
+            CursorArt::ResizeHorizontal => include_str!("../assets/cursors/arrow-hor.svg"),
+            CursorArt::ResizeVertical => include_str!("../assets/cursors/arrow-vert.svg"),
+            CursorArt::ResizeDiagonalDown => include_str!("../assets/cursors/arrow-out-1.svg"),
+            CursorArt::ResizeDiagonalUp => include_str!("../assets/cursors/arrow-out-2.svg"),
+            CursorArt::Turn => include_str!("../assets/cursors/turn.svg"),
         }
     }
 
@@ -69,7 +69,8 @@ impl CursorArt {
     }
 }
 
-pub const PEN_CLOSE_BADGE: &str = r#"<circle cx="206" cy="206" r="34" fill="white" stroke="black" stroke-width="16"/>"#;
+pub const PEN_CLOSE_BADGE: &str =
+    r#"<circle cx="206" cy="206" r="34" fill="white" stroke="black" stroke-width="16"/>"#;
 pub const PEN_CONTINUE_BADGE: &str = r#"<path d="M166 246L246 166" stroke="white" stroke-width="40" stroke-linecap="round"/><path d="M166 246L246 166" stroke="black" stroke-width="18" stroke-linecap="round"/>"#;
 pub const PEN_LAST_BADGE: &str = r#"<path d="M166 236L206 186L246 236" fill="none" stroke="white" stroke-width="40" stroke-linejoin="round"/><path d="M166 236L206 186L246 236" fill="none" stroke="black" stroke-width="18" stroke-linejoin="round"/>"#;
 pub const TURN_NE: &str = "matrix(-1 0 0 1 200 0)";

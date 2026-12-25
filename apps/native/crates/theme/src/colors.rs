@@ -14,7 +14,10 @@ impl Css {
     }
 
     pub const fn rgba(r: u8, g: u8, b: u8, alpha: f32) -> Css {
-        Css { rgb: (r as u32) << 16 | (g as u32) << 8 | b as u32, alpha }
+        Css {
+            rgb: (r as u32) << 16 | (g as u32) << 8 | b as u32,
+            alpha,
+        }
     }
 
     pub fn color(self) -> Color {
