@@ -19,7 +19,8 @@ fn the_fake_satisfies_the_trait_with_sample_data() {
     let doc = engine.doc();
     assert_eq!(doc.name, "Plan B");
     assert_eq!(doc.total, 122);
-    assert_eq!(doc.mode, EngineMode::Ready);
+    assert_eq!(engine.mode(), EngineMode::Ready);
+    assert!(engine.snap());
     assert!(doc.kinds.get(ShapeKind::Image) >= 1);
     assert_eq!(engine.camera().zoom, 2.0);
     assert_eq!(engine.grid().headers, ["name", "room"]);
@@ -320,4 +321,13 @@ fn mode_change_keeps_a_gesture_the_new_mode_allows() {
         fake.start_gesture(GestureIntent::Marquee { at: Point::ZERO }),
         Ok(marquee)
     );
+}
+
+#[test]
+fn snap_is_an_access_read() {
+    let mut fake = FakeEngine::sample();
+    fake.take_changes();
+    assert_eq!(fake.dispatch(Action::Snap(false)), Ok(Outcome::Unchanged));
+    assert!(!fake.snap());
+    assert_eq!(fake.take_changes(), Changes::of(&[Slice::Access]));
 }

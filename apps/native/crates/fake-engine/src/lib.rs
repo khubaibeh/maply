@@ -236,6 +236,10 @@ impl Engine for FakeEngine {
         self.mode
     }
 
+    fn snap(&self) -> bool {
+        self.snap
+    }
+
     fn doc(&self) -> DocInfo {
         let mut kinds = KindCounts::default();
         for element in &self.document.elements {
@@ -253,8 +257,6 @@ impl Engine for FakeEngine {
             min_size: Size::new(1.0, 1.0),
             undo: None,
             redo: None,
-            mode: self.mode,
-            snap: self.snap,
         }
     }
 
@@ -541,7 +543,7 @@ impl Engine for FakeEngine {
             }
             Action::Snap(on) => {
                 self.snap = on;
-                self.pending.insert(Slice::Doc);
+                self.pending.insert(Slice::Access);
                 Ok(Outcome::Unchanged)
             }
             Action::Toggle(flag) => {

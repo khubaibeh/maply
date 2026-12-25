@@ -30,6 +30,7 @@ pub type EditResult = Result<Outcome, EditError>;
 
 pub trait Engine {
     fn mode(&self) -> EngineMode;
+    fn snap(&self) -> bool;
     fn doc(&self) -> DocInfo;
     fn selection(&self) -> SelectionInfo;
     fn points(&self) -> PointsInfo;

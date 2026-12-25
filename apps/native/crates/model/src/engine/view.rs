@@ -62,8 +62,6 @@ pub struct DocInfo {
     pub min_size: Size,
     pub undo: Option<String>,
     pub redo: Option<String>,
-    pub mode: EngineMode,
-    pub snap: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
