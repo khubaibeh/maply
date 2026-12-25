@@ -11,7 +11,7 @@ serde_json.workspace = true
 indexmap.workspace = true
 kurbo.workspace = true
 base64 = "0.22"
-sha2 = "0.10"
+sha2.workspace = true
 
 [lints]
 workspace = true

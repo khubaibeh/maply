@@ -5,3 +5,4 @@ mod project;
 mod samples;
 mod starry;
 mod svg;
+mod text;
