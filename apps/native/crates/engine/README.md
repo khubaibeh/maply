@@ -15,7 +15,7 @@ The engine has one owner per fact:
 | `access` | The mode table. It decides which kind of call each mode allows. |
 | `projections` | Cached read views: `DocInfo`, `SelectionInfo`, row pages and search lists. |
 | `stats` | Kind counts and the largest element size. It updates them with each change set. |
-| `prepare` | Load and patch work that runs off the engine. `Prepare` is `Send`, so a worker thread can run it. |
+| `prepare` | Load work that runs off the engine. `Prepare` is `Send`, so a worker thread can run it. |
 | `commands` | The edit commands the engine dispatches itself. |
 | `edits` | Move, place, resize, rotate, align, order, duplicate, add and canvas plans. Each plan ends with the canvas confine step. |
 | `gesture` | Move, resize, rotate, marquee and style gestures, with snap targets, guides and the gesture slice. |
