@@ -3,14 +3,15 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{order_key, smooth_curve};
-use kurbo::{Point, Size};
+use kurbo::{Point, Size, Vec2};
 use mappd_engine::engine::{Engine, Ids, Options};
 use mappd_model::doc::{
     Base, Canvas, CircleShape, Document, Element, ElementId, Frame, Paint, PathShape, RectShape,
     Shape,
 };
 use mappd_model::engine::{
-    Action, Engine as _, EngineMode, Flag, Keep, Outcome, RowFilter, SelectIntent,
+    Action, EditResult, Engine as _, EngineMode, Flag, GestureIntent, GestureSample, Keep, Outcome,
+    RowFilter, SelectIntent,
 };
 use mappd_model::wire::demo::Demo;
 
@@ -158,4 +159,64 @@ fn the_starry_night_demo_loads_and_answers_projections_fast() {
     assert!(timed("summary after edit", web(225), || engine.selection()).locked);
     timed("undo", web(329), || engine.dispatch(Action::Undo)).expect("undo");
     assert!(!engine.selection().locked);
+    gestures_on(&mut engine);
+}
+
+fn sample(at: Point) -> GestureSample {
+    GestureSample {
+        at,
+        shift: false,
+        alt: false,
+        mods: false,
+        value: None,
+    }
+}
+
+fn drag(engine: &mut Engine, intent: GestureIntent, to: Point) -> EditResult {
+    let id = engine.start_gesture(intent).expect("start");
+    engine.move_gesture(id, sample(to)).expect("move");
+    engine.commit_gesture(id, Some(sample(to)))
+}
+
+fn gestures_on(engine: &mut Engine) {
+    let frame = engine.doc().canvas.frame;
+    let centre = frame.origin + frame.size.to_vec2() / 2.0;
+    timed("first pick", web(7), || engine.pick_at(centre, 2.0)).expect("first pick");
+    timed("pick", web(5), || {
+        engine.pick_at(centre + Vec2::new(13.0, 7.0), 2.0)
+    })
+    .expect("pick");
+    timed("marquee", web(480), || {
+        drag(
+            engine,
+            GestureIntent::Marquee {
+                at: Point::new(1.0, 1.0),
+            },
+            centre,
+        )
+    })
+    .expect("marquee");
+    let quarter = engine.selection();
+    assert_eq!(quarter.size, 54_443);
+    let middle = quarter.bounds.expect("bounds").center();
+    let moved = timed("move", web(59), || {
+        drag(
+            engine,
+            GestureIntent::Move { at: middle },
+            middle + Vec2::new(40.0, 25.0),
+        )
+    });
+    assert!(matches!(moved, Ok(Outcome::Applied { .. })));
+    timed("undo move", web(49), || engine.dispatch(Action::Undo)).expect("undo");
+    let turned = timed("rotate", web(1234), || {
+        drag(
+            engine,
+            GestureIntent::Rotate {
+                at: middle + Vec2::new(200.0, 0.0),
+            },
+            middle + Vec2::new(0.0, 200.0),
+        )
+    });
+    assert!(matches!(turned, Ok(Outcome::Applied { .. })));
+    timed("undo rotate", web(708), || engine.dispatch(Action::Undo)).expect("undo");
 }
