@@ -19,6 +19,10 @@ mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
 mappd-formats = { path = "crates/formats" }
 mappd-transfer = { path = "crates/transfer" }
+mappd-store = { path = "crates/store" }
+mappd-demos = { path = "crates/demos" }
+mappd-workspace = { path = "crates/workspace" }
+mappd-ui = { path = "crates/ui" }
 sha2 = "0.11"
 mappd-geom = { path = "crates/geom" }
 
