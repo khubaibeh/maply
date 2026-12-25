@@ -1,0 +1,11 @@
+[package]
+name = "mappd-cursors"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+resvg = { version = "0.51", default-features = false }
+
+[dev-dependencies]
+png = "0.18"
