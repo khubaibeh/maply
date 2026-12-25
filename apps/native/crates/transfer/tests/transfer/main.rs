@@ -3,6 +3,7 @@ mod common;
 mod open;
 mod project;
 mod samples;
+mod save;
 mod starry;
 mod svg;
 mod text;

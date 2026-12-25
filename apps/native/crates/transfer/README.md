@@ -21,6 +21,18 @@ It does no file dialogs, no OS clipboard calls, no drag and drop and no CSV mapp
 | `encode_lines(shapes) -> String` | The `elements.jsonl` text. |
 | `PROJECT_LIMITS` | 1 GiB file, 100,000 entries, 512 MiB per entry, 2 GiB in total. |
 
+### Save a project (`save`)
+
+| Item | Use |
+| --- | --- |
+| `project_file_name(name)` | `file_stem(name)` plus `.mappd`. |
+| `PROJECT_FILTER` | The save dialog filter: `mappd project`, `application/zip`, `.mappd`. |
+| `save_project(&Document, Option<Camera>, file_name, read_image, write) -> Result<String, String>` | Writes the zip through `write`. `Ok` holds the saved notice with the missing images text. `Err` holds the notice for a failed save. |
+| `saved_text(file_name)`, `saved_notice(file_name, missing)` | `Saved “name”.`, then the missing images text (`ui/text.ts` `savedText`, `fileActions.ts` `report`). |
+| `SAVE_FAILED` | `Save failed. Your work is still here.` for a failed write. |
+
+The web falls back to a download when the picker write fails. The desktop app has no download, so a failed write shows `SAVE_FAILED`. A project too big for one zip shows the web export text. A cancelled dialog shows nothing, as in the web.
+
 ### Open a file (`open`)
 
 | Item | Use |
@@ -88,6 +100,8 @@ The MIME type, versions and asset budget live in `mappd_model::wire::clip`.
 | `projectFile.ts` `fileStem`, `projectFormat`, `plainProjectFormat` | `mappd_model::wire::project::{file_stem, FORMAT, PLAIN_FORMAT}` |
 | `openFile.ts` `readProjectFile` | `open::open_file` |
 | `openFile.ts` `isProjectName`, `isSvgFile` | `open::is_project_name`, `is_svg_file` |
+| `fileActions.ts` `downloadProject`, `report` | `save::save_project`, `saved_notice`; the app owns the dialog and the engine snapshot |
+| `ui/text.ts` `savedText` | `save::saved_text` (the `picker` case only) |
 | `svgExport.ts` `writeSvg`, `exportSvg` | `svg_export::write_svg`, `export_svg` |
 | `svgExport.ts` `TextMeasure`, `SvgInput`, `SvgBackground` | same names in `svg_export` |
 | `svgExport.ts` `idProblemNames`, `isExported` | `svg_export::id_problem_names`, `is_exported` |
