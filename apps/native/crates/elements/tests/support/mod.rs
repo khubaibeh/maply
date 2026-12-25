@@ -183,6 +183,10 @@ impl Engine for TestEngine {
         self.inner.points()
     }
 
+    fn gesture(&self) -> GestureInfo {
+        self.inner.gesture()
+    }
+
     fn camera(&self) -> Camera {
         self.inner.camera()
     }

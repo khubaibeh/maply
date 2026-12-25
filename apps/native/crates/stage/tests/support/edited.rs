@@ -5,7 +5,7 @@ use kurbo::{Point, Rect};
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Camera, Document, Element, ElementId};
 use mappd_model::engine::{
-    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId, GestureIntent,
+    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId, GestureInfo, GestureIntent,
     GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo, PointPart, PointSelect, PointsInfo,
     Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
@@ -68,6 +68,10 @@ impl Engine for Edited {
 
     fn points(&self) -> PointsInfo {
         self.inner.points()
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        self.inner.gesture()
     }
 
     fn camera(&self) -> Camera {
