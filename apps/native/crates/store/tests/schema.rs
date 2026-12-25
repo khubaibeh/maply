@@ -70,3 +70,15 @@ fn a_newer_database_is_refused() {
     let error = Store::open(dir.path()).err().expect("store refuses");
     assert_eq!(error.problem, Problem::Io);
 }
+
+#[test]
+fn a_broken_database_file_is_a_storage_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("mappd.sqlite3"),
+        b"this is not a database at all, only junk bytes that fill the header",
+    )
+    .unwrap();
+    let error = Store::open(dir.path()).err().expect("store refuses");
+    assert_eq!(error.problem, Problem::Io);
+}
