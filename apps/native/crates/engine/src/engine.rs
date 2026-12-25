@@ -47,21 +47,6 @@ struct Turned {
     sum: f64,
 }
 
-fn kind_of(intent: &GestureIntent) -> GestureKind {
-    match intent {
-        GestureIntent::Move { .. } => GestureKind::Move,
-        GestureIntent::Marquee { .. } => GestureKind::Marquee,
-        GestureIntent::Resize { .. } => GestureKind::Resize,
-        GestureIntent::Rotate { .. } => GestureKind::Rotate,
-        GestureIntent::Style(_) => GestureKind::Style,
-        GestureIntent::PointMarquee { .. } => GestureKind::PointMarquee,
-        GestureIntent::Anchors { .. } => GestureKind::Anchors,
-        GestureIntent::PointHandle { .. } => GestureKind::PointHandle,
-        GestureIntent::Bend { .. } => GestureKind::Bend,
-        GestureIntent::PointBox { .. } => GestureKind::PointBox,
-    }
-}
-
 fn turnable(shape: &Shape) -> bool {
     matches!(shape, Shape::Rect(_) | Shape::Text(_) | Shape::Image(_))
 }
@@ -834,7 +819,7 @@ impl Engine {
         self.gate(need)?;
         let selection = Arc::clone(self.session.selection());
         let info = self.selection();
-        let kind = kind_of(&intent);
+        let kind = intent.kind();
         if matches!(
             kind,
             GestureKind::Move | GestureKind::Resize | GestureKind::Rotate | GestureKind::Style
@@ -1000,9 +985,14 @@ impl Contract for Engine {
     }
 
     fn gesture(&self) -> GestureInfo {
-        self.gesture
-            .as_ref()
-            .map_or_else(GestureInfo::default, Gesture::info)
+        GestureInfo {
+            generation: self.document.generation(),
+            revision: self.document.revision(),
+            ..self
+                .gesture
+                .as_ref()
+                .map_or_else(GestureInfo::default, Gesture::info)
+        }
     }
 
     fn camera(&self) -> Camera {

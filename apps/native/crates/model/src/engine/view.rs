@@ -148,6 +148,8 @@ pub struct TurnedBox {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GestureInfo {
+    pub generation: u64,
+    pub revision: u64,
     pub kind: Option<GestureKind>,
     pub bounds: Option<Rect>,
     pub guides: Vec<GuideLine>,

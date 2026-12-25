@@ -188,6 +188,7 @@ impl Gesture {
                 angle: f.angle,
             }),
             angle,
+            ..GestureInfo::default()
         }
     }
 }

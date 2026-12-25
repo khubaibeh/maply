@@ -164,7 +164,7 @@ node apps/native/fixtures/generate.ts
 - `stamp()` returns the current `Stamp { generation, revision }`. Use it for the camera, hover and access reads, which return plain values.
 - `document_assets()` lists the asset hashes in the document. `live_assets()` adds the hashes that history still pins.
 
-**Versions.** Each slice carries `generation` and `revision`, as the web `Versioned` does: `DocInfo`, `SelectionInfo`, `PointsInfo`, `RowsPage`, `GridInfo`, `GridPage` and `ResourcesInfo`. `generation` changes on each install. `revision` changes on each document edit.
+**Versions.** Each slice carries `generation` and `revision`, as the web `Versioned` does: `DocInfo`, `SelectionInfo`, `PointsInfo`, `GestureInfo`, `RowsPage`, `GridInfo`, `GridPage` and `ResourcesInfo`. `generation` changes on each install. `revision` changes on each document edit.
 
 **Actions.** The UI sends commands:
 
@@ -196,7 +196,8 @@ node apps/native/fixtures/generate.ts
 **Trait changes in `pkg-engine-wire`.**
 
 - Added read: `gesture() -> GestureInfo`. The fake returns `GestureInfo::default()`.
-- Added types: `GestureInfo`, `GestureKind`, `GuideLine`, `GuideAxis`, `TurnedBox`.
+- Added types: `GestureInfo` (with `generation` and `revision`), `GestureKind`, `GuideLine`, `GuideAxis`, `TurnedBox`.
+- Added `GestureIntent::kind()`, shared by the real engine and the fake.
 - Added `impl mappd_index::order::JsOrder for ElementId` in `mappd-model`, so `pick` breaks ties by UTF-16 order, as JS does. `mappd-model` now depends on `mappd-index`.
 
 **The real engine.** `crates/engine` ports `engine/session.ts`, `steps.ts`, `edits.ts`, `actions.ts`, `indexes/*` and the geometry parts of `domain`. It uses `mappd-index` for the spatial index, `mappd-steps` for gesture steps, `mappd-geom` for shape math and `mappd-names` for copy names.

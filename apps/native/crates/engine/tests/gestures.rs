@@ -12,7 +12,7 @@ use mappd_geom::rotation::turn_point;
 use mappd_model::doc::{CircleShape, Element, ElementId, Paint, RectShape, Shape};
 use mappd_model::engine::{
     Action, EditError, Engine as _, EngineMode, GestureIntent, GestureKind, GestureSample,
-    GuideAxis, Handle, InvalidReason, Outcome, SampleValue, SelectIntent, StyleField,
+    GuideAxis, Handle, InvalidReason, Outcome, SampleValue, SelectIntent, Stamp, StyleField,
 };
 
 fn sample(x: f64, y: f64) -> GestureSample {
@@ -340,6 +340,13 @@ fn resizes_from_a_corner_and_shows_the_box() {
         .expect("move");
     let info = engine.gesture();
     assert_eq!(info.kind, Some(GestureKind::Resize));
+    assert_eq!(
+        Stamp {
+            generation: info.generation,
+            revision: info.revision
+        },
+        engine.stamp()
+    );
     assert!(near(info.bounds, Rect::new(100.0, 100.0, 400.0, 300.0)));
     let outcome = engine.commit_gesture(started, None).expect("commit");
     assert_eq!(
