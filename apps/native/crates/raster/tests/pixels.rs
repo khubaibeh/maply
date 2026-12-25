@@ -44,7 +44,7 @@ fn check(name: &str, limits: Limits) {
     }
     let index = scene.snapshot();
     let mut text = Typesetter::new(fonts());
-    let out_dir = crate_dir().join("target/pixels");
+    let out_dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pixels");
     std::fs::create_dir_all(&out_dir).expect("create pixel output dir");
     let mut failures = Vec::new();
     for (step, col, row) in fixture.tiles {

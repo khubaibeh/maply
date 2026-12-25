@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mappd_raster::{
+    Chunk,
     Apply, AssetId, Bitmap, Color, FRAME_BYTES, Job, Output, Rect, Region, Renderer, Scale, Shape, TILE_BYTES,
     TileSpec, Variant,
 };
@@ -43,6 +44,7 @@ fn apply(generation: u64, revision: u64, put: Vec<mappd_raster::Item>) -> Apply 
     Apply {
         generation,
         revision,
+        chunk: Chunk::Last,
         put,
         remove: vec![],
         translate: None,

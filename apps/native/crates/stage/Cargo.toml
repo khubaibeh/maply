@@ -1,0 +1,28 @@
+[package]
+name = "mappd-stage"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rune.workspace = true
+kurbo.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+mappd-model.workspace = true
+mappd-theme.workspace = true
+mappd-raster.workspace = true
+crossbeam-channel = "0.5"
+tiny-skia = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[dev-dependencies]
+mappd-fake-engine.workspace = true
+png = "0.18"
+
+[[example]]
+name = "stage-snap"
+path = "examples/stage-snap.rs"
+
+[lints]
+workspace = true

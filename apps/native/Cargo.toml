@@ -26,6 +26,8 @@ mappd-names = { path = "crates/names" }
 mappd-formats = { path = "crates/formats" }
 mappd-transfer = { path = "crates/transfer" }
 sha2 = "0.11"
+mappd-raster = { path = "crates/raster" }
+mappd-stage = { path = "crates/stage" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -48,5 +50,11 @@ opt-level = 3
 [profile.dev.package.mappd-raster]
 opt-level = 3
 
+[profile.dev.package.image]
+opt-level = 3
+
 [profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
 opt-level = 3
