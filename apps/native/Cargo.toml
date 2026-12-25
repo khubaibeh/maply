@@ -20,6 +20,8 @@ mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
 mappd-geom = { path = "crates/geom" }
 mappd-steps = { path = "crates/steps" }
+mappd-path = { path = "crates/path" }
+mappd-index = { path = "crates/index" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
