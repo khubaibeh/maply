@@ -6,7 +6,7 @@ use mappd_model::engine::{
 };
 use mappd_names::names::NAME_LIMIT;
 use mappd_theme::controls::field::RING;
-use mappd_theme::controls::menu::SIDE_OFFSET as UNDER_GAP;
+use mappd_theme::controls::menu::UNDER_GAP;
 use mappd_theme::layout::CssLayout;
 use mappd_theme::{Icon, Theme, border, opacity, radius, sp, typography, z};
 use mappd_ui::bits::empty_icon;
