@@ -1,0 +1,10 @@
+{
+  "tiles": [[0, 0, 0], [2, 0, 0]],
+  "images": { "a": { "width": 8, "height": 6 } },
+  "elements": [
+    { "type": "image", "x": 40, "y": 40, "width": 200, "height": 150, "assetId": "a", "crop": { "x": 0.25, "y": 0, "width": 0.5, "height": 1 } },
+    { "type": "image", "x": 300, "y": 60, "width": 160, "height": 120, "rotation": 25, "assetId": "a", "crop": { "x": 0, "y": 0, "width": 1, "height": 1 } },
+    { "type": "image", "x": 40, "y": 300, "width": 180, "height": 120, "assetId": "missing", "crop": { "x": 0, "y": 0, "width": 1, "height": 1 } },
+    { "type": "image", "x": 300, "y": 300, "width": 150, "height": 100, "rotation": -40, "assetId": null, "crop": { "x": 0, "y": 0, "width": 1, "height": 1 } }
+  ]
+}

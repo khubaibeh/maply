@@ -8,6 +8,7 @@ use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turn_handle, turns_
 const BOX: SelectionBox = SelectionBox {
     frame: Frame::new(100.0, 100.0, 200.0, 100.0),
     angle: None,
+    locked: false,
 };
 
 fn at(x: f64, y: f64) -> Point {
@@ -46,12 +47,14 @@ fn small_boxes_drop_sides_and_inner_corners() {
     let small = SelectionBox {
         frame: Frame::new(100.0, 100.0, 8.0, 8.0),
         angle: None,
+        locked: false,
     };
     assert_eq!(handle_at(small, 1.0, at(101.0, 101.0)), None);
     assert_eq!(handle_at(small, 1.0, at(99.0, 99.0)), Some(Handle::Nw));
     let narrow = SelectionBox {
         frame: Frame::new(100.0, 100.0, 20.0, 20.0),
         angle: None,
+        locked: false,
     };
     assert_eq!(handle_at(narrow, 1.0, at(110.0, 100.0)), None);
     assert_eq!(handle_at(narrow, 1.0, at(101.0, 101.0)), Some(Handle::Nw));
@@ -118,4 +121,17 @@ fn lone_circles_have_no_turn_zone() {
         ),
         Some(Handle::Nw)
     );
+}
+
+#[test]
+fn locked_boxes_have_no_handles_or_turn_zones() {
+    let locked = SelectionBox {
+        locked: true,
+        ..BOX
+    };
+    let kinds = [ShapeKind::Rect];
+    assert_eq!(handle_at(BOX, 1.0, at(100.0, 100.0)), Some(Handle::Nw));
+    assert_eq!(handle_at(locked, 1.0, at(100.0, 100.0)), None);
+    assert_eq!(turn_at(BOX, &kinds, 1.0, at(90.0, 90.0)), Some(Handle::Nw));
+    assert_eq!(turn_at(locked, &kinds, 1.0, at(90.0, 90.0)), None);
 }

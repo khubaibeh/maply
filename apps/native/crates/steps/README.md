@@ -93,7 +93,7 @@ It builds on `mappd-model` (handles, samples, intents, shape kinds) and `mappd-g
 ### handles
 
 - `HANDLE_REACH = 6`, `SIDE_HANDLE_MIN = 24`, `INNER_CORNER_MIN = 10`, `TURN_REACH = 18`. All are screen pixels.
-- `SelectionBox { frame, angle }`.
+- `SelectionBox { frame, angle, locked }`. A locked box has no handle or turn hits, as in the web.
 - `handle_at(selection, zoom, at)`: corners first, then sides.
   - A box under 24 screen pixels on a side has no side handles.
   - A box under 10 screen pixels takes corner hits only from outside the box.
@@ -146,7 +146,7 @@ It builds on `mappd-model` (handles, samples, intents, shape kinds) and `mappd-g
 
 ### On gesture start
 
-1. Check that no selected shape is locked. The crate does not check locks.
+1. Check that no selected shape is locked. Only `handle_at` and `turn_at` check locks.
 2. Check `need_of(intent)` against the document state.
 3. Build one `StepContext`:
    - `canvas` is the document canvas.

@@ -16,6 +16,7 @@ The crate treats the document as opaque records. The model decides what a record
 
 - `paths::default_root()` gives the per-user folder: `%LOCALAPPDATA%\mappd\data` on Windows (`directories` crate, local data dir). Rune's `AppDirs::data` is the long-term choice (rune.md G2). This crate cannot depend on rune yet, so the scaffold may swap the helper.
 - `Store::open(root)` creates the folder, takes the lock and creates the schema.
+- On Windows the crate links the prebuilt `sqlite3.dll` from `SQLITE3_LIB_DIR` (`E:\dev\sqlite`), and `build.rs` copies it next to the exes. Other systems compile SQLite through `bundled`.
 - The app runs as one instance (rune `single_instance`). The lock file stops a second process from writing the same folder.
 
 ## Schema
