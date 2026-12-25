@@ -1,11 +1,13 @@
 mod action;
 mod change;
 mod error;
+mod limits;
 mod view;
 
 pub use action::*;
 pub use change::{Changes, Slice, Versions};
 pub use error::{EditError, GridLimit, InvalidReason, ScaleProblem};
+pub use limits::{HISTORY_BYTES, HISTORY_ENTRIES, PAYLOAD_BYTES};
 pub use view::*;
 
 use kurbo::{Point, Rect};

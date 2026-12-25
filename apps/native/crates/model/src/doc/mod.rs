@@ -116,3 +116,34 @@ pub struct Document {
     pub grid: NameGrid,
     pub elements: Vec<Element>,
 }
+
+pub const UNTITLED: &str = "Untitled";
+
+impl Canvas {
+    pub fn standard() -> Canvas {
+        Canvas {
+            frame: Frame::new(0.0, 0.0, 1920.0, 1080.0),
+            color: Paint::rgb(0xffffff),
+        }
+    }
+}
+
+impl NameGrid {
+    pub fn standard() -> NameGrid {
+        NameGrid {
+            headers: vec!["name".to_owned()],
+            rows: Vec::new(),
+        }
+    }
+}
+
+impl Document {
+    pub fn new_untitled() -> Document {
+        Document {
+            name: UNTITLED.to_owned(),
+            canvas: Canvas::standard(),
+            grid: NameGrid::standard(),
+            elements: Vec::new(),
+        }
+    }
+}
