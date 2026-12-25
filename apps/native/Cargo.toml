@@ -25,6 +25,7 @@ sha2 = "0.11"
 mappd-geom = { path = "crates/geom" }
 mappd-raster = { path = "crates/raster" }
 mappd-stage = { path = "crates/stage" }
+mappd-stage-menu = { path = "crates/stage-menu" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

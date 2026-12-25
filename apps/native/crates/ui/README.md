@@ -16,7 +16,7 @@ The shared UI kit for the native mappd app. It runs on rune and takes every size
 | `tip` | the `Tip` trait (`.tip`, `.tip_on`), `TipSide` with start and end alignments, `tip_key`, `tip_parts`, `key_chips` |
 | `glyph` | `glyph(Icon)` and `glyph_sized`, all 82 icons, tinted by `.color()` |
 | `focus` | `FocusRing::focus_ring_web`, `pressed_inset` |
-| `menu` | `Menu` (`header`, `sep`, `align`, `offset`), `MenuItem` (`hint` text, `keys` chips), `Mark`, `ItemTone`, `MenuAction` (menu glyph map), `Place::Under`/`Place::Point`, `Dismiss::Modal`/`Dismiss::PassThrough`, `MenuSelect` |
+| `menu` | `Menu` (`header`, `sep`, `align`, `offset`, `width`, `focus_back`), `MenuItem` (`hint` text, `keys` chips), `Mark`, `ItemTone`, `MenuAction` (menu glyph map), `Place::Under`/`Place::Point`, `Dismiss::Modal`/`Dismiss::PassThrough`, `MenuSelect` |
 | `field` | `Field` view, `FieldState` core, `FieldEvent`, `field_box` with `FieldLook`, `eval_number`, `step_option` |
 | `search` | `search_box`, `project_input` |
 | `dialog` | `Dialog`, `dialog_head`, `dialog_foot` with `FootKind` |
@@ -106,7 +106,7 @@ if s.menu_open {
 
 For a context menu at a point, use `Place::Point { at: [x, y], above: row_top }`. The menu opens below the point and flips above `above` when it does not fit. It grows from the point.
 
-`Dismiss::Modal` is the default. It matches the ui-kit `Menu` and `Select`: an outside press only closes the menu. The stage menu and the row menu on the web let the outside press through. Use `Dismiss::PassThrough { keep }` for them. `keep` names an element whose press does not close the menu, such as the menu anchor, and takes focus back on close.
+`Dismiss::Modal` is the default. It matches the ui-kit `Menu` and `Select`: an outside press only closes the menu. The stage menu and the row menu on the web let the outside press through. Use `Dismiss::PassThrough { keep }` for them. `keep` names an element whose press does not close the menu, such as the menu anchor, and takes focus back on close. `focus_back(key)` sends focus to another element on close, as the web stage menu returns focus to the stage. `width(w)` gives the menu a fixed width, as the web stage menu has (256 px).
 
 `MenuSelect` fills its parent. Size the parent, and the menu takes the trigger width from the last layout. It sits 4 px under the trigger; `align` picks the edge.
 
