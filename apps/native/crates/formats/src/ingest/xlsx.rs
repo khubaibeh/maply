@@ -466,6 +466,7 @@ impl Context<'_> {
                 Raw::Number(date_number(parse_date(&text, self.system), self.system))
             }
             b"e" => value.map_or(Raw::Missing, Raw::Error),
+            b"z" => Raw::Missing,
             _ => value.map_or(Raw::Missing, Raw::Text),
         }))
     }

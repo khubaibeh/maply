@@ -184,23 +184,23 @@ fn accepts_the_ingest_names() {
 }
 
 #[test]
-fn matches_sheetjs_on_xlsx_and_xls_workbooks() {
+fn matches_sheetjs_on_every_workbook() {
     let expected = json("workbooks.json");
-    for book in ["key", "mixed", "dates", "blank"] {
-        for kind in ["xlsx", "xls"] {
-            let file = format!("{book}.{kind}");
-            let found = bytes(&file);
-            assert_eq!(
-                read_workbook(&found, INGEST_LIMITS.table()).unwrap(),
-                sheets_of(&expected[&file]["big"]),
-                "{file}"
-            );
-            assert_eq!(
-                read_workbook(&found, SMALL).unwrap(),
-                sheets_of(&expected[&file]["small"]),
-                "{file} small"
-            );
+    for (file, wanted) in expected.as_object().unwrap() {
+        if file.ends_with(".ods") {
+            continue;
         }
+        let found = bytes(file);
+        assert_eq!(
+            read_workbook(&found, INGEST_LIMITS.table()).unwrap(),
+            sheets_of(&wanted["big"]),
+            "{file}"
+        );
+        assert_eq!(
+            read_workbook(&found, SMALL).unwrap(),
+            sheets_of(&wanted["small"]),
+            "{file} small"
+        );
     }
 }
 
