@@ -155,6 +155,7 @@ pub mod menu {
     pub const ITEM_H: f32 = 28.0;
     pub const CHECK: f32 = 14.0;
     pub const SIDE_OFFSET: f32 = 6.0;
+    pub const UNDER_GAP: f32 = 2.0;
     pub const SELECT_OFFSET: f32 = 4.0;
     pub const HEADER_PT: f32 = 6.0;
     pub const HEADER_PB: f32 = 4.0;
