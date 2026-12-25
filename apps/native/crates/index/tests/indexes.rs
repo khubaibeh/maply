@@ -708,6 +708,17 @@ fn a_slot_twice_in_one_edit_keeps_older_forest_trees_whole() {
         group: None,
     };
     doc.commit(edit, after);
+    let area = doc.live(a).expect("live").bounds();
+    let shapes = &doc.shapes;
+    let mut hits = Vec::new();
+    doc.index.search(
+        area,
+        |slot| shapes[slot.index()].map(|s| s.bounds()),
+        &mut hits,
+    );
+    let unique: HashSet<_> = hits.iter().collect();
+    assert!(hits.contains(doc.index.table().id(a)));
+    assert_eq!(unique.len(), hits.len());
     let b_id = *doc.index.table().id(b);
     let found = |doc: &mut Doc| {
         let area = doc.live(b).expect("live").bounds();
