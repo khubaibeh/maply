@@ -1,0 +1,165 @@
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{order_key, smooth_curve};
+use kurbo::{Point, Size};
+use mappd_engine::engine::{Engine, Ids, Options};
+use mappd_model::doc::{
+    Base, Canvas, CircleShape, Document, Element, ElementId, Frame, Paint, PathShape, RectShape,
+    Shape,
+};
+use mappd_model::engine::{Action, Engine as _, Flag, Outcome, RowFilter, SelectIntent};
+use mappd_model::wire::demo::Demo;
+
+const PACKED: &[u8] = include_bytes!("../../theme/assets/starry-night.bin");
+const SEAM: f64 = 0.6;
+
+fn base(name: String) -> Base {
+    Base {
+        name: Some(name),
+        locked: false,
+        visible: true,
+    }
+}
+
+fn starry_night() -> Document {
+    let demo = Demo::parse(PACKED).expect("demo parses");
+    let (cell, width, height) = (
+        f64::from(demo.cell),
+        f64::from(demo.width),
+        f64::from(demo.height),
+    );
+    let mut shapes = Vec::with_capacity(demo.rects + demo.marks);
+    for i in 0..demo.rects {
+        let (row, col) = (i / demo.cols, i % demo.cols);
+        let (x, y) = (col as f64 * cell, row as f64 * cell);
+        shapes.push(Shape::Rect(RectShape {
+            base: base(format!("base_r{row}_c{col}")),
+            origin: Point::new(x, y),
+            size: Size::new(
+                cell.min(width - x) + if x + cell < width { SEAM } else { 0.0 },
+                cell.min(height - y) + if y + cell < height { SEAM } else { 0.0 },
+            ),
+            fill: demo.base_fill(i),
+            stroke: Paint::None,
+            stroke_width: 0.0,
+            bindable: true,
+            rotation: None,
+        }));
+    }
+    let mut dabs = [0usize; 32];
+    let mut strokes = [0usize; 32];
+    for mark in demo.marks() {
+        let layer = usize::from(mark.layer);
+        if mark.knots.is_empty() {
+            dabs[layer] += 1;
+            shapes.push(Shape::Circle(CircleShape {
+                base: base(format!("dab_l{layer}_{}", dabs[layer])),
+                center: mark.start,
+                r: mark.radius,
+                fill: mark.fill,
+                stroke: Paint::None,
+                stroke_width: 0.0,
+                bindable: true,
+            }));
+            continue;
+        }
+        strokes[layer] += 1;
+        let points: Vec<Point> = std::iter::once(Point::ZERO).chain(mark.knots).collect();
+        shapes.push(Shape::Path(PathShape {
+            base: base(format!("stroke_l{layer}_{}", strokes[layer])),
+            origin: mark.start,
+            path: smooth_curve(&points, false),
+            closed: false,
+            fill: Paint::None,
+            stroke: mark.fill,
+            stroke_width: mark.radius * 2.0,
+            bindable: true,
+        }));
+    }
+    Document {
+        name: "starry-night".to_owned(),
+        canvas: Canvas {
+            frame: Frame::new(0.0, 0.0, width, height),
+            color: demo.background,
+        },
+        grid: mappd_engine::document::empty_grid(),
+        elements: shapes
+            .into_iter()
+            .enumerate()
+            .map(|(i, shape)| Element {
+                id: ElementId(format!("e{i}")),
+                order_key: order_key(i),
+                shape,
+            })
+            .collect(),
+    }
+}
+
+fn timed<T>(label: &str, limit: Duration, work: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let out = work();
+    let spent = start.elapsed();
+    eprintln!("{label}: {:.2} ms", spent.as_secs_f64() * 1000.0);
+    assert!(spent < limit, "{label} took {spent:?}");
+    out
+}
+
+#[test]
+fn the_starry_night_demo_loads_and_answers_projections_fast() {
+    let document = timed("build", Duration::from_secs(30), starry_night);
+    let total = document.elements.len();
+    eprintln!("elements: {total}");
+    let mut engine = Engine::new(Options {
+        ids: Ids::new("s"),
+        confine: None,
+    });
+    timed("load", Duration::from_secs(30), || {
+        engine.load(document, None)
+    });
+    let doc = timed("doc", Duration::from_secs(5), || engine.doc());
+    assert_eq!(doc.total, total);
+    assert!(doc.min_size.width > 0.0);
+    timed("doc cached", Duration::from_millis(50), || engine.doc());
+    timed("select all", Duration::from_secs(10), || {
+        engine.dispatch(Action::Select(SelectIntent::All))
+    })
+    .expect("select");
+    let selection = timed("selection", Duration::from_secs(10), || engine.selection());
+    assert_eq!(selection.size, total);
+    assert!(selection.bounds.is_some());
+    timed("selection cached", Duration::from_secs(1), || {
+        engine.selection()
+    });
+    let first = timed("rows page", Duration::from_secs(1), || {
+        engine.rows(&RowFilter::default(), 0)
+    });
+    assert_eq!(first.total, total);
+    let search = |text: &str| RowFilter {
+        search: text.to_owned(),
+        ..RowFilter::default()
+    };
+    let wide = timed("search", Duration::from_secs(10), || {
+        engine.rows(&search("stroke_l"), 0)
+    });
+    assert!(wide.total > 0);
+    let narrow = timed("narrowed search", Duration::from_secs(10), || {
+        engine.rows(&search("stroke_l3"), 0)
+    });
+    assert!(narrow.total <= wide.total);
+    let locked = timed("lock all", Duration::from_secs(30), || {
+        engine.dispatch(Action::Toggle(Flag::Locked))
+    });
+    assert!(matches!(locked, Ok(Outcome::Applied { .. })));
+    assert!(
+        timed("summary after edit", Duration::from_secs(10), || engine
+            .selection())
+        .locked
+    );
+    timed("undo", Duration::from_secs(30), || {
+        engine.dispatch(Action::Undo)
+    })
+    .expect("undo");
+    assert!(!engine.selection().locked);
+}

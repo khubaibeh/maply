@@ -1,5 +1,6 @@
-pub mod access;
+mod access;
 pub mod change;
+pub mod commands;
 pub mod document;
 pub mod engine;
 pub mod geometry;
@@ -8,4 +9,3 @@ pub mod prepare;
 pub mod projections;
 pub mod session;
 mod stats;
-pub mod topics;

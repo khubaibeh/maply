@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use mappd_model::doc::{Canvas, Element, Frame, NameGrid, PathData, Shape};
+use mappd_model::doc::{Canvas, Element, Frame, NameGrid, Paint, PathData, Rgba, Shape};
 
 use crate::change::{ChangeSet, ElementChange, GridChange, Swap};
 use crate::session::Selection;
@@ -60,6 +60,15 @@ enum Field<'a> {
     Null,
     Path(&'a PathData),
     Crop(&'a Frame),
+    Paint(Paint),
+}
+
+fn paint_len(paint: Paint) -> usize {
+    match paint {
+        Paint::None => 4,
+        Paint::Color(Rgba { alpha: None, .. }) => 7,
+        Paint::Color(Rgba { alpha: Some(_), .. }) => 9,
+    }
 }
 
 fn text_bytes(s: &str) -> usize {
@@ -80,6 +89,7 @@ fn field_bytes(field: Field) -> usize {
         Field::Text(s) => text_bytes(s),
         Field::Path(p) => OBJECT_COST + path_bytes(p) + chunk_count(p) * OBJECT_COST,
         Field::Crop(_) => OBJECT_COST + 4 * 16,
+        Field::Paint(p) => 16 + paint_len(p) * 2,
     }
 }
 
@@ -87,6 +97,7 @@ fn payload_of(field: Field) -> usize {
     match field {
         Field::Path(p) => path_bytes(p),
         Field::Text(s) => s.encode_utf16().count() * 2,
+        Field::Paint(p) => paint_len(p) * 2,
         _ => 0,
     }
 }
@@ -105,13 +116,14 @@ fn unshared_bytes(from: &PathData, to: &PathData) -> usize {
 
 fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
     let base = element.shape.base();
-    let mut out = vec![
+    let mut out = Vec::with_capacity(16);
+    out.extend([
         ("id", Field::Text(&element.id.0)),
         ("orderKey", Field::Text(&element.order_key)),
         ("name", Field::Text(base.name.as_deref().unwrap_or(""))),
         ("locked", Field::Flag(base.locked)),
         ("visible", Field::Flag(base.visible)),
-    ];
+    ]);
     let num = Field::Number;
     match &element.shape {
         Shape::Rect(s) => {
@@ -123,6 +135,8 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
                 ("height", num(s.size.height)),
                 ("strokeWidth", num(s.stroke_width)),
                 ("bindable", Field::Flag(s.bindable)),
+                ("fill", Field::Paint(s.fill)),
+                ("stroke", Field::Paint(s.stroke)),
             ]);
             out.extend(s.rotation.map(|r| ("rotation", num(r))));
         }
@@ -133,6 +147,8 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
             ("r", num(s.r)),
             ("strokeWidth", num(s.stroke_width)),
             ("bindable", Field::Flag(s.bindable)),
+            ("fill", Field::Paint(s.fill)),
+            ("stroke", Field::Paint(s.stroke)),
         ]),
         Shape::Path(s) => out.extend([
             ("type", Field::Text("path")),
@@ -142,6 +158,8 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
             ("closed", Field::Flag(s.closed)),
             ("strokeWidth", num(s.stroke_width)),
             ("bindable", Field::Flag(s.bindable)),
+            ("fill", Field::Paint(s.fill)),
+            ("stroke", Field::Paint(s.stroke)),
         ]),
         Shape::Text(s) => {
             out.extend([
@@ -153,6 +171,7 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
                 ("text", Field::Text(&s.text)),
                 ("fontSize", num(s.font_size)),
                 ("bindable", Field::Flag(false)),
+                ("fill", Field::Paint(s.fill)),
             ]);
             out.extend(s.rotation.map(|r| ("rotation", num(r))));
         }
@@ -163,7 +182,10 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
                 ("y", num(s.origin.y)),
                 ("width", num(s.size.width)),
                 ("height", num(s.size.height)),
-                ("assetId", s.asset_id.as_deref().map_or(Field::Null, Field::Text)),
+                (
+                    "assetId",
+                    s.asset_id.as_deref().map_or(Field::Null, Field::Text),
+                ),
                 ("crop", Field::Crop(&s.crop)),
                 ("bindable", Field::Flag(false)),
             ]);
@@ -173,56 +195,60 @@ fn fields(element: &Element) -> Vec<(&'static str, Field<'_>)> {
     out
 }
 
-fn paints(element: &Element) -> Vec<(&'static str, String)> {
-    match &element.shape {
-        Shape::Rect(s) => vec![("fill", s.fill.to_string()), ("stroke", s.stroke.to_string())],
-        Shape::Circle(s) => vec![("fill", s.fill.to_string()), ("stroke", s.stroke.to_string())],
-        Shape::Path(s) => vec![("fill", s.fill.to_string()), ("stroke", s.stroke.to_string())],
-        Shape::Text(s) => vec![("fill", s.fill.to_string())],
-        Shape::Image(_) => Vec::new(),
+pub fn element_bytes(element: &Element) -> usize {
+    OBJECT_COST
+        + fields(element)
+            .into_iter()
+            .map(|(_, f)| 8 + field_bytes(f))
+            .sum::<usize>()
+}
+
+struct Diff {
+    before: usize,
+    after: usize,
+    payload: usize,
+}
+
+fn same(a: Field, b: Field) -> bool {
+    match (a, b) {
+        (Field::Path(x), Field::Path(y)) => std::ptr::eq(x, y) || x == y,
+        _ => a == b,
     }
 }
 
-pub fn element_bytes(element: &Element) -> usize {
-    let plain: usize = fields(element).into_iter().map(|(_, f)| 8 + field_bytes(f)).sum();
-    let painted: usize = paints(element).iter().map(|(_, p)| 8 + text_bytes(p)).sum();
-    OBJECT_COST + plain + painted
-}
-
-fn changed_bytes(from: &Element, to: &Element) -> usize {
-    let theirs = fields(to);
-    let plain: usize = fields(from)
-        .into_iter()
-        .filter_map(|(key, value)| {
-            let other = theirs.iter().find(|(k, _)| *k == key).map(|(_, f)| *f);
-            match (value, other) {
-                (a, Some(b)) if a == b => None,
-                (Field::Path(a), Some(Field::Path(b))) => Some(8 + unshared_bytes(a, b)),
-                (a, _) => Some(8 + field_bytes(a)),
+fn diff(before: &Element, after: &Element) -> Diff {
+    let (mine, theirs) = (fields(before), fields(after));
+    let mut out = Diff {
+        before: 0,
+        after: 0,
+        payload: 0,
+    };
+    for (key, old) in &mine {
+        match theirs.iter().find(|(k, _)| k == key).map(|(_, f)| *f) {
+            Some(new) if same(*old, new) => {}
+            Some(new) => {
+                match (old, new) {
+                    (Field::Path(a), Field::Path(b)) => {
+                        out.before += 8 + unshared_bytes(a, b);
+                        out.after += 8 + unshared_bytes(b, a);
+                    }
+                    _ => {
+                        out.before += 8 + field_bytes(*old);
+                        out.after += 8 + field_bytes(new);
+                    }
+                }
+                out.payload = out.payload.max(payload_of(new));
             }
-        })
-        .sum();
-    let their_paints = paints(to);
-    let painted: usize = paints(from)
-        .iter()
-        .filter(|(key, value)| their_paints.iter().find(|(k, _)| k == key).map(|(_, v)| v) != Some(value))
-        .map(|(_, value)| 8 + text_bytes(value))
-        .sum();
-    plain + painted
-}
-
-fn changed_payload(before: &Element, after: &Element) -> usize {
-    let theirs = fields(before);
-    let their_paints = paints(before);
-    let plain = fields(after)
-        .into_iter()
-        .filter(|(key, value)| theirs.iter().find(|(k, _)| k == key).map(|(_, f)| f) != Some(value))
-        .map(|(_, value)| payload_of(value));
-    let painted = paints(after)
-        .into_iter()
-        .filter(|(key, value)| their_paints.iter().find(|(k, _)| k == key).map(|(_, v)| v) != Some(value))
-        .map(|(_, value)| value.encode_utf16().count() * 2);
-    plain.chain(painted).max().unwrap_or(0)
+            None => out.before += 8 + field_bytes(*old),
+        }
+    }
+    for (key, new) in &theirs {
+        if !mine.iter().any(|(k, _)| k == key) {
+            out.after += 8 + field_bytes(*new);
+            out.payload = out.payload.max(payload_of(*new));
+        }
+    }
+    out
 }
 
 fn largest_of(element: &Element) -> usize {
@@ -234,7 +260,7 @@ fn largest_of(element: &Element) -> usize {
 }
 
 fn canvas_bytes(canvas: &Canvas) -> usize {
-    OBJECT_COST + 4 * 16 + 8 + text_bytes(&canvas.color.to_string())
+    OBJECT_COST + 4 * 16 + 8 + field_bytes(Field::Paint(canvas.color))
 }
 
 fn rows_bytes<'a>(rows: impl IntoIterator<Item = &'a Vec<String>>) -> usize {
@@ -266,7 +292,9 @@ fn grid_change_bytes(change: &GridChange) -> GridCost {
             after: cells.iter().map(|c| text_bytes(&c.after)).sum(),
             structural: OBJECT_COST + cells.len() * CELL_COST,
         },
-        GridChange::Rows { removed, inserted, .. } => GridCost {
+        GridChange::Rows {
+            removed, inserted, ..
+        } => GridCost {
             before: rows_bytes(removed),
             after: rows_bytes(inserted),
             structural: OBJECT_COST + 16,
@@ -276,7 +304,9 @@ fn grid_change_bytes(change: &GridChange) -> GridCost {
             after: 0,
             structural: OBJECT_COST + 24,
         },
-        GridChange::Columns { removed, inserted, .. } => GridCost {
+        GridChange::Columns {
+            removed, inserted, ..
+        } => GridCost {
             before: rows_bytes([&removed.headers]) + rows_bytes(&removed.cells),
             after: rows_bytes([&inserted.headers]) + rows_bytes(&inserted.cells),
             structural: OBJECT_COST + 16,
@@ -318,9 +348,10 @@ pub fn measure(change_set: &ChangeSet) -> Measured {
             }
             ElementChange::Remove(before) => m.before_bytes += element_bytes(before),
             ElementChange::Update { before, after } => {
-                m.before_bytes += changed_bytes(before, after);
-                m.after_bytes += changed_bytes(after, before);
-                m.largest_payload = m.largest_payload.max(changed_payload(before, after));
+                let diff = diff(before, after);
+                m.before_bytes += diff.before;
+                m.after_bytes += diff.after;
+                m.largest_payload = m.largest_payload.max(diff.payload);
             }
         }
     }
@@ -379,13 +410,18 @@ fn merge_changes(first: &ChangeSet, second: &ChangeSet) -> ChangeSet {
                 Some(change.clone())
             }
             Some(None) => Some(change.clone()),
-            Some(Some(prior)) => ElementChange::from_sides(prior.before().cloned(), change.after().cloned()),
+            Some(Some(prior)) => {
+                ElementChange::from_sides(prior.before().cloned(), change.after().cloned())
+            }
         };
         by_id.insert(id, merged);
     }
     ChangeSet {
         label: first.label.clone(),
-        elements: order.into_iter().filter_map(|id| by_id.remove(id).flatten()).collect(),
+        elements: order
+            .into_iter()
+            .filter_map(|id| by_id.remove(id).flatten())
+            .collect(),
         canvas: merge_swap(&first.canvas, &second.canvas),
         name: merge_swap(&first.name, &second.name),
         grid: merge_grid(&first.grid, &second.grid),
@@ -394,10 +430,13 @@ fn merge_changes(first: &ChangeSet, second: &ChangeSet) -> ChangeSet {
 
 fn assets_of(change_set: &ChangeSet) -> impl Iterator<Item = &str> {
     change_set.elements.iter().flat_map(|change| {
-        [change.before(), change.after()].into_iter().flatten().filter_map(|e| match &e.shape {
-            Shape::Image(image) => image.asset_id.as_deref(),
-            _ => None,
-        })
+        [change.before(), change.after()]
+            .into_iter()
+            .flatten()
+            .filter_map(|e| match &e.shape {
+                Shape::Image(image) => image.asset_id.as_deref(),
+                _ => None,
+            })
     })
 }
 
@@ -481,7 +520,10 @@ impl History {
             self.pin(&entry, false);
         }
         let joins = record.coalesce.is_some()
-            && self.undo.back().is_some_and(|top| top.record.coalesce == record.coalesce);
+            && self
+                .undo
+                .back()
+                .is_some_and(|top| top.record.coalesce == record.coalesce);
         let top = if joins { self.undo.pop_back() } else { None };
         let entry = match top {
             Some(top) => {

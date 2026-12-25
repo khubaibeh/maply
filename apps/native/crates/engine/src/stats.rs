@@ -1,29 +1,20 @@
 use std::collections::BTreeMap;
 
 use kurbo::Size;
-use mappd_model::doc::{Element, ShapeKind};
+use mappd_model::doc::{Element, Shape, ShapeKind};
+use mappd_model::engine::KindCounts;
 
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::geometry::size_of;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TypeCounts {
-    pub rect: usize,
-    pub circle: usize,
-    pub path: usize,
-    pub text: usize,
-    pub image: usize,
-}
-
-impl TypeCounts {
-    fn slot(&mut self, kind: ShapeKind) -> &mut usize {
-        match kind {
-            ShapeKind::Rect => &mut self.rect,
-            ShapeKind::Circle => &mut self.circle,
-            ShapeKind::Path => &mut self.path,
-            ShapeKind::Text => &mut self.text,
-            ShapeKind::Image => &mut self.image,
-        }
+fn same_size(a: &Shape, b: &Shape) -> bool {
+    match (a, b) {
+        (Shape::Rect(x), Shape::Rect(y)) => x.size == y.size && x.rotation == y.rotation,
+        (Shape::Text(x), Shape::Text(y)) => x.size == y.size && x.rotation == y.rotation,
+        (Shape::Image(x), Shape::Image(y)) => x.size == y.size && x.rotation == y.rotation,
+        (Shape::Circle(x), Shape::Circle(y)) => x.r == y.r,
+        (Shape::Path(x), Shape::Path(y)) => x.path == y.path,
+        _ => false,
     }
 }
 
@@ -50,13 +41,16 @@ impl Extent {
     }
 
     fn max(&self) -> f64 {
-        self.0.keys().next_back().map_or(0.0, |bits| f64::from_bits(*bits))
+        self.0
+            .keys()
+            .next_back()
+            .map_or(0.0, |bits| f64::from_bits(*bits))
     }
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Stats {
-    types: TypeCounts,
+    kinds: KindCounts,
     widths: Extent,
     heights: Extent,
 }
@@ -69,14 +63,20 @@ impl Stats {
     }
 
     fn add(&mut self, element: &Element) {
-        *self.types.slot(element.shape.kind()) += 1;
+        self.kinds.add(element.shape.kind());
         let size = size_of(&element.shape);
         self.widths.add(size.width);
         self.heights.add(size.height);
     }
 
     fn remove(&mut self, element: &Element) {
-        let slot = self.types.slot(element.shape.kind());
+        let slot = match element.shape.kind() {
+            ShapeKind::Rect => &mut self.kinds.rect,
+            ShapeKind::Circle => &mut self.kinds.circle,
+            ShapeKind::Path => &mut self.kinds.path,
+            ShapeKind::Text => &mut self.kinds.text,
+            ShapeKind::Image => &mut self.kinds.image,
+        };
         *slot = slot.saturating_sub(1);
         let size = size_of(&element.shape);
         self.widths.remove(size.width);
@@ -90,8 +90,7 @@ impl Stats {
                 Direction::Backward => (change.after(), change.before()),
             };
             if let ElementChange::Update { before, after } = change
-                && before.shape.kind() == after.shape.kind()
-                && size_of(&before.shape) == size_of(&after.shape)
+                && same_size(&before.shape, &after.shape)
             {
                 continue;
             }
@@ -100,8 +99,8 @@ impl Stats {
         }
     }
 
-    pub(crate) fn types(&self) -> TypeCounts {
-        self.types
+    pub(crate) fn kinds(&self) -> KindCounts {
+        self.kinds
     }
 
     pub(crate) fn min_size(&self) -> Size {

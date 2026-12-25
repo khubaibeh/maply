@@ -195,8 +195,17 @@ name = "mappd-engine"
 version = "0.0.1"
 dependencies = [
  "kurbo",
+ "mappd-fake-engine",
  "mappd-model",
  "serde_json",
+]
+
+[[package]]
+name = "mappd-fake-engine"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-model",
 ]
 
 [[package]]

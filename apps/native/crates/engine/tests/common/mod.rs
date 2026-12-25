@@ -3,15 +3,16 @@
 use std::sync::Arc;
 
 use kurbo::{Point, Size};
-use mappd_engine::access::{EditError, InvalidReason, Mode};
 use mappd_engine::change::{ChangeSet, ElementChange};
 use mappd_engine::document::{Content, default_canvas, empty_grid};
 use mappd_engine::engine::{Context, EditPlan, Engine, Ids, Options, Planned};
 use mappd_engine::prepare::{Keep, Source};
-use mappd_engine::session::SelectIntent;
 use mappd_model::doc::{
-    Base, CircleShape, Element, ElementId, Frame, Node, Paint, PathData, PathShape, RectShape, Segment, Shape,
-    TextShape,
+    Base, CircleShape, Element, ElementId, Frame, Node, Paint, PathData, PathShape, RectShape,
+    Segment, Shape, TextShape,
+};
+use mappd_model::engine::{
+    Action, EditError, Engine as Contract, EngineMode as Mode, InvalidReason, SelectIntent,
 };
 
 pub fn random(seed: u32) -> impl FnMut() -> f64 {
@@ -51,8 +52,16 @@ fn node(segment: Segment, points: [Point; 3]) -> Node {
 pub fn smooth_curve(at: &[Point], closed: bool) -> PathData {
     let n = at.len();
     let tangent = |i: usize| {
-        let prev = if closed { at[(i + n - 1) % n] } else { at[i.saturating_sub(1)] };
-        let next = if closed { at[(i + 1) % n] } else { at[(i + 1).min(n - 1)] };
+        let prev = if closed {
+            at[(i + n - 1) % n]
+        } else {
+            at[i.saturating_sub(1)]
+        };
+        let next = if closed {
+            at[(i + 1) % n]
+        } else {
+            at[(i + 1).min(n - 1)]
+        };
         Point::new((next.x - prev.x) / 6.0, (next.y - prev.y) / 6.0)
     };
     let mut nodes = vec![node(Segment::Move, [at[0], Point::ZERO, Point::ZERO])];
@@ -77,7 +86,11 @@ pub fn smooth_curve(at: &[Point], closed: bool) -> PathData {
 
 pub fn polyline(at: &[Point]) -> PathData {
     let mut nodes = vec![node(Segment::Move, [at[0], Point::ZERO, Point::ZERO])];
-    nodes.extend(at[1..].iter().map(|p| node(Segment::Line, [*p, Point::ZERO, Point::ZERO])));
+    nodes.extend(
+        at[1..]
+            .iter()
+            .map(|p| node(Segment::Line, [*p, Point::ZERO, Point::ZERO])),
+    );
     PathData { nodes }
 }
 
@@ -105,7 +118,11 @@ pub fn make_elements(count: usize, seed: u32) -> Vec<Element> {
                     origin: Point::new(x, y),
                     size: Size::new(5.0 + rand() * 60.0, 5.0 + rand() * 60.0),
                     fill: paint("#88aaff"),
-                    stroke: if rand() < 0.5 { Paint::None } else { paint("#223344") },
+                    stroke: if rand() < 0.5 {
+                        Paint::None
+                    } else {
+                        paint("#223344")
+                    },
                     stroke_width: 1.0 + (rand() * 4.0).floor(),
                     bindable: true,
                     rotation: None,
@@ -128,9 +145,17 @@ pub fn make_elements(count: usize, seed: u32) -> Vec<Element> {
                 Shape::Path(PathShape {
                     base: base(&name_of(2, "path")),
                     origin: Point::new(x, y),
-                    path: if style == 0 { polyline(&at) } else { smooth_curve(&at, style == 2) },
+                    path: if style == 0 {
+                        polyline(&at)
+                    } else {
+                        smooth_curve(&at, style == 2)
+                    },
                     closed: style == 2,
-                    fill: if style == 2 { paint("#c8e6c9") } else { Paint::None },
+                    fill: if style == 2 {
+                        paint("#c8e6c9")
+                    } else {
+                        Paint::None
+                    },
                     stroke: paint("#111111"),
                     stroke_width: 2.0,
                     bindable: true,
@@ -180,7 +205,9 @@ pub fn content(elements: Vec<Element>) -> Content {
 
 pub fn loaded_engine(elements: Vec<Element>) -> Engine {
     let mut engine = test_engine();
-    let prepared = engine.prepare(Source::Load(content(elements)), Keep::Fresh).run();
+    let prepared = engine
+        .prepare(Source::Load(content(elements)), Keep::Fresh)
+        .run();
     engine.install(prepared).expect("install");
     engine.set_mode(Mode::Ready);
     engine
@@ -214,7 +241,8 @@ pub fn rename(target: &str, name: &str) -> Command {
     Box::new(move |context| {
         let before = lookup(context, &target)?;
         let mut set = ChangeSet::new("Rename");
-        set.elements.push(update(&before, |e| e.shape.base_mut().name = Some(name)));
+        set.elements
+            .push(update(&before, |e| e.shape.base_mut().name = Some(name)));
         plan(set)
     })
 }
@@ -224,7 +252,8 @@ pub fn set_locked(ids: Vec<ElementId>, locked: bool) -> Command {
         let mut set = ChangeSet::new("Lock");
         for target in &ids {
             let before = lookup(context, target)?;
-            set.elements.push(update(&before, |e| e.shape.base_mut().locked = locked));
+            set.elements
+                .push(update(&before, |e| e.shape.base_mut().locked = locked));
         }
         plan(set)
     })
@@ -328,7 +357,8 @@ pub fn remove_ids(ids: Option<Vec<ElementId>>) -> Command {
         }
         let mut set = ChangeSet::new("Delete");
         for target in &ids {
-            set.elements.push(ElementChange::Remove(lookup(context, target)?));
+            set.elements
+                .push(ElementChange::Remove(lookup(context, target)?));
         }
         plan(set)
     })
@@ -345,8 +375,19 @@ pub fn to_front(ids: Vec<ElementId>) -> Command {
         let mut set = ChangeSet::new("Order");
         for (i, target) in ids.iter().enumerate() {
             let before = lookup(context, target)?;
-            set.elements.push(update(&before, |e| e.order_key = format!("{top}~{i:04}")));
+            set.elements
+                .push(update(&before, |e| e.order_key = format!("{top}~{i:04}")));
         }
         plan(set)
     })
+}
+
+pub trait Pick {
+    fn select(&mut self, intent: SelectIntent) -> Result<(), EditError>;
+}
+
+impl Pick for Engine {
+    fn select(&mut self, intent: SelectIntent) -> Result<(), EditError> {
+        self.dispatch(Action::Select(intent)).map(drop)
+    }
 }

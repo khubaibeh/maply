@@ -1,173 +1,50 @@
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use kurbo::{Rect, Size};
-use mappd_model::doc::{Camera, Canvas, Element, ElementId, Shape, ShapeKind};
+use kurbo::Rect;
+use mappd_model::doc::{Element, ElementId, Paint, Shape, ShapeKind};
+use mappd_model::engine::{
+    Changes, DocInfo, Field, FieldValue, ROWS_PAGE, RowBind, RowFilter, RowInfo, RowsPage, Scalar,
+    SelectedRow, SelectionInfo, Slice,
+};
 
-use crate::access::Mode;
 use crate::document::Document;
 use crate::geometry::shape_rect;
 use crate::session::Selection;
-use crate::stats::TypeCounts;
-use crate::topics::Topics;
 
-const ROW_LIMIT: usize = 500;
 const ORDER_ROWS: usize = 250_000;
 const ORDER_CACHE: usize = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Versioned {
-    pub generation: u64,
-    pub revision: u64,
-}
+const KINDS: [ShapeKind; 5] = [
+    ShapeKind::Rect,
+    ShapeKind::Circle,
+    ShapeKind::Path,
+    ShapeKind::Text,
+    ShapeKind::Image,
+];
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DocSlice {
-    pub version: Versioned,
-    pub name: String,
-    pub canvas: Canvas,
-    pub total: usize,
-    pub types: TypeCounts,
-    pub min_size: Size,
-}
+const FIELDS: [Field; 10] = [
+    Field::Name,
+    Field::Fill,
+    Field::Stroke,
+    Field::StrokeWidth,
+    Field::Locked,
+    Field::Visible,
+    Field::Text,
+    Field::FontSize,
+    Field::Rotation,
+    Field::Bindable,
+];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TurnFrame {
-    pub rect: Rect,
-    pub angle: f64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SelectionSlice {
-    pub version: Versioned,
-    pub size: usize,
-    pub primary: Option<ElementId>,
-    pub rect: Option<Rect>,
-    pub frame: Option<TurnFrame>,
-    pub locked: bool,
-    pub types: Vec<ShapeKind>,
-    pub selection_revision: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum SummaryKey {
-    Name,
-    Fill,
-    Stroke,
-    StrokeWidth,
-    X,
-    Y,
-    Width,
-    Height,
-    Locked,
-    Visible,
-    Bindable,
-    FontSize,
-    Text,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum FieldValue {
-    Text(String),
-    Number(f64),
-    Flag(bool),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Mixed {
-    Same(FieldValue),
-    Mixed,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SummarySlice {
-    pub version: Versioned,
-    pub fields: Vec<(SummaryKey, Mixed)>,
-}
-
-impl SummarySlice {
-    pub fn get(&self, key: SummaryKey) -> Option<&Mixed> {
-        self.fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CameraSlice {
-    pub version: Versioned,
-    pub view: Camera,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct HoverSlice {
-    pub version: Versioned,
-    pub id: Option<ElementId>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct GridSlice {
-    pub version: Versioned,
-    pub headers: Vec<String>,
-    pub row_count: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Resources {
-    pub fonts_ready: bool,
-    pub pending_images: usize,
-}
-
-impl Default for Resources {
-    fn default() -> Resources {
-        Resources {
-            fonts_ready: true,
-            pending_images: 0,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResourcesSlice {
-    pub version: Versioned,
-    pub resources: Resources,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AccessSlice {
-    pub version: Versioned,
-    pub mode: Mode,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct RowFilter {
-    pub search: String,
-    pub types: Vec<ShapeKind>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Row {
-    pub id: ElementId,
-    pub name: String,
-    pub kind: ShapeKind,
-    pub visible: bool,
-    pub locked: bool,
-    pub selected: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct RowWindow {
-    pub version: Versioned,
-    pub total: usize,
-    pub start: usize,
-    pub rows: Vec<Row>,
-}
-
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum RowList<'a> {
     Stack(&'a Document),
-    Listed(&'a [ElementId]),
+    Listed(Arc<[ElementId]>),
 }
 
-impl<'a> RowList<'a> {
+impl RowList<'_> {
     pub fn len(&self) -> usize {
         match self {
             RowList::Stack(document) => document.len(),
@@ -179,7 +56,7 @@ impl<'a> RowList<'a> {
         self.len() == 0
     }
 
-    pub fn id_at(&self, index: usize) -> Option<&'a ElementId> {
+    pub fn id_at(&self, index: usize) -> Option<&ElementId> {
         match self {
             RowList::Stack(document) => {
                 let order = document.order();
@@ -196,40 +73,34 @@ impl<'a> RowList<'a> {
         }
     }
 
-    pub fn slice(&self, start: usize, end: usize) -> Vec<ElementId> {
-        (start..end.min(self.len())).filter_map(|i| self.id_at(i).cloned()).collect()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &'a ElementId> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = &ElementId> + '_ {
         (0..self.len()).filter_map(|i| self.id_at(i))
     }
 }
 
 #[derive(Debug)]
 struct CachedOrder {
-    rows_revision: (u64, u64),
-    types: Vec<ShapeKind>,
+    revision: (u64, u64),
+    kinds: Vec<ShapeKind>,
     search: String,
-    ids: Vec<ElementId>,
+    ids: Arc<[ElementId]>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Projections {
-    doc: Option<Arc<DocSlice>>,
-    selection: Option<Arc<SelectionSlice>>,
-    summary: Option<Arc<SummarySlice>>,
-    orders: Vec<CachedOrder>,
-}
-
-pub(crate) fn versioned(document: &Document) -> Versioned {
-    Versioned {
-        generation: document.generation(),
-        revision: document.revision(),
-    }
+    doc: RefCell<Option<DocInfo>>,
+    selection: RefCell<Option<SelectionInfo>>,
+    orders: RefCell<Vec<CachedOrder>>,
 }
 
 fn lower(element: &Element) -> String {
-    element.shape.base().name.as_deref().unwrap_or("").to_lowercase()
+    element
+        .shape
+        .base()
+        .name
+        .as_deref()
+        .unwrap_or("")
+        .to_lowercase()
 }
 
 fn utf16_cmp(a: &str, b: &str) -> Ordering {
@@ -246,205 +117,210 @@ fn score(name: &str, search: &str) -> u8 {
     }
 }
 
-fn kind_holds(key: SummaryKey, kind: ShapeKind) -> bool {
-    use ShapeKind::{Circle, Image, Path, Rect, Text};
-    match key {
-        SummaryKey::Name | SummaryKey::Locked | SummaryKey::Visible => true,
-        SummaryKey::Fill => kind != Image,
-        SummaryKey::Stroke | SummaryKey::StrokeWidth | SummaryKey::Bindable => matches!(kind, Rect | Circle | Path),
-        SummaryKey::X | SummaryKey::Y => kind != Circle,
-        SummaryKey::Width | SummaryKey::Height => matches!(kind, Rect | Text | Image),
-        SummaryKey::FontSize | SummaryKey::Text => kind == Text,
+pub(crate) fn can_bind(kind: ShapeKind) -> bool {
+    matches!(kind, ShapeKind::Rect | ShapeKind::Circle | ShapeKind::Path)
+}
+
+fn holds(field: Field, kind: ShapeKind) -> bool {
+    match field {
+        Field::Name | Field::Locked | Field::Visible => true,
+        Field::Fill => kind != ShapeKind::Image,
+        Field::Stroke | Field::StrokeWidth | Field::Bindable => can_bind(kind),
+        Field::Text | Field::FontSize => kind == ShapeKind::Text,
+        Field::Rotation => matches!(kind, ShapeKind::Rect | ShapeKind::Text | ShapeKind::Image),
     }
 }
 
-const SUMMARY_KEYS: [SummaryKey; 13] = [
-    SummaryKey::Name,
-    SummaryKey::Fill,
-    SummaryKey::Stroke,
-    SummaryKey::StrokeWidth,
-    SummaryKey::X,
-    SummaryKey::Y,
-    SummaryKey::Width,
-    SummaryKey::Height,
-    SummaryKey::Locked,
-    SummaryKey::Visible,
-    SummaryKey::Bindable,
-    SummaryKey::FontSize,
-    SummaryKey::Text,
-];
+#[derive(Clone, Copy, PartialEq)]
+enum Seen<'a> {
+    Text(&'a str),
+    Paint(Paint),
+    Number(f64),
+    Bool(bool),
+}
 
-fn field_of(shape: &Shape, key: SummaryKey) -> Option<FieldValue> {
+impl Seen<'_> {
+    fn scalar(self) -> Scalar {
+        match self {
+            Seen::Text(text) => Scalar::Text(text.to_owned()),
+            Seen::Paint(paint) => Scalar::Text(paint.to_string()),
+            Seen::Number(n) => Scalar::Number(n),
+            Seen::Bool(b) => Scalar::Bool(b),
+        }
+    }
+}
+
+fn field_of(shape: &Shape, field: Field) -> Option<Seen<'_>> {
     let base = shape.base();
-    let num = |v: f64| Some(FieldValue::Number(v));
-    let paint = |p: &mappd_model::doc::Paint| Some(FieldValue::Text(p.to_string()));
-    match (key, shape) {
-        (SummaryKey::Name, _) => Some(FieldValue::Text(base.name.clone().unwrap_or_default())),
-        (SummaryKey::Locked, _) => Some(FieldValue::Flag(base.locked)),
-        (SummaryKey::Visible, _) => Some(FieldValue::Flag(base.visible)),
-        (SummaryKey::Fill, Shape::Rect(s)) => paint(&s.fill),
-        (SummaryKey::Fill, Shape::Circle(s)) => paint(&s.fill),
-        (SummaryKey::Fill, Shape::Path(s)) => paint(&s.fill),
-        (SummaryKey::Fill, Shape::Text(s)) => paint(&s.fill),
-        (SummaryKey::Stroke, Shape::Rect(s)) => paint(&s.stroke),
-        (SummaryKey::Stroke, Shape::Circle(s)) => paint(&s.stroke),
-        (SummaryKey::Stroke, Shape::Path(s)) => paint(&s.stroke),
-        (SummaryKey::StrokeWidth, Shape::Rect(s)) => num(s.stroke_width),
-        (SummaryKey::StrokeWidth, Shape::Circle(s)) => num(s.stroke_width),
-        (SummaryKey::StrokeWidth, Shape::Path(s)) => num(s.stroke_width),
-        (SummaryKey::Bindable, Shape::Rect(s)) => Some(FieldValue::Flag(s.bindable)),
-        (SummaryKey::Bindable, Shape::Circle(s)) => Some(FieldValue::Flag(s.bindable)),
-        (SummaryKey::Bindable, Shape::Path(s)) => Some(FieldValue::Flag(s.bindable)),
-        (SummaryKey::X, Shape::Rect(s)) => num(s.origin.x),
-        (SummaryKey::X, Shape::Path(s)) => num(s.origin.x),
-        (SummaryKey::X, Shape::Text(s)) => num(s.origin.x),
-        (SummaryKey::X, Shape::Image(s)) => num(s.origin.x),
-        (SummaryKey::Y, Shape::Rect(s)) => num(s.origin.y),
-        (SummaryKey::Y, Shape::Path(s)) => num(s.origin.y),
-        (SummaryKey::Y, Shape::Text(s)) => num(s.origin.y),
-        (SummaryKey::Y, Shape::Image(s)) => num(s.origin.y),
-        (SummaryKey::Width, Shape::Rect(s)) => num(s.size.width),
-        (SummaryKey::Width, Shape::Text(s)) => num(s.size.width),
-        (SummaryKey::Width, Shape::Image(s)) => num(s.size.width),
-        (SummaryKey::Height, Shape::Rect(s)) => num(s.size.height),
-        (SummaryKey::Height, Shape::Text(s)) => num(s.size.height),
-        (SummaryKey::Height, Shape::Image(s)) => num(s.size.height),
-        (SummaryKey::FontSize, Shape::Text(s)) => num(s.font_size),
-        (SummaryKey::Text, Shape::Text(s)) => Some(FieldValue::Text(s.text.clone())),
+    match (field, shape) {
+        (Field::Name, _) => Some(Seen::Text(base.name.as_deref().unwrap_or(""))),
+        (Field::Locked, _) => Some(Seen::Bool(base.locked)),
+        (Field::Visible, _) => Some(Seen::Bool(base.visible)),
+        (Field::Fill, Shape::Rect(s)) => Some(Seen::Paint(s.fill)),
+        (Field::Fill, Shape::Circle(s)) => Some(Seen::Paint(s.fill)),
+        (Field::Fill, Shape::Path(s)) => Some(Seen::Paint(s.fill)),
+        (Field::Fill, Shape::Text(s)) => Some(Seen::Paint(s.fill)),
+        (Field::Stroke, Shape::Rect(s)) => Some(Seen::Paint(s.stroke)),
+        (Field::Stroke, Shape::Circle(s)) => Some(Seen::Paint(s.stroke)),
+        (Field::Stroke, Shape::Path(s)) => Some(Seen::Paint(s.stroke)),
+        (Field::StrokeWidth, Shape::Rect(s)) => Some(Seen::Number(s.stroke_width)),
+        (Field::StrokeWidth, Shape::Circle(s)) => Some(Seen::Number(s.stroke_width)),
+        (Field::StrokeWidth, Shape::Path(s)) => Some(Seen::Number(s.stroke_width)),
+        (Field::Bindable, Shape::Rect(s)) => Some(Seen::Bool(s.bindable)),
+        (Field::Bindable, Shape::Circle(s)) => Some(Seen::Bool(s.bindable)),
+        (Field::Bindable, Shape::Path(s)) => Some(Seen::Bool(s.bindable)),
+        (Field::Text, Shape::Text(s)) => Some(Seen::Text(&s.text)),
+        (Field::FontSize, Shape::Text(s)) => Some(Seen::Number(s.font_size)),
+        (Field::Rotation, Shape::Rect(_) | Shape::Text(_) | Shape::Image(_)) => {
+            Some(Seen::Number(shape.rotation().unwrap_or(0.0)))
+        }
         _ => None,
     }
 }
 
+fn own_box(shape: &Shape) -> Option<(Rect, f64)> {
+    let (origin, size, rotation) = match shape {
+        Shape::Rect(s) => (s.origin, s.size, s.rotation),
+        Shape::Text(s) => (s.origin, s.size, s.rotation),
+        Shape::Image(s) => (s.origin, s.size, s.rotation),
+        Shape::Circle(_) | Shape::Path(_) => return None,
+    };
+    Some((Rect::from_origin_size(origin, size), rotation?))
+}
+
+fn asset_of(shape: &Shape) -> Option<String> {
+    match shape {
+        Shape::Image(image) => image.asset_id.clone(),
+        _ => None,
+    }
+}
+
+fn summarize(members: &[&Arc<Element>]) -> BTreeMap<Field, FieldValue> {
+    FIELDS
+        .into_iter()
+        .filter_map(|field| {
+            let mut values = members
+                .iter()
+                .filter(|e| holds(field, e.shape.kind()))
+                .filter_map(|e| field_of(&e.shape, field));
+            let first = values.next()?;
+            let mixed = values.any(|v| v != first);
+            Some((
+                field,
+                if mixed {
+                    FieldValue::Mixed
+                } else {
+                    FieldValue::Same(first.scalar())
+                },
+            ))
+        })
+        .collect()
+}
+
 impl Projections {
-    pub(crate) fn invalidate(&mut self, topics: Topics) {
-        if topics.intersects(Topics::DOC) {
-            self.doc = None;
+    pub(crate) fn invalidate(&mut self, changes: Changes) {
+        if changes.contains(Slice::Doc) {
+            *self.doc.get_mut() = None;
         }
-        if topics.intersects(Topics::SELECTION) {
-            self.selection = None;
-        }
-        if topics.intersects(Topics::SUMMARY) {
-            self.summary = None;
+        if changes.touches(&[Slice::Selection, Slice::Summary]) {
+            *self.selection.get_mut() = None;
         }
     }
 
-    pub(crate) fn doc(&mut self, document: &Document, types: TypeCounts, min_size: Size) -> Arc<DocSlice> {
-        let slice = self.doc.get_or_insert_with(|| {
-            Arc::new(DocSlice {
-                version: versioned(document),
-                name: document.name().to_owned(),
-                canvas: document.canvas().clone(),
-                total: document.len(),
-                types,
-                min_size,
-            })
-        });
-        Arc::clone(slice)
+    pub(crate) fn doc(&self, make: impl FnOnce() -> DocInfo) -> DocInfo {
+        self.doc.borrow_mut().get_or_insert_with(make).clone()
     }
 
-    pub(crate) fn selection(&mut self, document: &Document, selection: &Selection) -> Arc<SelectionSlice> {
-        let slice = self.selection.get_or_insert_with(|| {
-            let members: Vec<&Arc<Element>> = selection.ids().iter().filter_map(|id| document.get(id)).collect();
-            let rect = members.iter().map(|e| shape_rect(&e.shape)).reduce(|a, b| a.union(b));
-            let types = [ShapeKind::Rect, ShapeKind::Circle, ShapeKind::Path, ShapeKind::Text, ShapeKind::Image]
-                .into_iter()
-                .filter(|kind| members.iter().any(|e| e.shape.kind() == *kind))
-                .collect();
-            let frame = (selection.len() == 1)
-                .then(|| selection.primary().and_then(|id| document.get(id)))
-                .flatten()
-                .and_then(|e| {
-                    let angle = e.shape.rotation()?;
-                    let (origin, size) = match &e.shape {
-                        Shape::Rect(s) => (s.origin, s.size),
-                        Shape::Text(s) => (s.origin, s.size),
-                        Shape::Image(s) => (s.origin, s.size),
-                        Shape::Circle(_) | Shape::Path(_) => return None,
-                    };
-                    Some(TurnFrame {
-                        rect: Rect::from_origin_size(origin, size),
-                        angle,
-                    })
-                });
-            Arc::new(SelectionSlice {
-                version: versioned(document),
-                size: selection.len(),
-                primary: selection.primary().cloned(),
-                rect,
-                frame,
-                locked: members.iter().any(|e| e.shape.base().locked),
-                types,
-                selection_revision: selection.revision(),
-            })
-        });
-        Arc::clone(slice)
-    }
-
-    pub(crate) fn summary(&mut self, document: &Document, selection: &Selection) -> Arc<SummarySlice> {
-        let slice = self.summary.get_or_insert_with(|| {
-            let members: Vec<&Arc<Element>> = selection.ids().iter().filter_map(|id| document.get(id)).collect();
-            let fields = SUMMARY_KEYS
-                .into_iter()
-                .filter_map(|key| {
-                    let mut values = members
+    pub(crate) fn selection(&self, document: &Document, selection: &Selection) -> SelectionInfo {
+        self.selection
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let members: Vec<&Arc<Element>> = selection
+                    .ids()
+                    .iter()
+                    .filter_map(|id| document.get(id))
+                    .collect();
+                let single = match members.as_slice() {
+                    [only] => Some(*only),
+                    _ => None,
+                };
+                let own = single.and_then(|e| own_box(&e.shape));
+                SelectionInfo {
+                    generation: document.generation(),
+                    revision: selection.revision(),
+                    size: selection.len(),
+                    primary: selection.primary().cloned(),
+                    kinds: KINDS
+                        .into_iter()
+                        .filter(|kind| members.iter().any(|e| e.shape.kind() == *kind))
+                        .collect(),
+                    bounds: members
                         .iter()
-                        .filter(|e| kind_holds(key, e.shape.kind()))
-                        .filter_map(|e| field_of(&e.shape, key));
-                    let first = values.next()?;
-                    let mixed = values.any(|v| v != first);
-                    Some((key, if mixed { Mixed::Mixed } else { Mixed::Same(first) }))
-                })
-                .collect();
-            Arc::new(SummarySlice {
-                version: versioned(document),
-                fields,
+                        .map(|e| shape_rect(&e.shape))
+                        .reduce(|a, b| a.union(b)),
+                    angle: own.map(|(_, angle)| angle),
+                    own_size: own.map(|(rect, _)| rect.size()),
+                    locked: members.iter().any(|e| e.shape.base().locked),
+                    fields: summarize(&members),
+                    asset: single.and_then(|e| asset_of(&e.shape)),
+                    bindable: members.iter().filter(|e| can_bind(e.shape.kind())).count(),
+                    rowless: 0,
+                }
             })
-        });
-        Arc::clone(slice)
+            .clone()
     }
 
-    pub(crate) fn order<'a>(&'a mut self, document: &'a Document, rows_revision: u64, filter: &RowFilter) -> RowList<'a> {
-        if filter.search.is_empty() && filter.types.is_empty() {
+    pub(crate) fn order<'a>(
+        &self,
+        document: &'a Document,
+        rows_revision: u64,
+        filter: &RowFilter,
+    ) -> RowList<'a> {
+        if filter.search.is_empty() && filter.kinds.is_empty() {
             return RowList::Stack(document);
         }
         let revision = (document.generation(), rows_revision);
         let search = filter.search.to_lowercase();
-        let hit = self.orders.iter().position(|c| {
-            c.rows_revision == revision && c.types == filter.types && c.search == search
-        });
-        if let Some(at) = hit {
-            return RowList::Listed(&self.orders[at].ids);
+        let mut orders = self.orders.borrow_mut();
+        let fits = |c: &CachedOrder| c.revision == revision && c.kinds == filter.kinds;
+        if let Some(hit) = orders.iter().find(|c| fits(c) && c.search == search) {
+            return RowList::Listed(Arc::clone(&hit.ids));
         }
-        let narrower = self
-            .orders
+        let narrower = orders
             .iter()
-            .filter(|c| {
-                c.rows_revision == revision
-                    && c.types == filter.types
-                    && !c.search.is_empty()
-                    && search.contains(c.search.as_str())
-            })
+            .filter(|c| fits(c) && !c.search.is_empty() && search.contains(c.search.as_str()))
             .min_by_key(|c| c.ids.len());
-        let stack_at = |id: &ElementId| document.position_of(id).map_or(0, |at| document.len() - at);
         let source: Vec<&Arc<Element>> = match narrower {
-            Some(cached) => cached.ids.iter().filter_map(|id| document.get(id)).collect(),
+            Some(cached) => cached
+                .ids
+                .iter()
+                .filter_map(|id| document.get(id))
+                .collect(),
             None => document
                 .order()
                 .iter()
                 .rev()
                 .filter_map(|id| document.get(id))
-                .filter(|e| filter.types.is_empty() || filter.types.contains(&e.shape.kind()))
+                .filter(|e| filter.kinds.is_empty() || filter.kinds.contains(&e.shape.kind()))
                 .collect(),
         };
-        let ids = if search.is_empty() {
+        let ids: Arc<[ElementId]> = if search.is_empty() {
             source.into_iter().map(|e| e.id.clone()).collect()
         } else {
+            let stack_at =
+                |id: &ElementId| document.position_of(id).map_or(0, |at| document.len() - at);
             let mut hits: Vec<(u8, usize, String, usize, &ElementId)> = source
                 .into_iter()
                 .filter_map(|e| {
                     let name = lower(e);
                     name.contains(search.as_str()).then(|| {
-                        (score(&name, &search), name.encode_utf16().count(), name, stack_at(&e.id), &e.id)
+                        (
+                            score(&name, &search),
+                            name.encode_utf16().count(),
+                            name,
+                            stack_at(&e.id),
+                            &e.id,
+                        )
                     })
                 })
                 .collect();
@@ -454,59 +330,80 @@ impl Projections {
                     .then_with(|| utf16_cmp(&a.2, &b.2))
                     .then(a.3.cmp(&b.3))
             });
-            hits.into_iter().map(|h| h.4.clone()).collect::<Vec<_>>()
+            hits.into_iter().map(|h| h.4.clone()).collect()
         };
-        let mut held: usize = ids.len();
-        let fresh = CachedOrder {
-            rows_revision: revision,
-            types: filter.types.clone(),
+        let mut held = ids.len();
+        let mut kept = vec![CachedOrder {
+            revision,
+            kinds: filter.kinds.clone(),
             search,
-            ids,
-        };
-        let mut kept = vec![fresh];
-        for cached in std::mem::take(&mut self.orders) {
-            if cached.rows_revision == revision && kept.len() < ORDER_CACHE && held + cached.ids.len() <= ORDER_ROWS {
+            ids: Arc::clone(&ids),
+        }];
+        for cached in orders.drain(..) {
+            if cached.revision == revision
+                && kept.len() < ORDER_CACHE
+                && held + cached.ids.len() <= ORDER_ROWS
+            {
                 held += cached.ids.len();
                 kept.push(cached);
             }
         }
-        self.orders = kept;
-        RowList::Listed(&self.orders[0].ids)
+        *orders = kept;
+        RowList::Listed(ids)
     }
 
     pub(crate) fn rows(
-        &mut self,
+        &self,
         document: &Document,
         selection: &Selection,
         rows_revision: u64,
         filter: &RowFilter,
-        start: usize,
-        count: usize,
-    ) -> RowWindow {
+        page: usize,
+    ) -> RowsPage {
         let list = self.order(document, rows_revision, filter);
         let total = list.len();
-        let start = start.min(total);
-        let end = total.min(start + count.min(ROW_LIMIT));
-        let rows = (start..end)
+        let start = page.saturating_mul(ROWS_PAGE).min(total);
+        let rows = (start..total.min(start + ROWS_PAGE))
             .filter_map(|i| list.id_at(i))
             .filter_map(|id| document.get(id))
             .map(|e| {
                 let base = e.shape.base();
-                Row {
+                RowInfo {
                     id: e.id.clone(),
                     name: base.name.clone().unwrap_or_default(),
                     kind: e.shape.kind(),
+                    issues: Vec::new(),
                     visible: base.visible,
                     locked: base.locked,
                     selected: selection.contains(&e.id),
+                    bind: RowBind::None,
                 }
             })
             .collect();
-        RowWindow {
-            version: versioned(document),
+        RowsPage {
+            generation: document.generation(),
             total,
             start,
             rows,
+        }
+    }
+
+    pub(crate) fn selected_row(
+        &self,
+        document: &Document,
+        selection: &Selection,
+        rows_revision: u64,
+        filter: &RowFilter,
+    ) -> SelectedRow {
+        let index = selection.primary().and_then(|primary| {
+            self.order(document, rows_revision, filter)
+                .index_of(primary)
+        });
+        SelectedRow {
+            revision: selection.revision(),
+            index,
+            errors: 0,
+            size: selection.len(),
         }
     }
 }

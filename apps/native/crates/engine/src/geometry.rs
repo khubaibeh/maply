@@ -74,7 +74,12 @@ pub(crate) fn path_bounds(path: &PathData) -> Rect {
 
 pub fn shape_rect(shape: &Shape) -> Rect {
     match shape {
-        Shape::Circle(s) => Rect::new(s.center.x - s.r, s.center.y - s.r, s.center.x + s.r, s.center.y + s.r),
+        Shape::Circle(s) => Rect::new(
+            s.center.x - s.r,
+            s.center.y - s.r,
+            s.center.x + s.r,
+            s.center.y + s.r,
+        ),
         Shape::Path(s) => path_bounds(&s.path) + s.origin.to_vec2(),
         Shape::Rect(s) => outer_box(s.origin, s.size, s.rotation),
         Shape::Text(s) => outer_box(s.origin, s.size, s.rotation),

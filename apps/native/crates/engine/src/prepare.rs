@@ -64,7 +64,14 @@ impl Prepare {
                     elements: Vec::new(),
                 };
                 let base = base.arrival().into_iter().cloned().collect();
-                (Kind::Patch, Work::Patch { base, content, patch })
+                (
+                    Kind::Patch,
+                    Work::Patch {
+                        base,
+                        content,
+                        patch,
+                    },
+                )
             }
         };
         Prepare {
@@ -79,18 +86,29 @@ impl Prepare {
     pub fn run(self) -> Prepared {
         let content = match self.work {
             Work::Load(content) => content,
-            Work::Patch { base, mut content, patch } => {
-                let removed: std::collections::HashSet<ElementId> = patch.removed.into_iter().collect();
-                let mut replaced: std::collections::HashMap<ElementId, Arc<Element>> =
-                    patch.elements.iter().map(|e| (e.id.clone(), Arc::clone(e))).collect();
+            Work::Patch {
+                base,
+                mut content,
+                patch,
+            } => {
+                let removed: std::collections::HashSet<ElementId> =
+                    patch.removed.into_iter().collect();
+                let mut replaced: std::collections::HashMap<ElementId, Arc<Element>> = patch
+                    .elements
+                    .iter()
+                    .map(|e| (e.id.clone(), Arc::clone(e)))
+                    .collect();
                 content.elements = base
                     .into_iter()
                     .filter(|e| !removed.contains(&e.id))
                     .map(|e| replaced.remove(&e.id).unwrap_or(e))
                     .collect();
-                content
-                    .elements
-                    .extend(patch.elements.into_iter().filter(|e| replaced.contains_key(&e.id)));
+                content.elements.extend(
+                    patch
+                        .elements
+                        .into_iter()
+                        .filter(|e| replaced.contains_key(&e.id)),
+                );
                 content
             }
         };
@@ -113,6 +131,7 @@ impl Prepare {
 impl Prepared {
     pub(crate) fn is_stale_patch(&self, document: &Document) -> bool {
         self.kind == Kind::Patch
-            && (self.base_revision != document.revision() || self.base_generation != document.generation())
+            && (self.base_revision != document.revision()
+                || self.base_generation != document.generation())
     }
 }

@@ -55,7 +55,10 @@ impl ElementChange {
         }
     }
 
-    pub(crate) fn from_sides(before: Option<Arc<Element>>, after: Option<Arc<Element>>) -> Option<ElementChange> {
+    pub(crate) fn from_sides(
+        before: Option<Arc<Element>>,
+        after: Option<Arc<Element>>,
+    ) -> Option<ElementChange> {
         match (before, after) {
             (None, None) => None,
             (None, Some(after)) => Some(ElementChange::Add(after)),
@@ -124,14 +127,22 @@ impl ChangeSet {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.elements.is_empty() && self.canvas.is_none() && self.name.is_none() && self.grid.is_none()
+        self.elements.is_empty()
+            && self.canvas.is_none()
+            && self.name.is_none()
+            && self.grid.is_none()
     }
 }
 
 fn spliced<T: Clone>(items: &[T], at: usize, count: usize, inserted: &[T]) -> Vec<T> {
     let at = at.min(items.len());
     let end = (at + count).min(items.len());
-    items[..at].iter().chain(inserted).chain(&items[end..]).cloned().collect()
+    items[..at]
+        .iter()
+        .chain(inserted)
+        .chain(&items[end..])
+        .cloned()
+        .collect()
 }
 
 pub(crate) fn apply_grid(grid: &NameGrid, change: &GridChange, direction: Direction) -> NameGrid {
@@ -150,8 +161,16 @@ pub(crate) fn apply_grid(grid: &NameGrid, change: &GridChange, direction: Direct
                 rows,
             }
         }
-        GridChange::Rows { at, removed, inserted } => {
-            let (out, gone) = if forward { (inserted, removed) } else { (removed, inserted) };
+        GridChange::Rows {
+            at,
+            removed,
+            inserted,
+        } => {
+            let (out, gone) = if forward {
+                (inserted, removed)
+            } else {
+                (removed, inserted)
+            };
             NameGrid {
                 headers: grid.headers.clone(),
                 rows: spliced(&grid.rows, *at, gone.len(), out),
@@ -167,8 +186,16 @@ pub(crate) fn apply_grid(grid: &NameGrid, change: &GridChange, direction: Direct
                 rows: spliced(&rest, to, 0, moved),
             }
         }
-        GridChange::Columns { at, removed, inserted } => {
-            let (out, gone) = if forward { (inserted, removed) } else { (removed, inserted) };
+        GridChange::Columns {
+            at,
+            removed,
+            inserted,
+        } => {
+            let (out, gone) = if forward {
+                (inserted, removed)
+            } else {
+                (removed, inserted)
+            };
             let blank = vec![String::new(); out.headers.len()];
             let width = gone.headers.len();
             NameGrid {

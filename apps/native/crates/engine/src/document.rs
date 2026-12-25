@@ -215,17 +215,20 @@ impl Document {
             ElementChange::Add(e) | ElementChange::Remove(e) => self.drop(&e.id, bulk),
             ElementChange::Update { before, after } => {
                 let to = if forward { after } else { before };
-                let Some(slot) = self.by_id.get(&to.id) else {
+                let Some(slot) = self.by_id.get_mut(&to.id) else {
                     return;
                 };
-                let moved = slot.element.order_key != to.order_key;
-                if moved && !bulk {
+                if slot.element.order_key == to.order_key {
+                    slot.element = Arc::clone(to);
+                    return;
+                }
+                if !bulk {
                     self.unlist(&to.id);
                 }
                 if let Some(slot) = self.by_id.get_mut(&to.id) {
                     slot.element = Arc::clone(to);
                 }
-                if moved && !bulk {
+                if !bulk {
                     let at = self.position(to);
                     self.order.insert(at, to.id.clone());
                 }
@@ -287,12 +290,10 @@ impl Document {
                 }),
             })
             .collect();
-        elements.extend(
-            patch
-                .removed
-                .iter()
-                .filter_map(|id| self.get(id).map(|before| ElementChange::Remove(Arc::clone(before)))),
-        );
+        elements.extend(patch.removed.iter().filter_map(|id| {
+            self.get(id)
+                .map(|before| ElementChange::Remove(Arc::clone(before)))
+        }));
         ChangeSet {
             label: "Remote".to_owned(),
             elements,

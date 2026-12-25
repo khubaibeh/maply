@@ -2,21 +2,25 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use kurbo::Point;
-use mappd_model::doc::{Camera, Canvas, Element, ElementId, Shape};
+use kurbo::{Point, Rect};
+use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape};
+use mappd_model::engine::{
+    Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
+    EngineMode, Field, FieldValue, Flag, GestureId, GestureIntent, GestureSample, GridInfo,
+    GridPage, GridQuery, Handle, InvalidReason, KeyPlanInfo, Outcome, Patch, PointPart,
+    PointSelect, PointsInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo,
+    Slice, Versions,
+};
 
-use crate::access::{Access, EditError, InvalidReason, Mode, Need};
+use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
-use crate::document::{Document, RemotePatch};
+use crate::commands::{remove_selection, set_fields, set_project_name};
+use crate::document::{Content, Document, RemotePatch};
 use crate::history::{History, PAYLOAD_LIMIT, Record, measure};
 use crate::prepare::{Keep, Prepare, Prepared, Source};
-use crate::projections::{
-    AccessSlice, CameraSlice, DocSlice, GridSlice, HoverSlice, Projections, Resources, ResourcesSlice, RowFilter,
-    RowList, RowWindow, SelectionSlice, SummarySlice, versioned,
-};
-use crate::session::{SelectIntent, Selection, Session};
+use crate::projections::{Projections, RowList};
+use crate::session::{Selection, Session};
 use crate::stats::Stats;
-use crate::topics::Topics;
 
 pub type Confine = fn(ChangeSet, &Canvas) -> ChangeSet;
 
@@ -43,7 +47,7 @@ impl Ids {
 fn base36(mut n: u64) -> String {
     let mut digits = Vec::new();
     loop {
-        digits.push(char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
+        digits.extend(char::from_digit((n % 36) as u32, 36));
         n /= 36;
         if n == 0 {
             break;
@@ -92,6 +96,12 @@ pub enum Planned {
     Unchanged,
 }
 
+impl From<EditPlan> for Planned {
+    fn from(plan: EditPlan) -> Planned {
+        Planned::Plan(Box::new(plan))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Commit {
     pub generation: u64,
@@ -99,7 +109,7 @@ pub struct Commit {
     pub change_set: Arc<ChangeSet>,
     pub direction: Direction,
     pub selection: Arc<Selection>,
-    pub invalidated: Topics,
+    pub invalidated: Changes,
 }
 
 #[derive(Clone, Debug)]
@@ -108,16 +118,36 @@ pub enum Ran {
     Unchanged,
 }
 
+impl From<Ran> for Outcome {
+    fn from(ran: Ran) -> Outcome {
+        match ran {
+            Ran::Applied(commit) => Outcome::Applied {
+                label: commit.change_set.label.clone(),
+            },
+            Ran::Unchanged => Outcome::Unchanged,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum SceneChange {
     Commit(Commit),
-    Remote { revision: u64, change_set: Arc<ChangeSet> },
-    Load { generation: u64 },
+    Remote {
+        revision: u64,
+        change_set: Arc<ChangeSet>,
+    },
+    Load {
+        generation: u64,
+    },
 }
 
 fn row_fields(a: &Element, b: &Element) -> bool {
     let (x, y) = (a.shape.base(), b.shape.base());
-    x.name != y.name || x.visible != y.visible || x.locked != y.locked || a.order_key != b.order_key || bindable(a) != bindable(b)
+    x.name != y.name
+        || x.visible != y.visible
+        || x.locked != y.locked
+        || a.order_key != b.order_key
+        || bindable(a) != bindable(b)
 }
 
 fn bindable(element: &Element) -> bool {
@@ -136,19 +166,61 @@ fn asset_of(element: &Element) -> Option<&str> {
     }
 }
 
+fn home() -> Camera {
+    Camera {
+        pan: Point::ZERO,
+        zoom: 1.0,
+    }
+}
+
+fn toggle_patch(flag: Flag, on: bool) -> (Field, Patch, &'static str) {
+    let value = Some(!on);
+    match flag {
+        Flag::Locked => (
+            Field::Locked,
+            Patch {
+                locked: value,
+                ..Patch::default()
+            },
+            if on { "Unlock" } else { "Lock" },
+        ),
+        Flag::Visible => (
+            Field::Visible,
+            Patch {
+                visible: value,
+                ..Patch::default()
+            },
+            if on { "Show" } else { "Hide" },
+        ),
+        Flag::Bindable => (
+            Field::Bindable,
+            Patch {
+                bindable: value,
+                ..Patch::default()
+            },
+            if on { "Not bindable" } else { "Bindable" },
+        ),
+    }
+}
+
+fn field_of(flag: Flag) -> Field {
+    toggle_patch(flag, false).0
+}
+
 pub struct Engine {
     access: Access,
     document: Document,
     history: History,
     session: Session,
     camera: Camera,
-    resources: Resources,
     snap: bool,
     projections: Projections,
     stats: Stats,
     rows_revision: u64,
-    pending: Topics,
+    pending: Changes,
+    versions: Versions,
     scene: Vec<SceneChange>,
+    gestures: u64,
     ids: Ids,
     confine: Option<Confine>,
 }
@@ -156,32 +228,22 @@ pub struct Engine {
 impl Engine {
     pub fn new(options: Options) -> Engine {
         Engine {
-            access: Access::new(),
+            access: Access::default(),
             document: Document::default(),
             history: History::default(),
             session: Session::new(),
-            camera: Camera {
-                pan: Point::ZERO,
-                zoom: 1.0,
-            },
-            resources: Resources::default(),
+            camera: home(),
             snap: true,
             projections: Projections::default(),
             stats: Stats::default(),
             rows_revision: 0,
-            pending: Topics::NONE,
+            pending: Changes::NONE,
+            versions: Versions::default(),
             scene: Vec::new(),
+            gestures: 0,
             ids: options.ids,
             confine: options.confine,
         }
-    }
-
-    pub fn mode(&self) -> Mode {
-        self.access.mode()
-    }
-
-    pub fn snap_on(&self) -> bool {
-        self.snap
     }
 
     pub fn document(&self) -> &Document {
@@ -192,7 +254,7 @@ impl Engine {
         &self.history
     }
 
-    pub fn selection(&self) -> &Arc<Selection> {
+    pub fn selected(&self) -> &Arc<Selection> {
         self.session.selection()
     }
 
@@ -200,16 +262,11 @@ impl Engine {
         self.session.anchor()
     }
 
-    pub fn hovered(&self) -> Option<&ElementId> {
-        self.session.hovered()
-    }
-
-    pub fn camera(&self) -> Camera {
-        self.camera
-    }
-
     pub fn document_assets(&self) -> HashSet<&str> {
-        self.document.elements().filter_map(|e| asset_of(e)).collect()
+        self.document
+            .elements()
+            .filter_map(|e| asset_of(e))
+            .collect()
     }
 
     pub fn live_assets(&self) -> HashSet<&str> {
@@ -218,27 +275,26 @@ impl Engine {
         live
     }
 
-    pub fn pending(&self) -> Topics {
+    pub fn pending(&self) -> Changes {
         self.pending
-    }
-
-    pub fn take_topics(&mut self) -> Topics {
-        std::mem::take(&mut self.pending)
     }
 
     pub fn take_scene(&mut self) -> Vec<SceneChange> {
         std::mem::take(&mut self.scene)
     }
 
-    fn mark(&mut self, topics: Topics) {
-        if topics.is_empty() || self.access.mode() == Mode::Closed {
+    fn mark(&mut self, changes: Changes) {
+        if changes.is_empty() || self.access.mode() == EngineMode::Closed {
             return;
         }
-        self.pending |= topics;
-        self.projections.invalidate(topics);
+        self.pending.merge(changes);
+        self.projections.invalidate(changes);
     }
 
-    pub fn run(&mut self, command: impl FnOnce(&Context) -> Result<Planned, EditError>) -> Result<Ran, EditError> {
+    pub fn run(
+        &mut self,
+        command: impl FnOnce(&Context) -> Result<Planned, EditError>,
+    ) -> Result<Ran, EditError> {
         self.access.check(Need::Edit)?;
         let context = Context {
             document: &self.document,
@@ -255,11 +311,17 @@ impl Engine {
         for change in &change_set.elements {
             match change {
                 ElementChange::Add(after) if self.document.contains(&after.id) => {
-                    return Err(EditError::Invalid(InvalidReason::Duplicate(after.id.clone())));
+                    return Err(EditError::Invalid(InvalidReason::Duplicate(
+                        after.id.clone(),
+                    )));
                 }
                 ElementChange::Add(_) => {}
                 ElementChange::Remove(before) | ElementChange::Update { before, .. } => {
-                    if !self.document.get(&before.id).is_some_and(|now| Arc::ptr_eq(now, before)) {
+                    if !self
+                        .document
+                        .get(&before.id)
+                        .is_some_and(|now| Arc::ptr_eq(now, before))
+                    {
                         return Err(EditError::Stale);
                     }
                 }
@@ -282,14 +344,15 @@ impl Engine {
         self.verify(&change_set)?;
         let measured = measure(&change_set);
         if measured.largest_payload > PAYLOAD_LIMIT {
-            return Err(EditError::Invalid(InvalidReason::Payload(measured.largest_payload)));
+            return Err(EditError::Invalid(InvalidReason::Payload {
+                bytes: measured.largest_payload,
+            }));
         }
         let selection_before = Arc::clone(self.session.selection());
         let change_set = Arc::new(change_set);
         let mut invalidated = self.apply(&change_set, Direction::Forward);
         if let Some(intent) = plan.selection_after {
-            let next = self.session.resolve(intent, &self.document);
-            invalidated |= self.session.replace(next);
+            invalidated.merge(self.select_now(intent));
         }
         self.history.record(
             Record {
@@ -301,15 +364,19 @@ impl Engine {
             },
             measured,
         );
-        Ok(Ran::Applied(self.publish(change_set, Direction::Forward, invalidated)))
+        Ok(Ran::Applied(self.publish(
+            change_set,
+            Direction::Forward,
+            invalidated,
+        )))
     }
 
-    fn apply(&mut self, change_set: &ChangeSet, direction: Direction) -> Topics {
+    fn apply(&mut self, change_set: &ChangeSet, direction: Direction) -> Changes {
         self.document.apply(change_set, direction);
         self.stats.apply(change_set, direction);
-        let mut mask = Topics::NONE;
+        let mut mask = Changes::NONE;
         if !change_set.elements.is_empty() {
-            mask |= Topics::DOC | Topics::SELECTION | Topics::SUMMARY;
+            mask.merge(Changes::of(&[Slice::Doc, Slice::Selection, Slice::Summary]));
         }
         let rows = change_set.elements.iter().any(|change| match change {
             ElementChange::Update { before, after } => row_fields(before, after),
@@ -317,27 +384,34 @@ impl Engine {
         });
         if rows {
             self.rows_revision += 1;
-            mask |= Topics::ROWS;
+            mask.insert(Slice::Rows);
         }
         let bound = change_set.elements.iter().any(|change| match change {
             ElementChange::Update { before, after } => {
-                before.shape.base().name != after.shape.base().name || bindable(before) != bindable(after)
+                before.shape.base().name != after.shape.base().name
+                    || bindable(before) != bindable(after)
             }
             _ => true,
         });
         if bound {
-            mask |= Topics::GRID;
+            mask.insert(Slice::Grid);
         }
         if change_set.grid.is_some() {
-            mask |= Topics::GRID | Topics::DOC;
+            mask.merge(Changes::of(&[Slice::Grid, Slice::Doc]));
         }
         if change_set.name.is_some() || change_set.canvas.is_some() {
-            mask |= Topics::DOC;
+            mask.insert(Slice::Doc);
         }
-        mask | self.session.reconcile(change_set, direction)
+        mask.merge(self.session.reconcile(change_set, direction));
+        mask
     }
 
-    fn publish(&mut self, change_set: Arc<ChangeSet>, direction: Direction, invalidated: Topics) -> Commit {
+    fn publish(
+        &mut self,
+        change_set: Arc<ChangeSet>,
+        direction: Direction,
+        invalidated: Changes,
+    ) -> Commit {
         let commit = Commit {
             generation: self.document.generation(),
             revision: self.document.revision(),
@@ -351,10 +425,17 @@ impl Engine {
         commit
     }
 
+    fn select_now(&mut self, intent: SelectIntent) -> Changes {
+        let (projections, document, revision) =
+            (&self.projections, &self.document, self.rows_revision);
+        self.session.select(intent, document, |filter| {
+            projections.order(document, revision, filter)
+        })
+    }
+
     fn change_selection(&mut self, intent: SelectIntent) {
-        let next = self.session.resolve(intent, &self.document);
-        let topics = self.session.replace(next);
-        self.mark(topics);
+        let changes = self.select_now(intent);
+        self.mark(changes);
     }
 
     pub fn undo(&mut self) -> Result<Ran, EditError> {
@@ -363,10 +444,17 @@ impl Engine {
             return Ok(Ran::Unchanged);
         };
         let change_set = Arc::clone(&entry.record.change_set);
-        let invalidated = self.apply(&change_set, Direction::Backward)
-            | self.session.replace(Arc::clone(&entry.record.selection_before));
+        let mut invalidated = self.apply(&change_set, Direction::Backward);
+        invalidated.merge(
+            self.session
+                .replace(Arc::clone(&entry.record.selection_before)),
+        );
         self.history.put_redo(entry);
-        Ok(Ran::Applied(self.publish(change_set, Direction::Backward, invalidated)))
+        Ok(Ran::Applied(self.publish(
+            change_set,
+            Direction::Backward,
+            invalidated,
+        )))
     }
 
     pub fn redo(&mut self) -> Result<Ran, EditError> {
@@ -375,115 +463,22 @@ impl Engine {
             return Ok(Ran::Unchanged);
         };
         let change_set = Arc::clone(&entry.record.change_set);
-        let invalidated = self.apply(&change_set, Direction::Forward)
-            | self.session.replace(Arc::clone(&entry.record.selection_after));
+        let mut invalidated = self.apply(&change_set, Direction::Forward);
+        invalidated.merge(
+            self.session
+                .replace(Arc::clone(&entry.record.selection_after)),
+        );
         self.history.put_undo(entry);
-        Ok(Ran::Applied(self.publish(change_set, Direction::Forward, invalidated)))
+        Ok(Ran::Applied(self.publish(
+            change_set,
+            Direction::Forward,
+            invalidated,
+        )))
     }
 
-    pub fn select(&mut self, intent: SelectIntent) -> Result<(), EditError> {
-        self.access.check(Need::Select)?;
-        self.change_selection(intent);
-        Ok(())
-    }
-
-    pub fn hover(&mut self, id: Option<ElementId>) {
-        if self.access.check(Need::Point).is_ok() {
-            let topics = self.session.hover(id);
-            self.mark(topics);
-        }
-    }
-
-    pub fn move_camera(&mut self, view: Camera) {
-        if self.access.check(Need::Read).is_err() || view == self.camera {
-            return;
-        }
-        self.camera = view;
-        self.mark(Topics::CAMERA);
-    }
-
-    pub fn set_snap(&mut self, on: bool) {
-        if self.snap != on {
-            self.snap = on;
-            self.mark(Topics::ACCESS);
-        }
-    }
-
-    pub fn set_resources(&mut self, resources: Resources) {
-        self.resources = resources;
-        self.mark(Topics::RESOURCES);
-    }
-
-    fn readable(&self, generation: u64) -> bool {
-        self.access.mode() != Mode::Closed && generation == self.document.generation()
-    }
-
-    pub fn doc_slice(&mut self, generation: u64) -> Option<Arc<DocSlice>> {
-        self.readable(generation)
-            .then(|| self.projections.doc(&self.document, self.stats.types(), self.stats.min_size()))
-    }
-
-    pub fn selection_slice(&mut self, generation: u64) -> Option<Arc<SelectionSlice>> {
-        self.readable(generation)
-            .then(|| self.projections.selection(&self.document, self.session.selection()))
-    }
-
-    pub fn summary_slice(&mut self, generation: u64) -> Option<Arc<SummarySlice>> {
-        self.readable(generation)
-            .then(|| self.projections.summary(&self.document, self.session.selection()))
-    }
-
-    pub fn camera_slice(&self, generation: u64) -> Option<CameraSlice> {
-        self.readable(generation).then(|| CameraSlice {
-            version: versioned(&self.document),
-            view: self.camera,
-        })
-    }
-
-    pub fn hover_slice(&self, generation: u64) -> Option<HoverSlice> {
-        self.readable(generation).then(|| HoverSlice {
-            version: versioned(&self.document),
-            id: self.session.hovered().cloned(),
-        })
-    }
-
-    pub fn grid_slice(&self, generation: u64) -> Option<GridSlice> {
-        self.readable(generation).then(|| GridSlice {
-            version: versioned(&self.document),
-            headers: self.document.grid().headers.clone(),
-            row_count: self.document.grid().rows.len(),
-        })
-    }
-
-    pub fn resources_slice(&self, generation: u64) -> Option<ResourcesSlice> {
-        self.readable(generation).then(|| ResourcesSlice {
-            version: versioned(&self.document),
-            resources: self.resources,
-        })
-    }
-
-    pub fn access_slice(&self, generation: u64) -> Option<AccessSlice> {
-        self.readable(generation).then(|| AccessSlice {
-            version: versioned(&self.document),
-            mode: self.access.mode(),
-        })
-    }
-
-    pub fn row_order(&mut self, filter: &RowFilter) -> RowList<'_> {
-        self.projections.order(&self.document, self.rows_revision, filter)
-    }
-
-    pub fn rows(&mut self, generation: u64, filter: &RowFilter, start: usize, count: usize) -> Option<RowWindow> {
-        self.readable(generation).then(|| {
-            self.projections.rows(
-                &self.document,
-                self.session.selection(),
-                self.rows_revision,
-                filter,
-                start,
-                count,
-            )
-        })
+    pub fn row_order(&self, filter: &RowFilter) -> RowList<'_> {
+        self.projections
+            .order(&self.document, self.rows_revision, filter)
     }
 
     pub fn prepare(&self, source: Source, keep: Keep) -> Prepare {
@@ -492,7 +487,7 @@ impl Engine {
     }
 
     pub fn install(&mut self, prepared: Prepared) -> Result<u64, EditError> {
-        if self.access.mode() == Mode::Closed {
+        if self.access.mode() == EngineMode::Closed {
             return Err(EditError::Closed);
         }
         if prepared
@@ -506,7 +501,10 @@ impl Engine {
             return Err(EditError::Stale);
         }
         let Prepared {
-            kept, content, sorted, ..
+            kept,
+            content,
+            sorted,
+            ..
         } = prepared;
         self.stats = Stats::of(content.elements.iter().map(Arc::as_ref));
         self.document.swap(content, sorted);
@@ -518,20 +516,27 @@ impl Engine {
         self.rows_revision += 1;
         let generation = self.document.generation();
         self.scene.push(SceneChange::Load { generation });
-        self.mark(Topics::ALL);
+        self.mark(Changes::ALL);
         Ok(generation)
     }
 
-    pub fn apply_remote(&mut self, expected_generation: u64, patch: RemotePatch) -> Result<(), EditError> {
-        if !matches!(self.access.mode(), Mode::ReadOnly | Mode::Loading) {
+    pub fn apply_remote(
+        &mut self,
+        expected_generation: u64,
+        patch: RemotePatch,
+    ) -> Result<(), EditError> {
+        if !matches!(
+            self.access.mode(),
+            EngineMode::ReadOnly | EngineMode::Loading
+        ) {
             return Err(EditError::ReadOnly);
         }
         if self.document.generation() != expected_generation {
             return Err(EditError::Stale);
         }
         let change_set = Arc::new(self.document.changes_from(patch));
-        let topics = self.apply(&change_set, Direction::Forward);
-        self.mark(topics);
+        let changes = self.apply(&change_set, Direction::Forward);
+        self.mark(changes);
         self.scene.push(SceneChange::Remote {
             revision: self.document.revision(),
             change_set,
@@ -543,21 +548,268 @@ impl Engine {
         self.history.clear();
     }
 
-    pub fn set_mode(&mut self, mode: Mode) {
+    pub fn set_mode(&mut self, mode: EngineMode) {
         self.access.set(mode);
-        self.mark(Topics::ACCESS);
+        self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
     }
 
     pub fn close(&mut self) {
         self.access.close();
         self.history.clear();
-        self.pending = Topics::NONE;
+        self.pending = Changes::NONE;
         self.scene.clear();
+    }
+
+    fn toggle(&mut self, flag: Flag) -> EditResult {
+        self.access.check(Need::Edit)?;
+        if self.session.selection().is_empty() {
+            return Ok(Outcome::Unchanged);
+        }
+        let on = self.selection().fields.get(&field_of(flag))
+            == Some(&FieldValue::Same(Scalar::Bool(true)));
+        let (_, patch, label) = toggle_patch(flag, on);
+        Ok(self
+            .run(set_fields(None, patch, label.to_owned(), None))?
+            .into())
+    }
+
+    fn patch(
+        &mut self,
+        ids: Option<Vec<ElementId>>,
+        patch: Patch,
+        label: String,
+        coalesce: Option<Coalesce>,
+    ) -> EditResult {
+        let fields = Patch {
+            name: None,
+            rotation: None,
+            ..patch
+        };
+        if fields == Patch::default() {
+            self.access.check(Need::Edit)?;
+            return Ok(Outcome::Unchanged);
+        }
+        Ok(self.run(set_fields(ids, fields, label, coalesce))?.into())
     }
 }
 
-impl From<EditPlan> for Planned {
-    fn from(plan: EditPlan) -> Planned {
-        Planned::Plan(Box::new(plan))
+impl Contract for Engine {
+    fn mode(&self) -> EngineMode {
+        self.access.mode()
+    }
+
+    fn doc(&self) -> DocInfo {
+        self.projections.doc(|| DocInfo {
+            generation: self.document.generation(),
+            name: self.document.name().to_owned(),
+            total: self.document.len(),
+            kinds: self.stats.kinds(),
+            issue_count: 0,
+            unbound: 0,
+            canvas: self.document.canvas().clone(),
+            min_size: self.stats.min_size(),
+            undo: self.history.undo_label().map(str::to_owned),
+            redo: self.history.redo_label().map(str::to_owned),
+            mode: self.access.mode(),
+            snap: self.snap,
+        })
+    }
+
+    fn selection(&self) -> SelectionInfo {
+        self.projections
+            .selection(&self.document, self.session.selection())
+    }
+
+    fn points(&self) -> PointsInfo {
+        PointsInfo::default()
+    }
+
+    fn camera(&self) -> Camera {
+        self.camera
+    }
+
+    fn rows(&self, filter: &RowFilter, page: usize) -> RowsPage {
+        self.projections.rows(
+            &self.document,
+            self.session.selection(),
+            self.rows_revision,
+            filter,
+            page,
+        )
+    }
+
+    fn selected_row(&self, filter: &RowFilter) -> SelectedRow {
+        self.projections.selected_row(
+            &self.document,
+            self.session.selection(),
+            self.rows_revision,
+            filter,
+        )
+    }
+
+    fn suggest_name(&self, _id: &ElementId, _draft: Option<&str>) -> Option<String> {
+        None
+    }
+
+    fn key_options(&self, _id: &ElementId, _draft: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn key_plan(&self) -> KeyPlanInfo {
+        KeyPlanInfo::default()
+    }
+
+    fn grid(&self) -> GridInfo {
+        GridInfo {
+            generation: self.document.generation(),
+            headers: self.document.grid().headers.clone(),
+            row_count: self.document.grid().rows.len(),
+            ..GridInfo::default()
+        }
+    }
+
+    fn grid_rows(&self, _query: &GridQuery, _page: usize) -> GridPage {
+        GridPage {
+            generation: self.document.generation(),
+            ..GridPage::default()
+        }
+    }
+
+    fn binding(&self) -> Option<BindingInfo> {
+        None
+    }
+
+    fn element(&self, id: &ElementId) -> Option<Element> {
+        self.document.get(id).map(|e| Element::clone(e))
+    }
+
+    fn paint_order(&self, visit: &mut dyn FnMut(&Element)) {
+        self.document.elements().for_each(|e| visit(e));
+    }
+
+    fn hovered(&self) -> Option<ElementId> {
+        self.session.hovered().cloned()
+    }
+
+    fn load(&mut self, document: doc::Document, camera: Option<Camera>) {
+        let content = Content {
+            name: document.name,
+            canvas: document.canvas,
+            grid: document.grid,
+            elements: document.elements.into_iter().map(Arc::new).collect(),
+        };
+        let prepared = self.prepare(Source::Load(content), Keep::Fresh).run();
+        if self.install(prepared).is_err() {
+            return;
+        }
+        self.camera = camera.unwrap_or_else(home);
+        if self.access.mode() == EngineMode::Loading {
+            self.set_mode(EngineMode::Ready);
+        }
+    }
+
+    fn dispatch(&mut self, action: Action) -> EditResult {
+        match action {
+            Action::Undo => Ok(self.undo()?.into()),
+            Action::Redo => Ok(self.redo()?.into()),
+            Action::Select(intent) => {
+                self.access.check(Need::Select)?;
+                self.change_selection(intent);
+                Ok(Outcome::Unchanged)
+            }
+            Action::Patch {
+                ids,
+                patch,
+                label,
+                coalesce,
+            } => self.patch(ids, patch, label, coalesce),
+            Action::Toggle(flag) => self.toggle(flag),
+            Action::Remove => Ok(self.run(remove_selection)?.into()),
+            Action::RenameProject(name) => Ok(self.run(set_project_name(name))?.into()),
+            Action::Snap(on) => {
+                self.access.check(Need::Read)?;
+                if self.snap != on {
+                    self.snap = on;
+                    self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
+                }
+                Ok(Outcome::Unchanged)
+            }
+            Action::Copy => {
+                self.access.check(Need::Read)?;
+                Ok(Outcome::Unchanged)
+            }
+            _ => {
+                self.access.check(Need::Edit)?;
+                Ok(Outcome::Unchanged)
+            }
+        }
+    }
+
+    fn hover(&mut self, id: Option<ElementId>) {
+        if self.access.check(Need::Point).is_ok() {
+            let changes = self.session.hover(id);
+            self.mark(changes);
+        }
+    }
+
+    fn move_camera(&mut self, camera: Camera) {
+        if self.access.check(Need::Read).is_err() || camera == self.camera {
+            return;
+        }
+        self.camera = camera;
+        self.mark(Changes::NONE.with(Slice::Camera));
+    }
+
+    fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
+        let need = match intent {
+            GestureIntent::Marquee { .. } | GestureIntent::PointMarquee { .. } => Need::Select,
+            _ => Need::Edit,
+        };
+        self.access.check(need)?;
+        self.gestures += 1;
+        Ok(GestureId(self.gestures))
+    }
+
+    fn move_gesture(&mut self, _id: GestureId, _sample: GestureSample) -> Result<(), EditError> {
+        self.access.check(Need::Point)
+    }
+
+    fn commit_gesture(&mut self, _id: GestureId, _sample: Option<GestureSample>) -> EditResult {
+        self.access.check(Need::Point)?;
+        Ok(Outcome::Unchanged)
+    }
+
+    fn cancel_gesture(&mut self, _id: GestureId) {}
+
+    fn select_points(&mut self, _intent: PointSelect) -> Result<(), EditError> {
+        self.access.check(Need::Point)
+    }
+
+    fn hover_point(&mut self, _part: Option<PointPart>) {}
+
+    fn pick_at(&self, _at: Point, _tolerance: f64) -> Option<ElementId> {
+        None
+    }
+
+    fn pick_handle(&self, _at: Point) -> Option<Handle> {
+        None
+    }
+
+    fn pick_turn(&self, _at: Point) -> Option<Handle> {
+        None
+    }
+
+    fn query_rect(&self, _rect: Rect, _limit: usize) -> Vec<ElementId> {
+        Vec::new()
+    }
+
+    fn take_changes(&mut self) -> Changes {
+        let changes = std::mem::take(&mut self.pending);
+        self.versions.bump(changes);
+        changes
+    }
+
+    fn versions(&self) -> Versions {
+        self.versions
     }
 }
