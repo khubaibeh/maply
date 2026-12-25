@@ -1,0 +1,22 @@
+[package]
+name = "mappd-native"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "mappd"
+path = "src/main.rs"
+
+[lib]
+name = "mappd"
+path = "src/lib.rs"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[dev-dependencies]
+flate2 = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
