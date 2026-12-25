@@ -819,6 +819,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-stage-menu"
+version = "0.0.1"
+dependencies = [
+ "mappd-model",
+ "mappd-theme",
+ "mappd-ui",
+ "rune",
+]
+
+[[package]]
 name = "mappd-steps"
 version = "0.0.1"
 dependencies = [
