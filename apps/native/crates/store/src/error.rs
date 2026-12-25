@@ -24,7 +24,7 @@ impl Problem {
             Problem::Fenced => "Another tab took over this project.",
             Problem::Unsaved => "Could not save this project. It stays open.",
             Problem::NotCreated => "Could not save the new project. The last one stays open.",
-            Problem::InUse => "Another copy of this app holds the storage. Close it to continue.",
+            Problem::InUse => "mappd is open in another window. Close it to continue.",
         }
     }
 }

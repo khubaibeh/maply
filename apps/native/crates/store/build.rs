@@ -12,20 +12,18 @@ fn main() {
     }
     let Some(dir) = env::var_os(LIB_DIR).map(PathBuf::from) else {
         panic!(
-            "{LIB_DIR} is not set. Windows builds link the prebuilt SQLite in E:\\dev\\sqlite; set {LIB_DIR} = 'E:\\dev\\sqlite' in the cargo [env] table."
+            "{LIB_DIR} is not set. Windows builds link the prebuilt SQLite; point {LIB_DIR} at the folder with sqlite3.dll, sqlite3.lib and sqlite3.def."
         );
     };
     let source = dir.join(DLL);
     if !source.is_file() {
         panic!(
-            "{} is missing. Windows builds need sqlite3.dll, sqlite3.lib and sqlite3.def in E:\\dev\\sqlite.",
+            "{} is missing. Windows builds need sqlite3.dll, sqlite3.lib and sqlite3.def in {LIB_DIR}.",
             source.display()
         );
     }
     println!("cargo:rerun-if-changed={}", source.display());
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    copy(&source, &out);
-    println!("cargo:rustc-link-search=native={}", out.display());
     if let Some(profile) = profile_dir(&out) {
         copy(&source, &profile);
         copy(&source, &profile.join("deps"));
