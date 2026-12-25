@@ -8,7 +8,7 @@ use mappd_theme::STARRY_NIGHT_DEMO;
 
 fn base(name: String) -> Base {
     Base {
-        name: Some(name),
+        name,
         locked: false,
         visible: true,
     }

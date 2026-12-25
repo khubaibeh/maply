@@ -43,7 +43,7 @@ impl CameraStore for Store {
 
 fn base() -> Base {
     Base {
-        name: None,
+        name: String::new(),
         locked: false,
         visible: true,
     }

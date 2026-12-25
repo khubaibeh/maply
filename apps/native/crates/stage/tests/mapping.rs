@@ -6,7 +6,7 @@ use mappd_stage::mapping::{color, item_of, shape_rect};
 
 fn base(visible: bool) -> Base {
     Base {
-        name: None,
+        name: String::new(),
         locked: false,
         visible,
     }

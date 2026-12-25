@@ -17,7 +17,7 @@ fn rect(i: usize, x: f64, fill: u32) -> Element {
         order_key: format!("{i:08}"),
         shape: Shape::Rect(RectShape {
             base: Base {
-                name: None,
+                name: String::new(),
                 locked: false,
                 visible: true,
             },
