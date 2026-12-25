@@ -1,0 +1,1 @@
+{"kind":"mappd-project","format":2,"app":"mappd-web","name":"Plan B","canvas":{"x":0,"y":0,"width":800,"height":600,"color":"#fafafa"},"grid":{"headers":["name","room"],"rows":[["rect_1","kitchen"],["circle_1",""]]},"camera":{"x":10,"y":-4,"zoom":2},"shapes":122,"images":[{"hash":"14b6ebd932781662ed755fb952f423ed13e0650138775012274f12f4b1f7fa44","type":"image/png","bytes":33}]}
