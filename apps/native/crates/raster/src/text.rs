@@ -11,7 +11,10 @@ const CACHE_LIMIT: usize = 2000;
 const OS2: u32 = u32::from_be_bytes(*b"OS/2");
 
 fn typo_metrics(os2: &[u8]) -> Option<(f32, f32)> {
-    let at = |i: usize| os2.get(i..i + 2).map(|b| f32::from(i16::from_be_bytes([b[0], b[1]])));
+    let at = |i: usize| {
+        os2.get(i..i + 2)
+            .map(|b| f32::from(i16::from_be_bytes([b[0], b[1]])))
+    };
     let (ascender, descender) = (at(68)?, at(70)?);
     (ascender - descender > 0.0).then_some((ascender, -descender))
 }
@@ -55,8 +58,7 @@ impl Typesetter {
     }
 
     fn shape(&mut self, text: &str, size: f32) {
-        self.buffer
-            .set_metrics(Metrics::new(size, size * 1.25));
+        self.buffer.set_metrics(Metrics::new(size, size * 1.25));
         self.buffer.set_text(
             text,
             &Attrs::new().family(Family::Name(FAMILY)),
@@ -135,7 +137,9 @@ impl Typesetter {
             .first()
             .and_then(|&(font_id, _, weight, _, _)| self.fonts.get_font(font_id, weight))
             .and_then(|font| font.as_swash().table(OS2).and_then(typo_metrics))
-            .map_or(size * 0.8, |(ascent, descent)| size * ascent / (ascent + descent));
+            .map_or(size * 0.8, |(ascent, descent)| {
+                size * ascent / (ascent + descent)
+            });
         let mut builder = tiny_skia::PathBuilder::new();
         for (font_id, glyph_id, weight, gx, gy) in placed {
             let (key, _, _) = CacheKey::new(

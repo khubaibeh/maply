@@ -23,8 +23,13 @@ pub enum EditMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerPlan {
     None,
-    All { variant: Variant },
-    Lift { variant: Variant, ids: Arc<HashSet<ItemId>> },
+    All {
+        variant: Variant,
+    },
+    Lift {
+        variant: Variant,
+        ids: Arc<HashSet<ItemId>>,
+    },
 }
 
 pub fn plan_layers(selection: &Selection, total: usize, mode: EditMode) -> LayerPlan {

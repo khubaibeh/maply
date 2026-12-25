@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use mappd_raster::{
-    Apply, Camera, FRAME_BYTES, Filter, Fonts, Job, Layers, Output, Renderer, Scene, TileSpec, Typesetter, Variant,
-    VisibleRange, render_tile,
+    Apply, Camera, FRAME_BYTES, Filter, Fonts, Job, Layers, Output, Renderer, Scene, TileSpec,
+    Typesetter, Variant, VisibleRange, render_tile,
 };
 use support::{item, starry_night};
 
@@ -42,7 +42,11 @@ fn views(width: f64, height: f64) -> Vec<(&'static str, Camera)> {
         y: height / 2.0 - HEIGHT / zoom / 2.0,
         zoom,
     };
-    vec![("fit", center(fit)), ("zoom 1", center(1.0)), ("zoom 4", center(4.0))]
+    vec![
+        ("fit", center(fit)),
+        ("zoom 1", center(1.0)),
+        ("zoom 4", center(4.0)),
+    ]
 }
 
 #[test]
@@ -58,7 +62,11 @@ fn starry_night_renders_headless_within_budget() {
     }
     let index = scene.snapshot();
     let build = start.elapsed();
-    println!("starry night: {count} items, parse {:.0} ms, index {:.0} ms", ms(parse), ms(build));
+    println!(
+        "starry night: {count} items, parse {:.0} ms, index {:.0} ms",
+        ms(parse),
+        ms(build)
+    );
     assert_eq!(count, 200_000);
 
     let assets = mappd_raster::Assets::new();
@@ -80,11 +88,19 @@ fn starry_night_renders_headless_within_budget() {
                 at.elapsed()
             })
             .collect();
-        worst = worst.max(summary(&format!("one thread, {label} (scale step {})", range.scale.step()), times));
+        worst = worst.max(summary(
+            &format!("one thread, {label} (scale step {})", range.scale.step()),
+            times,
+        ));
     }
-    assert!(worst < Duration::from_secs(2), "p95 tile time {:.1} ms", ms(worst));
+    assert!(
+        worst < Duration::from_secs(2),
+        "p95 tile time {:.1} ms",
+        ms(worst)
+    );
 
-    let workers = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(1));
+    let workers =
+        std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(1));
     let mut renderer = Renderer::spawn(NonZeroUsize::new(workers).expect("one worker at least"));
     renderer.reset(1, 0);
     let items: Vec<_> = scene.items().cloned().collect();
