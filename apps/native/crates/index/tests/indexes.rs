@@ -599,3 +599,40 @@ fn heavy_logs_defer_installs_to_a_budgeted_replay() {
     }
     doc.check(&mut rng, 40);
 }
+
+#[test]
+fn pick_breaks_ties_by_utf16_order_as_js_does() {
+    let astral = "shape_\u{1F600}".to_owned();
+    let high = "shape_\u{FF61}".to_owned();
+    assert!(astral > high);
+    let area = Rect::new(0.0, 0.0, 20.0, 20.0);
+    let stamp = Stamp {
+        generation: 1,
+        revision: 0,
+    };
+    for ids in [
+        vec![astral.clone(), high.clone()],
+        vec![high.clone(), astral.clone()],
+    ] {
+        let mut index: Index<String, u64> =
+            Index::load(stamp, ids.iter().map(|id| (id.clone(), area)));
+        let picked = index.pick(
+            Point::new(10.0, 10.0),
+            0.0,
+            |_| Some("a0".to_owned()),
+            |_| true,
+        );
+        assert_eq!(picked.as_ref(), Some(&high));
+    }
+}
+
+#[test]
+fn js_order_compares_utf16_code_units() {
+    use mappd_index::order::JsOrder;
+    use std::cmp::Ordering;
+    assert_eq!("\u{1F600}".js_cmp("\u{FF61}"), Ordering::Less);
+    assert_eq!("\u{FF61}".js_cmp("\u{1F600}"), Ordering::Greater);
+    assert_eq!("abc".js_cmp("abd"), Ordering::Less);
+    assert_eq!("ab".js_cmp("abc"), Ordering::Less);
+    assert_eq!("é".js_cmp("é"), Ordering::Equal);
+}
