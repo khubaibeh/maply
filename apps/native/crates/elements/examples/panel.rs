@@ -8,13 +8,14 @@ use mappd_model::doc::{
 use mappd_model::engine::{Action, Engine, SelectIntent};
 use mappd_model::wire::demo::Demo;
 use mappd_theme::{STARRY_NIGHT_DEMO, Scheme, Theme, shell, typography};
-use mappd_ui::tip::tip_look;
+use mappd_ui::ui::Ui;
 use rune::{AppSpec, Cx, El, Tx, row};
 
 struct Snap {
     scheme: Scheme,
     panel: Panel,
     engine: FakeEngine,
+    ui: Ui,
 }
 
 impl Default for Snap {
@@ -26,6 +27,7 @@ impl Default for Snap {
             scheme: Scheme::Light,
             panel: Panel::new(),
             engine,
+            ui: Ui::new(),
         }
     }
 }
@@ -132,12 +134,13 @@ fn starry() -> FakeEngine {
 
 fn view(s: &Snap, cx: &mut Cx<Snap>) -> El {
     let t = s.theme();
-    cx.help_look(tip_look(t));
-    row().w_full().h_full().fill(t.colors.chrome).child(
-        mappd_elements::view(s)
-            .ml(shell::GUTTER)
-            .w(shell::LEFT - shell::GUTTER),
-    )
+    s.ui.view(t, cx, |_| {
+        row().w_full().h_full().fill(t.colors.chrome).child(
+            mappd_elements::view(s)
+                .ml(shell::GUTTER)
+                .w(shell::LEFT - shell::GUTTER),
+        )
+    })
 }
 
 fn poll(s: &mut Snap, _: f64, tx: &mut Tx) -> bool {

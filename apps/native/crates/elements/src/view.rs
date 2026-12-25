@@ -5,16 +5,18 @@ use mappd_model::engine::{
     Action, DocInfo, FixScope, Patch, Reorder, RowBind, RowInfo, SelectIntent, SelectedRow,
 };
 use mappd_names::names::NAME_LIMIT;
+use mappd_theme::controls::field::RING;
+use mappd_theme::controls::menu::SIDE_OFFSET as UNDER_GAP;
 use mappd_theme::layout::CssLayout;
 use mappd_theme::{Icon, Theme, border, opacity, radius, sp, typography, z};
 use mappd_ui::bits::empty_icon;
 use mappd_ui::button::{Button, Look, Size};
 use mappd_ui::chip::{Accent, Chip};
-use mappd_ui::field::{RING, step_option};
+use mappd_ui::field::step_option;
 use mappd_ui::glyph::{glyph, glyph_sized};
 use mappd_ui::kbd::kbd;
-use mappd_ui::menu::{Menu, MenuAction, MenuItem, Place, UNDER_GAP};
-use mappd_ui::search::HEIGHT as SEARCH_HEIGHT;
+use mappd_ui::menu::{Menu, MenuAction, MenuItem, Place};
+use mappd_ui::search::{SearchSize, search_box};
 use mappd_ui::tip::{Tip, TipSide};
 use rune::{
     Align, Cursor, Drag, El, GrowthSpec, Key, KeyEvent, LiveRegion, Mods, Phase, PointerPress,
@@ -23,19 +25,22 @@ use rune::{
 
 use crate::drag::MOVING_OPACITY;
 use crate::issues::{self, check_draft, describe};
+use crate::keys::{ALT, DELETE, MOD, SHIFT, combo};
 use crate::look::{KINDS, grouped, kind_icon, kind_name, marked, short_count, unnamed};
 use crate::panel::{
     self, Fix, Host, LIST_PAD, PanelEvent, Press, RENAME_INPUT, ROW_HEIGHT, ROWS, RowMenu,
-    RowState, SEARCH_INPUT, VIEWPORT, read_only, row_key, run, select,
+    RowState, VIEWPORT, read_only, row_key, run, select,
 };
 
 const HEAD_HEIGHT: f32 = 43.0;
+const SEARCH_BOX: &str = "elements-search";
 const TOOL: f32 = 22.0;
 const MENU_MIN: f32 = 232.0;
 const MENU_MAX: f32 = 320.0;
 const KEYS_MIN: f32 = 160.0;
 const ROW_INSET: f32 = 6.0;
 const DOT: f32 = 8.0;
+const KEY_MENU_INSET: f32 = 24.0;
 const RENAME_PAD_LEFT: f32 = 27.0;
 const EMPTY_TEXT_WIDTH: f32 = 240.0;
 
@@ -102,64 +107,34 @@ fn head<H: Host>(s: &H, t: &Theme, doc: &DocInfo, count: usize) -> El {
 }
 
 fn search<H: Host>(s: &H, t: &Theme) -> El {
-    let c = &t.colors;
     let query = &s.panel().search;
-    let input = text_input(
-        query,
-        typography::style(typography::size::SM, typography::weight::NORMAL),
-    )
-    .key(SEARCH_INPUT)
-    .label("Search element names")
-    .single_line()
-    .color(c.text)
-    .placeholder("Search names", c.muted)
-    .on_edit(|s: &mut H| &mut s.panel_mut().search)
-    .on_input_change(|s: &mut H, tx: &mut Tx| {
-        s.panel_mut().touch();
-        panel::reset_scroll(tx);
-    })
-    .on_input_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| {
-        if ev.key != Key::Escape || s.panel().search.text.is_empty() {
-            return false;
-        }
-        clear_search(s, tx);
-        true
-    })
-    .grow(1.0)
-    .min_w(0.0);
     let tail = match query.text.is_empty() {
-        true => kbd(t, "/").mr(2.0).a11y_hidden().inert(),
+        true => kbd(t, "/").ml(sp(1.0)).mr(2.0).a11y_hidden().inert(),
         false => Button::icon("elements-clear", Icon::Close, "Clear search")
             .size(Size::Small)
             .look(Look::Quiet)
             .on_press(|s: &mut H, tx: &mut Tx| clear_search(s, tx))
             .build(t),
     };
-    row()
-        .key("elements-search")
-        .role("search")
-        .h(SEARCH_HEIGHT)
-        .mx(10.0)
-        .mb(sp(2.0))
-        .pl(sp(2.0) + border::HAIRLINE)
-        .pr(sp(1.0) + border::HAIRLINE)
-        .gap(sp(2.0))
-        .items_center()
-        .radius(radius::MD)
-        .fill(c.fface)
-        .border_gradient(border::HAIRLINE, c.f_top, c.f_bot)
-        .box_shadow(Shadow {
-            x: 0.0,
-            y: 1.0,
-            blur: 1.0,
-            spread: 0.0,
-            color: c.f_in,
-            inset: true,
-        })
-        .focus_within_ring(RING + border::HAIRLINE, -border::HAIRLINE, c.ff_ring)
-        .child(glyph(Icon::Search).color(c.muted).inert())
-        .child(input)
-        .child(tail)
+    search_box(
+        t,
+        SEARCH_BOX,
+        "Search element names",
+        query,
+        |s: &mut H| &mut s.panel_mut().search,
+        "Search names",
+        SearchSize::Base,
+    )
+    .mx(10.0)
+    .mb(sp(2.0))
+    .on_key_preview(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| {
+        if ev.key != Key::Escape || s.panel().search.text.is_empty() {
+            return false;
+        }
+        clear_search(s, tx);
+        true
+    })
+    .child(tail)
 }
 
 fn clear_search<H: Host>(s: &mut H, tx: &mut Tx) {
@@ -239,14 +214,21 @@ fn filters<H: Host>(s: &H, t: &Theme, doc: &DocInfo) -> El {
         .label("Filter by type")
         .flex_wrap()
         .items_center()
-        .gap(2.0)
+        .gaps(4.0, 2.0)
         .pt(1.0)
         .px(10.0)
         .pb(9.0)
         .child(all)
         .children(kinds)
-        .child(el().grow(1.0))
-        .child(row().gap(2.0).children(issues).children(unbound))
+        .child(
+            row()
+                .key("elements-counts")
+                .grow(1.0)
+                .justify_end()
+                .gap(2.0)
+                .children(issues)
+                .children(unbound),
+        )
 }
 
 fn has_filter<H: Host>(s: &H) -> bool {
@@ -322,7 +304,8 @@ fn list<H: Host>(s: &H, t: &Theme, count: usize) -> El {
             ROW_HEIGHT,
             |_: &H, i| Cow::Owned(row_key(i)),
             move |s: &H, i| row_view(s, i, frozen),
-        );
+        )
+        .virtual_rows_version(ROWS);
     let viewport = col()
         .key(VIEWPORT)
         .grow(1.0)
@@ -418,6 +401,7 @@ fn empty<H: Host>(s: &H, t: &Theme) -> El {
                 .look(Look::Outline)
                 .on_press(|s: &mut H, tx: &mut Tx| clear_search(s, tx))
                 .build(t)
+                .mt(4.0)
         }))
 }
 
@@ -436,13 +420,18 @@ fn skeleton(t: &Theme, index: usize) -> El {
 
 fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
     let t = s.theme();
+    let inner = s
+        .panel()
+        .with_row(s.engine(), index, |info| row_el(s, t, info, index, frozen))
+        .unwrap_or_else(|| skeleton(t, index));
+    col().h(ROW_HEIGHT).child(inner)
+}
+
+fn row_el<H: Host>(s: &H, t: &Theme, info: &RowInfo, index: usize, frozen: bool) -> El {
     let c = &t.colors;
     let panel = s.panel();
-    let Some(info) = panel.row(s.engine(), index) else {
-        return skeleton(t, index);
-    };
     let ro = read_only(s);
-    let state = RowState::of(&info);
+    let state = RowState::of(info);
     let renaming = panel.renaming.as_ref().is_some_and(|r| r.id == info.id);
     let moving = panel.press.as_ref().is_some_and(|p| {
         p.dragging
@@ -451,6 +440,7 @@ fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
                 false => p.id == info.id,
             }
     });
+    let (hover_id, focus_id) = (info.id.clone(), info.id.clone());
     let mut el = row()
         .key(format!("row-{}", info.id))
         .h(ROW_HEIGHT)
@@ -461,7 +451,23 @@ fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
         .items_center()
         .radius(radius::MD)
         .hover_group()
-        .focus_within_ring(border::FOCUS, -border::FOCUS, c.ff_line);
+        .focus_within_ring(border::FOCUS, -border::FOCUS, c.ff_line)
+        .on_hover_change(move |s: &mut H, on: bool, _: &mut Tx| {
+            let panel = s.panel_mut();
+            if on {
+                panel.hovered = Some(hover_id.clone());
+            } else if panel.hovered.as_ref() == Some(&hover_id) {
+                panel.hovered = None;
+            }
+        })
+        .on_focus_within_change(move |s: &mut H, on: bool, _: &mut Tx| {
+            let panel = s.panel_mut();
+            if on {
+                panel.focused = Some(focus_id.clone());
+            } else if panel.focused.as_ref() == Some(&focus_id) {
+                panel.focused = None;
+            }
+        });
     el = match info.selected {
         true => el.fill(c.active),
         false => el.hover_fill(c.hover),
@@ -482,12 +488,13 @@ fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
         )
     });
     if renaming {
-        return el.child(rename_view(s, t, &info));
+        return el.child(rename_view(s, t, info));
     }
-    el.child(row_main(s, t, &info, index, frozen))
-        .children(issue_mark::<H>(t, &info))
-        .children(add_row(s, t, &info, ro))
-        .child(tool(
+    let lit = panel.hovered.as_ref() == Some(&info.id) || panel.focused.as_ref() == Some(&info.id);
+    let hide = (lit || !info.visible).then(|| {
+        let id = info.id.clone();
+        let visible = !info.visible;
+        tool(
             t,
             format!("hide-{}", info.id),
             match info.visible {
@@ -502,25 +509,24 @@ fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
                 true => "Hide",
                 false => "Show",
             },
-            !info.visible,
             ro,
-            {
-                let id = info.id.clone();
-                let visible = !info.visible;
-                move |s: &mut H, _: &mut Tx| {
-                    patch_one(
-                        s,
-                        &id,
-                        Patch {
-                            visible: Some(visible),
-                            ..Default::default()
-                        },
-                        if visible { "Show" } else { "Hide" },
-                    )
-                }
+            move |s: &mut H, _: &mut Tx| {
+                patch_one(
+                    s,
+                    &id,
+                    Patch {
+                        visible: Some(visible),
+                        ..Default::default()
+                    },
+                    if visible { "Show" } else { "Hide" },
+                )
             },
-        ))
-        .child(tool(
+        )
+    });
+    let lock = (lit || info.locked).then(|| {
+        let id = info.id.clone();
+        let locked = !info.locked;
+        tool(
             t,
             format!("lock-{}", info.id),
             match info.locked {
@@ -535,25 +541,66 @@ fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
                 true => "Unlock",
                 false => "Lock",
             },
-            info.locked,
             ro,
-            {
-                let id = info.id.clone();
-                let locked = !info.locked;
-                move |s: &mut H, _: &mut Tx| {
-                    patch_one(
-                        s,
-                        &id,
-                        Patch {
-                            locked: Some(locked),
-                            ..Default::default()
-                        },
-                        if locked { "Lock" } else { "Unlock" },
-                    )
-                }
+            move |s: &mut H, _: &mut Tx| {
+                patch_one(
+                    s,
+                    &id,
+                    Patch {
+                        locked: Some(locked),
+                        ..Default::default()
+                    },
+                    if locked { "Lock" } else { "Unlock" },
+                )
             },
-        ))
-        .child(more_tool::<H>(t, state))
+        )
+    });
+    el.child(row_main(s, t, info, index, frozen))
+        .children(issue_mark::<H>(t, info))
+        .children(add_row(s, t, info, ro))
+        .children(hide)
+        .children(lock)
+        .children(lit.then(|| more_tool::<H>(t, state)))
+}
+
+fn row_presses<H: Host>(el: El, id: &ElementId, name: &str) -> El {
+    let (id, shift_id, mod_id, double_id) = (id.clone(), id.clone(), id.clone(), id.clone());
+    let name = name.to_owned();
+    el.on_press(move |s: &mut H, tx: &mut Tx| select(s, SelectIntent::Set(vec![id.clone()]), tx))
+        .on_press_with(Mods::SHIFT, move |s: &mut H, tx: &mut Tx| {
+            let filter = s.panel().filter();
+            select(
+                s,
+                SelectIntent::Range {
+                    to: shift_id.clone(),
+                    filter,
+                },
+                tx,
+            )
+        })
+        .on_press_with(Mods::CMD, move |s: &mut H, tx: &mut Tx| {
+            select(s, SelectIntent::Toggle(mod_id.clone()), tx)
+        })
+        .on_double_press(move |s: &mut H, tx: &mut Tx| {
+            double_press(s, double_id.clone(), name.clone(), tx)
+        })
+}
+
+fn key_menu<H: Host>(state: RowState, tx: &mut Tx) {
+    tx.read_layout(format!("row-{}", state.id), move |s: &mut H, rect, tx| {
+        let Some([x, y, _, h]) = rect else {
+            return;
+        };
+        open_menu(
+            s,
+            state,
+            Place::Point {
+                at: [x + KEY_MENU_INSET, y + h],
+                above: y,
+            },
+            tx,
+        );
+    });
 }
 
 fn patch_one<H: Host>(s: &mut H, id: &ElementId, patch: Patch, label: &str) {
@@ -624,11 +671,9 @@ fn row_main<H: Host>(s: &H, t: &Theme, info: &RowInfo, index: usize, frozen: boo
             .child(glyph(icon).color(c.muted))
             .tip_on(tip, TipSide::Left)
     });
-    let id = info.id.clone();
-    let (shift_id, mod_id, double_id) = (id.clone(), id.clone(), id.clone());
-    let name_now = info.name.clone();
     let focus = panel.focusing && s.engine().selected_row(&panel.filter()).index == Some(index);
-    let mut main = row()
+    let menu_state = RowState::of(info);
+    let main = row()
         .key(format!("main-{}", info.id))
         .role("button")
         .label(row_label(info))
@@ -638,26 +683,13 @@ fn row_main<H: Host>(s: &H, t: &Theme, info: &RowInfo, index: usize, frozen: boo
         .h_full()
         .gap(sp(2.0))
         .items_center()
-        .focusable(true)
-        .on_press(move |s: &mut H, tx: &mut Tx| select(s, SelectIntent::Set(vec![id.clone()]), tx))
-        .on_press_with(Mods::SHIFT, move |s: &mut H, tx: &mut Tx| {
-            let filter = s.panel().filter();
-            select(
-                s,
-                SelectIntent::Range {
-                    to: shift_id.clone(),
-                    filter,
-                },
-                tx,
-            )
-        })
-        .on_press_with(Mods::CMD, move |s: &mut H, tx: &mut Tx| {
-            select(s, SelectIntent::Toggle(mod_id.clone()), tx)
-        })
-        .on_double_press(move |s: &mut H, tx: &mut Tx| {
-            double_press(s, double_id.clone(), name_now.clone(), tx)
-        })
-        .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| {
+        .focusable(true);
+    let mut main = row_presses::<H>(main, &info.id, &info.name)
+        .on_key(move |s: &mut H, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key == Key::ContextMenu || (ev.key == Key::Function(10) && ev.mods.shift) {
+                key_menu::<H>(menu_state.clone(), tx);
+                return true;
+            }
             if ev.is_command('a') && !ev.mods.shift && !ev.mods.alt {
                 let filter = s.panel().filter();
                 select(s, SelectIntent::Listed(filter), tx);
@@ -746,13 +778,14 @@ fn issue_mark<H: Host>(t: &Theme, info: &RowInfo) -> Option<El> {
         );
     }
     (!split.notes.is_empty()).then(|| {
-        row()
+        let hint = row()
             .key(format!("hint-{}", info.id))
             .size(TOOL, TOOL)
             .center()
             .a11y_hidden()
             .child(glyph(Icon::Info).color(c.muted))
-            .tip_on(&describe(&split.notes), TipSide::Left)
+            .tip_on(&describe(&split.notes), TipSide::Left);
+        row_presses::<H>(hint, &info.id, &info.name)
     })
 }
 
@@ -796,7 +829,6 @@ fn tool<H: Host>(
     icon: Icon,
     label: String,
     tip: &str,
-    kept: bool,
     disabled: bool,
     press: impl Fn(&mut H, &mut Tx) + 'static,
 ) -> El {
@@ -818,8 +850,7 @@ fn tool<H: Host>(
     if !disabled {
         inner = inner.hover_fill(c.active).on_press(press);
     }
-    el().group_opacity(if kept { 1.0 } else { 0.0 }, 1.0)
-        .child(inner)
+    inner
 }
 
 fn more_tool<H: Host>(t: &Theme, state: RowState) -> El {
@@ -831,7 +862,6 @@ fn more_tool<H: Host>(t: &Theme, state: RowState) -> El {
         Icon::More,
         label,
         "More",
-        false,
         false,
         move |s: &mut H, tx: &mut Tx| {
             open_menu(
@@ -930,6 +960,8 @@ fn rename_view<H: Host>(s: &H, t: &Theme, info: &RowInfo) -> El {
             .paint_order(z::Z1)
             .child(glyph(Icon::Check).color(c.text))
             .tip(&format!("Rename to {name}"))
+            .preserve_focus_on_press(true)
+            .press_on_down()
             .on_press(move |s: &mut H, _: &mut Tx| {
                 apply_suggestion(s, id.clone(), Some(draft.clone()))
             })
@@ -1002,21 +1034,16 @@ struct Entry {
     key: &'static str,
     label: String,
     action: MenuAction,
-    hint: &'static str,
+    hint: String,
     edit: bool,
 }
 
-fn entry(
-    key: &'static str,
-    label: impl Into<String>,
-    action: MenuAction,
-    hint: &'static str,
-) -> Entry {
+fn entry(key: &'static str, label: impl Into<String>, action: MenuAction, hint: &[&str]) -> Entry {
     Entry {
         key,
         label: label.into(),
         action,
-        hint,
+        hint: combo(hint),
         edit: !matches!(key, "focus" | "selectAll"),
     }
 }
@@ -1024,29 +1051,29 @@ fn entry(
 fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
     let info = &menu.row;
     let mut first = vec![
-        entry("focus", "Focus on canvas", MenuAction::Focus, "⇧2"),
-        entry("rename", "Rename", MenuAction::Rename, ""),
+        entry("focus", "Focus on canvas", MenuAction::Focus, &[SHIFT, "2"]),
+        entry("rename", "Rename", MenuAction::Rename, &[]),
     ];
     if selected.errors > 0 {
         let label = match selected.errors {
             1 => "Fix name".to_owned(),
             n => format!("Fix {} names", grouped(n)),
         };
-        first.push(entry("fixNames", label, MenuAction::FixNames, ""));
+        first.push(entry("fixNames", label, MenuAction::FixNames, &[]));
     }
     if selected.size > 1 && info.bind != RowBind::None {
         first.push(entry(
             "assignKeys",
             "Assign keys…",
             MenuAction::AssignKeys,
-            "",
+            &[],
         ));
     }
     first.push(entry(
         "selectAll",
         "Select all",
         MenuAction::SelectAll,
-        "⌘A",
+        &[MOD, "A"],
     ));
     let mut groups = vec![first];
     if info.bind != RowBind::None {
@@ -1058,37 +1085,37 @@ fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
                 false => "Make not bindable",
             },
             MenuAction::Bindable { bound: !off },
-            "",
+            &[],
         )]);
     }
     groups.push(vec![
-        entry("duplicate", "Duplicate", MenuAction::Duplicate, "⌘D"),
-        entry("delete", "Delete", MenuAction::Delete, "⌫"),
+        entry("duplicate", "Duplicate", MenuAction::Duplicate, &[MOD, "D"]),
+        entry("delete", "Delete", MenuAction::Delete, &[DELETE]),
     ]);
     groups.push(vec![
-        entry("front", "Bring to front", MenuAction::Front, "⌘]"),
-        entry("forward", "Bring forward", MenuAction::Forward, "]"),
-        entry("backward", "Send backward", MenuAction::Backward, "["),
-        entry("back", "Send to back", MenuAction::Back, "⌘["),
+        entry("front", "Bring to front", MenuAction::Front, &[MOD, "]"]),
+        entry("forward", "Bring forward", MenuAction::Forward, &["]"]),
+        entry("backward", "Send backward", MenuAction::Backward, &["["]),
+        entry("back", "Send to back", MenuAction::Back, &[MOD, "["]),
     ]);
     groups.push(vec![
         entry(
             "rotateRight",
             "Rotate 90° right",
             MenuAction::RotateRight,
-            "⇧R",
+            &[SHIFT, "R"],
         ),
         entry(
             "rotateLeft",
             "Rotate 90° left",
             MenuAction::RotateLeft,
-            "⌥⇧R",
+            &[ALT, SHIFT, "R"],
         ),
         entry(
             "resetRotation",
             "Reset rotation",
             MenuAction::ResetRotation,
-            "",
+            &[],
         ),
     ]);
     groups.push(vec![
@@ -1101,7 +1128,7 @@ fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
             MenuAction::Hide {
                 hidden: !info.visible,
             },
-            "⇧⌘H",
+            &[SHIFT, MOD, "H"],
         ),
         entry(
             "lock",
@@ -1112,7 +1139,7 @@ fn menu_groups(menu: &RowMenu, selected: &SelectedRow) -> Vec<Vec<Entry>> {
             MenuAction::Lock {
                 locked: info.locked,
             },
-            "⇧⌘L",
+            &[SHIFT, MOD, "L"],
         ),
     ]);
     groups
@@ -1137,7 +1164,7 @@ fn row_menu<H: Host>(s: &H, t: &Theme, selected: &SelectedRow) -> Option<El> {
                 .disabled(ro && item.edit)
                 .on_press(move |s: &mut H, tx: &mut Tx| menu_pick(s, key, tx));
             if !item.hint.is_empty() {
-                entry = entry.hint(item.hint);
+                entry = entry.hint(item.hint.clone());
             }
             built = built.item(entry);
         }
@@ -1395,6 +1422,8 @@ fn key_list<H: Host>(s: &H, t: &Theme) -> Option<El> {
                     .max_lines(1)
                     .min_w(0.0),
             )
+            .preserve_focus_on_press(true)
+            .press_on_down()
             .on_press(move |s: &mut H, _: &mut Tx| panel::pick_key(s, pick.clone()));
         match active {
             true => item.fill(c.hover),

@@ -10,7 +10,9 @@ use mappd_model::engine::{
     Outcome, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter,
     RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp, Versions,
 };
+use mappd_names::names::NameIssue;
 use mappd_theme::{Scheme, Theme};
+use mappd_ui::ui::Ui;
 use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, row};
 use std::collections::BTreeSet;
@@ -21,6 +23,7 @@ pub struct TestEngine {
     history: Vec<Document>,
     pub actions: Vec<Action>,
     pub suggest: Option<String>,
+    pub keys: Vec<String>,
     versions: Versions,
 }
 
@@ -63,6 +66,7 @@ impl TestEngine {
             history: Vec::new(),
             actions: Vec::new(),
             suggest: None,
+            keys: Vec::new(),
             versions: Versions::default(),
         }
     }
@@ -98,6 +102,14 @@ impl TestEngine {
                 e.shape.base_mut().name = name.to_owned();
             }
         });
+    }
+
+    pub fn reopen(&mut self) {
+        let mut prepared = self.inner.prepare(self.document.clone(), Keep::Fresh);
+        while !prepared.done() {
+            prepared.step(std::time::Duration::from_millis(5));
+        }
+        self.inner.install(prepared).expect("install");
     }
 
     pub fn undo(&mut self) {
@@ -176,7 +188,17 @@ impl Engine for TestEngine {
     }
 
     fn rows(&self, filter: &RowFilter, page: usize) -> RowsPage {
-        self.inner.rows(filter, page)
+        let mut rows = self.inner.rows(filter, page);
+        for row in &mut rows.rows {
+            if row.name.contains(' ') {
+                row.issues.push(NameIssue::Spaces.key().to_owned());
+            }
+            if row.name.starts_with(|c: char| c.is_ascii_digit()) {
+                row.issues
+                    .push(NameIssue::StartsWithNumber.key().to_owned());
+            }
+        }
+        rows
     }
 
     fn selected_row(&self, filter: &RowFilter) -> SelectedRow {
@@ -187,8 +209,13 @@ impl Engine for TestEngine {
         self.suggest.clone()
     }
 
-    fn key_options(&self, id: &ElementId, draft: &str) -> Vec<String> {
-        self.inner.key_options(id, draft)
+    fn key_options(&self, _id: &ElementId, draft: &str) -> Vec<String> {
+        let query = draft.to_lowercase();
+        self.keys
+            .iter()
+            .filter(|key| key.to_lowercase().contains(&query))
+            .cloned()
+            .collect()
     }
 
     fn key_plan(&self) -> KeyPlanInfo {
@@ -292,6 +319,21 @@ impl Engine for TestEngine {
                     label: "Reorder".to_owned(),
                 })
             }
+            Action::RenameTo { id, name } => {
+                self.rename(&id.0, &name);
+                Ok(Outcome::Applied {
+                    label: "Rename".to_owned(),
+                })
+            }
+            Action::ApplySuggestion { id, .. } => match self.suggest.clone() {
+                Some(name) => {
+                    self.rename(&id.0, &name);
+                    Ok(Outcome::Applied {
+                        label: "Rename".to_owned(),
+                    })
+                }
+                None => Ok(Outcome::Unchanged),
+            },
             Action::Undo => {
                 self.undo();
                 Ok(Outcome::Applied {
@@ -364,6 +406,7 @@ impl Engine for TestEngine {
 pub struct App {
     pub panel: Panel,
     pub engine: TestEngine,
+    ui: Ui,
 }
 
 impl Host for App {
@@ -388,11 +431,14 @@ impl Host for App {
     }
 }
 
-fn view(s: &App, _: &mut Cx<App>) -> El {
-    row()
-        .w_full()
-        .h_full()
-        .child(mappd_elements::view(s).w(244.0))
+fn view(s: &App, cx: &mut Cx<App>) -> El {
+    let t = s.theme();
+    s.ui.view(t, cx, |_| {
+        row()
+            .w_full()
+            .h_full()
+            .child(mappd_elements::view(s).w(244.0))
+    })
 }
 
 pub fn runtime(engine: TestEngine) -> Runtime<App> {
@@ -403,6 +449,7 @@ pub fn runtime_sized(engine: TestEngine, height: f32) -> Runtime<App> {
     let app = App {
         panel: Panel::new(),
         engine,
+        ui: Ui::new(),
     };
     let mut rt = Runtime::new(app, view, (300.0, height), Env::new(false, 1.0));
     settle(&mut rt);

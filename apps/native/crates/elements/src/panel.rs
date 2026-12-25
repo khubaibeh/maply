@@ -118,6 +118,10 @@ pub struct Panel {
     pub(crate) press: Option<Press>,
     pub(crate) viewport: [f32; 4],
     pub(crate) scroll: Rc<Cell<f32>>,
+    pub(crate) hovered: Option<ElementId>,
+    pub(crate) focused: Option<ElementId>,
+    pub(crate) generation: Option<u64>,
+    pub(crate) searched: String,
     stamp: u64,
     cache: RefCell<RowCache>,
     events: Vec<PanelEvent>,
@@ -144,6 +148,10 @@ impl Panel {
             press: None,
             viewport: [0.0; 4],
             scroll: Rc::new(Cell::new(0.0)),
+            hovered: None,
+            focused: None,
+            generation: None,
+            searched: String::new(),
             stamp: 0,
             cache: RefCell::new(RowCache::default()),
             events: Vec::new(),
@@ -175,7 +183,14 @@ impl Panel {
         self.stamp += 1;
     }
 
-    fn page(&self, engine: &dyn Engine, page: usize) -> RowsPage {
+    fn visible(&self) -> (usize, usize) {
+        let top = (self.scroll.get() - LIST_PAD).max(0.0);
+        let first = (top / ROW_HEIGHT) as usize;
+        let last = ((top + self.viewport[3].max(ROW_HEIGHT)) / ROW_HEIGHT) as usize;
+        (first, last)
+    }
+
+    fn fetch(&self, engine: &dyn Engine, page: usize) {
         let key = (
             engine
                 .versions()
@@ -188,21 +203,40 @@ impl Panel {
             cache.pages.clear();
             cache.key = Some(key);
         }
+        if cache.pages.contains_key(&page) {
+            return;
+        }
         let filter = cache.key.as_ref().map(|k| k.2.clone()).unwrap_or_default();
-        cache
-            .pages
-            .entry(page)
-            .or_insert_with(|| engine.rows(&filter, page))
-            .clone()
+        let (first, last) = self.visible();
+        let keep = pages_for(first, last);
+        cache.pages.retain(|at, _| *at == page || keep.contains(at));
+        cache.pages.insert(page, engine.rows(&filter, page));
     }
 
     pub(crate) fn total(&self, engine: &dyn Engine) -> usize {
-        self.page(engine, 0).total
+        self.fetch(engine, 0);
+        self.cache
+            .borrow()
+            .pages
+            .get(&0)
+            .map_or(0, |page| page.total)
+    }
+
+    pub(crate) fn with_row<R>(
+        &self,
+        engine: &dyn Engine,
+        index: usize,
+        f: impl FnOnce(&RowInfo) -> R,
+    ) -> Option<R> {
+        let page = index / ROWS_PAGE;
+        self.fetch(engine, page);
+        let cache = self.cache.borrow();
+        let page = cache.pages.get(&page)?;
+        page.rows.get(index.checked_sub(page.start)?).map(f)
     }
 
     pub(crate) fn row(&self, engine: &dyn Engine, index: usize) -> Option<RowInfo> {
-        let page = self.page(engine, index / ROWS_PAGE);
-        page.rows.get(index - page.start).cloned()
+        self.with_row(engine, index, RowInfo::clone)
     }
 
     pub(crate) fn reset_filters(&mut self) {
@@ -212,6 +246,15 @@ impl Panel {
         self.unbound_only = false;
         self.touch();
     }
+}
+
+fn pages_for(first: usize, last: usize) -> Vec<usize> {
+    let from = first / ROWS_PAGE;
+    let to = from.max(first.max(last) / ROWS_PAGE);
+    let lead = (from > 1).then_some(0);
+    lead.into_iter()
+        .chain(from.saturating_sub(1)..=to + 1)
+        .collect()
 }
 
 pub fn row_key(index: usize) -> String {
@@ -376,5 +419,18 @@ pub(crate) fn drag_end<H: Host>(s: &mut H, y: f32, cancelled: bool) {
                 side: spot.gap.side,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pages_for;
+
+    #[test]
+    fn pages_near_the_view_and_the_first_page_stay() {
+        assert_eq!(pages_for(0, 10), vec![0, 1]);
+        assert_eq!(pages_for(70, 90), vec![0, 1, 2]);
+        assert_eq!(pages_for(64 * 5 + 3, 64 * 5 + 20), vec![0, 4, 5, 6]);
+        assert_eq!(pages_for(64 * 5 + 60, 64 * 6 + 2), vec![0, 4, 5, 6, 7]);
     }
 }
