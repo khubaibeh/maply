@@ -674,27 +674,23 @@ pub fn view(t: &Theme, picker: &Picker, props: &PickerProps) -> El {
     )
     .disabled(true)
     .build(t);
-    let mode = MenuSelect::new(
-        format!("{key}-mode"),
-        "Color format",
-        MODE_WIDTH,
-        picker.mode.key(),
-    )
-    .option("hex", "Hex")
-    .option("rgb", "RGB")
-    .option("hsl", "HSL")
-    .open(picker.mode_open, |s: &mut App, _| {
-        if let Some(p) = open_picker(s) {
-            p.mode_open = !p.mode_open;
-        }
-    })
-    .on_pick(|s: &mut App, value: &str, _| {
-        if let (Some(p), Some(mode)) = (open_picker(s), ColorMode::from_key(value)) {
-            p.pick_mode(mode);
-            p.mode_open = false;
-        }
-    })
-    .build(t);
+    let mode = MenuSelect::new(format!("{key}-mode"), "Color format", picker.mode.key())
+        .option("hex", "Hex")
+        .option("rgb", "RGB")
+        .option("hsl", "HSL")
+        .open(picker.mode_open, |s: &mut App, _| {
+            if let Some(p) = open_picker(s) {
+                p.mode_open = !p.mode_open;
+            }
+        })
+        .on_pick(|s: &mut App, value: &str, _| {
+            if let (Some(p), Some(mode)) = (open_picker(s), ColorMode::from_key(value)) {
+                p.pick_mode(mode);
+                p.mode_open = false;
+            }
+        })
+        .build(t)
+        .w(MODE_WIDTH);
     let inputs = row()
         .gap(6.0)
         .child(mode)
@@ -837,7 +833,7 @@ fn text_field(t: &Theme, key: &str, picker: &Picker, props: &PickerProps) -> El 
         .w(0.0)
         .min_w(0.0);
     let mut field = field_box(t, look)
-        .h(mappd_ui::field::HEIGHT)
+        .h(mappd_theme::controls::field::H)
         .gap(6.0)
         .grow(1.0)
         .w(0.0);
@@ -853,7 +849,7 @@ fn text_field(t: &Theme, key: &str, picker: &Picker, props: &PickerProps) -> El 
 
 fn error_bubble(t: &Theme, message: &str) -> El {
     row()
-        .absolute(0.0, mappd_ui::field::HEIGHT + 8.0)
+        .absolute(0.0, mappd_theme::controls::field::H + 8.0)
         .w_full()
         .justify_center()
         .role("alert")
@@ -908,7 +904,7 @@ fn alpha_field(t: &Theme, key: &str, picker: &Picker, props: &PickerProps) -> El
         .w(0.0)
         .min_w(0.0);
     field_box(t, look)
-        .h(mappd_ui::field::HEIGHT)
+        .h(mappd_theme::controls::field::H)
         .gap(6.0)
         .w(ALPHA_WIDTH)
         .child(input)

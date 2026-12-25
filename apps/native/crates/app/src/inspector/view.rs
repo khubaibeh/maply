@@ -339,14 +339,14 @@ impl Ctx<'_> {
             line = line.child(
                 el().absolute(0.0, 0.0)
                     .w_full()
-                    .h(mappd_ui::field::HEIGHT)
+                    .h(mappd_theme::controls::field::H)
                     .radius(radius::MD)
                     .border(border::HAIRLINE, c.ff_line)
                     .box_shadow(Shadow {
                         x: 0.0,
                         y: 0.0,
                         blur: 0.0,
-                        spread: mappd_ui::field::RING,
+                        spread: mappd_theme::controls::field::RING,
                         color: c.ff_ring,
                         inset: false,
                     })
