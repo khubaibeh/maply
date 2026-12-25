@@ -10,15 +10,18 @@ use std::time::{Duration, Instant};
 
 use kurbo::{Point, Size};
 use mappd_model::doc::{
-    Base, Canvas, Document, Element, ElementId, Frame, ImageShape, ImageType, NameGrid, Paint, RectShape, Shape,
+    Base, Canvas, Document, Element, ElementId, Frame, ImageShape, ImageType, NameGrid, Paint,
+    RectShape, Shape,
 };
 use mappd_model::engine::{Action, Engine, SelectIntent};
 use mappd_raster::{AssetId, IN_FLIGHT, PER_JOB, Variant};
 use mappd_stage::camera::View;
 use mappd_stage::images::{AssetBytes, AssetSource, Unreadable};
 use mappd_stage::look::Look;
-use mappd_stage::saver::{CAMERA_SAVE, CameraSaver, CameraStore, camera_key, parse_camera, read_camera};
 use mappd_stage::port::Mode;
+use mappd_stage::saver::{
+    CAMERA_SAVE, CameraSaver, CameraStore, camera_key, parse_camera, read_camera,
+};
 use mappd_stage::stage::{DRAWING_STOPPED, Resize, Stage};
 use rune::WheelEvent;
 use support::edited::Edited;
@@ -104,7 +107,8 @@ impl Rig {
 
     fn poll(&mut self, now: Duration) {
         let changes = self.engine.take_changes();
-        self.stage.poll(&mut self.engine, changes, now, &mut self.store);
+        self.stage
+            .poll(&mut self.engine, changes, now, &mut self.store);
     }
 
     fn settle(&mut self, now: Duration) {
@@ -114,13 +118,21 @@ impl Rig {
             if self.stage.is_settled() {
                 return;
             }
-            assert!(started.elapsed() < Duration::from_secs(60), "stage did not settle");
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "stage did not settle"
+            );
             std::thread::sleep(Duration::from_millis(1));
         }
     }
 
     fn overviews(&self) -> usize {
-        self.log.borrow().sent.iter().filter(|s| matches!(s, Sent::Overview)).count()
+        self.log
+            .borrow()
+            .sent
+            .iter()
+            .filter(|s| matches!(s, Sent::Overview))
+            .count()
     }
 
     fn tile_specs(&self) -> Vec<(usize, mappd_raster::TileSpec)> {
@@ -274,8 +286,15 @@ fn landed_images_stale_every_tile() {
         let before = rig.tile_specs().len();
         rig.poll(Duration::ZERO);
         let idle = rig.stage.port().in_flight() == 0 && rig.stage.mirror().is_idle() && before > 0;
-        quiet = if idle && rig.tile_specs().len() == before { quiet + 1 } else { 0 };
-        assert!(started.elapsed() < Duration::from_secs(60), "tiles did not land");
+        quiet = if idle && rig.tile_specs().len() == before {
+            quiet + 1
+        } else {
+            0
+        };
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "tiles did not land"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
     let first: HashSet<_> = rig.tile_specs().into_iter().map(|(_, s)| s).collect();
@@ -305,7 +324,13 @@ fn worker_failure_falls_back_then_reports() {
     rig.poll(Duration::ZERO);
     assert!(rig.stage.take_notices().is_empty());
     rig.settle(Duration::ZERO);
-    assert!(rig.log.borrow().sent.iter().any(|s| matches!(s, Sent::Reset { .. })));
+    assert!(
+        rig.log
+            .borrow()
+            .sent
+            .iter()
+            .any(|s| matches!(s, Sent::Reset { .. }))
+    );
     rig.log.borrow_mut().fail_next = true;
     rig.poll(Duration::ZERO);
     assert_eq!(rig.stage.take_notices(), vec![DRAWING_STOPPED.to_owned()]);
@@ -322,7 +347,8 @@ fn camera_ops_respect_the_ladder_and_fit() {
     let fit = View::of(rig.engine.camera());
     assert!((fit.zoom - 800.0 / 1100.0).abs() < 1e-9);
     rig.stage.zoom_to(&mut rig.engine, 1.0);
-    rig.stage.zoom_step(&mut rig.engine, mappd_stage::camera::Direction::In);
+    rig.stage
+        .zoom_step(&mut rig.engine, mappd_stage::camera::Direction::In);
     assert_eq!(rig.engine.camera().zoom, 1.5);
     rig.stage.pan_by(&mut rig.engine, 1.0e6, 0.0);
     let held = View::of(rig.engine.camera());
@@ -348,7 +374,8 @@ fn window_resizes_refit_a_fitted_view() {
     let mut rig = Rig::new(grid(1600, 0x3366cc), None);
     rig.settle(Duration::ZERO);
     rig.stage.fit(&mut rig.engine);
-    rig.stage.resize(&mut rig.engine, 1200.0, 900.0, 1.0, Resize::Window);
+    rig.stage
+        .resize(&mut rig.engine, 1200.0, 900.0, 1.0, Resize::Window);
     let view = View::of(rig.engine.camera());
     assert!((view.zoom - 900.0 / 1100.0).abs() < 1e-9);
     assert!((view.x - (500.0 - 600.0 / view.zoom)).abs() < 1e-6);
@@ -358,7 +385,8 @@ fn window_resizes_refit_a_fitted_view() {
 #[test]
 fn window_resizes_keep_the_center_of_a_panned_view() {
     let (mut rig, before) = panned_rig();
-    rig.stage.resize(&mut rig.engine, 1200.0, 900.0, 1.0, Resize::Window);
+    rig.stage
+        .resize(&mut rig.engine, 1200.0, 900.0, 1.0, Resize::Window);
     let after = View::of(rig.engine.camera());
     let want = View {
         x: before.x - 100.0,
@@ -372,7 +400,8 @@ fn window_resizes_keep_the_center_of_a_panned_view() {
 #[test]
 fn layout_resizes_leave_the_camera() {
     let (mut rig, before) = panned_rig();
-    rig.stage.resize(&mut rig.engine, 700.0, 800.0, 1.0, Resize::Layout);
+    rig.stage
+        .resize(&mut rig.engine, 700.0, 800.0, 1.0, Resize::Layout);
     assert!(close(View::of(rig.engine.camera()), before));
     assert_eq!(rig.stage.viewport().width, 700.0);
 }
@@ -380,10 +409,13 @@ fn layout_resizes_leave_the_camera() {
 #[test]
 fn layout_tells_window_resizes_from_panel_changes() {
     let (mut rig, before) = panned_rig();
-    rig.stage.layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1000.0, 800.0));
-    rig.stage.layout(&mut rig.engine, 700.0, 800.0, 1.0, (1000.0, 800.0));
+    rig.stage
+        .layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1000.0, 800.0));
+    rig.stage
+        .layout(&mut rig.engine, 700.0, 800.0, 1.0, (1000.0, 800.0));
     assert!(close(View::of(rig.engine.camera()), before));
-    rig.stage.layout(&mut rig.engine, 900.0, 800.0, 1.0, (1200.0, 800.0));
+    rig.stage
+        .layout(&mut rig.engine, 900.0, 800.0, 1.0, (1200.0, 800.0));
     let want = View {
         x: before.x - 100.0,
         ..before
@@ -395,10 +427,13 @@ fn layout_tells_window_resizes_from_panel_changes() {
 #[test]
 fn window_changes_wait_for_a_stage_change() {
     let (mut rig, before) = panned_rig();
-    rig.stage.layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1000.0, 800.0));
-    rig.stage.layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1200.0, 800.0));
+    rig.stage
+        .layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1000.0, 800.0));
+    rig.stage
+        .layout(&mut rig.engine, 1000.0, 800.0, 1.0, (1200.0, 800.0));
     assert!(close(View::of(rig.engine.camera()), before));
-    rig.stage.layout(&mut rig.engine, 1200.0, 800.0, 1.0, (1200.0, 800.0));
+    rig.stage
+        .layout(&mut rig.engine, 1200.0, 800.0, 1.0, (1200.0, 800.0));
     let want = View {
         x: before.x - 100.0,
         ..before
@@ -446,7 +481,9 @@ fn selection_fits_do_not_clamp_to_the_world() {
     let mut rig = Rig::new(document, None);
     rig.settle(Duration::ZERO);
     rig.engine
-        .dispatch(Action::Select(SelectIntent::Set(vec![ElementId("far".to_owned())])))
+        .dispatch(Action::Select(SelectIntent::Set(vec![ElementId(
+            "far".to_owned(),
+        )])))
         .expect("select");
     rig.stage.fit_selection(&mut rig.engine);
     let view = View::of(rig.engine.camera());
@@ -468,11 +505,18 @@ fn camera_saves_after_half_a_second() {
         zoom: 3.0,
     };
     saver.note(&mut store, "p1", view, Duration::ZERO);
-    assert_eq!(saver.tick(&mut store, Duration::from_millis(400)), Some(Duration::from_millis(100)));
+    assert_eq!(
+        saver.tick(&mut store, Duration::from_millis(400)),
+        Some(Duration::from_millis(100))
+    );
     assert!(read_camera(&store, "p1").is_none());
     assert_eq!(saver.tick(&mut store, CAMERA_SAVE), None);
     assert_eq!(read_camera(&store, "p1"), Some(view));
-    let moved = View { x: 9.0, y: 8.0, zoom: 0.5 };
+    let moved = View {
+        x: 9.0,
+        y: 8.0,
+        zoom: 0.5,
+    };
     saver.note(&mut store, "p1", moved, Duration::from_secs(1));
     saver.note(&mut store, "p2", view, Duration::from_secs(1));
     assert_eq!(read_camera(&store, "p1"), Some(moved));

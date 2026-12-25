@@ -76,7 +76,8 @@ pub fn decode(asset: &AssetBytes) -> Result<Image, DecodeError> {
         other => DecodeError::Broken(other.to_string()),
     })?;
     let rgba = decoded.into_rgba8();
-    Image::from_rgba(rgba.width(), rgba.height(), rgba.as_raw()).map_err(|e| DecodeError::Broken(format!("{e:?}")))
+    Image::from_rgba(rgba.width(), rgba.height(), rgba.as_raw())
+        .map_err(|e| DecodeError::Broken(format!("{e:?}")))
 }
 
 pub fn read_asset(source: &dyn AssetSource, id: &str) -> Result<Image, AssetProblem> {

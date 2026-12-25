@@ -82,7 +82,9 @@ fn shift_of(before: &Item, after: &Item) -> Option<(f64, f64)> {
         | (Shape::Text { rect: a, .. }, Shape::Text { rect: b, .. })
         | (Shape::Image { rect: a, .. }, Shape::Image { rect: b, .. }) => (b.x - a.x, b.y - a.y),
         (Shape::Circle { cx: ax, cy: ay, .. }, Shape::Circle { cx: bx, cy: by, .. })
-        | (Shape::Path { x: ax, y: ay, .. }, Shape::Path { x: bx, y: by, .. }) => (bx - ax, by - ay),
+        | (Shape::Path { x: ax, y: ay, .. }, Shape::Path { x: bx, y: by, .. }) => {
+            (bx - ax, by - ay)
+        }
         _ => return None,
     };
     (before.translated(dx, dy) == *after).then_some((dx, dy))
@@ -93,7 +95,9 @@ fn assets_of<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<AssetId> {
     entries
         .filter_map(|e| match &e.item {
             Some(Item {
-                shape: Shape::Image { asset: Some(id), .. },
+                shape: Shape::Image {
+                    asset: Some(id), ..
+                },
                 ..
             }) => Some(id.clone()),
             _ => None,
@@ -175,7 +179,11 @@ impl Mirror {
                 }
             }
         }
-        let mut gone: Vec<&String> = self.entries.keys().filter(|id| !next.contains_key(*id)).collect();
+        let mut gone: Vec<&String> = self
+            .entries
+            .keys()
+            .filter(|id| !next.contains_key(*id))
+            .collect();
         gone.sort();
         for id in gone {
             ids.push(ItemId::new(id));
@@ -194,9 +202,10 @@ impl Mirror {
             if rescan {
                 break;
             }
-            rescan = !self
-                .bounds
-                .place(before.as_ref().and_then(|e| e.rect), after.and_then(|e| e.rect));
+            rescan = !self.bounds.place(
+                before.as_ref().and_then(|e| e.rect),
+                after.and_then(|e| e.rect),
+            );
         }
         let damage = match shift {
             Some((dx, dy)) => {
@@ -217,19 +226,21 @@ impl Mirror {
                 if boxed {
                     Damage::shifted(moved, 0.0, 0.0, dx, dy)
                 } else {
-                    Damage::of_changes(
-                        pairs
-                            .iter()
-                            .map(|(b, a)| (b.as_ref().and_then(|e| e.item.as_ref()), a.and_then(|e| e.item.as_ref()))),
-                    )
+                    Damage::of_changes(pairs.iter().map(|(b, a)| {
+                        (
+                            b.as_ref().and_then(|e| e.item.as_ref()),
+                            a.and_then(|e| e.item.as_ref()),
+                        )
+                    }))
                 }
             }
             None => {
-                let damage = Damage::of_changes(
-                    pairs
-                        .iter()
-                        .map(|(b, a)| (b.as_ref().and_then(|e| e.item.as_ref()), a.and_then(|e| e.item.as_ref()))),
-                );
+                let damage = Damage::of_changes(pairs.iter().map(|(b, a)| {
+                    (
+                        b.as_ref().and_then(|e| e.item.as_ref()),
+                        a.and_then(|e| e.item.as_ref()),
+                    )
+                }));
                 let ops = pairs
                     .iter()
                     .filter_map(|(before, after)| match after.and_then(|e| e.item.clone()) {
@@ -354,7 +365,13 @@ impl Mirror {
                         done.then_some(*target),
                     )
                 }
-                Work::Shift { target, ids, dx, dy, at } => {
+                Work::Shift {
+                    target,
+                    ids,
+                    dx,
+                    dy,
+                    at,
+                } => {
                     let end = ids.len().min(*at + ID_CHUNK);
                     let chunk = ids[*at..end].to_vec();
                     *at = end;
