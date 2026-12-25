@@ -40,6 +40,8 @@ const ALPHA_WIDTH: f32 = 64.0;
 const BUBBLE_ROOM: f32 = 80.0;
 const BUBBLE_HEIGHT: f32 = 26.0;
 const POP_SCALE: f32 = 0.96;
+const CHIP: f32 = 16.0;
+const HEIGHT_GUESS: f32 = 360.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Area {
@@ -83,6 +85,7 @@ pub struct Picker {
     alpha_draft: Option<String>,
     alpha_edit: TextEdit,
     error: bool,
+    pub(super) height: f32,
 }
 
 fn moved(color: Hsva, area: Area, x: f64, y: f64) -> Hsva {
@@ -163,6 +166,7 @@ impl Picker {
             alpha_draft: None,
             alpha_edit: TextEdit::new(""),
             error: false,
+            height: 0.0,
         }
     }
 
@@ -741,6 +745,11 @@ pub fn view(t: &Theme, picker: &Picker, props: &PickerProps) -> El {
         .pt(2.0)
         .pb(4.0);
     let close = |s: &mut App, _: &mut Tx| picker_emit(s, Some(Emit::Close));
+    let tall = if picker.height > 0.0 {
+        picker.height
+    } else {
+        HEIGHT_GUESS
+    };
     let place = col()
         .anchored(
             format!("color-row-{}", picker.target.key()),
@@ -763,16 +772,20 @@ pub fn view(t: &Theme, picker: &Picker, props: &PickerProps) -> El {
         .anchored_flip(false)
         .anchored_margin(GAP)
         .modal_tx(true, close)
-        .transition(Transition::scale_anchor(POP_SCALE, Vec2 { x: 1.0, y: 0.0 }))
+        .on_layout(|s: &mut App, [_, _, _, h]: [f32; 4]| super::picker_measured(s, h))
+        .transition(Transition::scale_anchor(
+            POP_SCALE,
+            Vec2 {
+                x: 1.0,
+                y: (LIFT + CHIP / 2.0) / tall,
+            },
+        ))
         .transition_motion(
             Curve::tween(
                 motion::dur::POP.as_secs_f32(),
                 motion::ease::OUT_QUINT.easing(),
             ),
-            Curve::tween(
-                motion::dur::POP_OUT.as_secs_f32(),
-                motion::ease::OUT_QUINT.easing(),
-            ),
+            Curve::Instant,
         )
         .child(pad)
         .child(row().items_center().gap(GAP).child(dropper).child(bars))

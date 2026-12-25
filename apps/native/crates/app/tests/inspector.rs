@@ -237,6 +237,18 @@ fn chip_opens_the_picker_left_of_the_panel() {
 }
 
 #[test]
+fn window_resize_closes_the_picker() {
+    let mut rig = rig(FakeEngine::sample(), ThemeChoice::Light, &["e0"]);
+    click(&mut rig, "chip-fill");
+    assert!(has(&rig.rt, "picker-fill"));
+    rig.rt.set_viewport((SIZE.0 + 40.0, SIZE.1), 1.0);
+    settle(&mut rig.rt);
+    rig.rt
+        .update(|app, _| assert_eq!(app.inspector.picker(), None));
+    assert!(!has(&rig.rt, "picker-fill"));
+}
+
+#[test]
 fn canvas_picker_offers_no_color() {
     let mut rig = rig(FakeEngine::sample(), ThemeChoice::Light, &[]);
     click(&mut rig, "chip-canvasColor");

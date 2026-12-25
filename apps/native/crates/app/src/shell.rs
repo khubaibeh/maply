@@ -62,6 +62,7 @@ fn page(app: &App, t: &'static Theme) -> El {
     let mut grid = el()
         .key("shell")
         .overlay_target(OVERLAYS)
+        .on_layout(|s: &mut App, [_, _, w, h]: [f32; 4]| inspector::window_moved(s, (w, h)))
         .w_full()
         .h_full()
         .fill(t.colors.chrome)

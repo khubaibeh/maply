@@ -57,6 +57,8 @@ pub struct Inspector {
     name_key: String,
     text_key: String,
     requests: Vec<Request>,
+    picker_height: f32,
+    window: Option<(f32, f32)>,
 }
 
 impl Inspector {
@@ -250,11 +252,31 @@ pub fn toggle_picker(app: &mut App, target: ColorTarget) {
         return;
     };
     app.inspector.opens += 1;
-    app.inspector.picker = Some(Picker::new(target, &props));
+    let mut picker = Picker::new(target, &props);
+    picker.height = app.inspector.picker_height;
+    app.inspector.picker = Some(picker);
 }
 
 pub fn close_picker(app: &mut App) {
     app.inspector.picker = None;
+}
+
+pub fn picker_measured(app: &mut App, height: f32) {
+    app.inspector.picker_height = height;
+    if let Some(picker) = app.inspector.picker.as_mut() {
+        picker.height = height;
+    }
+}
+
+pub fn window_moved(app: &mut App, size: (f32, f32)) {
+    let resized = app
+        .inspector
+        .window
+        .is_some_and(|(w, h)| (w - size.0).abs() > 0.5 || (h - size.1).abs() > 0.5);
+    app.inspector.window = Some(size);
+    if resized {
+        close_picker(app);
+    }
 }
 
 pub fn picker_emit(app: &mut App, emit: Option<Emit>) {
