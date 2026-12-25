@@ -15,7 +15,6 @@ kurbo.workspace = true
 
 [dev-dependencies]
 mappd-fake-engine.workspace = true
-mappd-theme.workspace = true
 tempfile = "3.27.0"
 
 [lints]

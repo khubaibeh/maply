@@ -8,12 +8,12 @@ use mappd_store::project::Closing;
 use mappd_store::records::View;
 use mappd_store::store::{Opened, Store};
 use mappd_store::workspace::Demo;
-use mappd_transfer::images::StoredImage;
+use mappd_transfer::images::{StoredImage, mime};
 use mappd_transfer::project::ParsedProject;
 use mappd_transfer::shape::ModeRepair;
 
 use crate::codec::{Loaded, decode, encode};
-use crate::install::{camera_view, mime};
+use crate::install::camera_view;
 use crate::notice::{grouped, load_notes};
 
 pub const DEMO_COUNT: usize = 50_000;
@@ -60,10 +60,6 @@ pub fn demo_document(count: usize, now_ms: i64) -> Document {
         grid: NameGrid::standard(),
         elements: make_elements(count, now_ms.rem_euclid(1000) as u32, DEMO_SPAN),
     }
-}
-
-pub fn copy_name(name: &str) -> String {
-    format!("{name} copy")
 }
 
 fn fresh(mut opened: Opened<Loaded>) -> Opened<Loaded> {

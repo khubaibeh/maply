@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use kurbo::Point;
-use mappd_model::doc::{Camera, Document, ImageType};
+use mappd_model::doc::{Camera, Document};
 use mappd_model::engine::{EditError, Engine, Keep, Prepared};
 use mappd_store::error::{Problem, StorageError};
 use mappd_store::records::View;
@@ -21,16 +21,6 @@ pub fn view_camera(view: View) -> Camera {
     Camera {
         pan: Point::new(view.x, view.y),
         zoom: view.zoom,
-    }
-}
-
-pub fn mime(kind: ImageType) -> &'static str {
-    match kind {
-        ImageType::Png => "image/png",
-        ImageType::Jpeg => "image/jpeg",
-        ImageType::Webp => "image/webp",
-        ImageType::Gif => "image/gif",
-        ImageType::Svg => "image/svg+xml",
     }
 }
 

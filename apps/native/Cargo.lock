@@ -806,7 +806,6 @@ dependencies = [
  "mappd-fake-engine",
  "mappd-model",
  "mappd-store",
- "mappd-theme",
  "mappd-transfer",
  "serde",
  "serde_json",

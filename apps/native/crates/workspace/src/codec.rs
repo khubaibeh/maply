@@ -25,7 +25,7 @@ struct Head {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loaded {
     pub document: Document,
-    pub view: View,
+    pub view: Option<View>,
     pub repaired: usize,
     pub notes: Vec<String>,
 }
@@ -87,7 +87,7 @@ pub fn assets(document: &Document) -> Vec<BlobHash> {
 
 pub fn meta(document: &Document, view: View) -> Meta {
     let head = Head {
-        canvas: document.canvas,
+        canvas: document.canvas.clone(),
         headers: document.grid.headers.clone(),
         blocks: block_count(document.grid.rows.len()),
     };
@@ -195,7 +195,7 @@ pub fn decode(contents: &Contents, repairer: &dyn ModeRepair) -> Result<Loaded, 
             grid: normal.grid,
             elements,
         },
-        view: contents.meta.view,
+        view: Some(contents.meta.view),
         repaired,
         notes: normal.notices.into_iter().map(grid_notice_text).collect(),
     })
