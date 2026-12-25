@@ -1,9 +1,11 @@
 mod cell_text;
+mod compound;
 mod js_date;
 mod js_number;
 mod markup;
 mod package;
 mod ssf;
+mod xls;
 mod xlsx;
 
 use std::collections::BTreeMap;
@@ -18,6 +20,7 @@ use mappd_names::ingest::{
 };
 
 use self::package::Package;
+use self::xls::read_xls;
 use self::xlsx::{Xlsx, read_xlsx};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +158,8 @@ fn zip_sheets(bytes: &[u8]) -> Result<Vec<BookSheet>, WorkbookError> {
 pub fn read_workbook(bytes: &[u8], limits: TableLimits) -> Result<Vec<IngestSheet>, WorkbookError> {
     let book = if is_zip(bytes) {
         zip_sheets(bytes)?
+    } else if is_ole(bytes) {
+        read_xls(bytes)?
     } else {
         calamine_sheets(bytes)?
     };
