@@ -1,0 +1,12 @@
+[package]
+name = "mappd-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rune.workspace = true
+mappd-theme.workspace = true
+
+[lints]
+workspace = true
