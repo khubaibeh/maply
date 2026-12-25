@@ -78,8 +78,7 @@ fn pump(mirror: &mut Mirror) -> Vec<Sent> {
     while !mirror.is_idle() {
         mirror.pump(&mut port, &mut || true);
     }
-    let sent = log.borrow().sent.clone();
-    sent
+    log.borrow().sent.clone()
 }
 
 #[test]

@@ -98,7 +98,7 @@ The example `examples/stage-snap.rs` follows these steps with the fake engine.
 
 - `cargo test -p mappd-stage` runs camera, input, mapping, bounds, mirror, port, compose, image, saver and pacing tests. It also runs a starry-night settle timing.
 - `cargo run -p mappd-stage --example stage-snap -- --snap <file>.png --scene <scene> --settle` renders a scene headless. The scenes are `fit-light`, `fit-dark`, `zoom1-light` and `zoom1-dark`.
-- The PNGs live in `snaps/`.
+- The snaps are not in git, because each one weighs 2 to 4 MB. Run the example to make them again.
 
 ## Gaps
 

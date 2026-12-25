@@ -1,0 +1,4 @@
+[alias]
+lint = "clippy --workspace --all-targets -- -D warnings"
+app = "run -p mappd-app --bin mappd --"
+snap = "run -p mappd-app --bin mappd -- --snap"

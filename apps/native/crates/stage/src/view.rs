@@ -97,6 +97,14 @@ pub fn view<S: StageHost>(host: &S, overlays: impl IntoIterator<Item = El>) -> E
             .pixels_wrap(&patterns.dots, [0.0, 0.0, cell, cell], PixelsWrap::Repeat),
     ];
     let p = frame.paper;
+    kids.push(pt.place(el().key("stage-shadow"), p).box_shadow(Shadow {
+        x: 0.0,
+        y: 1.0,
+        blur: 3.0,
+        spread: 0.0,
+        color: css(look.shadow),
+        inset: false,
+    }));
     let paper = pt.place(el().key("stage-paper"), p);
     kids.push(match frame.fill {
         PaperFill::Color(color) => paper.fill(paint(color)),
@@ -112,14 +120,6 @@ pub fn view<S: StageHost>(host: &S, overlays: impl IntoIterator<Item = El>) -> E
     kids.extend(frame.pictures.iter().enumerate().map(|(i, p)| picture(&pt, i, p)));
     kids.extend(dim(&pt, p, width, height, css(look.background).alpha(look.background.alpha * OUTSIDE_DIM)));
     let line = dpr.round().max(1.0);
-    kids.push(pt.place(el().key("stage-shadow"), p).box_shadow(Shadow {
-        x: 0.0,
-        y: 1.0,
-        blur: 3.0,
-        spread: 0.0,
-        color: css(look.shadow),
-        inset: false,
-    }));
     kids.push(
         pt.place(
             el().key("stage-edge"),

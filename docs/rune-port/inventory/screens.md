@@ -4,7 +4,7 @@ Paths are relative to `apps/web/src/`. Sizes resolve Tailwind (1 unit = 4px, see
 
 ## SCR-01 App root and boot (`main.ts`, `root.ts`, `App.ts`)
 
-- `main.ts:13-26`: mounts `App` into `#app` with props `initialTheme` (from `html[data-theme]`, `App.ts:303-306`), `initialPanel` (`localStorage["mappd:panel"] !== "closed"`, `App.ts:295-301`), `demo` (`?demo=starry-night` link, see `demos/starryNight.ts`). Also starts `watchKeyCodes` (`ui/keys.ts:22-26`), `watchInputKind` (TOK-02) and `recordVisit` (NET-02). DevTools only in dev builds.
+- `main.ts:13-26`: mounts `App` into `#app` with props `initialTheme` (from `html[data-theme]`, `App.ts:303-306`), `initialPanel` (`localStorage["mappd:panel"] !== "closed"`, `App.ts:295-301`), `demo` (`?demo=starry-night` link, see `demos/starryNight.ts`). Also starts `watchKeyCodes` (`ui/keys.ts:22-26`), `watchInputKind` (TOK-02) and `recordVisit` (NET-02, deferred by user). DevTools only in dev builds.
 - `root.ts:41-67`: builds the service graph (see services.md SVC list). Setup failure maps to `FailedOpenWorkspace` with `setupText.locks` ("This page needs a secure (https) connection to save.") when Web Locks are missing, else `setupText.storage` ("Storage is not available in this browser.") (`root.ts:69-77`, `ui/text.ts:640-643`).
 - Blocked IndexedDB upgrade: a boot toast `#blocked-notice` with text "An older tab of this app holds the storage. Close or reload it to continue." (`root.ts:30-39`). Uses `toastClass({ boot: true })`: `fixed z-40`, padding 8/12/8/12.
 
@@ -44,6 +44,8 @@ Shows on canvas when selection non empty, not single image, not point editing, n
 Shows on canvas when point editing with ≥1 selected anchor, not `fit.open`, not read only, no toast, ready. Label "Point" or "N points". Buttons "Smooth" (`path`), "Corner" (`cornerDownRight`), both small with `aria-pressed`/`.on` when current mode; disabled with `data-tip` reason. Danger icon button "Delete" (`trash`).
 
 ### SCR-08 Other tab updating pill (`App.ts:849-853`)
+
+- Status: deferred by user. The native app stays single instance for now. A multi-tab or multi-window flow comes later.
 
 When `ProjectView.updating`: top 12px centered, z 3, h 24px, px 10px, 1px border, full radius, `--surface`, `--text-2`, 12px, small pulse ring + "Other tab is updating". Fades in after 250ms (TOK-175).
 
@@ -98,7 +100,7 @@ When `ProjectView.updating`: top 12px centered, z 3, h 24px, px 10px, 1px border
   7. when recent projects exist: separator, header "Recent", up to 8 items (`map` icon, name, hint "N ago" via `components/projects/projects.ts` `ago`). Recent list excludes the open project.
 - Recent list query `ProjectList` (`TopStrip.ts:39-54`): polls `persistence.list` every 2 s while the menu is open, sorted by `savedAt` desc, first 9; errors give []. Idle TTL 5 s.
 - Separator, then screen tabs (`seg` + `screenTab`): "Canvas" (`rect`) and "Names" (`grid`), `role=tab`, ids `tab-canvas`/`tab-names`, roving tabindex, tip "Canvas  N"/"Names  N". Left or Right arrow toggles screen. Tab: h 24px, px 10px, 13px, 500, `--text-2`, selected and hover `--text`.
-- Center lock notices (`TopStrip.ts:360-403`, `aria-live=polite`), `notice` style (h 30px, pl 10px, pr 3px, 1px border, radius 8px, `--surface`, 12px); warn variant has `--warn-soft` bg and `--warn` icon:
+- Center lock notices (`TopStrip.ts:360-403`, `aria-live=polite`) (tab items, deferred by user), `notice` style (h 30px, pl 10px, pr 3px, 1px border, radius 8px, `--surface`, 12px); warn variant has `--warn-soft` bg and `--warn` icon:
   - `reader`: `lock` "Open in another tab. You can look but not edit." solid "Take over".
   - `waiting`: pulse "Asking the other tab to let go…" plain "Cancel".
   - `moved`: `tab` "Editing moved to another tab." solid "Take back".
