@@ -54,7 +54,7 @@ impl Host for Snap {
 
 fn base(name: String) -> Base {
     Base {
-        name: Some(name),
+        name,
         locked: false,
         visible: true,
     }
