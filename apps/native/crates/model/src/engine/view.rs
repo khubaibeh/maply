@@ -231,6 +231,12 @@ pub struct SelectedRow {
     pub size: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyPair {
+    pub id: ElementId,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyPlanInfo {
     pub active: bool,

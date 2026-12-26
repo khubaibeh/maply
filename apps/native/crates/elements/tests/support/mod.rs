@@ -7,9 +7,9 @@ use mappd_model::doc::{Base, Camera, Document, Element, ElementId, Paint, RectSh
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
     GestureInfo, GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep,
-    KeyPlanInfo, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
-    ResourcesInfo, RowFilter, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp,
-    Versions,
+    KeyPair, KeyPlanInfo, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared,
+    Resources, ResourcesInfo, RowFilter, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side,
+    Stamp, Versions,
 };
 use mappd_names::names::NameIssue;
 use mappd_theme::{Scheme, Theme};
@@ -233,6 +233,10 @@ impl Engine for TestEngine {
 
     fn key_plan(&self) -> KeyPlanInfo {
         self.inner.key_plan()
+    }
+
+    fn key_pairs(&self) -> Vec<KeyPair> {
+        self.inner.key_pairs()
     }
 
     fn grid(&self) -> GridInfo {

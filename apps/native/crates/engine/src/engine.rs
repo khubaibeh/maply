@@ -12,9 +12,9 @@ use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKin
 use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
     EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyPlanInfo,
-    Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo, Prepared,
-    Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
+    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyPair,
+    KeyPlanInfo, Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo,
+    Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
     SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_steps::guide::extend_guides;
@@ -988,6 +988,10 @@ impl Contract for Engine {
 
     fn key_plan(&self) -> KeyPlanInfo {
         KeyPlanInfo::default()
+    }
+
+    fn key_pairs(&self) -> Vec<KeyPair> {
+        Vec::new()
     }
 
     fn grid(&self) -> GridInfo {
