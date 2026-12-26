@@ -2,7 +2,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{content, id, loaded_engine, order_key, text_shape};
+use common::{Pick, content, id, loaded_engine, order_key, text_shape};
 use kurbo::Point;
 use mappd_engine::edited::{EditLog, LOG_LIMIT};
 use mappd_model::doc::{Element, ElementId};
