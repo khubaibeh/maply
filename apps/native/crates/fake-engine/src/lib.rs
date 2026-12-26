@@ -813,9 +813,8 @@ impl Engine for FakeEngine {
                     return Ok(Outcome::Unchanged);
                 }
                 self.document.grid = grid;
-                self.revision += 1;
-                self.pending
-                    .merge(Changes::of(&[Slice::Grid, Slice::Doc, Slice::Rows]));
+                self.changed_doc();
+                self.pending.insert(Slice::Grid);
                 Ok(Outcome::Applied {
                     label: if label.is_empty() {
                         "Import grid".to_owned()
