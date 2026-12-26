@@ -1,13 +1,13 @@
-use std::cell::Cell;
-
 use mappd_elements::{Host, Panel, PanelEvent};
+use mappd_model::doc::Document;
 use mappd_model::engine::{
-    Action, EditError, Engine, EngineMode, LockState, ProjectInfo, RowFilter, SaveState, Versions,
+    Action, Engine, EngineMode, LockState, ProjectInfo, RowFilter, SaveState, Versions,
 };
-use mappd_theme::{Scheme, Theme, motion};
+use mappd_theme::{Scheme, motion};
 use mappd_ui::ui::Ui;
+use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use rune::prefs::Prefs;
-use rune::{ColorScheme, TextEdit};
+use rune::{ColorScheme, TextEdit, Tx};
 
 use crate::inspector::Inspector;
 use crate::text::{self, StorageProblem};
@@ -88,12 +88,12 @@ impl Screen {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Phase {
     #[default]
     Opening,
     Ready,
-    Failed,
+    Failed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -166,7 +166,29 @@ pub enum Request {
     Reload,
     AssignKeys,
     ExportNames(RowFilter),
-    EditFailed(EditError),
+}
+
+impl Request {
+    pub fn ready(&self) -> bool {
+        match self {
+            Request::NewProject
+            | Request::NewDemo
+            | Request::NewStarryNight
+            | Request::AllProjects
+            | Request::DeleteProject
+            | Request::OpenFile
+            | Request::ImportSvg
+            | Request::DownloadProject
+            | Request::ExportSvg
+            | Request::Help
+            | Request::TakeOver
+            | Request::CancelTakeover
+            | Request::SaveCopy
+            | Request::Reload
+            | Request::AssignKeys
+            | Request::ExportNames(_) => false,
+        }
+    }
 }
 
 pub struct App {
@@ -178,7 +200,6 @@ pub struct App {
     pub versions: Versions,
     pub phase: Phase,
     pub booting: bool,
-    pub error: Option<String>,
     pub importing: Option<Import>,
     pub toast: Option<Toast>,
     pub seq: u64,
@@ -187,14 +208,13 @@ pub struct App {
     pub rename: Option<TextEdit>,
     pub project: ProjectInfo,
     pub save: SaveState,
-    pub requests: Vec<Request>,
     pub title: String,
     pub elements: Panel,
     pub ui: Ui,
     pub inspector: Inspector,
-    pub system_dark: Cell<bool>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
+    install: Option<Install>,
     prefs: Prefs,
 }
 
@@ -210,7 +230,6 @@ impl App {
             versions: Versions::default(),
             phase: Phase::Opening,
             booting: true,
-            error: None,
             importing: None,
             toast: None,
             seq: 0,
@@ -219,14 +238,13 @@ impl App {
             rename: None,
             project: ProjectInfo::default(),
             save: SaveState::None,
-            requests: Vec::new(),
             title: String::new(),
             elements: Panel::new(),
             ui: Ui::new(),
             inspector: Inspector::default(),
-            system_dark: Cell::new(false),
             boot_due: None,
             panel_due: None,
+            install: Some(untitled()),
             prefs,
         }
     }
@@ -243,7 +261,7 @@ impl App {
     pub fn lock(&self) -> LockState {
         match self.phase {
             Phase::Ready => self.project.lock,
-            Phase::Opening | Phase::Failed => LockState::None,
+            Phase::Opening | Phase::Failed(_) => LockState::None,
         }
     }
 
@@ -254,7 +272,7 @@ impl App {
     pub fn doc_name(&self) -> Option<String> {
         match self.phase {
             Phase::Opening => None,
-            Phase::Ready | Phase::Failed => Some(self.engine.doc().name),
+            Phase::Ready | Phase::Failed(_) => Some(self.engine.doc().name),
         }
     }
 
@@ -264,7 +282,7 @@ impl App {
 
     pub fn open(&mut self) {
         self.phase = Phase::Opening;
-        self.error = None;
+        self.install = Some(untitled());
         self.menu = None;
         self.rename = None;
         self.next_id();
@@ -272,7 +290,6 @@ impl App {
 
     pub fn opened(&mut self, now: f64, notice: Option<String>) {
         self.phase = Phase::Ready;
-        self.error = None;
         let id = self.next_id();
         self.view = Some(ViewRequest {
             kind: ViewKind::Open,
@@ -287,16 +304,16 @@ impl App {
     }
 
     pub fn failed(&mut self, reason: impl Into<String>) {
-        self.phase = Phase::Failed;
+        self.phase = Phase::Failed(reason.into());
+        self.install = None;
         self.booting = false;
         self.boot_due = None;
-        self.error = Some(reason.into());
     }
 
     pub fn storage_failed(&mut self, now: f64, problem: StorageProblem) {
         if problem.keeps_project() {
             self.phase = Phase::Ready;
-            self.error = None;
+            self.install = None;
             self.notice(now, problem.text(), ToastTone::Bad, None);
             if self.booting {
                 self.boot_due = Some(now + BOOT_HOLD_SECS);
@@ -372,21 +389,17 @@ impl App {
         self.view = Some(ViewRequest { kind, id });
     }
 
-    pub fn request(&mut self, request: Request) {
-        self.menu = None;
-        self.requests.push(request);
-    }
-
     pub fn set_screen(&mut self, screen: Screen) {
         self.screen = screen;
     }
 
-    pub fn set_theme(&mut self, theme: ThemeChoice) {
+    pub fn set_theme(&mut self, theme: ThemeChoice, tx: &mut Tx) {
         self.menu = None;
         if theme == self.theme {
             return;
         }
         self.theme = theme;
+        tx.set_color_scheme(theme.color_scheme());
         let saved = match theme.pref() {
             Some(value) => self.prefs.set(THEME_KEY, value),
             None => self.prefs.remove(THEME_KEY),
@@ -456,13 +469,7 @@ impl App {
 
     pub fn tick(&mut self, now: f64) -> bool {
         let mut changed = false;
-        if self.phase == Phase::Opening
-            && self.importing.is_none()
-            && self.engine.mode() != EngineMode::Loading
-        {
-            self.opened(now, None);
-            changed = true;
-        }
+        changed |= self.step_install(now);
         if self.toast.as_ref().is_some_and(|toast| now >= toast.due) {
             self.toast = None;
             changed = true;
@@ -480,6 +487,25 @@ impl App {
         changed
     }
 
+    pub fn installing(&self) -> bool {
+        self.install.is_some()
+    }
+
+    fn step_install(&mut self, now: f64) -> bool {
+        if self.importing.is_some() || self.engine.mode() == EngineMode::Loading {
+            return false;
+        }
+        let Some(mut install) = self.install.take() else {
+            return false;
+        };
+        match install.step(self.engine.as_mut(), INSTALL_SLICE) {
+            Step::Working => self.install = Some(install),
+            Step::Installed(_) => self.opened(now, None),
+            Step::Failed(_) => self.storage_failed(now, StorageProblem::InstallRejected),
+        }
+        true
+    }
+
     pub fn deadlines(&self) -> impl Iterator<Item = f64> {
         [
             self.toast.as_ref().map(|toast| toast.due),
@@ -494,20 +520,22 @@ impl App {
         match event {
             PanelEvent::FocusSelection => self.request_view(ViewKind::Selection),
             PanelEvent::OpenedMenu => self.close_menu(),
-            PanelEvent::Revealed => {}
-            PanelEvent::AssignKeys => self.request(Request::AssignKeys),
-            PanelEvent::ExportNames(filter) => self.request(Request::ExportNames(filter)),
-            PanelEvent::Failed(error) => self.request(Request::EditFailed(error)),
+            PanelEvent::AssignKeys | PanelEvent::ExportNames(_) => {}
         }
     }
 
     pub fn settle(&mut self) {
         self.phase = Phase::Ready;
+        self.install = None;
         self.booting = false;
         self.boot_due = None;
         self.panel_due = None;
         self.panel_column = self.panel_open;
     }
+}
+
+fn untitled() -> Install {
+    Install::new(Document::new_untitled(), None)
 }
 
 impl Host for App {
@@ -525,9 +553,5 @@ impl Host for App {
 
     fn engine_mut(&mut self) -> &mut dyn Engine {
         self.engine.as_mut()
-    }
-
-    fn theme(&self) -> &'static Theme {
-        Theme::get(self.theme.scheme(self.system_dark.get()))
     }
 }

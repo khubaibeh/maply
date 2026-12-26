@@ -711,6 +711,7 @@ dependencies = [
  "mappd-names",
  "mappd-theme",
  "mappd-ui",
+ "mappd-workspace",
  "rune",
 ]
 

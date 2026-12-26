@@ -12,6 +12,7 @@ use mappd_index::slots::Slot;
 use mappd_model::doc::{Canvas, Element, ElementId, Frame, NameGrid, Paint, ShapeKind};
 
 use crate::change::{ChangeSet, Direction, ElementChange, apply_grid};
+use crate::names::Names;
 use crate::shape::{geom_of, geometry_changed};
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -163,10 +164,11 @@ pub(crate) struct Built {
     pub(crate) index: Spatial,
     items: Vec<Option<Item>>,
     order: Vec<Slot>,
+    names: Names,
 }
 
 impl Built {
-    pub(crate) fn of(elements: Vec<Arc<Element>>) -> Built {
+    pub(crate) fn of(elements: Vec<Arc<Element>>, grid: &NameGrid) -> Built {
         let items: Vec<Option<Item>> = elements
             .into_iter()
             .enumerate()
@@ -191,10 +193,15 @@ impl Built {
         if !order.is_sorted_by(|a, b| compare_order(element(a), element(b)).is_le()) {
             order.sort_by(|a, b| compare_order(element(a), element(b)));
         }
+        let names = Names::of(
+            items.iter().flatten().map(|item| item.element.as_ref()),
+            grid,
+        );
         Built {
             index,
             items,
             order,
+            names,
         }
     }
 }
@@ -204,6 +211,7 @@ pub struct Document {
     index: RefCell<Spatial>,
     items: Vec<Option<Item>>,
     order: Vec<Slot>,
+    names: Names,
     live: usize,
     next_seq: u64,
     name: String,
@@ -221,6 +229,7 @@ impl Default for Document {
             index: RefCell::new(Spatial::default()),
             items: Vec::new(),
             order: Vec::new(),
+            names: Names::default(),
             live: 0,
             next_seq: 0,
             name: "Untitled".to_owned(),
@@ -373,6 +382,10 @@ impl Document {
         &self.canvas
     }
 
+    pub fn names(&self) -> &Names {
+        &self.names
+    }
+
     pub fn grid(&self) -> &NameGrid {
         &self.grid
     }
@@ -447,12 +460,14 @@ impl Document {
             index,
             items,
             order,
+            names,
         } = built;
         self.live = items.len();
         self.next_seq = items.len() as u64;
         self.index = RefCell::new(index);
         self.items = items;
         self.order = order;
+        self.names = names;
         self.name = content.name;
         self.canvas = content.canvas;
         self.grid = content.grid;
@@ -499,6 +514,7 @@ impl Document {
         }
         if let Some(grid) = &change_set.grid {
             self.grid = apply_grid(&self.grid, grid, direction);
+            self.names.set_grid(&self.grid);
         }
         self.revision += 1;
         if !change_set.elements.is_empty() {
@@ -575,6 +591,7 @@ impl Document {
         let renamed = was.name != now.name;
         let flagged = was.locked != now.locked || was.visible != now.visible;
         let reshaped = geometry_changed(&item.element.shape, &to.shape);
+        self.names.replace(&item.element, to);
         item.element = Arc::clone(to);
         if reshaped {
             item.fact = Fact::of(to);
@@ -597,6 +614,7 @@ impl Document {
         if self.items.len() <= slot.index() {
             self.items.resize_with(slot.index() + 1, || None);
         }
+        self.names.add(element);
         self.items[slot.index()] = Some(Item::new(Arc::clone(element), seq));
         self.live += 1;
         if !bulk {
@@ -620,7 +638,9 @@ impl Document {
         if !bulk {
             self.unlist(slot);
         }
-        self.items[slot.index()] = None;
+        if let Some(item) = self.items[slot.index()].take() {
+            self.names.remove(&item.element);
+        }
         self.live -= 1;
         Some(slot)
     }

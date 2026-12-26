@@ -1,13 +1,9 @@
-mod support {
-    pub mod edited;
-    pub mod record;
-    pub mod starry;
-}
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::support::edited::Edited;
+use crate::support::record::{Sent, Shared, port};
 use kurbo::{Point, Size};
 use mappd_model::doc::{
     Base, Canvas, Document, Element, ElementId, Frame, ImageShape, ImageType, NameGrid, Paint,
@@ -24,8 +20,6 @@ use mappd_stage::saver::{
 };
 use mappd_stage::stage::{DRAWING_STOPPED, Resize, Stage};
 use rune::WheelEvent;
-use support::edited::Edited;
-use support::record::{Sent, Shared, port};
 
 #[derive(Default)]
 struct Store(HashMap<String, String>);
@@ -540,7 +534,7 @@ fn saved_cameras_parse_strictly() {
 
 #[test]
 fn starry_night_settles_at_fit() {
-    let mut rig = Rig::new(support::starry::starry_night(), None);
+    let mut rig = Rig::new(crate::support::starry::starry_night(), None);
     rig.poll(Duration::ZERO);
     rig.stage.fit(&mut rig.engine);
     let started = Instant::now();

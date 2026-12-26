@@ -80,7 +80,7 @@ pub fn failed(t: &Theme, error: Option<&str>) -> El {
                         .lead(Icon::Folder)
                         .size(Size::Small)
                         .look(Look::Outline)
-                        .on_press(|s: &mut App, _: &mut Tx| s.request(Request::AllProjects))
+                        .disabled(!Request::AllProjects.ready())
                         .build(t)
                         .mt(BUTTON_SHIFT),
                 )

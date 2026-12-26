@@ -33,6 +33,9 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     for due in app.deadlines() {
         tx.wake_at(due);
     }
+    if app.installing() {
+        tx.wake_at(now);
+    }
     changed
 }
 
@@ -45,7 +48,6 @@ fn whole(layer: El) -> El {
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
-    app.system_dark.set(cx.system_dark());
     let t = theme_of(app, cx);
     let c = &t.colors;
     cx.foreground(c.text);
@@ -80,17 +82,15 @@ fn page(app: &App, t: &'static Theme) -> El {
         .child(slots::left(app, t).grid_place(0, 1, 1, 1))
         .child(stage::view(app, t).grid_place(1, 1, 1, 1))
         .child(bottom_strip::view(app, t).grid_place(0, 3, 2, 1));
-    if app.panel_open {
-        grid = grid.child(
-            row()
-                .key("right-layer")
-                .justify_end()
-                .h_full()
-                .paint_order(z::Z1)
-                .child(slots::right(app, t))
-                .grid_place(1, 2, 1, 1),
-        );
-    }
+    grid = grid.child(
+        row()
+            .key("right-layer")
+            .justify_end()
+            .h_full()
+            .paint_order(z::Z1)
+            .children(app.panel_open.then(|| slots::right(app, t)))
+            .grid_place(1, 2, 1, 1),
+    );
     grid = match app.menu {
         Some(TopMenu::Project) => grid.child(whole(top_strip::project_menu(app, t))),
         Some(TopMenu::Scheme) => grid.child(whole(top_strip::scheme_menu(app, t))),

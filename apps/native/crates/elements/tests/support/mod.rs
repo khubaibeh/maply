@@ -7,9 +7,9 @@ use mappd_model::doc::{Base, Camera, Document, Element, ElementId, Paint, RectSh
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
     GestureInfo, GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep,
-    KeyPlanInfo, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
-    ResourcesInfo, RowFilter, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp,
-    Versions,
+    KeyPair, KeyPlanInfo, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared,
+    Resources, ResourcesInfo, RowFilter, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side,
+    Stamp, Versions,
 };
 use mappd_names::names::NameIssue;
 use mappd_theme::{Scheme, Theme};
@@ -235,6 +235,10 @@ impl Engine for TestEngine {
         self.inner.key_plan()
     }
 
+    fn key_pairs(&self) -> Vec<KeyPair> {
+        self.inner.key_pairs()
+    }
+
     fn grid(&self) -> GridInfo {
         self.inner.grid()
     }
@@ -442,19 +446,15 @@ impl Host for App {
     fn engine_mut(&mut self) -> &mut dyn Engine {
         &mut self.engine
     }
-
-    fn theme(&self) -> &'static Theme {
-        Theme::get(Scheme::Light)
-    }
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = s.theme();
+    let t = Theme::get(Scheme::Light);
     s.ui.view(t, cx, |_| {
         row()
             .w_full()
             .h_full()
-            .child(mappd_elements::view(s).w(244.0))
+            .child(mappd_elements::view(s, t).w(244.0))
     })
 }
 

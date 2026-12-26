@@ -7,8 +7,8 @@ use mappd_model::doc::{Camera, Document, Element, ElementId};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
     GestureInfo, GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep,
-    KeyPlanInfo, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources, ResourcesInfo,
-    RowFilter, RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
+    KeyPair, KeyPlanInfo, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
+    ResourcesInfo, RowFilter, RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 
 pub fn install(engine: &mut dyn Engine, document: Document) -> u64 {
@@ -108,6 +108,10 @@ impl Engine for Edited {
 
     fn key_plan(&self) -> KeyPlanInfo {
         self.inner.key_plan()
+    }
+
+    fn key_pairs(&self) -> Vec<KeyPair> {
+        self.inner.key_pairs()
     }
 
     fn grid(&self) -> GridInfo {

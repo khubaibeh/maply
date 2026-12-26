@@ -1,8 +1,5 @@
-mod support {
-    pub mod edited;
-    pub mod record;
-}
-
+use crate::support::edited::Edited;
+use crate::support::record::{Sent, port};
 use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{
     Base, Canvas, Document, Element, ElementId, Frame, NameGrid, Paint, RectShape, Shape,
@@ -10,8 +7,6 @@ use mappd_model::doc::{
 use mappd_raster::{BOX_LIMIT, Change, Chunk, Damage};
 use mappd_stage::mirror::{ID_CHUNK, Mirror, PUT_CHUNK, Synced};
 use mappd_stage::port::{Mode, Received};
-use support::edited::Edited;
-use support::record::{Sent, port};
 
 fn rect(i: usize, x: f64, fill: u32) -> Element {
     Element {
