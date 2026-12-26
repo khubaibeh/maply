@@ -16,7 +16,7 @@ use mappd_model::engine::{
     Action, Engine, EngineMode, KeyOrder, KeyPlanInfo, LockState, PointsInfo, SaveState,
     SelectIntent,
 };
-use mappd_stage::camera::View;
+use mappd_stage::camera::{FIT_MAX_ZOOM, FIT_PAD, View, fit_rect};
 use mappd_stage_menu::entries::{Pick, rotate_by};
 use mappd_stage_menu::view::{
     BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
@@ -1094,4 +1094,28 @@ fn key_preview_names_sit_on_their_shapes() {
         app.engine = Box::new(engine);
     });
     assert!(!s.has(&label));
+}
+
+#[test]
+fn opening_fits_the_canvas_after_the_first_layout() {
+    let mut s = Shell::ready(false);
+    s.step(0.1);
+    assert!(s.state().view_settled());
+    let app = s.state();
+    let viewport = app.stage.viewport();
+    let fitted = fit_rect(
+        app.stage.world_box(app.engine.as_ref()),
+        viewport.width,
+        viewport.height,
+        FIT_PAD,
+        FIT_MAX_ZOOM,
+    );
+    let camera = app.engine.camera();
+    assert!(
+        (camera.zoom - fitted.zoom).abs() < 1e-9,
+        "zoom {} fit {}",
+        camera.zoom,
+        fitted.zoom
+    );
+    assert!(camera.zoom < 2.0, "zoom {}", camera.zoom);
 }

@@ -504,6 +504,10 @@ impl App {
         polled
     }
 
+    pub fn view_settled(&self) -> bool {
+        self.view.is_none_or(|request| request.id == self.view_done)
+    }
+
     fn apply_view(&mut self) -> bool {
         let Some(request) = self.view else {
             return false;
