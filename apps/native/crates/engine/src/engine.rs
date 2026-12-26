@@ -91,6 +91,8 @@ fn base36(mut n: u64) -> String {
     digits.iter().rev().collect()
 }
 
+type FreeKeys = ((u64, u64), Arc<KeyList>);
+
 #[derive(Clone, Debug, PartialEq)]
 struct PlanKey {
     generation: u64,
@@ -307,7 +309,7 @@ pub struct Engine {
     key_revision: u64,
     names_query: RefCell<GridQuery>,
     key_plan: RefCell<Option<(PlanKey, Arc<KeyPlan>)>>,
-    free_keys: RefCell<Option<((u64, u64), Arc<KeyList>)>>,
+    free_keys: RefCell<Option<FreeKeys>>,
     turned: Option<Turned>,
     resources: Resources,
     keys: u64,
