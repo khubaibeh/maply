@@ -29,19 +29,6 @@ pub fn kind_name(kind: ShapeKind) -> &'static str {
     }
 }
 
-pub fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let lead = digits.len() % 3;
-    digits
-        .chars()
-        .enumerate()
-        .flat_map(|(i, c)| {
-            let comma = i > 0 && (i + 3 - lead).is_multiple_of(3);
-            comma.then_some(',').into_iter().chain([c])
-        })
-        .collect()
-}
-
 pub fn short_count(n: usize) -> String {
     match n {
         0..1000 => n.to_string(),

@@ -77,7 +77,11 @@ pub fn item_of(element: &Element) -> Option<Item> {
             x: s.origin.x,
             y: s.origin.y,
             path: Arc::new(path_data(&s.path)),
-            ending: if s.closed { Ending::Closed } else { Ending::Open },
+            ending: if s.closed {
+                Ending::Closed
+            } else {
+                Ending::Open
+            },
             fill: color(s.fill),
             stroke: stroke(s.stroke, s.stroke_width),
         },
@@ -142,9 +146,27 @@ pub fn shape_rect(element: &Element) -> Option<Rect> {
                 s.origin.y + b.y1,
             )
         }
-        Shape::Rect(s) => outer_box(s.origin.x, s.origin.y, s.size.width, s.size.height, s.rotation),
-        Shape::Text(s) => outer_box(s.origin.x, s.origin.y, s.size.width, s.size.height, s.rotation),
-        Shape::Image(s) => outer_box(s.origin.x, s.origin.y, s.size.width, s.size.height, s.rotation),
+        Shape::Rect(s) => outer_box(
+            s.origin.x,
+            s.origin.y,
+            s.size.width,
+            s.size.height,
+            s.rotation,
+        ),
+        Shape::Text(s) => outer_box(
+            s.origin.x,
+            s.origin.y,
+            s.size.width,
+            s.size.height,
+            s.rotation,
+        ),
+        Shape::Image(s) => outer_box(
+            s.origin.x,
+            s.origin.y,
+            s.size.width,
+            s.size.height,
+            s.rotation,
+        ),
     })
 }
 

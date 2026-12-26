@@ -20,6 +20,7 @@ pub enum Mark {
     Blank,
     Icon(Icon),
     Check,
+    Radio(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +207,10 @@ impl<S: 'static> MenuItem<S> {
         let slot = match self.mark {
             Mark::Blank => el(),
             Mark::Icon(icon) => glyph(icon).color(icon_ink),
-            Mark::Check => glyph(Icon::Check).color(c.text),
+            Mark::Check | Mark::Radio(true) => glyph(Icon::Check)
+                .key(format!("{}-tick", self.key))
+                .color(c.text),
+            Mark::Radio(false) => el(),
         }
         .w(tok::CHECK)
         .h(tok::CHECK)
@@ -224,11 +228,11 @@ impl<S: 'static> MenuItem<S> {
         let item = row()
             .key(self.key)
             .role(match self.mark {
-                Mark::Check => "menuitemradio",
+                Mark::Check | Mark::Radio(_) => "menuitemradio",
                 _ => "menuitem",
             })
             .label(self.label)
-            .checked(self.mark == Mark::Check)
+            .checked(matches!(self.mark, Mark::Check | Mark::Radio(true)))
             .h(tok::ITEM_H)
             .px(sp(2.0))
             .gap(sp(2.0))

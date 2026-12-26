@@ -107,11 +107,12 @@ Text uses `cosmic-text` for shaping and glyph outlines. It asks for `Segoe UI`, 
 `system-ui` means on Windows, and falls back to other system fonts. Glyph outlines fill as
 paths, so rotation and zoom stay sharp. Line wrap, the `1.25` line step, the clip to the box
 and the tiny-text bar follow `drawPlain`. The `top` baseline uses the em ascent from the OS/2 table,
-`sTypoAscender / (sTypoAscender - sTypoDescender)`. For Segoe UI that is 1491 / (1491 + 431). The text clip uses a mask the size of the text box.
+`sTypoAscender / (sTypoAscender - sTypoDescender)`. For Segoe UI that is 1491 / (1491 + 431). A font with no OS/2 table uses the hhea ascender and descender, and a font with neither uses 0.8 em. The text clip uses a mask the size of the text box.
 
 ## Tests
 
 - `cargo test` runs all tests. They are headless and open no window.
 - `tests/pixels.rs` renders each fixture in `tests/fixtures` and compares it with `tests/refs`.
+  - The text refs come from the Segoe UI on the machine that made them. A machine with another Segoe UI version can differ in the text pixels.
 - `tools/make-refs.mjs` makes the references. It loads the real web `RasterScene` and draw code in Node and renders through Skia (`@napi-rs/canvas`), with Segoe UI as `system-ui`. To remake them, install `@napi-rs/canvas` in a scratch folder and run `node <crate>/tools/make-refs.mjs <crate> <repo>/apps/web` from that folder.
 - `tests/timing.rs` loads the starry-night demo from `apps/web/src/demos/starry-night.bin` and prints tile times. Run `cargo test --release --test timing -- --nocapture` to see release numbers.

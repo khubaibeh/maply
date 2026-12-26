@@ -9,7 +9,9 @@ calamine = "0.32"
 crc32fast = "1"
 encoding_rs = "0.8"
 flate2 = { workspace = true, features = ["zlib-rs"] }
+libm = "0.2.16"
 mappd-names = { path = "../names" }
+regex = "1"
 
 [dev-dependencies]
 serde_json.workspace = true

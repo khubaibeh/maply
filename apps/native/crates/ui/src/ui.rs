@@ -39,6 +39,9 @@ pub(crate) struct Hub {
     input: InputKind,
     anchors: HashMap<String, (String, TipSide)>,
     tracked: HashSet<String>,
+    late_anchors: HashMap<String, (String, TipSide)>,
+    late_tracked: HashSet<String>,
+    building: bool,
     hovered: HashSet<String>,
     focused: HashSet<String>,
     layer: RegionToken,
@@ -53,6 +56,9 @@ impl Hub {
             input: InputKind::Pointer,
             anchors: HashMap::new(),
             tracked: HashSet::new(),
+            late_anchors: HashMap::new(),
+            late_tracked: HashSet::new(),
+            building: false,
             hovered: HashSet::new(),
             focused: HashSet::new(),
             layer,
@@ -116,18 +122,49 @@ impl Hub {
     fn begin(&mut self) {
         self.anchors.clear();
         self.tracked.clear();
+        self.building = true;
     }
 
     fn finish(&mut self) {
-        let tracked = std::mem::take(&mut self.tracked);
-        self.hovered.retain(|key| tracked.contains(key));
-        self.focused.retain(|key| tracked.contains(key));
-        self.tracked = tracked;
+        self.building = false;
+        let (tracked, late) = (&self.tracked, &self.late_tracked);
+        self.hovered
+            .retain(|key| tracked.contains(key) || late.contains(key));
+        self.focused
+            .retain(|key| tracked.contains(key) || late.contains(key));
+    }
+
+    fn anchor(&mut self, key: &str, text: &str, side: TipSide) {
+        let anchors = if self.building {
+            &mut self.anchors
+        } else {
+            &mut self.late_anchors
+        };
+        if anchors.len() >= LATE_LIMIT && !self.building {
+            anchors.clear();
+        }
+        anchors.insert(key.to_owned(), (text.to_owned(), side));
+    }
+
+    fn track(&mut self, key: &str) {
+        let tracked = if self.building {
+            &mut self.tracked
+        } else {
+            &mut self.late_tracked
+        };
+        if tracked.len() >= LATE_LIMIT && !self.building {
+            tracked.clear();
+        }
+        tracked.insert(key.to_owned());
     }
 
     fn open(&mut self) -> Option<OpenTip> {
         let shown = self.tip.as_ref()?;
-        match self.anchors.get(&shown.key) {
+        match self
+            .anchors
+            .get(&shown.key)
+            .or_else(|| self.late_anchors.get(&shown.key))
+        {
             Some((text, side)) => Some(OpenTip {
                 key: shown.key.clone(),
                 text: text.clone(),
@@ -144,8 +181,14 @@ impl Hub {
 
 type Shared = Provided<RefCell<Hub>>;
 
+const LATE_LIMIT: usize = 4096;
+
+thread_local! {
+    static LAST: RefCell<Option<Shared>> = const { RefCell::new(None) };
+}
+
 fn hub() -> Option<Shared> {
-    rune::provided::<RefCell<Hub>>()
+    rune::provided::<RefCell<Hub>>().or_else(|| LAST.with(|last| last.borrow().clone()))
 }
 
 fn refresh(tx: &mut Tx) {
@@ -165,9 +208,7 @@ pub(crate) fn with_tip(el: El, key: &str, text: &str, side: TipSide) -> El {
     let Some(hub) = hub() else {
         return el;
     };
-    hub.borrow_mut()
-        .anchors
-        .insert(key.to_owned(), (text.to_owned(), side));
+    hub.borrow_mut().anchor(key, text, side);
     let (hover_hub, focus_hub, press_hub) = (hub.clone(), hub.clone(), hub);
     let (hover_key, focus_key) = (key.to_owned(), key.to_owned());
     el.description(text.to_owned())
@@ -202,7 +243,7 @@ pub(crate) fn with_tip(el: El, key: &str, text: &str, side: TipSide) -> El {
 }
 
 fn tracked(hub: &Shared, key: &str) {
-    hub.borrow_mut().tracked.insert(key.to_owned());
+    hub.borrow_mut().track(key);
 }
 
 pub(crate) fn track_hover(el: El, key: &str) -> El {
@@ -342,6 +383,7 @@ impl Ui {
         cx: &mut Cx<S>,
         build: impl FnOnce(&mut Cx<S>) -> El,
     ) -> El {
+        LAST.with(|last| *last.borrow_mut() = Some(self.0.clone()));
         cx.provide(&self.0, |cx| {
             self.0.borrow_mut().begin();
             let root = build(cx);

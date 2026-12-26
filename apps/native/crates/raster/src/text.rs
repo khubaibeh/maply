@@ -155,7 +155,14 @@ impl Typesetter {
         let ascent = placed
             .first()
             .and_then(|&(font_id, _, weight, _, _)| self.fonts.get_font(font_id, weight))
-            .and_then(|font| font.as_swash().table(OS2).and_then(typo_metrics))
+            .and_then(|font| {
+                let swash = font.as_swash();
+                swash.table(OS2).and_then(typo_metrics).or_else(|| {
+                    let metrics = swash.metrics(&[]);
+                    (metrics.ascent + metrics.descent > 0.0)
+                        .then_some((metrics.ascent, metrics.descent))
+                })
+            })
             .map_or(size * 0.8, |(ascent, descent)| {
                 size * ascent / (ascent + descent)
             });

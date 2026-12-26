@@ -43,7 +43,7 @@ The workspace globs `crates/*`, so a new crate joins by its folder alone. Packag
 | Crate | Package | Role |
 | --- | --- | --- |
 | `crates/theme` | `mappd-theme` | Design tokens, assets, icons, CSS-parity layout helpers |
-| `crates/model` | `mappd-model` | Document types, wire constants, the engine API contract |
+| `crates/model` | `mappd-model` | Document types, web-exact wire writers, the engine API contract, count text |
 | `crates/formats` | `mappd-formats` | Zip, XML, CSV, sheet ingest, image headers |
 | `crates/transfer` | `mappd-transfer` | The one reader for projects, clips and SVG, plus their writers |
 | `crates/fake-engine` | `mappd-fake-engine` | In-memory `Engine` over the sample project, for tests and `--snap` |
@@ -76,12 +76,15 @@ Other ICs own these folders. Do not create them from this branch:
 | `mappd_model::wire::json` | `JSON.stringify` number output |
 | `mappd_model::engine` | `engine/access.ts`, `actions.ts`, `commands.ts`, `topics.ts`, `projections.ts`, `session.ts`, `queries/views.ts`, `components/engineAction.ts` |
 | `mappd_fake_engine` | `engine/testing.ts` (role only) |
-| `mappd_app::shell` | `App.ts` (grid, theme, panel, screens), `root.ts` |
+| `mappd_app::shell` | `App.ts` view (grid, panel column, menus, boot cover), `root.ts`, `main.ts`; scenes |
+| `mappd_app::state` | `App.ts` model and updates (phase, boot hold, toast timer, view requests, rename, prefs) |
+| `mappd_app::text` | `ui/text.ts` (storage, save, setup texts), `ui/keys.ts` combos, `zoomLabel` |
 | `mappd_app::top_strip` | `components/TopStrip.ts`, `brand.ts` |
 | `mappd_app::bottom_strip` | `components/BottomStrip.ts` |
-| `mappd_app::element_list` | `components/panels/LeftPanel.ts`, `rowDrag.ts`, `rowMenu.ts`, `kinds.ts` |
-| `mappd_app::inspector` | `components/panels/RightPanel.ts`, `Field.ts`, `ColorPicker.ts`, `AssignKeys.ts`, `keyOptions.ts` |
-| `mappd_app::stage` | `stage/*`, `components/StageMenu.ts` |
+| `mappd_app::covers` | `App.ts` opening, import, failed and boot covers |
+| `mappd_app::toast` | `App.ts` toast |
+| `mappd_app::stage` | `App.ts` stage wrap: canvas slot, updating pill, covers, names slot, toast |
+| `mappd_app::slots` | Mount slots: left (`pkg-elements`), canvas (`pkg-stage`), names, right (A-14) |
 
 Add new feature areas as one module each in `crates/app/src`. Planned names:
 
@@ -130,9 +133,10 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 - `crates/theme/tests/tokens.rs`: every color var in `apps/web/src/tailwind.css` has a token with the same light and dark value.
 - `crates/model/tests/demo.rs`: the demo layout.
 - `crates/model/tests/defaults.rs`: the untitled document and the history limits.
-- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, both clips and the clip HTML.
+- `crates/model/tests/text.rs`: count grouping.
+- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, the model writers, both clips and the clip HTML.
 - `crates/fake-engine/tests/contract.rs`: the fake satisfies `Engine`, pages rows, records actions and fires changes.
-- `crates/app/tests/shell.rs`: headless shell geometry in light and dark, the panel, prefs and scenes.
+- `crates/app/tests/shell.rs`: headless shell tests: grid, panel delay, boot hold, covers, toast timer and undo, strip sizes, colors and text, rename, menus, locks and scenes.
 
 ## Fixtures
 

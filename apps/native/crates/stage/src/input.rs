@@ -69,13 +69,22 @@ impl Stage {
         } else {
             let (dx, dy) = (f64::from(event.dx), f64::from(event.dy));
             let sideways = event.mods.shift && dx == 0.0;
-            self.pan_by(engine, if sideways { dy } else { dx }, if sideways { 0.0 } else { dy });
+            self.pan_by(
+                engine,
+                if sideways { dy } else { dx },
+                if sideways { 0.0 } else { dy },
+            );
         }
         true
     }
 
     pub fn magnify(&mut self, engine: &mut dyn Engine, event: &MagnifyEvent) -> bool {
-        self.zoom_by(engine, magnify_factor(event), f64::from(event.x), f64::from(event.y));
+        self.zoom_by(
+            engine,
+            magnify_factor(event),
+            f64::from(event.x),
+            f64::from(event.y),
+        );
         true
     }
 

@@ -32,3 +32,4 @@ dist-ssr
 
 .venv
 apps/native/target
+apps/native/crates/*/target

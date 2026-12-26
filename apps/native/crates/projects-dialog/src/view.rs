@@ -50,7 +50,7 @@ fn warning(target: &Target) -> String {
         0 => String::new(),
         count => format!(" and its {}", shape_count(count)),
     };
-    format!("This removes the project{shapes} from this browser. You cannot undo it.")
+    format!("This removes the project{shapes} from this computer. You cannot undo it.")
 }
 
 fn confirm_view<H: Host>(t: &Theme, target: &Target, busy: bool) -> El {

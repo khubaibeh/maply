@@ -68,10 +68,30 @@ fn dim(pt: &Points, paper: PxRect, width: f64, height: f64, color: Color) -> Vec
     let left = paper.x0.clamp(0.0, width);
     let right = paper.x1.clamp(0.0, width);
     [
-        PxRect { x0: 0.0, y0: 0.0, x1: width, y1: top },
-        PxRect { x0: 0.0, y0: bottom, x1: width, y1: height },
-        PxRect { x0: 0.0, y0: top, x1: left, y1: bottom },
-        PxRect { x0: right, y0: top, x1: width, y1: bottom },
+        PxRect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: width,
+            y1: top,
+        },
+        PxRect {
+            x0: 0.0,
+            y0: bottom,
+            x1: width,
+            y1: height,
+        },
+        PxRect {
+            x0: 0.0,
+            y0: top,
+            x1: left,
+            y1: bottom,
+        },
+        PxRect {
+            x0: right,
+            y0: top,
+            x1: width,
+            y1: bottom,
+        },
     ]
     .into_iter()
     .enumerate()
@@ -80,7 +100,11 @@ fn dim(pt: &Points, paper: PxRect, width: f64, height: f64, color: Color) -> Vec
     .collect()
 }
 
-pub fn view<S: StageHost>(host: &S, window: (f32, f32), overlays: impl IntoIterator<Item = El>) -> El {
+pub fn view<S: StageHost>(
+    host: &S,
+    window: (f32, f32),
+    overlays: impl IntoIterator<Item = El>,
+) -> El {
     let stage = host.stage();
     let frame = stage.frame();
     let look = stage.look();
@@ -117,8 +141,20 @@ pub fn view<S: StageHost>(host: &S, window: (f32, f32), overlays: impl IntoItera
             )
         }
     });
-    kids.extend(frame.pictures.iter().enumerate().map(|(i, p)| picture(&pt, i, p)));
-    kids.extend(dim(&pt, p, width, height, css(look.background).alpha(look.background.alpha * OUTSIDE_DIM)));
+    kids.extend(
+        frame
+            .pictures
+            .iter()
+            .enumerate()
+            .map(|(i, p)| picture(&pt, i, p)),
+    );
+    kids.extend(dim(
+        &pt,
+        p,
+        width,
+        height,
+        css(look.background).alpha(look.background.alpha * OUTSIDE_DIM),
+    ));
     let line = dpr.round().max(1.0);
     kids.push(
         pt.place(
@@ -150,7 +186,13 @@ pub fn view<S: StageHost>(host: &S, window: (f32, f32), overlays: impl IntoItera
         .on_layout_tx(move |s: &mut S, [_, _, w, h], tx| {
             let (stage, engine) = s.stage_parts();
             let window = (f64::from(window.0), f64::from(window.1));
-            stage.layout(engine, f64::from(w), f64::from(h), f64::from(tx.scale()), window);
+            stage.layout(
+                engine,
+                f64::from(w),
+                f64::from(h),
+                f64::from(tx.scale()),
+                window,
+            );
             tx.request_poll();
         })
         .on_wheel(|s: &mut S, event, _tx| {

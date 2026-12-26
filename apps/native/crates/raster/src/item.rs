@@ -248,7 +248,9 @@ impl Item {
                     *rotation,
                 )
             }
-            Shape::Circle { cx, cy, r, stroke, .. } => {
+            Shape::Circle {
+                cx, cy, r, stroke, ..
+            } => {
                 let r = r + stroke_pad(stroke);
                 Bounds::new(cx - r, cy - r, cx + r, cy + r)
             }
@@ -499,7 +501,11 @@ fn curve_bounds(segments: &[Segment]) -> Bounds {
             }
         }
     }
-    let out = if acc.spans == 0 { acc.anchors } else { acc.box_ };
+    let out = if acc.spans == 0 {
+        acc.anchors
+    } else {
+        acc.box_
+    };
     if out.x0 == f64::INFINITY {
         Bounds::new(0.0, 0.0, 0.0, 0.0)
     } else {
