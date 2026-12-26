@@ -709,6 +709,8 @@ dependencies = [
  "mappd-fake-engine",
  "mappd-model",
  "mappd-names",
+ "mappd-stage",
+ "mappd-stage-menu",
  "mappd-theme",
  "mappd-ui",
  "mappd-workspace",

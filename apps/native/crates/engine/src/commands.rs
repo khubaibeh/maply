@@ -3,7 +3,7 @@ use std::sync::Arc;
 use kurbo::{Point, Size};
 use mappd_geom::frame::Frame;
 use mappd_geom::rotation::{cos_sin, to_world};
-use mappd_model::doc::{Element, ElementId, Paint, Shape};
+use mappd_model::doc::{Element, ElementId, Paint, PathData, Shape};
 use mappd_model::engine::{Coalesce, EditError, InvalidReason, KeyPair, Patch, SelectIntent};
 use mappd_names::names::clean_name;
 
@@ -180,6 +180,42 @@ pub fn edit_text(
             after: Arc::new(after),
         });
         Ok(EditPlan::new(change_set).into())
+    }
+}
+
+pub fn replace_path(
+    id: ElementId,
+    before: Element,
+    path: PathData,
+    label: String,
+) -> impl FnOnce(&Context) -> Result<Planned, EditError> {
+    move |context| {
+        let Some(current) = context.document.get(&id).cloned() else {
+            return Err(EditError::Stale);
+        };
+        if *current != before {
+            return Err(EditError::Stale);
+        }
+        let base = current.shape.base();
+        if base.locked || !base.visible {
+            return Err(EditError::Locked(vec![id]));
+        }
+        let mut after = before;
+        let Shape::Path(shape) = &mut after.shape else {
+            return Err(EditError::Stale);
+        };
+        shape.closed = path.is_closed();
+        shape.path = path;
+        let mut change_set = ChangeSet::new(label);
+        change_set.elements.push(ElementChange::Update {
+            before: current,
+            after: Arc::new(after),
+        });
+        Ok(EditPlan {
+            selection_after: Some(SelectIntent::Set(vec![id])),
+            ..EditPlan::new(change_set)
+        }
+        .into())
     }
 }
 
