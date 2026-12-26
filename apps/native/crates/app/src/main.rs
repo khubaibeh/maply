@@ -26,7 +26,9 @@ fn main() {
             None if headless => App::new(Box::new(engine::sample()), prefs),
             None => App::new(Box::new(engine::empty(&engine::id_base())), prefs),
         })
-        .settle_ready(Duration::from_secs(120), |s: &App| s.stage.is_settled());
+        .settle_ready(Duration::from_secs(120), |s: &App| {
+            s.view_settled() && s.stage.is_settled()
+        });
     app.handle().set_color_scheme(theme.color_scheme());
     app.run();
 }

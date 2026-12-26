@@ -2,8 +2,11 @@ use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use kurbo::{Point, Size};
 use mappd_fake_engine::{FakeEngine, sample_document};
-use mappd_model::doc::{Document, ShapeKind};
+use mappd_model::doc::{
+    Base, Document, Element, ElementId, NotBindable, Shape, ShapeKind, TextShape,
+};
 use mappd_model::engine::{Action, Engine, Flag, SelectIntent};
 use mappd_store::project::Gesture;
 use mappd_store::store::Store;
@@ -231,4 +234,74 @@ fn a_store_that_cannot_open_fails_the_boot() {
         }
     }
     panic!("the boot never failed");
+}
+
+fn note() -> Element {
+    Element {
+        id: ElementId("note".to_owned()),
+        order_key: "zz".to_owned(),
+        shape: Shape::Text(TextShape {
+            base: Base {
+                name: "note".to_owned(),
+                locked: false,
+                visible: true,
+            },
+            origin: Point::new(10.0, 20.0),
+            size: Size::new(80.0, 20.0),
+            text: "label".to_owned(),
+            font_size: 14.0,
+            fill: "#000000".parse().expect("paint"),
+            bindable: NotBindable,
+            rotation: None,
+        }),
+    }
+}
+
+#[test]
+fn a_deleted_element_stays_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = fake();
+    {
+        let mut session = session(dir.path());
+        session.boot(&engine, Instant::now());
+        wait_open(&mut session, &mut engine);
+        let mut document = shapes();
+        document.elements.push(note());
+        install(&mut engine, document, None).expect("installs");
+        session.opened(&engine);
+        let at = Instant::now() + Duration::from_secs(5);
+        assert!(matches!(
+            wait_save(&mut session, &engine, at),
+            SaveEvent::Saved(_)
+        ));
+        engine
+            .dispatch(Action::EditText {
+                id: ElementId("note".to_owned()),
+                text: String::new(),
+                top: 0.0,
+                size: Size::new(10.0, 10.0),
+                label: "Edit text".to_owned(),
+            })
+            .expect("deletes");
+        assert_eq!(session.tick(&engine, at, Gesture::Idle), None);
+        assert!(matches!(
+            wait_save(&mut session, &engine, at + Duration::from_secs(5)),
+            SaveEvent::Saved(_)
+        ));
+        session
+            .close(&engine, at + Duration::from_secs(5))
+            .expect("closes");
+    }
+    let mut fresh = fake();
+    let mut session = session(dir.path());
+    session.boot(&fresh, Instant::now());
+    let opened = wait_open(&mut session, &mut fresh);
+    assert_eq!(opened.document.elements.len(), shapes().elements.len());
+    assert!(
+        opened
+            .document
+            .elements
+            .iter()
+            .all(|element| element.id.0 != "note")
+    );
 }

@@ -42,8 +42,11 @@ All calls run on the UI thread. Store work runs on the store worker thread.
 How saves find the changes:
 
 - The engine contract has no change list. The session reads `engine.stamp()` each tick. A new revision or a camera move marks the meta, which starts the store's save timer (`SAVE_IDLE` 300 ms, `SAVE_MAX_DELAY` 2 s).
-- When a save is due, the session takes `engine.snapshot()` and compares it with the last saved document. Changed, added and removed elements and the grid blocks get marked, then the store freezes and writes the batch.
-- The compare costs one snapshot and one pass over the elements per save.
+- The session keeps a mirror: its own copy of the saved document with an id index.
+- When a save is due, it asks `engine.edited_since(revision)` for the element ids changed since the mirror's revision. It reads only those elements with `engine.element(id)`, updates the mirror and marks the ones that differ. Name and canvas come from `engine.doc()`. A grid change takes one `engine.snapshot()` for the grid.
+- When the engine has no log for that revision (`None`), the session takes `engine.snapshot()` and compares the whole document once.
+- After each open, `opened` compares the mirror with one snapshot, so a repaired or swapped document still gets saved.
+- The store freezes the batch from the mirror and writes it.
 - Renaming the open project in the store does not rename the document. The app also dispatches `RenameProject`, or the next save writes the old name back.
 - No tab ownership and no locks: the app runs as one instance (A-18 is deferred).
 - Cameras stay with the app prefs. The session does not use the `cameras` table.

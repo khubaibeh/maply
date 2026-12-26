@@ -85,6 +85,7 @@ Other ICs own these folders. Do not create them from this branch:
 | `mappd_app::toast` | `App.ts` toast |
 | `mappd_app::stage` | `App.ts` stage wrap: canvas slot, updating pill, covers, names slot, toast |
 | `mappd_app::slots` | Mount slots: left (`pkg-elements`), canvas (`pkg-stage`), names, right (A-14) |
+| `mappd_app::rail` | `App.ts` tool rail |
 
 Add new feature areas as one module each in `crates/app/src`. Planned names:
 
@@ -447,9 +448,10 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - `mappd-engine` still stubs point mode and the clipboard. The stage menu shows Edit points, Cut, Copy and Paste as disabled, and the inspector shows Edit points as disabled, with the tip "Not available yet". The `-points` scenes are gone until point mode lands. Grid edits wait on pkg-engine-grid.
 - The session saves in the background, but save notices, the save state and a flush on quit wait on pkg-save-wire. The dialog's Open file does nothing yet. Project dates use UTC, because the app reads no time zone.
 - The Assign keys panel (A-15) summary is not an `aria-live` region, and Mod+Z in the start field does nothing. The stage preview names use a rune text stroke for the web `paint-order: stroke` halo.
-- The canvas hosts the `mappd-stage` view. The zoom, fit and open view requests move its camera, and cameras save in the app prefs until the store lands. Selection overlays (A-04), tools (A-06) and the text editor (STG-09) do not show yet.
+- The canvas hosts the `mappd-stage` view. The zoom, fit and open view requests move its camera, and cameras save in the app prefs until the store lands. Selection overlays (A-04) do not show yet.
+- The tool rail and the `mappd-tools` drafts and text box run on the stage. The rail has no hover fade and no backdrop blur. Tool keys (V, H, R, O, P, T, I) and double-click text edits do not work yet. The image tool has no file picker, so its drop only resets the tool to Select. The path tool draws nothing yet.
 - A right click picks at 4 / zoom and selects the hit, or clears the selection on a miss outside the selection box. The engine contract has no selection ids, so a hit inside the box of a multi-selection keeps that selection. In point mode the click does not mark the part under the pointer yet, because the contract has no point pick.
-- Paste and Continue path store `App::paste` and `App::pen` requests for the clipboard (STG-15) and the pen tool (A-06). Nothing reads them yet. The app has no tool state, so the selection bar treats the select tool as on.
+- Paste and Continue path store `App::paste` and `App::pen` requests for the clipboard (STG-15) and the pen tool. Continue path also picks the path tool. Nothing reads the requests yet.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.
 - The color picker pad and hue bar blend in sRGB, not OKLab (rune gap G8). The pad uses nine sampled white-to-hue stops under a clear-to-black overlay. The hue bar uses 13 stops, one per 30 degrees.

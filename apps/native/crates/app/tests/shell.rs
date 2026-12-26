@@ -3,6 +3,7 @@ use mappd_app::assign::{
     view_text,
 };
 use mappd_app::bottom_strip::counts_text;
+use mappd_app::rail::{RAIL_KEY, tool_key};
 use mappd_app::shell::{self, App, Phase, Screen, ThemeChoice, TopMenu};
 use mappd_app::state::{Request, ToastTone, ViewKind, deleted_text, problem_of};
 use mappd_app::text::{
@@ -17,7 +18,8 @@ use mappd_model::engine::{
     SelectIntent,
 };
 use mappd_projects_dialog::dialog::{self as projects, DIALOG, DialogEvent, Host as _};
-use mappd_stage::camera::View;
+use mappd_stage::camera::{FIT_MAX_ZOOM, FIT_PAD, View, fit_rect};
+use mappd_stage::view::StageHost;
 use mappd_stage_menu::entries::{Pick, rotate_by};
 use mappd_stage_menu::view::{
     BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
@@ -26,10 +28,12 @@ use mappd_store::error::{Problem, StorageError};
 use mappd_store::ids::ProjectId;
 use mappd_store::store::Store;
 use mappd_theme::{STARRY_NIGHT_DEMO, Scheme, Theme};
+use mappd_tools::tool::Tool;
+use mappd_tools::view::TEXT_KEY;
 use mappd_workspace::session::Session;
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
-use rune::{Env, Runtime, Tx};
+use rune::{Cursor, Env, Runtime, Tx};
 
 const SIZE: (f32, f32) = (1440.0, 900.0);
 const STEP: f64 = 0.05;
@@ -798,6 +802,7 @@ fn app_picks_become_requests() {
         assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Selection));
         app.stage_pick(Pick::Pen, tx);
         assert!(app.pen.is_some());
+        assert_eq!(app.tool(), Tool::Path);
     });
 }
 
@@ -1251,4 +1256,111 @@ fn the_real_engine_sample_disables_unbuilt_actions() {
     for key in ["copy", "paste"] {
         assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
     }
+}
+
+#[test]
+fn opening_fits_the_canvas_after_the_first_layout() {
+    let mut s = Shell::ready(false);
+    s.step(0.1);
+    assert!(s.state().view_settled());
+    let app = s.state();
+    let viewport = app.stage.viewport();
+    let fitted = fit_rect(
+        app.stage.world_box(app.engine.as_ref()),
+        viewport.width,
+        viewport.height,
+        FIT_PAD,
+        FIT_MAX_ZOOM,
+    );
+    let camera = app.engine.camera();
+    assert!(
+        (camera.zoom - fitted.zoom).abs() < 1e-9,
+        "zoom {} fit {}",
+        camera.zoom,
+        fitted.zoom
+    );
+    assert!(camera.zoom < 2.0, "zoom {}", camera.zoom);
+}
+
+fn stage_drag(s: &mut Shell, from: (f32, f32), to: (f32, f32)) {
+    s.rt.pointer_move(from.0, from.1);
+    s.rt.pointer_down(from.0, from.1);
+    s.rt.pointer_move((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    s.rt.pointer_move(to.0, to.1);
+    s.rt.pointer_up(to.0, to.1);
+    s.rt.frame(0.0);
+    s.poll();
+}
+
+#[test]
+fn rail_picks_set_the_tool() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    assert!(s.has(RAIL_KEY));
+    assert!(s.state().shown().select_tool);
+    s.click(&tool_key(Tool::Rect));
+    assert_eq!(s.state().tool(), Tool::Rect);
+    assert!(!s.state().shown().select_tool);
+    assert_eq!(s.state().tool_cursor(), Some(Cursor::Crosshair));
+    s.click(&tool_key(Tool::Select));
+    assert_eq!(s.state().tool(), Tool::Select);
+    assert_eq!(s.state().tool_cursor(), None);
+}
+
+#[test]
+fn rail_hides_on_the_names_screen() {
+    let mut s = Shell::ready(false);
+    s.act(|app, _| app.set_screen(Screen::Names));
+    s.step(0.3);
+    assert!(!s.has(RAIL_KEY));
+}
+
+#[test]
+fn read_only_keeps_select_and_hand() {
+    let mut s = Shell::ready(false);
+    s.act(|app, _| {
+        app.pick_tool(Tool::Rect);
+        app.engine = Box::new({
+            let mut e = FakeEngine::sample();
+            e.set_mode(EngineMode::ReadOnly);
+            e
+        })
+    });
+    s.step(0.3);
+    assert_eq!(s.state().tool(), Tool::Select);
+    assert_eq!(s.state().tool_cursor(), None);
+    assert!(s.info(&tool_key(Tool::Rect)).is_some_and(|e| e.disabled));
+    assert!(s.info(&tool_key(Tool::Hand)).is_some_and(|e| !e.disabled));
+    s.click(&tool_key(Tool::Hand));
+    assert_eq!(s.state().tool(), Tool::Hand);
+}
+
+#[test]
+fn rect_tool_drag_adds_a_shape() {
+    let engine = FakeEngine::sample();
+    let journal = engine.journal();
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    s.step(0.3);
+    select_rect(&mut s);
+    let (x, y) = screen_of_rect(&s);
+    s.act(|app, _| app.pick_tool(Tool::Rect));
+    stage_drag(&mut s, (x, y), (x + 60.0, y + 40.0));
+    assert!(journal.calls().iter().any(|c| matches!(
+        c,
+        Call::Dispatch(Action::Add { label, .. }) if label == "Add"
+    )));
+}
+
+#[test]
+fn text_tool_click_opens_the_text_box() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    select_rect(&mut s);
+    let (x, y) = screen_of_rect(&s);
+    s.act(|app, _| app.pick_tool(Tool::Text));
+    stage_drag(&mut s, (x, y), (x, y));
+    assert!(s.state().tools.writing().is_some());
+    assert!(s.has(TEXT_KEY));
 }

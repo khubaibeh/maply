@@ -1,15 +1,18 @@
 use mappd_elements::{Host, Panel, PanelEvent};
 use mappd_model::doc::Document;
+use std::cell::{RefCell, RefMut};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kurbo::Point;
 use mappd_model::engine::{
-    Action, Changes, Engine, EngineMode, LockState, PointsInfo, ProjectInfo, RowFilter, SaveState,
-    SelectIntent, Slice, Versions,
+    Action, Changes, EditResult, Engine, EngineMode, LockState, PointsInfo, ProjectInfo, RowFilter,
+    SaveState, SelectIntent, Slice, Versions,
 };
 use mappd_projects_dialog::dialog::{
     self as projects, Clock, DialogEvent, Host as ProjectsHost, ProjectsDialog, Target, Tone,
 };
+use mappd_raster::{Fonts, Typesetter};
 use mappd_stage::camera::Direction;
 use mappd_stage::look::Look;
 use mappd_stage::port::Port;
@@ -22,12 +25,14 @@ use mappd_store::error::{Problem, StorageError};
 use mappd_store::ids::ProjectId;
 use mappd_store::project::Gesture;
 use mappd_theme::{Scheme, Theme, motion};
+use mappd_tools::tool::Tool;
+use mappd_tools::tools::{Out, Tools};
 use mappd_ui::ui::Ui;
 use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use mappd_workspace::session::{OpenEvent, Session};
 use mappd_workspace::workspace::Fresh;
 use rune::prefs::Prefs;
-use rune::{ColorScheme, TextEdit, Tx};
+use rune::{ColorScheme, Cursor, Drag, TextEdit, Tx};
 
 use crate::assign::{self, Assign};
 use crate::inspector::Inspector;
@@ -243,6 +248,7 @@ pub struct App {
     pub ui: Ui,
     pub inspector: Inspector,
     pub stage: Stage,
+    pub tools: Tools,
     pub assign: Assign,
     pub focus: Option<String>,
     pub now: f64,
@@ -251,6 +257,8 @@ pub struct App {
     view_done: u64,
     session: Option<Session>,
     open_notice: Option<String>,
+    spare_text: TextEdit,
+    measure: RefCell<Option<Typesetter>>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
     install: Option<Install>,
@@ -285,6 +293,7 @@ impl App {
             ui: Ui::new(),
             inspector: Inspector::default(),
             stage: Stage::new(Port::renderer(), None, Look::DEFAULT),
+            tools: Tools::default(),
             assign: Assign::default(),
             focus: None,
             now: 0.0,
@@ -293,6 +302,8 @@ impl App {
             view_done: 0,
             session: None,
             open_notice: None,
+            spare_text: TextEdit::new(""),
+            measure: RefCell::new(None),
             boot_due: None,
             panel_due: None,
             install: Some(untitled()),
@@ -330,6 +341,7 @@ impl App {
     }
 
     fn begin_open(&mut self) {
+        self.set_tool(Tool::Select);
         self.phase = Phase::Opening;
         self.menu = None;
         self.stage_menu = None;
@@ -592,7 +604,7 @@ impl App {
         Shown {
             on_canvas: self.screen == Screen::Canvas,
             read_only: self.read_only(),
-            select_tool: true,
+            select_tool: self.tool() == Tool::Select,
             toast: self.toast.is_some(),
             assign: self.assign.shown(),
             ready: self.phase == Phase::Ready,
@@ -640,10 +652,62 @@ impl App {
         self.open_stage_menu(at);
     }
 
+    pub fn tool(&self) -> Tool {
+        let tool = self.tools.tool();
+        if self.read_only() && tool != Tool::Hand {
+            Tool::Select
+        } else {
+            tool
+        }
+    }
+
+    fn set_tool(&mut self, tool: Tool) {
+        self.tools.set_tool(tool);
+        self.stage.set_hand(tool == Tool::Hand);
+    }
+
+    pub fn pick_tool(&mut self, tool: Tool) {
+        self.set_tool(tool);
+        self.set_screen(Screen::Canvas);
+        let _ = self.engine.dispatch(Action::ExitPoints);
+    }
+
+    pub fn measure(&self) -> RefMut<'_, Typesetter> {
+        RefMut::map(self.measure.borrow_mut(), |slot| {
+            slot.get_or_insert_with(|| Typesetter::new(fonts()))
+        })
+    }
+
+    pub fn text_field(&mut self) -> &mut TextEdit {
+        match self.tools.writing_mut() {
+            Some(writing) => &mut writing.field,
+            None => &mut self.spare_text,
+        }
+    }
+
+    pub fn commit_text(&mut self) -> Option<EditResult> {
+        let mut slot = self.measure.borrow_mut();
+        let measure = slot.get_or_insert_with(|| Typesetter::new(fonts()));
+        self.tools.commit_text(self.engine.as_mut(), measure)
+    }
+
+    fn tool_out(&mut self, out: Out) {
+        match out {
+            Out::Ran(_) | Out::Writing => {}
+            Out::PlaceImage { .. } => self.set_tool(Tool::Select),
+        }
+    }
+
     pub fn poll_stage(&mut self, mut changes: Changes, now: f64) -> Polled {
         if self.apply_view() {
             changes.insert(Slice::Camera);
         }
+        let edited = self
+            .tools
+            .writing()
+            .map(|writing| writing.target().id.clone());
+        self.stage.set_text_editing(edited.is_some());
+        self.stage.set_edited(edited.flatten());
         let polled = self.stage.poll(
             self.engine.as_mut(),
             changes,
@@ -654,6 +718,10 @@ impl App {
             self.notice(now, text, ToastTone::Info, None);
         }
         polled
+    }
+
+    pub fn view_settled(&self) -> bool {
+        self.view.is_none_or(|request| request.id == self.view_done)
     }
 
     fn apply_view(&mut self) -> bool {
@@ -695,6 +763,7 @@ impl App {
                 self.paste = Some(PasteRequest { at, id });
             }
             Pick::Pen => {
+                self.set_tool(Tool::Path);
                 let id = self.next_id();
                 self.pen = Some(id);
             }
@@ -1005,4 +1074,30 @@ impl StageHost for App {
     fn stage_parts(&mut self) -> (&mut Stage, &mut dyn Engine) {
         (&mut self.stage, self.engine.as_mut())
     }
+
+    fn tool_drag(&mut self, drag: &Drag, tx: &mut Tx) {
+        if self.tool() != self.tools.tool() {
+            return;
+        }
+        let view = self.stage.view(self.engine.as_ref());
+        if let Some(out) = self
+            .tools
+            .stage_drag(self.engine.as_mut(), view, drag, tx.mods())
+        {
+            self.tool_out(out);
+        }
+        tx.request_poll();
+    }
+
+    fn tool_cursor(&self) -> Option<Cursor> {
+        if self.tool() != self.tools.tool() {
+            return None;
+        }
+        self.tools.cursor()
+    }
+}
+
+fn fonts() -> &'static Fonts {
+    static FONTS: OnceLock<Fonts> = OnceLock::new();
+    FONTS.get_or_init(Fonts::load_system)
 }
