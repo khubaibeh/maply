@@ -1,3 +1,4 @@
+pub mod assign;
 pub mod bottom_strip;
 pub mod covers;
 pub mod inspector;

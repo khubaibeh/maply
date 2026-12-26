@@ -1,7 +1,7 @@
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::ElementId;
 use mappd_model::engine::{
-    Action, Engine, EngineMode, LockState, PointsInfo, SaveState, SelectIntent,
+    Action, Engine, EngineMode, KeyPlanInfo, LockState, PointsInfo, SaveState, SelectIntent,
 };
 use mappd_stage_menu::view::Open;
 use mappd_theme::{Theme, border, shell, typography, window, z};
@@ -11,7 +11,7 @@ use crate::inspector::commit::ColorTarget;
 use crate::state::ToastTone;
 pub use crate::state::{APP_ID, App, Phase, Screen, ThemeChoice, TopMenu};
 use crate::text::{SaveProblem, StorageProblem, save_text};
-use crate::{bottom_strip, covers, inspector, slots, stage, top_strip};
+use crate::{assign, bottom_strip, covers, inspector, slots, stage, top_strip};
 
 pub const OVERLAYS: &str = "overlays";
 
@@ -24,6 +24,15 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     for event in app.elements.take_events() {
         app.panel_event(event);
         changed = true;
+    }
+    for request in app.inspector.take_requests() {
+        if request == inspector::Request::AssignKeys {
+            assign::open(app);
+            changed = true;
+        }
+    }
+    if let Some(key) = app.focus.take() {
+        tx.focus(key, false);
     }
     changed |= mappd_elements::poll(app, tx);
     changed |= app.tick(now);
@@ -249,6 +258,22 @@ fn more_menu(app: &mut App) {
     app.stage_menu = Some(Open::More);
 }
 
+fn assign_keys(app: &mut App) {
+    app.engine = fake(|e| {
+        e.set_key_plan(KeyPlanInfo {
+            active: true,
+            shapes: 3,
+            assigned: 2,
+            left: 1,
+            first: Some("12".to_owned()),
+            last: Some("13".to_owned()),
+            ..KeyPlanInfo::default()
+        })
+    });
+    select(app, &["e4"]);
+    assign::open(app);
+}
+
 fn picker(app: &mut App) {
     select(app, &["e4"]);
     inspector::toggle_picker(app, ColorTarget::Fill);
@@ -294,6 +319,7 @@ pub const SCENES: &[Scene] = scenes![
     "-stage-menu" => stage_menu,
     "-more-menu" => more_menu,
     "-points" => points,
+    "-assign" => assign_keys,
 ];
 
 pub const FONTS: &[&[u8]] = &[typography::FONT_FILE];
