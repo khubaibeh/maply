@@ -5,7 +5,7 @@ use mappd_app::assign::{
 use mappd_app::bottom_strip::counts_text;
 use mappd_app::rail::{RAIL_KEY, tool_key};
 use mappd_app::shell::{self, App, Phase, Screen, ThemeChoice, TopMenu};
-use mappd_app::state::{Request, ToastTone, ViewKind};
+use mappd_app::state::{Request, ToastTone, ViewKind, deleted_text, problem_of};
 use mappd_app::text::{
     SaveProblem, StorageProblem, grouped, save_state_text, save_text, title, zoom_label,
 };
@@ -17,15 +17,20 @@ use mappd_model::engine::{
     Action, Engine, EngineMode, KeyOrder, KeyPlanInfo, LockState, PointsInfo, SaveState,
     SelectIntent,
 };
+use mappd_projects_dialog::dialog::{self as projects, DIALOG, DialogEvent, Host as _};
 use mappd_stage::camera::{FIT_MAX_ZOOM, FIT_PAD, View, fit_rect};
 use mappd_stage::view::StageHost;
 use mappd_stage_menu::entries::{Pick, rotate_by};
 use mappd_stage_menu::view::{
     BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
 };
-use mappd_theme::{Scheme, Theme};
+use mappd_store::error::{Problem, StorageError};
+use mappd_store::ids::ProjectId;
+use mappd_store::store::Store;
+use mappd_theme::{STARRY_NIGHT_DEMO, Scheme, Theme};
 use mappd_tools::tool::Tool;
 use mappd_tools::view::TEXT_KEY;
+use mappd_workspace::session::Session;
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
 use rune::{Cursor, Env, Runtime, Tx};
@@ -188,8 +193,9 @@ fn boot_cover_holds_half_a_second_after_the_first_open() {
 }
 
 #[test]
-fn opening_cover_waits_for_the_engine() {
-    let mut app = app_with(|e| e.set_mode(EngineMode::Loading));
+fn opening_cover_waits_for_the_open() {
+    let mut app = app();
+    app.hold_opening();
     app.booting = false;
     let mut s = Shell::new(app, false);
     assert_eq!(s.state().phase, Phase::Opening);
@@ -198,7 +204,7 @@ fn opening_cover_waits_for_the_engine() {
     assert!(s.shows("Opening…"));
     assert_eq!(s.state().window_title(), "mappd");
     assert_eq!(s.rect("opening-cover"), s.inner("stage"));
-    s.act(|app, _| app.engine = Box::new(FakeEngine::sample()));
+    s.act(|app, _| app.open());
     assert_eq!(s.state().phase, Phase::Ready);
     assert!(!s.has("opening-cover"));
     assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::Open));
@@ -240,7 +246,7 @@ fn failed_cover_shows_the_reason_and_retries() {
     assert!(s.shows("This project failed to open"));
     assert!(s.shows(StorageProblem::Corrupt.text()));
     assert_eq!(s.info("failed-cover").map(|e| e.role), Some("alert"));
-    assert!(!Request::AllProjects.ready());
+    assert!(!s.state().has_session());
     assert_eq!(s.info("failed-all").map(|e| e.disabled), Some(true));
     s.click("failed-retry");
     assert_eq!(s.state().phase, Phase::Ready);
@@ -528,14 +534,7 @@ fn project_menu_lists_the_web_items() {
         assert!(s.shows(label), "{label}");
     }
     assert_eq!(s.info("pm-delete").map(|e| e.disabled), Some(true));
-    for key in [
-        "pm-new",
-        "pm-all",
-        "pm-demo",
-        "pm-starry",
-        "pm-open",
-        "pm-download",
-    ] {
+    for key in ["pm-new", "pm-all", "pm-demo", "pm-starry", "pm-open"] {
         assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
     }
     assert_eq!(s.info("pm-rename").map(|e| e.disabled), Some(false));
@@ -618,7 +617,7 @@ fn every_scene_renders() {
     let names: Vec<&str> = shell::SCENES.iter().map(|(name, _)| *name).collect();
     assert!(names.contains(&"light") && names.contains(&"dark"));
     for (name, apply) in shell::SCENES {
-        let mut app = app();
+        let mut app = App::new(Box::new(mappd_app::engine::sample()), Prefs::memory());
         apply(&mut app);
         let s = Shell::new(app, false);
         assert!(s.has("shell"), "{name}");
@@ -1099,6 +1098,280 @@ fn key_preview_names_sit_on_their_shapes() {
         app.engine = Box::new(engine);
     });
     assert!(!s.has(&label));
+}
+
+struct Stored {
+    _dir: tempfile::TempDir,
+    s: Shell,
+}
+
+fn stored() -> Stored {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = Store::open(dir.path()).expect("store opens");
+    let session = Session::from_store(store, STARRY_NIGHT_DEMO);
+    let engine = FakeEngine::new(Document::new_untitled(), None);
+    let app = App::with_session(Box::new(engine), Prefs::memory(), session);
+    let mut s = Shell::new(app, false);
+    settle_store(&mut s);
+    Stored { _dir: dir, s }
+}
+
+fn settle_store(s: &mut Shell) {
+    for _ in 0..4000 {
+        s.step(STEP);
+        let app = s.state();
+        if app.phase == Phase::Ready && !app.store_busy() && !app.installing() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the store never settled");
+}
+
+fn listed(s: &mut Shell, count: usize) -> Vec<ProjectId> {
+    for _ in 0..4000 {
+        s.step(STEP);
+        let list = s.state().projects().expect("lists");
+        if list.len() == count {
+            return list.into_iter().map(|summary| summary.project).collect();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the list never had {count} projects");
+}
+
+fn open_id(s: &Shell) -> Option<ProjectId> {
+    s.state().current().map(|target| target.project)
+}
+
+#[test]
+fn boot_opens_a_stored_project() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    assert!(s.state().has_session());
+    let id = open_id(s).expect("a project is open");
+    assert_eq!(s.state().project.id, Some(id.to_string()));
+    assert_eq!(listed(s, 1), vec![id]);
+}
+
+#[test]
+fn project_menu_items_wake_with_a_store() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    s.click("project-trigger");
+    s.step(0.3);
+    for key in ["pm-new", "pm-all", "pm-demo", "pm-starry", "pm-delete"] {
+        assert_eq!(s.info(key).map(|e| e.disabled), Some(false), "{key}");
+    }
+    s.click("pm-all");
+    s.step(0.3);
+    assert_eq!(s.state().menu, None);
+    assert!(s.has(DIALOG));
+}
+
+#[test]
+fn new_and_open_switch_the_stored_project() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let first = open_id(s).expect("first project");
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::NewProject, tx));
+    assert_eq!(s.state().phase, Phase::Opening);
+    settle_store(s);
+    let second = open_id(s).expect("second project");
+    assert_ne!(first, second);
+    assert_eq!(listed(s, 2).len(), 2);
+    let back = first.clone();
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        let now = app.now;
+        app.dialog_event(now, DialogEvent::RequestedOpen(back), tx);
+    });
+    s.poll();
+    settle_store(s);
+    assert_eq!(open_id(s), Some(first));
+}
+
+#[test]
+fn deleting_the_open_project_reopens_another() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::NewProject, tx));
+    settle_store(s);
+    listed(s, 2);
+    let doomed = open_id(s).expect("open project");
+    let name = s.state().engine.doc().name;
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        app.request(Request::DeleteProject, tx);
+        projects::confirm_delete(app);
+    });
+    s.poll();
+    settle_store(s);
+    let left = listed(s, 1);
+    assert!(!left.contains(&doomed));
+    assert_eq!(open_id(s), left.first().cloned());
+    assert_eq!(
+        s.state().toast.as_ref().map(|toast| toast.text.clone()),
+        Some(deleted_text(&name))
+    );
+}
+
+#[test]
+fn renaming_the_open_project_renames_the_doc() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let id = open_id(s).expect("open project");
+    s.act(|app, _| assert!(app.rename(&id, "Lake")));
+    assert_eq!(s.state().engine.doc().name, "Lake");
+}
+
+fn rename_doc(s: &mut Shell, name: &str) {
+    let name = name.to_owned();
+    s.act(move |app, _| {
+        let _ = app.engine.dispatch(Action::RenameProject(name));
+    });
+}
+
+fn settle_save(s: &mut Shell) {
+    for _ in 0..4000 {
+        s.step(STEP);
+        if s.state().save == SaveState::Saved {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the save never finished");
+}
+
+#[test]
+fn the_save_state_follows_the_store() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    settle_save(s);
+    rename_doc(s, "Lake");
+    s.step(STEP);
+    assert!(
+        matches!(s.state().save, SaveState::Unsaved | SaveState::Saving),
+        "{:?}",
+        s.state().save
+    );
+    settle_save(s);
+}
+
+#[test]
+fn quit_writes_the_last_edit() {
+    let Stored { _dir: dir, mut s } = stored();
+    let id = open_id(&s).expect("open project");
+    rename_doc(&mut s, "Lake");
+    s.step(STEP);
+    s.act(|app, _| app.quit());
+    s.act(|app, _| app.quit());
+    drop(s);
+    let store = Store::open(dir.path()).expect("store opens");
+    let list = store.list().expect("lists");
+    let name = list.iter().find(|summary| summary.project == id);
+    assert_eq!(name.map(|summary| summary.name.as_str()), Some("Lake"));
+}
+
+#[test]
+fn deleted_text_and_problems_match_the_web() {
+    assert_eq!(deleted_text("Lake"), "Deleted \u{201c}Lake\u{201d}.");
+    let in_use = StorageError::new(Problem::InUse, "locked");
+    assert_eq!(problem_of(&in_use), StorageProblem::NotOwner);
+    let corrupt = StorageError::new(Problem::Corrupt, "bad");
+    assert_eq!(problem_of(&corrupt), StorageProblem::Corrupt);
+}
+
+#[test]
+fn installing_into_a_loading_engine_makes_it_ready() {
+    let s = Shell::new(app_with(|e| e.set_mode(EngineMode::Loading)), false);
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert_eq!(s.state().engine.mode(), EngineMode::Ready);
+}
+
+#[test]
+fn the_real_engine_sample_disables_unbuilt_actions() {
+    let engine = mappd_app::engine::sample();
+    assert_eq!(engine.mode(), EngineMode::Ready);
+    assert!(engine.element(&ElementId("e4".to_owned())).is_some());
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    select_rect(&mut s);
+    s.act(|app, _| app.open_stage_menu([100.0, 60.0]));
+    s.step(0.3);
+    for key in ["copy", "paste"] {
+        assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
+    }
+}
+
+fn download_to(s: &mut Shell, path: &std::path::Path) {
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::DownloadProject, tx));
+    let name =
+        s.rt.file_dialog()
+            .and_then(|(_, options)| options.file_name.clone())
+            .expect("a save dialog");
+    assert!(name.ends_with(".mappd"), "{name}");
+    s.rt.resolve_file_dialog(Some(path.to_path_buf()))
+        .expect("the dialog resolves");
+    s.poll();
+}
+
+fn open_from(s: &mut Shell, path: &std::path::Path) {
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::OpenFile, tx));
+    assert!(s.rt.file_dialog().is_some());
+    s.rt.resolve_file_dialog(Some(path.to_path_buf()))
+        .expect("the dialog resolves");
+    s.poll();
+}
+
+#[test]
+fn download_project_writes_a_mappd_file() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let out = tempfile::tempdir().expect("temp dir");
+    let path = out.path().join("map.mappd");
+    download_to(s, &path);
+    assert!(path.exists());
+    let toast = s.state().toast.clone().expect("a toast");
+    assert_eq!(toast.tone, ToastTone::Info);
+    assert!(toast.text.starts_with("Saved"), "{}", toast.text);
+}
+
+#[test]
+fn open_file_adopts_a_saved_project() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let out = tempfile::tempdir().expect("temp dir");
+    let path = out.path().join("map.mappd");
+    download_to(s, &path);
+    let first = open_id(s).expect("first project");
+    open_from(s, &path);
+    settle_store(s);
+    assert!(s.state().importing.is_none());
+    assert_ne!(open_id(s), Some(first));
+    assert_eq!(listed(s, 2).len(), 2);
+}
+
+#[test]
+fn open_file_reports_a_broken_file() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let out = tempfile::tempdir().expect("temp dir");
+    let path = out.path().join("junk.mappd");
+    std::fs::write(&path, b"not a zip").expect("writes");
+    open_from(s, &path);
+    assert!(s.state().importing.is_none());
+    let toast = s.state().toast.clone().expect("a toast");
+    assert_eq!(toast.tone, ToastTone::Bad);
+    assert_eq!(listed(s, 1).len(), 1);
+}
+
+#[test]
+fn file_items_need_a_store() {
+    let mut s = Shell::ready(false);
+    s.click("project-trigger");
+    s.step(0.3);
+    assert_eq!(s.info("pm-open").map(|e| e.disabled), Some(true));
+    assert_eq!(s.info("pm-download").map(|e| e.disabled), Some(false));
 }
 
 #[test]

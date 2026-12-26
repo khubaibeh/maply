@@ -57,7 +57,7 @@ pub fn importing(t: &Theme, import: &Import) -> El {
         )
 }
 
-pub fn failed(t: &Theme, error: Option<&str>) -> El {
+pub fn failed(t: &Theme, error: Option<&str>, stored: bool) -> El {
     let c = &t.colors;
     cover("failed-cover", "alert", c.stage)
         .child(empty_icon(t, Icon::FileX, EmptyTone::Bad))
@@ -80,7 +80,8 @@ pub fn failed(t: &Theme, error: Option<&str>) -> El {
                         .lead(Icon::Folder)
                         .size(Size::Small)
                         .look(Look::Outline)
-                        .disabled(!Request::AllProjects.ready())
+                        .disabled(!stored || !Request::AllProjects.ready())
+                        .on_press(|s: &mut App, tx: &mut Tx| s.request(Request::AllProjects, tx))
                         .build(t)
                         .mt(BUTTON_SHIFT),
                 )

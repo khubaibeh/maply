@@ -18,7 +18,7 @@ Run these from `apps/native`. The toolchain is pinned in `rust-toolchain.toml` (
 
 `--snap`, `--tree` and `--script` render headless and show no window. Use them, the headless `rune::Runtime`, or `cargo test` to check UI work. Do not open the app window from an agent or a test.
 
-Scenes come in a `light` and a `dark` form: `light`, `light-panel-closed`, `light-boot`, `light-opening`, `light-importing`, `light-failed`, `light-toast`, `light-toast-bad`, `light-reader`, `light-removed`, `light-updating`, `light-names`, `light-project-menu`, `light-scheme-menu`, `light-rename`, `light-rect`, `light-text`, `light-mixed`, `light-picker`, and the same names with `dark`. Right panel snapshots live in `crates/app/tests/data`.
+Scenes come in a `light` and a `dark` form: `light`, `light-panel-closed`, `light-boot`, `light-opening`, `light-importing`, `light-failed`, `light-toast`, `light-toast-bad`, `light-reader`, `light-removed`, `light-updating`, `light-names`, `light-project-menu`, `light-scheme-menu`, `light-rename`, `light-rect`, `light-text`, `light-mixed`, `light-picker`, `light-stage-menu`, `light-more-menu`, `light-assign`, and the same names with `dark`. Right panel snapshots live in `crates/app/tests/data`.
 
 Build times on the dev machine, with rune already compiled:
 
@@ -108,7 +108,7 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 
 **Geometry uses `kurbo`.** Internal types use `Point`, `Size`, `Rect`, `Vec2` and `Affine`. The wire keeps web field names through `#[serde(flatten)]`. For example, `RectShape` holds `origin: Point` and `size: Size`, and the wire still reads `x`, `y`, `width` and `height`. `Frame` is the web `{x, y, width, height}` box. Use `Frame::rect()` for a `kurbo::Rect`.
 
-**UI code depends only on the `Engine` trait.** Views read `app.engine` (a `Box<dyn Engine>`) and never name a concrete engine. `main.rs` is the composition root and picks the engine. Today that is `FakeEngine::sample()`. The real `mappd-engine` replaces it there and nowhere else.
+**UI code depends only on the `Engine` trait.** Views read `app.engine` (a `Box<dyn Engine>`) and never name a concrete engine. `main.rs` is the composition root and picks the engine: `mappd-engine`, built by `mappd_app::engine`. The window starts it empty and boots the store session into it. Headless runs and scenes load `fixtures/sample.mappd` into it with `engine::sample()`. `FakeEngine` serves the tests only.
 
 **Tokens, not literals.** Take colors from `Theme::get(scheme).colors`, sizes from `mappd_theme::{shell, radius, border, z, opacity, blur, sp}`, and text styles from `mappd_theme::typography`. Use the token table below to map a web var or Tailwind class to its Rust name.
 
@@ -443,8 +443,10 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - The web stage "settle before busy" step (`attachStage`) is not ported.
 
 - The right drawer slides in and out, but it also slides after a keyboard toggle. The web turns the slide off under keyboard input.
-- Menu items, buttons and lock actions with no owner yet render disabled: new project, all projects, demos, open file, import SVG, download, export SVG, delete, help, take over, cancel, save as new and reload. The panel's Export names event does nothing yet.
-- The app opens an untitled document through the workspace install. Stored projects wait on A-19.
+- Menu items, buttons and lock actions with no owner yet render disabled: import SVG, export SVG, help, take over, cancel, save as new and reload. The panel's Export names event does nothing yet.
+- The app window boots through `mappd_workspace::session::Session` on the store under `default_root()`. It opens the last project, and the project menu and the projects dialog create, open, rename and delete stored projects. `--snap`, `--tree`, `--script` and the tests without a session open an untitled document instead, and the store items stay disabled.
+- `mappd-engine` still stubs point mode and the clipboard. The stage menu shows Edit points, Cut, Copy and Paste as disabled, and the inspector shows Edit points as disabled, with the tip "Not available yet". The `-points` scenes are gone until point mode lands. Grid edits wait on pkg-engine-grid.
+- The session saves in the background. The bottom strip shows its save state, as web `saveStateOf` does, and the window close and the app quit write the open project. Mod+S (web `SaveNow` and its toast) waits on the app key map. Download skips the web `settle` step, because the native stage commits each gesture on release and has no crop mode. Project dates use UTC, because the app reads no time zone.
 - The Assign keys panel (A-15) summary is not an `aria-live` region, and Mod+Z in the start field does nothing. The stage preview names use a rune text stroke for the web `paint-order: stroke` halo.
 - The canvas hosts the `mappd-stage` view. The zoom, fit and open view requests move its camera, and cameras save in the app prefs until the store lands. Selection overlays (A-04) do not show yet.
 - The tool rail and the `mappd-tools` drafts and text box run on the stage. The rail has no hover fade and no backdrop blur. Tool keys (V, H, R, O, P, T, I) and double-click text edits do not work yet. The image tool has no file picker, so its drop only resets the tool to Select. The path tool draws nothing yet.

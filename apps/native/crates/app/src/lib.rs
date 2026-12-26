@@ -1,6 +1,8 @@
 pub mod assign;
 pub mod bottom_strip;
 pub mod covers;
+pub mod engine;
+pub mod files;
 pub mod inspector;
 pub mod rail;
 pub mod shell;

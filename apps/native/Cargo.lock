@@ -706,17 +706,22 @@ version = "0.0.1"
 dependencies = [
  "kurbo",
  "mappd-elements",
+ "mappd-engine",
  "mappd-fake-engine",
  "mappd-model",
  "mappd-names",
+ "mappd-projects-dialog",
  "mappd-raster",
  "mappd-stage",
  "mappd-stage-menu",
+ "mappd-store",
  "mappd-theme",
  "mappd-tools",
+ "mappd-transfer",
  "mappd-ui",
  "mappd-workspace",
  "rune",
+ "tempfile",
 ]
 
 [[package]]

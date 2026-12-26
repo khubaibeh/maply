@@ -26,6 +26,7 @@ use super::{
     remove, reorder, request, reset_rotation, set_bindable, set_locked, set_visible, state,
     suggestion, swatch as press_swatch, toggle_picker,
 };
+use crate::engine::UNBUILT;
 use crate::shell::App;
 
 const SECTION_TOP: f32 = 12.0;
@@ -972,8 +973,8 @@ fn selection_sections(ctx: &Ctx, selection: &SelectionInfo) -> Vec<El> {
                 small("edit-points", "Edit points")
                     .look(Look::Outline)
                     .lead(Icon::Path)
-                    .tip(block.unwrap_or("Edit points  Enter"))
-                    .disabled(frozen || hidden)
+                    .tip(block.unwrap_or(UNBUILT))
+                    .disabled(true)
                     .on_press(|s: &mut App, _| edit_points(s))
                     .build(t)
                     .w_full(),
