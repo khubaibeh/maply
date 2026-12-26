@@ -1,6 +1,6 @@
+use mappd_model::text::grouped;
 use mappd_store::catalog::ProjectSummary;
 use mappd_store::ids::ProjectId;
-use mappd_workspace::notice::grouped;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {

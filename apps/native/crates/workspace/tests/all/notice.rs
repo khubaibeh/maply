@@ -1,13 +1,9 @@
 use mappd_transfer::grid::GridNotice;
-use mappd_workspace::notice::{grid_notice_text, grouped, load_notes, load_notice, repair_notice};
+use mappd_workspace::notice::{grid_notice_text, load_notes, load_notice, repair_notice};
 use mappd_workspace::workspace::demo_name;
 
 #[test]
-fn groups_counts_like_the_web_locale() {
-    assert_eq!(grouped(0), "0");
-    assert_eq!(grouped(999), "999");
-    assert_eq!(grouped(1000), "1,000");
-    assert_eq!(grouped(1_234_567), "1,234,567");
+fn the_demo_name_groups_its_count() {
     assert_eq!(demo_name(50_000), "Demo 50,000");
 }
 

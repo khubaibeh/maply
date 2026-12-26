@@ -118,7 +118,7 @@ It builds on `mappd-model` (handles, samples, intents, shape kinds) and `mappd-g
 | `session.ts` `dragThreshold` | `moving::DRAG_THRESHOLD`, `moving::drag_started` |
 | `session.ts` `nearest`, `snapAxis` | `snap::snap_axis` |
 | `session.ts` `frameTargets` | `snap::frame_lines` |
-| `session.ts` `snapPoint`, `PointSnap` | `snap::snap_point`, `snap::PointSnap` |
+| `session.ts` `snapPoint`, `PointSnap` | `snap::snap_point`, `mappd_model::engine::PointSnap` |
 | `session.ts` `EdgeSnap`, `Snapped` | `resize::Resize::snap`, `snap::Snapped` |
 | `session.ts` `Guide` | `guide::Guide` |
 | `session.ts` `Session.preview` case `move` | `moving::move_step` |

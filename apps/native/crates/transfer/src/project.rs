@@ -4,11 +4,14 @@ use std::fmt;
 use mappd_formats::zip::{
     ZipError, ZipFailure, ZipInput, ZipLimits, ZipMethod, open_zip, write_zip,
 };
-use mappd_model::doc::{Camera, Canvas, Document, Element, ElementId, Frame, MetaRule, Shape};
-use mappd_model::wire::json::js_number;
-use mappd_model::wire::project::{
-    ELEMENTS_ENTRY, FORMAT, ImageEntry, KIND, MANIFEST_ENTRY, Manifest, asset_entry,
+use mappd_model::doc::{
+    Camera, Canvas, Document, Element, ElementId, Frame, ImageType, MetaRule, NameGrid, Shape,
 };
+use mappd_model::wire::json::{js_number, to_js_string};
+use mappd_model::wire::project::{
+    APP, ELEMENTS_ENTRY, FORMAT, KIND, MANIFEST_ENTRY, PLAIN_FORMAT, asset_entry,
+};
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::grid::{GridNotice, coerce_grid};
@@ -105,6 +108,28 @@ pub struct WrittenProject {
     pub missing: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct ManifestJson<'a> {
+    kind: &'a str,
+    format: u64,
+    app: &'a str,
+    name: &'a str,
+    canvas: &'a Canvas,
+    grid: &'a NameGrid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<Camera>,
+    shapes: usize,
+    images: Vec<ImageJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct ImageJson<'a> {
+    hash: &'a str,
+    #[serde(rename = "type")]
+    kind: ImageType,
+    bytes: usize,
+}
+
 pub fn encode_lines<'a>(shapes: impl IntoIterator<Item = &'a Shape>) -> String {
     shapes
         .into_iter()
@@ -124,25 +149,30 @@ pub fn write_project(
         .collect();
     let lines = encode_lines(shapes.iter().copied());
     let collected = collect_images(&shapes, read_image);
-    let owned: Vec<Shape> = shapes.iter().map(|shape| (*shape).clone()).collect();
-    let entries = collected
-        .images
-        .iter()
-        .map(|image| ImageEntry {
-            hash: image.hash.clone(),
-            kind: image.kind,
-            bytes: image.bytes.len(),
-        })
-        .collect();
-    let manifest = Manifest::new(
-        document.name.clone(),
-        document.canvas.clone(),
-        document.grid.clone(),
+    let manifest = ManifestJson {
+        kind: KIND,
+        format: if shapes.iter().any(|shape| shape.is_turned()) {
+            FORMAT
+        } else {
+            PLAIN_FORMAT
+        },
+        app: APP,
+        name: &document.name,
+        canvas: &document.canvas,
+        grid: &document.grid,
         camera,
-        &owned,
-        entries,
-    )
-    .to_json();
+        shapes: shapes.len(),
+        images: collected
+            .images
+            .iter()
+            .map(|image| ImageJson {
+                hash: &image.hash,
+                kind: image.kind,
+                bytes: image.bytes.len(),
+            })
+            .collect(),
+    };
+    let manifest = to_js_string(&manifest).expect("manifest serializes");
     let names: Vec<String> = collected
         .images
         .iter()

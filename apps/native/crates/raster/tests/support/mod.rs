@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mappd_raster::{
-    AssetId, Assets, Bitmap, Color, Ending, Image, Item, ItemId, OrderKey, PathData, Rect, Segment, Shape, Stroke,
+    AssetId, Assets, Bitmap, Color, Ending, Image, Item, ItemId, OrderKey, PathData, Rect, Segment,
+    Shape, Stroke,
 };
 use serde::Deserialize;
 
@@ -31,7 +32,12 @@ pub fn parse_color(value: &str) -> Option<Color> {
     let n = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
         6 => Some(Color::rgb(n)),
-        8 => Some(Color::rgba((n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8)),
+        8 => Some(Color::rgba(
+            (n >> 24) as u8,
+            (n >> 16) as u8,
+            (n >> 8) as u8,
+            n as u8,
+        )),
         _ => None,
     }
 }
@@ -135,7 +141,10 @@ pub enum Spec {
 
 fn segment(raw: &[serde_json::Value]) -> Segment {
     let tag = raw[0].as_str().expect("segment tag");
-    let v: Vec<f64> = raw[1..].iter().map(|n| n.as_f64().expect("segment number")).collect();
+    let v: Vec<f64> = raw[1..]
+        .iter()
+        .map(|n| n.as_f64().expect("segment number"))
+        .collect();
     match tag {
         "M" => Segment::Move([v[0], v[1]]),
         "L" => Segment::Line([v[0], v[1]]),
@@ -194,7 +203,11 @@ impl Spec {
                 x: *x,
                 y: *y,
                 path: Arc::new(PathData::new(segments.iter().map(|s| segment(s)).collect())),
-                ending: if *closed { Ending::Closed } else { Ending::Open },
+                ending: if *closed {
+                    Ending::Closed
+                } else {
+                    Ending::Open
+                },
                 fill: parse_color(fill),
                 stroke: stroke_of(stroke, *stroke_width),
             },
@@ -253,7 +266,9 @@ fn grid_shapes(grid: &Grid) -> Vec<Shape> {
         for c in 0..grid.cols {
             let i = r * grid.cols + c;
             let (x, y) = (c as f64 * grid.step, r as f64 * grid.step);
-            let color = Color::rgb((((i * 97) % 256) << 16 | ((i * 57) % 256) << 8 | ((i * 31) % 256)) as u32);
+            let color = Color::rgb(
+                (((i * 97) % 256) << 16 | ((i * 57) % 256) << 8 | ((i * 31) % 256)) as u32,
+            );
             out.push(match i % 3 {
                 0 => Shape::Rect {
                     rect: Rect {
@@ -276,7 +291,10 @@ fn grid_shapes(grid: &Grid) -> Vec<Shape> {
                 _ => Shape::Path {
                     x,
                     y,
-                    path: Arc::new(PathData::new(vec![Segment::Move([0.0, 0.0]), Segment::Line([30.0, 20.0])])),
+                    path: Arc::new(PathData::new(vec![
+                        Segment::Move([0.0, 0.0]),
+                        Segment::Line([30.0, 20.0]),
+                    ])),
                     ending: Ending::Open,
                     fill: None,
                     stroke: Some(Stroke { color, width: 6.0 }),
@@ -291,7 +309,12 @@ pub fn pattern_image(size: &Size) -> Image {
     let mut rgba = Vec::new();
     for y in 0..size.height {
         for x in 0..size.width {
-            rgba.extend_from_slice(&[(x * 32) as u8, (y * 40) as u8, (128 + ((x + y) % 2) * 100) as u8, 255]);
+            rgba.extend_from_slice(&[
+                (x * 32) as u8,
+                (y * 40) as u8,
+                (128 + ((x + y) % 2) * 100) as u8,
+                255,
+            ]);
         }
     }
     Image::from_rgba(size.width, size.height, &rgba).expect("pattern image")
@@ -304,8 +327,12 @@ pub struct Loaded {
 }
 
 pub fn load_fixture(name: &str) -> Loaded {
-    let path = crate_dir().join("tests/fixtures").join(format!("{name}.json"));
-    let fixture: Fixture = serde_json::from_str(&std::fs::read_to_string(path).expect("read fixture")).expect("parse fixture");
+    let path = crate_dir()
+        .join("tests/fixtures")
+        .join(format!("{name}.json"));
+    let fixture: Fixture =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("read fixture"))
+            .expect("parse fixture");
     let shapes: Vec<Shape> = match fixture.demo.as_deref() {
         Some("starry-night") => starry_night().shapes,
         _ => fixture
@@ -323,7 +350,11 @@ pub fn load_fixture(name: &str) -> Loaded {
     }
     Loaded {
         tiles: fixture.tiles,
-        items: shapes.into_iter().enumerate().map(|(i, s)| item(i, s)).collect(),
+        items: shapes
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| item(i, s))
+            .collect(),
         assets,
     }
 }
@@ -347,7 +378,10 @@ fn smooth_curve(at: &[[f64; 2]]) -> PathData {
         let (a, j) = (at[i], i + 1);
         let b = at[j];
         if j == n - 1 && n > 2 {
-            segments.push(Segment::Quad([a[0] + t[i][0] * 1.5, a[1] + t[i][1] * 1.5], b));
+            segments.push(Segment::Quad(
+                [a[0] + t[i][0] * 1.5, a[1] + t[i][1] * 1.5],
+                b,
+            ));
         } else {
             segments.push(Segment::Cubic(
                 [a[0] + t[i][0], a[1] + t[i][1]],
@@ -360,7 +394,8 @@ fn smooth_curve(at: &[[f64; 2]]) -> PathData {
 }
 
 pub fn starry_night() -> Demo {
-    let packed = std::fs::read(web_dir().join("src/demos/starry-night.bin")).expect("read starry night demo");
+    let packed = std::fs::read(web_dir().join("src/demos/starry-night.bin"))
+        .expect("read starry night demo");
     let mut data = Vec::new();
     flate2::read::GzDecoder::new(packed.as_slice())
         .read_to_end(&mut data)
@@ -377,7 +412,9 @@ pub fn starry_night() -> Demo {
     let cols = width.div_ceil(cell);
     let rects = cols * height.div_ceil(cell);
     let heads = 17 + rects * 3;
-    let steps: usize = (0..marks).map(|i| usize::from(u8_at(heads + i) & 7) - 1).sum();
+    let steps: usize = (0..marks)
+        .map(|i| usize::from(u8_at(heads + i) & 7) - 1)
+        .sum();
     let radii = heads + marks;
     let colors = radii + marks;
     let xs = colors + marks * 3;
@@ -398,7 +435,11 @@ pub fn starry_night() -> Demo {
                 height: h,
             },
             rotation: 0.0,
-            fill: Some(rgb(u8_at(17 + i), u8_at(17 + rects + i), u8_at(17 + rects * 2 + i))),
+            fill: Some(rgb(
+                u8_at(17 + i),
+                u8_at(17 + rects + i),
+                u8_at(17 + rects * 2 + i),
+            )),
             stroke: None,
         });
     }
@@ -406,7 +447,11 @@ pub fn starry_night() -> Demo {
     for i in 0..marks {
         let knots = usize::from(u8_at(heads + i) & 7);
         let r = f64::from(u8_at(radii + i)) / 8.0;
-        let color = rgb(u8_at(colors + i), u8_at(colors + marks + i), u8_at(colors + marks * 2 + i));
+        let color = rgb(
+            u8_at(colors + i),
+            u8_at(colors + marks + i),
+            u8_at(colors + marks * 2 + i),
+        );
         let x = f64::from(u16_at(xs + i * 2)) / 2.0;
         let y = f64::from(u16_at(ys + i * 2)) / 2.0;
         if knots == 1 {
@@ -473,8 +518,18 @@ pub fn diff(actual: &[u8], expected: &[u8], threshold: u8) -> Diff {
     let mut max = 0u8;
     let mut sum = 0u64;
     let mut over = 0usize;
-    for (a, e) in actual.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0) {
-        let d = a.iter().zip(e).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+    for (a, e) in actual
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.as_chunks::<4>().0)
+    {
+        let d = a
+            .iter()
+            .zip(e)
+            .map(|(x, y)| x.abs_diff(*y))
+            .max()
+            .unwrap_or(0);
         max = max.max(d);
         sum += u64::from(d);
         if d > threshold {

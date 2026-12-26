@@ -40,7 +40,10 @@ impl View {
     }
 
     pub fn to_screen(self, world: Point) -> Point {
-        Point::new((world.x - self.x) * self.zoom, (world.y - self.y) * self.zoom)
+        Point::new(
+            (world.x - self.x) * self.zoom,
+            (world.y - self.y) * self.zoom,
+        )
     }
 
     pub fn to_world(self, screen: Point) -> Point {
@@ -155,7 +158,9 @@ pub fn edge_pan(x: f64, y: f64, width: f64, height: f64) -> (f64, f64) {
         if at < EDGE_PAN_ZONE {
             -(((EDGE_PAN_ZONE - at.max(-EDGE_PAN_ZONE)) / EDGE_PAN_ZONE) * EDGE_PAN_SPEED).ceil()
         } else if at > size - EDGE_PAN_ZONE {
-            (((at.min(size + EDGE_PAN_ZONE) - (size - EDGE_PAN_ZONE)) / EDGE_PAN_ZONE) * EDGE_PAN_SPEED).ceil()
+            (((at.min(size + EDGE_PAN_ZONE) - (size - EDGE_PAN_ZONE)) / EDGE_PAN_ZONE)
+                * EDGE_PAN_SPEED)
+                .ceil()
         } else {
             0.0
         }

@@ -1,7 +1,7 @@
 use kurbo::{Point, Size};
 use mappd_model::doc::{
-    Base, Canvas, CircleShape, Document, Element, ElementId, Frame, NameGrid, Node, PathData, PathShape,
-    RectShape, Segment, Shape,
+    Base, Canvas, CircleShape, Document, Element, ElementId, Frame, NameGrid, Node, PathData,
+    PathShape, RectShape, Segment, Shape,
 };
 use mappd_model::wire::demo::{Demo, SEAM};
 use mappd_theme::STARRY_NIGHT_DEMO;
@@ -85,7 +85,9 @@ pub fn starry_night() -> Document {
             continue;
         }
         strokes[layer] += 1;
-        let points: Vec<Point> = std::iter::once(Point::ZERO).chain(mark.knots.iter().copied()).collect();
+        let points: Vec<Point> = std::iter::once(Point::ZERO)
+            .chain(mark.knots.iter().copied())
+            .collect();
         shapes.push(Shape::Path(PathShape {
             base: base(format!("stroke_l{layer}_{}", strokes[layer])),
             origin: mark.start,

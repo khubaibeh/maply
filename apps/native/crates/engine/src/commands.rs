@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use kurbo::{Point, Size};
+use mappd_geom::frame::Frame;
+use mappd_geom::rotation::{cos_sin, to_world};
 use mappd_model::doc::{Element, ElementId, Paint, Shape};
 use mappd_model::engine::{Coalesce, EditError, InvalidReason, Patch, SelectIntent};
 
@@ -121,6 +124,62 @@ pub fn remove_selection(context: &Context) -> Result<Planned, EditError> {
         })
     }
     .into())
+}
+
+fn pinned(origin: Point, size: Size, angle: f64, next: Size) -> Point {
+    let frame = Frame::new(origin.x, origin.y, size.width, size.height);
+    let pin = to_world(frame, Some(angle), origin);
+    let (c, s) = cos_sin(angle);
+    let Size { width, height } = next;
+    Point::new(
+        pin.x + c * width / 2.0 - s * height / 2.0 - width / 2.0,
+        pin.y + s * width / 2.0 + c * height / 2.0 - height / 2.0,
+    )
+}
+
+pub fn edit_text(
+    id: ElementId,
+    text: String,
+    top: f64,
+    size: Size,
+    label: String,
+) -> impl FnOnce(&Context) -> Result<Planned, EditError> {
+    move |context| {
+        let Some(before) = context.document.get(&id).cloned() else {
+            return Err(EditError::Invalid(InvalidReason::Missing(id)));
+        };
+        if text.is_empty() {
+            return Ok(EditPlan {
+                selection_after: Some(SelectIntent::None),
+                ..EditPlan::new(ChangeSet {
+                    elements: vec![ElementChange::Remove(before)],
+                    ..ChangeSet::new("Delete")
+                })
+            }
+            .into());
+        }
+        let mut after = before.as_ref().clone();
+        let Shape::Text(shape) = &mut after.shape else {
+            return Ok(Planned::Unchanged);
+        };
+        let next = Size::new(size.width, size.height.max(shape.font_size));
+        let origin = match shape.rotation {
+            None => Point::new(shape.origin.x, top),
+            Some(angle) => pinned(shape.origin, shape.size, angle, next),
+        };
+        shape.text = text;
+        shape.size = next;
+        shape.origin = origin;
+        if after == *before {
+            return Ok(Planned::Unchanged);
+        }
+        let mut change_set = ChangeSet::new(label);
+        change_set.elements.push(ElementChange::Update {
+            before,
+            after: Arc::new(after),
+        });
+        Ok(EditPlan::new(change_set).into())
+    }
 }
 
 pub fn set_project_name(name: String) -> impl FnOnce(&Context) -> Result<Planned, EditError> {

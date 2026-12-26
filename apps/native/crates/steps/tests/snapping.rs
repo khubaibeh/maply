@@ -2,8 +2,9 @@ mod support;
 
 use kurbo::Point;
 use mappd_geom::frame::Frame;
+use mappd_model::engine::PointSnap;
 use mappd_steps::guide::{Axis, Guide, extend_guides};
-use mappd_steps::snap::{PointSnap, SnapTargets, Snapped, frame_lines, snap_axis, snap_point};
+use mappd_steps::snap::{SnapTargets, Snapped, frame_lines, snap_axis, snap_point};
 use support::{close, snapping};
 
 #[test]

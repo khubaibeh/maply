@@ -1,4 +1,4 @@
-use kurbo::{Point, Rect};
+use kurbo::{Point, Rect, Size};
 
 use super::view::GestureKind;
 use crate::doc::{ElementId, Paint, Shape, ShapeKind};
@@ -193,6 +193,13 @@ pub enum Action {
         color: Option<Paint>,
     },
     RenameProject(String),
+    EditText {
+        id: ElementId,
+        text: String,
+        top: f64,
+        size: Size,
+        label: String,
+    },
     Snap(bool),
     Copy,
     Cut,

@@ -4,16 +4,25 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use mappd_raster::{Apply, AssetId, Image, ItemId, Job, Output, Region, Renderer, TileSpec, Variant};
+use mappd_raster::{
+    Apply, AssetId, Image, ItemId, Job, Output, Region, Renderer, TileSpec, Variant,
+};
 use mappd_stage::port::{Backend, Mode, Port};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sent {
-    Reset { generation: u64, revision: u64 },
+    Reset {
+        generation: u64,
+        revision: u64,
+    },
     Apply(Apply),
     Lift(Variant),
     Asset(AssetId),
-    Tiles { variant: Variant, specs: Vec<TileSpec>, before: usize },
+    Tiles {
+        variant: Variant,
+        specs: Vec<TileSpec>,
+        before: usize,
+    },
     Layer(Variant),
     Overview,
 }
@@ -40,7 +49,10 @@ impl Recorder {
 
 impl Backend for Recorder {
     fn reset(&mut self, generation: u64, revision: u64) {
-        self.note(Sent::Reset { generation, revision });
+        self.note(Sent::Reset {
+            generation,
+            revision,
+        });
         if let Some(r) = &mut self.inner {
             r.reset(generation, revision);
         }
@@ -96,7 +108,10 @@ impl Backend for Recorder {
         if std::mem::take(&mut self.log.borrow_mut().fail_next) {
             return vec![Output::Failed];
         }
-        self.inner.as_mut().map(Renderer::deliver).unwrap_or_default()
+        self.inner
+            .as_mut()
+            .map(Renderer::deliver)
+            .unwrap_or_default()
     }
 
     fn in_flight(&self) -> usize {

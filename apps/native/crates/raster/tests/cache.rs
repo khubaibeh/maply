@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use mappd_raster::{Bounds, Change, Damage, Edit, ItemId, Put, Scale, TileCache, TileKey, TileSpec, Variant, BOX_LIMIT};
+use mappd_raster::{
+    BOX_LIMIT, Bounds, Change, Damage, Edit, ItemId, Put, Scale, TileCache, TileKey, TileSpec,
+    Variant,
+};
 
 const SPAN: i32 = 10;
 const WORLD: f64 = 1024.0;
@@ -50,7 +53,9 @@ fn touching(boxes: &[Bounds]) -> HashSet<(i32, i32)> {
 }
 
 fn block_ids() -> Vec<ItemId> {
-    (0..BOX_LIMIT + 10).map(|i| ItemId::new(&format!("e{i}"))).collect()
+    (0..BOX_LIMIT + 10)
+        .map(|i| ItemId::new(&format!("e{i}")))
+        .collect()
 }
 
 #[test]
@@ -58,7 +63,12 @@ fn marks_only_tiles_under_the_old_and_new_box_for_a_move_and_its_undo() {
     let mut tiles = filled(1);
     let pad = 4.0;
     let home = Bounds::new(1500.0, 1700.0, 2400.0, 2000.0);
-    let away = Bounds::new(home.x0 + 3000.0, home.y0 + 2200.0, home.x1 + 3000.0, home.y1 + 2200.0);
+    let away = Bounds::new(
+        home.x0 + 3000.0,
+        home.y0 + 2200.0,
+        home.x1 + 3000.0,
+        home.y1 + 2200.0,
+    );
     let padded = |b: Bounds| Bounds::new(b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad);
     tiles.invalidate(Change::Edit(Edit {
         revision: 2,
@@ -122,7 +132,10 @@ fn lift_only_edits_keep_the_lift_variant_current() {
     let lift = Variant(9);
     let mut tiles = TileCache::new();
     tiles.reset(1, 1);
-    let lifted_key = TileKey { variant: lift, ..key(0, 0) };
+    let lifted_key = TileKey {
+        variant: lift,
+        ..key(0, 0)
+    };
     tiles.put(lifted_key, 1, 1, ());
     tiles.put(key(0, 0), 1, 1, ());
     let ids: HashSet<ItemId> = [ItemId::new("a")].into_iter().collect();
@@ -155,7 +168,11 @@ fn lists_scales_in_insertion_order_like_a_web_map() {
         assert_eq!(tiles.put(at_step(step, 0), 1, 0, ()), Put::Stored);
     }
     assert_eq!(tiles.put(at_step(2, 0), 1, 0, ()), Put::Stored);
-    let steps: Vec<i32> = tiles.scales(Variant::BASE).iter().map(|s| s.step()).collect();
+    let steps: Vec<i32> = tiles
+        .scales(Variant::BASE)
+        .iter()
+        .map(|s| s.step())
+        .collect();
     assert_eq!(steps, vec![2, -2, 0]);
 }
 

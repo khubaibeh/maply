@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -13,20 +13,20 @@ use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
     EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
     GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyPlanInfo,
-    Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointsInfo, Prepared, Resources,
-    ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice,
-    Stamp, Versions,
+    Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo, Prepared,
+    Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
+    SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_steps::guide::extend_guides;
 use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
 use mappd_steps::resize::{OwnStart, Ratio, ResizeStart, TurnFrame};
 use mappd_steps::rules::{Member, Need as StepNeed, keeps_ratio, need_of, snaps_for};
-use mappd_steps::snap::{Snapping, StepContext};
+use mappd_steps::snap::{Snapping, StepContext, snap_point};
 use mappd_steps::turn::TurnStart;
 
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
-use crate::commands::{remove_selection, set_fields, set_project_name};
+use crate::commands::{edit_text, remove_selection, set_fields, set_project_name};
 use crate::document::{Document, bits};
 use crate::edits::{
     add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
@@ -284,6 +284,7 @@ pub struct Engine {
     gestures: u64,
     gesture: Option<Gesture>,
     targets: Option<Arc<Targets>>,
+    free: RefCell<Option<Arc<Targets>>>,
     turned: Option<Turned>,
     resources: Resources,
     keys: u64,
@@ -308,6 +309,7 @@ impl Engine {
             gestures: 0,
             gesture: None,
             targets: None,
+            free: RefCell::new(None),
             turned: None,
             resources: Resources::default(),
             keys: 0,
@@ -595,21 +597,14 @@ impl Engine {
         })
     }
 
-    fn snap_targets(&mut self) -> Arc<Targets> {
-        let selection = self.session.selection();
-        if let Some(targets) = &self.targets
-            && targets.revision == self.document.revision()
-            && targets.selection == selection.revision()
-        {
-            return Arc::clone(targets);
-        }
+    fn build_targets(&self, selection: Option<&Selection>) -> Targets {
         let mut xs = Vec::with_capacity(self.document.len() * 3);
         let mut ys = Vec::with_capacity(self.document.len() * 3);
         for slot in self.document.order() {
             let Some(fact) = self.document.fact(*slot) else {
                 continue;
             };
-            if fact.bits & bits::HIDDEN != 0 || selection.holds(*slot) {
+            if fact.bits & bits::HIDDEN != 0 || selection.is_some_and(|s| s.holds(*slot)) {
                 continue;
             }
             let r = fact.rect;
@@ -618,13 +613,35 @@ impl Engine {
         }
         xs.sort_unstable_by(f64::total_cmp);
         ys.sort_unstable_by(f64::total_cmp);
-        let targets = Arc::new(Targets {
+        Targets {
             revision: self.document.revision(),
-            selection: selection.revision(),
+            selection: selection.map_or(0, Selection::revision),
             xs,
             ys,
-        });
+        }
+    }
+
+    fn snap_targets(&mut self) -> Arc<Targets> {
+        let selection = Arc::clone(self.session.selection());
+        if let Some(targets) = &self.targets
+            && targets.revision == self.document.revision()
+            && targets.selection == selection.revision()
+        {
+            return Arc::clone(targets);
+        }
+        let targets = Arc::new(self.build_targets(Some(&selection)));
         self.targets = Some(Arc::clone(&targets));
+        targets
+    }
+
+    fn free_targets(&self) -> Arc<Targets> {
+        if let Some(targets) = self.free.borrow().as_ref()
+            && targets.revision == self.document.revision()
+        {
+            return Arc::clone(targets);
+        }
+        let targets = Arc::new(self.build_targets(None));
+        *self.free.borrow_mut() = Some(Arc::clone(&targets));
         targets
     }
 
@@ -881,6 +898,23 @@ impl Contract for Engine {
         self.access.mode()
     }
 
+    fn snap(&self) -> bool {
+        self.snap
+    }
+
+    fn snapshot(&self) -> doc::Document {
+        doc::Document {
+            name: self.document.name().to_owned(),
+            canvas: self.document.canvas().clone(),
+            grid: self.document.grid().clone(),
+            elements: self
+                .document
+                .elements()
+                .map(|element| element.as_ref().clone())
+                .collect(),
+        }
+    }
+
     fn doc(&self) -> DocInfo {
         self.projections.doc(|| DocInfo {
             generation: self.document.generation(),
@@ -894,8 +928,6 @@ impl Contract for Engine {
             min_size: self.stats.min_size(),
             undo: self.history.undo_label().map(str::to_owned),
             redo: self.history.redo_label().map(str::to_owned),
-            mode: self.access.mode(),
-            snap: self.snap,
         })
     }
 
@@ -1080,7 +1112,7 @@ impl Contract for Engine {
             self.gesture = None;
             self.mark(Changes::NONE.with(Slice::Gesture));
         }
-        self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
+        self.mark(Changes::NONE.with(Slice::Access));
     }
 
     fn set_resources(&mut self, resources: Resources) {
@@ -1162,11 +1194,18 @@ impl Contract for Engine {
                 color,
             } => Ok(self.run(set_canvas(width, height, color))?.into()),
             Action::RenameProject(name) => Ok(self.run(set_project_name(name))?.into()),
+            Action::EditText {
+                id,
+                text,
+                top,
+                size,
+                label,
+            } => Ok(self.run(edit_text(id, text, top, size, label))?.into()),
             Action::Snap(on) => {
                 self.access.check(Need::Read)?;
                 if self.snap != on {
                     self.snap = on;
-                    self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
+                    self.mark(Changes::NONE.with(Slice::Access));
                 }
                 Ok(Outcome::Unchanged)
             }
@@ -1255,6 +1294,23 @@ impl Contract for Engine {
             tolerance,
             |element, fact| fact.open().then_some(element.order_key.as_str()),
             |element| hit_shape(&geom_of(&element.shape), at, tolerance),
+        )
+    }
+
+    fn snap_point(&self, at: Point, zoom: f64) -> PointSnap {
+        if !self.snap {
+            return PointSnap {
+                at,
+                x: None,
+                y: None,
+            };
+        }
+        let targets = self.free_targets();
+        snap_point(
+            targets.view(),
+            Some(canvas_box(self.document.canvas())),
+            at,
+            zoom,
         )
     }
 
