@@ -147,7 +147,7 @@ fn turned_text_ignores_the_canvas_and_pins_its_spot() {
     };
     let edit = Writing::new(target, false);
     let mut long = edit.clone();
-    long.set_text(&"x".repeat(40));
+    long.set_text("x".repeat(40));
     assert_eq!(long.layout(CANVAS, &mut Mono).wrap, None);
     assert_eq!(pinned_spot(turn, 40.0, 20.0), Point::new(70.0, 110.0));
 }
