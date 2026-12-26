@@ -268,9 +268,10 @@ impl PenTool {
                 Target::None => Aim::None,
             };
         }
-        match self.pointer {
-            Some(at) if !self.mods.mods && self.ring_at(engine, at).is_some() => Aim::Continue,
-            _ => Aim::None,
+        if self.hot_ring(engine).is_some() {
+            Aim::Continue
+        } else {
+            Aim::None
         }
     }
 
