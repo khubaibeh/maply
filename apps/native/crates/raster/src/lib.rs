@@ -18,7 +18,7 @@ pub use draw::{Filter, Split};
 pub use item::{AssetId, Bounds, Color, Ending, Item, ItemId, OrderKey, PathData, Rect, Segment, Shape, Stroke};
 pub use layer::{EditMode, LayerExtent, LayerPlan, LayerWindow, Offset, Selection, layer_covers, layer_window, plan_layers};
 pub use plan::{Backdrop, CellBox, Coverage, PaintOp, PaintPlan, Placed, Placement, missing_tiles, plan_paint};
-pub use pool::{Apply, FRAME_BYTES, Job, Output, Renderer, Stamp, Translate};
+pub use pool::{Apply, Chunk, FRAME_BYTES, Job, Output, Renderer, Stamp, Translate};
 pub use scene::{Index, Scene, Stats};
 pub use text::{Fonts, Typesetter};
 pub use tile::{
