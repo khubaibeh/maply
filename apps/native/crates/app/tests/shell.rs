@@ -1223,6 +1223,54 @@ fn renaming_the_open_project_renames_the_doc() {
     assert_eq!(s.state().engine.doc().name, "Lake");
 }
 
+fn rename_doc(s: &mut Shell, name: &str) {
+    let name = name.to_owned();
+    s.act(move |app, _| {
+        let _ = app.engine.dispatch(Action::RenameProject(name));
+    });
+}
+
+fn settle_save(s: &mut Shell) {
+    for _ in 0..4000 {
+        s.step(STEP);
+        if s.state().save == SaveState::Saved {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the save never finished");
+}
+
+#[test]
+fn the_save_state_follows_the_store() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    settle_save(s);
+    rename_doc(s, "Lake");
+    s.step(STEP);
+    assert!(
+        matches!(s.state().save, SaveState::Unsaved | SaveState::Saving),
+        "{:?}",
+        s.state().save
+    );
+    settle_save(s);
+}
+
+#[test]
+fn quit_writes_the_last_edit() {
+    let Stored { _dir: dir, mut s } = stored();
+    let id = open_id(&s).expect("open project");
+    rename_doc(&mut s, "Lake");
+    s.step(STEP);
+    s.act(|app, _| app.quit());
+    s.act(|app, _| app.quit());
+    drop(s);
+    let store = Store::open(dir.path()).expect("store opens");
+    let list = store.list().expect("lists");
+    let name = list.iter().find(|summary| summary.project == id);
+    assert_eq!(name.map(|summary| summary.name.as_str()), Some("Lake"));
+}
+
 #[test]
 fn deleted_text_and_problems_match_the_web() {
     assert_eq!(deleted_text("Lake"), "Deleted \u{201c}Lake\u{201d}.");

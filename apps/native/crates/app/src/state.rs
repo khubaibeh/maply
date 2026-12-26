@@ -30,7 +30,7 @@ use mappd_tools::tools::{Out, Tools};
 use mappd_transfer::project::ParsedProject;
 use mappd_ui::ui::Ui;
 use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
-use mappd_workspace::session::{OpenEvent, Session};
+use mappd_workspace::session::{OpenEvent, SaveEvent, Session};
 use mappd_workspace::workspace::Fresh;
 use rune::prefs::Prefs;
 use rune::{ColorScheme, Cursor, Drag, TextEdit, Tx};
@@ -260,6 +260,8 @@ pub struct App {
     session: Option<Session>,
     open_notice: Option<String>,
     adopting: Option<u64>,
+    save_failed: bool,
+    save_blocked: bool,
     spare_text: TextEdit,
     measure: RefCell<Option<Typesetter>>,
     boot_due: Option<f64>,
@@ -306,6 +308,8 @@ impl App {
             session: None,
             open_notice: None,
             adopting: None,
+            save_failed: false,
+            save_blocked: false,
             spare_text: TextEdit::new(""),
             measure: RefCell::new(None),
             boot_due: None,
@@ -468,6 +472,8 @@ impl App {
         }
         match event {
             Some(OpenEvent::Opened(opened)) => {
+                self.save_failed = false;
+                self.save_blocked = false;
                 self.project.id = Some(opened.project.to_string());
                 self.open_notice = opened.notice;
                 self.install = Some(Install::new(opened.document, opened.view));
@@ -491,9 +497,45 @@ impl App {
             } else {
                 Gesture::Idle
             };
-            let _ = session.tick(self.engine.as_ref(), at, gesture);
+            let saved = session.tick(self.engine.as_ref(), at, gesture);
+            match saved {
+                Some(SaveEvent::Saved(_)) => self.save_failed = false,
+                Some(SaveEvent::Failed(_)) => self.save_failed = true,
+                Some(SaveEvent::NotOwner) => self.save_blocked = true,
+                None => {}
+            }
+        }
+        if let Some(state) = self.store_save_state() {
+            self.save = state;
         }
         changed
+    }
+
+    fn store_save_state(&self) -> Option<SaveState> {
+        let session = self.session.as_ref()?;
+        let dirty = session.is_dirty();
+        Some(if session.open_id().is_none() {
+            SaveState::None
+        } else if self.save_blocked {
+            SaveState::ReadOnly
+        } else if session.is_saving() {
+            SaveState::Saving
+        } else if self.save_failed && dirty {
+            SaveState::Failed
+        } else if dirty {
+            SaveState::Unsaved
+        } else {
+            SaveState::Saved
+        })
+    }
+
+    pub fn quit(&mut self) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if let Err(error) = session.close(self.engine.as_ref(), Instant::now()) {
+            eprintln!("mappd: project not saved on quit: {error}");
+        }
     }
 
     fn next_id(&mut self) -> u64 {

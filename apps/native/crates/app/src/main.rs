@@ -28,7 +28,9 @@ fn main() {
         })
         .settle_ready(Duration::from_secs(120), |s: &App| {
             s.view_settled() && s.stage.is_settled()
-        });
+        })
+        .on_close(|s: &mut App, _| s.quit())
+        .on_quit(|s: &mut App, _| s.quit());
     app.handle().set_color_scheme(theme.color_scheme());
     app.run();
 }
