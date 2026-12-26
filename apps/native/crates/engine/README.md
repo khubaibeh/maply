@@ -9,6 +9,7 @@ The engine has one owner per fact:
 | Module | Owns |
 | --- | --- |
 | `document` | The element store: elements by id, the paint order, arrival order, name, canvas and grid. It also owns the generation and revision counters. |
+| `edited` | `EditLog`: the element ids and grid flag of each applied change set, by revision. `edited_since(revision)` reads it. It holds at most `LOG_LIMIT` (65,536) ids; past that it forgets the oldest revisions, and older asks get `None`. A new document clears it. |
 | `change` | The edit unit: `ChangeSet`, `ElementChange`, `GridChange` and `Swap`. A change set applies forward or backward. |
 | `history` | Undo and redo stacks, coalescing, the byte cost model, eviction and image pins. |
 | `session` | Selection, anchor and hover. It rebuilds the selection after each change set. |

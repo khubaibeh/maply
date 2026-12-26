@@ -89,6 +89,8 @@ pub struct FakeEngine {
     resources: Resources,
     generation: u64,
     revision: u64,
+    edits: Vec<(u64, Vec<ElementId>)>,
+    edit_floor: u64,
     selection_revision: u64,
     next_gesture: u64,
     gesture: Option<(GestureId, GestureKind)>,
@@ -231,6 +233,8 @@ impl FakeEngine {
             resources: Resources::default(),
             generation: 1,
             revision: 0,
+            edits: Vec::new(),
+            edit_floor: 0,
             selection_revision: 0,
             next_gesture: 0,
             gesture: None,
@@ -331,7 +335,7 @@ impl FakeEngine {
                 Flag::Bindable => {}
             }
         }
-        self.changed_doc();
+        self.changed_ids(ids.into_iter().collect());
         Outcome::Applied {
             label: format!("Toggle {flag:?}"),
         }
@@ -352,7 +356,7 @@ impl FakeEngine {
             self.document.elements.remove(at);
             self.selection.clear();
             self.primary = None;
-            self.changed_doc();
+            self.changed_ids(vec![id]);
             self.pending.insert(Slice::Selection);
             return Ok(Outcome::Applied {
                 label: "Delete".to_owned(),
@@ -369,7 +373,14 @@ impl FakeEngine {
     }
 
     fn changed_doc(&mut self) {
+        self.changed_ids(Vec::new());
+        self.edits.clear();
+        self.edit_floor = self.revision;
+    }
+
+    fn changed_ids(&mut self, ids: Vec<ElementId>) {
         self.revision += 1;
+        self.edits.push((self.revision, ids));
         self.pending
             .merge(Changes::of(&[Slice::Doc, Slice::Rows, Slice::Summary]));
     }
@@ -609,6 +620,21 @@ impl Engine for FakeEngine {
         }
     }
 
+    fn edited_since(&self, revision: u64) -> Option<mappd_model::engine::Edited> {
+        if revision < self.edit_floor {
+            return None;
+        }
+        let mut edited = mappd_model::engine::Edited::default();
+        for (_, ids) in self.edits.iter().filter(|(at, _)| *at > revision) {
+            for id in ids {
+                if !edited.elements.contains(id) {
+                    edited.elements.push(id.clone());
+                }
+            }
+        }
+        Some(edited)
+    }
+
     fn document_assets(&self) -> Vec<String> {
         let assets: BTreeSet<String> = self
             .document
@@ -654,6 +680,8 @@ impl Engine for FakeEngine {
         }
         self.document = prepared.document;
         self.generation += 1;
+        self.edits.clear();
+        self.edit_floor = self.revision;
         self.hovered = None;
         if prepared.keep == Keep::Session {
             let ids: BTreeSet<ElementId> = self
@@ -736,7 +764,7 @@ impl Engine for FakeEngine {
             Action::RenameProject(name) => {
                 self.edit_check()?;
                 self.document.name = name;
-                self.changed_doc();
+                self.changed_ids(Vec::new());
                 Ok(Outcome::Applied {
                     label: "Rename project".to_owned(),
                 })
