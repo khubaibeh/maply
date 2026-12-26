@@ -175,7 +175,7 @@ fn patches_coalesce_into_one_step() {
         label: "Rename".to_owned(),
         coalesce: None,
     };
-    assert_eq!(engine.dispatch(named), Ok(Outcome::Unchanged));
+    assert_eq!(engine.dispatch(named), applied("Rename"));
     let missing = Action::Patch {
         ids: Some(vec![id("gone")]),
         patch: Patch {
