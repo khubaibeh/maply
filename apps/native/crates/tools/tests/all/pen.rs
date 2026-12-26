@@ -212,7 +212,11 @@ fn a_selected_open_path_shows_rings_and_continues() {
         order_key: "a0".to_owned(),
         shape: drawn_line(),
     }]);
-    engine.dispatch(Action::Select(SelectIntent::Set(vec![id.clone()])));
+    assert!(
+        engine
+            .dispatch(Action::Select(SelectIntent::Set(vec![id.clone()])))
+            .is_ok()
+    );
     let mut tools = pen_tools(&mut engine);
     let status = tools.pen_status(&engine).expect("path tool");
     assert!(status.armed);
@@ -239,7 +243,11 @@ fn new_path_drops_the_rings() {
         order_key: "a0".to_owned(),
         shape: drawn_line(),
     }]);
-    engine.dispatch(Action::Select(SelectIntent::Set(vec![id])));
+    assert!(
+        engine
+            .dispatch(Action::Select(SelectIntent::Set(vec![id])))
+            .is_ok()
+    );
     let mut tools = pen_tools(&mut engine);
     tools.new_path();
     assert!(tools.pen_status(&engine).is_some_and(|s| !s.armed));
@@ -253,7 +261,11 @@ fn closing_a_continued_path_says_close() {
         order_key: "a0".to_owned(),
         shape: drawn_line(),
     }]);
-    engine.dispatch(Action::Select(SelectIntent::Set(vec![id])));
+    assert!(
+        engine
+            .dispatch(Action::Select(SelectIntent::Set(vec![id])))
+            .is_ok()
+    );
     let mut tools = pen_tools(&mut engine);
     let ends = tools.pen_mut().ring_ends(&engine);
     let (first, last) = (ends[0].at, ends[1].at);
