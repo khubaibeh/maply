@@ -18,7 +18,7 @@ Run these from `apps/native`. The toolchain is pinned in `rust-toolchain.toml` (
 
 `--snap`, `--tree` and `--script` render headless and show no window. Use them, the headless `rune::Runtime`, or `cargo test` to check UI work. Do not open the app window from an agent or a test.
 
-Scenes: `light`, `dark`, `light-panel-closed`, `dark-panel-closed`.
+Scenes come in a `light` and a `dark` form: `light`, `light-panel-closed`, `light-boot`, `light-opening`, `light-importing`, `light-failed`, `light-toast`, `light-toast-bad`, `light-reader`, `light-removed`, `light-updating`, `light-names`, `light-project-menu`, `light-scheme-menu`, `light-rename`, `light-rect`, `light-text`, `light-mixed`, `light-picker`, and the same names with `dark`. Right panel snapshots live in `crates/app/tests/data`.
 
 Build times on the dev machine, with rune already compiled:
 
@@ -43,7 +43,7 @@ The workspace globs `crates/*`, so a new crate joins by its folder alone. Packag
 | Crate | Package | Role |
 | --- | --- | --- |
 | `crates/theme` | `mappd-theme` | Design tokens, assets, icons, CSS-parity layout helpers |
-| `crates/model` | `mappd-model` | Document types, web-exact wire writers, the engine API contract, count text |
+| `crates/model` | `mappd-model` | Document types, wire constants, the engine API contract, count text |
 | `crates/formats` | `mappd-formats` | Zip, XML, CSV, sheet ingest, image headers |
 | `crates/transfer` | `mappd-transfer` | The one reader for projects, clips and SVG, plus their writers |
 | `crates/fake-engine` | `mappd-fake-engine` | In-memory `Engine` over the sample project, for tests and `--snap` |
@@ -134,7 +134,7 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 - `crates/model/tests/demo.rs`: the demo layout.
 - `crates/model/tests/defaults.rs`: the untitled document and the history limits.
 - `crates/model/tests/text.rs`: count grouping.
-- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, the model writers, both clips and the clip HTML.
+- `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, both clips and the clip HTML.
 - `crates/fake-engine/tests/contract.rs`: the fake satisfies `Engine`, pages rows, records actions and fires changes.
 - `crates/app/tests/shell.rs`: headless shell tests: grid, panel delay, boot hold, covers, toast timer and undo, strip sizes, colors and text, rename, menus, locks and scenes.
 
@@ -444,3 +444,9 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - The right drawer has no open or close motion yet. The panel shows or hides at once.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.
+- The color picker pad and hue bar blend in sRGB, not OKLab (rune gap G8). The pad uses nine sampled white-to-hue stops under a clear-to-black overlay. The hue bar uses 13 stops, one per 30 degrees.
+- Rune has no screen color sampling, so the picker eyedropper stays disabled with the web tip "This browser can't pick from the screen" (WEB-01h).
+- The color picker is a rune modal. A press outside closes it and does not reach the element under the pointer, and focus stays inside it.
+- The panel scrollbar shows (rune gap G7).
+- The panel queues the Continue, Assign keys, Replace image and Crop image requests in `Inspector::take_requests`. No screen reads them yet. "Show row" switches to the Names screen.
+- `color.ts` has no web tests. The Rust color tests use values from running the web `color.ts` under Node.

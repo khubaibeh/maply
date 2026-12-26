@@ -9,6 +9,7 @@ use mappd_ui::ui::Ui;
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit};
 
+use crate::inspector::Inspector;
 use crate::text::{self, StorageProblem};
 
 pub const APP_ID: &str = "mappd";
@@ -190,6 +191,7 @@ pub struct App {
     pub title: String,
     pub elements: Panel,
     pub ui: Ui,
+    pub inspector: Inspector,
     pub system_dark: Cell<bool>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
@@ -221,6 +223,7 @@ impl App {
             title: String::new(),
             elements: Panel::new(),
             ui: Ui::new(),
+            inspector: Inspector::default(),
             system_dark: Cell::new(false),
             boot_due: None,
             panel_due: None,
