@@ -70,6 +70,20 @@ struct Bound {
     view: View,
 }
 
+impl Bound {
+    fn catch_up(&mut self, engine: &dyn Engine, now: Instant) -> Document {
+        let revision = engine.stamp().revision;
+        if revision != self.seen {
+            self.seen = revision;
+            self.project.mark_meta(now);
+        }
+        let snapshot = engine.snapshot();
+        self.project
+            .mark_many(changed_keys(&self.last, &snapshot), now);
+        snapshot
+    }
+}
+
 pub struct Session {
     storage: Storage,
     starry: &'static [u8],
@@ -205,18 +219,16 @@ impl Session {
     }
 
     fn closing(&mut self, engine: &dyn Engine, now: Instant) -> Option<Closing> {
-        let bound = self.open.take()?;
+        let mut bound = self.open.take()?;
         self.writing = None;
         if bound.generation != Some(engine.stamp().generation) {
             let source = DocumentSource::new(&bound.last, bound.view);
             return Some(bound.project.closing(&source, bound.view, now));
         }
-        let mut project = bound.project;
-        let snapshot = engine.snapshot();
-        project.mark_many(changed_keys(&bound.last, &snapshot), now);
+        let snapshot = bound.catch_up(engine, now);
         let view = camera_view(engine.camera());
         let source = DocumentSource::new(&snapshot, view);
-        Some(project.closing(&source, view, now))
+        Some(bound.project.closing(&source, view, now))
     }
 
     fn start_job(&mut self, engine: &dyn Engine, now: Instant) {
@@ -374,10 +386,7 @@ impl Session {
         let Some(bound) = self.open.as_mut() else {
             return;
         };
-        let snapshot = engine.snapshot();
-        bound
-            .project
-            .mark_many(changed_keys(&bound.last, &snapshot), now);
+        let snapshot = bound.catch_up(engine, now);
         let source = DocumentSource::new(&snapshot, bound.view);
         let batch = bound.project.freeze(&source);
         bound.last = snapshot;
@@ -393,10 +402,7 @@ impl Session {
         if self.writing.is_some() {
             return FlushStart::Writing;
         }
-        let snapshot = engine.snapshot();
-        bound
-            .project
-            .mark_many(changed_keys(&bound.last, &snapshot), now);
+        let snapshot = bound.catch_up(engine, now);
         let view = camera_view(engine.camera());
         bound.view = view;
         let source = DocumentSource::new(&snapshot, view);
