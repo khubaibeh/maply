@@ -29,7 +29,9 @@ use mappd_steps::turn::TurnStart;
 
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
-use crate::commands::{assign_names, edit_text, remove_selection, set_fields, set_project_name};
+use crate::commands::{
+    assign_names, edit_text, remove_selection, replace_path, set_fields, set_project_name,
+};
 use crate::document::{Document, bits};
 use crate::edits::{
     add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
@@ -1359,6 +1361,12 @@ impl Contract for Engine {
                 size,
                 label,
             } => Ok(self.run(edit_text(id, text, top, size, label))?.into()),
+            Action::ReplacePath {
+                id,
+                before,
+                path,
+                label,
+            } => Ok(self.run(replace_path(id, *before, path, label))?.into()),
             Action::Snap(on) => {
                 self.access.check(Need::Read)?;
                 if self.snap != on {

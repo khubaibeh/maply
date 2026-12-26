@@ -45,6 +45,14 @@ pub struct PathData {
     pub nodes: Vec<Node>,
 }
 
+impl PathData {
+    pub fn is_closed(&self) -> bool {
+        self.nodes
+            .last()
+            .is_some_and(|node| node.segment == Segment::Close)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct PathOut {
     tags: Vec<u8>,

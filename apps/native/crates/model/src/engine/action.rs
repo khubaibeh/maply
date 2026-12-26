@@ -1,7 +1,7 @@
 use kurbo::{Point, Rect, Size};
 
 use super::view::GestureKind;
-use crate::doc::{ElementId, Paint, Shape, ShapeKind};
+use crate::doc::{Element, ElementId, Paint, PathData, Shape, ShapeKind};
 use crate::wire::clip::Clip;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -198,6 +198,12 @@ pub enum Action {
         text: String,
         top: f64,
         size: Size,
+        label: String,
+    },
+    ReplacePath {
+        id: ElementId,
+        before: Box<Element>,
+        path: PathData,
         label: String,
     },
     Snap(bool),

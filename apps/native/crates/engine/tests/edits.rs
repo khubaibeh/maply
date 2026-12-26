@@ -3,12 +3,15 @@ mod common;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use common::{Pick, base, id, loaded_engine, make_elements, order_key, text_shape};
+use common::{Pick, base, id, loaded_engine, make_elements, order_key, polyline, text_shape};
 use kurbo::{Point, Rect, Size, Vec2};
 use mappd_engine::edits::translated;
 use mappd_engine::engine::Engine;
 use mappd_engine::shape::shape_rect;
-use mappd_model::doc::{CircleShape, Element, ElementId, Frame, Paint, RectShape, Shape};
+use mappd_model::doc::{
+    CircleShape, Element, ElementId, Frame, Node, Paint, PathData, PathShape, RectShape, Segment,
+    Shape,
+};
 use mappd_model::engine::{
     Action, AlignTo, Coalesce, EditError, Engine as _, InvalidReason, Outcome, Patch, PointSnap,
     Reorder, SelectIntent, Side,
@@ -749,5 +752,119 @@ fn a_point_snap_sees_a_new_shape() {
     assert_eq!(
         engine.snap_point(Point::new(402.0, 300.0), 1.0).x,
         Some(400.0)
+    );
+}
+
+fn path(name: &str) -> Element {
+    Element {
+        id: id(name),
+        order_key: format!("a{name}"),
+        shape: Shape::Path(PathShape {
+            base: base(name),
+            origin: Point::new(10.0, 10.0),
+            path: polyline(&[Point::ZERO, Point::new(40.0, 0.0)]),
+            closed: false,
+            fill: Paint::None,
+            stroke: Paint::None,
+            stroke_width: 2.0,
+            bindable: true,
+        }),
+    }
+}
+
+fn closed_path() -> PathData {
+    let mut data = polyline(&[Point::ZERO, Point::new(40.0, 0.0), Point::new(40.0, 30.0)]);
+    data.nodes.push(Node {
+        segment: Segment::Close,
+        points: [Point::ZERO; 3],
+        meta: 0,
+    });
+    data
+}
+
+fn replace_path(before: &Element, data: PathData) -> Action {
+    Action::ReplacePath {
+        id: before.id.clone(),
+        before: Box::new(before.clone()),
+        path: data,
+        label: "Close path".to_owned(),
+    }
+}
+
+fn path_of(engine: &Engine, name: &str) -> (PathData, bool) {
+    match &get(engine, name).shape {
+        Shape::Path(s) => (s.path.clone(), s.closed),
+        _ => panic!("not a path"),
+    }
+}
+
+#[test]
+fn replacing_a_path_sets_the_path_and_closed_and_selects_it() {
+    let before = path("p");
+    let mut engine = loaded_engine(vec![before.clone(), rect("r", 0.0, 0.0, 10.0, 10.0, None)]);
+    engine
+        .select(SelectIntent::Set(vec![id("r")]))
+        .expect("select");
+    assert_eq!(
+        engine.dispatch(replace_path(&before, closed_path())),
+        Ok(Outcome::Applied {
+            label: "Close path".to_owned()
+        })
+    );
+    assert_eq!(path_of(&engine, "p"), (closed_path(), true));
+    assert_eq!(engine.selected().ids(), [id("p")]);
+    engine.undo().expect("undo");
+    assert_eq!(**engine.document().get(&id("p")).expect("path"), before);
+}
+
+#[test]
+fn an_open_path_stays_open() {
+    let before = path("p");
+    let mut engine = loaded_engine(vec![before.clone()]);
+    let longer = polyline(&[Point::ZERO, Point::new(40.0, 0.0), Point::new(80.0, 5.0)]);
+    engine
+        .dispatch(replace_path(&before, longer.clone()))
+        .expect("replace");
+    assert_eq!(path_of(&engine, "p"), (longer, false));
+}
+
+#[test]
+fn replacing_a_changed_missing_or_other_shape_is_stale() {
+    let before = path("p");
+    let other = rect("r", 0.0, 0.0, 10.0, 10.0, None);
+    let mut engine = loaded_engine(vec![before.clone(), other.clone()]);
+    let mut changed = before.clone();
+    changed.shape.base_mut().name = "q".to_owned();
+    assert_eq!(
+        engine.dispatch(replace_path(&changed, closed_path())),
+        Err(EditError::Stale)
+    );
+    let mut gone = before.clone();
+    gone.id = id("gone");
+    assert_eq!(
+        engine.dispatch(replace_path(&gone, closed_path())),
+        Err(EditError::Stale)
+    );
+    assert_eq!(
+        engine.dispatch(replace_path(&other, closed_path())),
+        Err(EditError::Stale)
+    );
+    assert_eq!(**engine.document().get(&id("p")).expect("path"), before);
+}
+
+#[test]
+fn replacing_a_locked_or_hidden_path_is_rejected() {
+    let mut locked = path("l");
+    locked.shape.base_mut().locked = true;
+    let mut hidden = path("h");
+    hidden.shape.base_mut().visible = false;
+    let mut engine = loaded_engine(vec![locked.clone(), hidden.clone()]);
+    assert_eq!(
+        engine.dispatch(replace_path(&locked, closed_path())),
+        Err(EditError::Locked(vec![id("l")]))
+    );
+    assert_eq!(
+        engine.dispatch(replace_path(&hidden, closed_path())),
+        Err(EditError::Locked(vec![id("h")]))
     );
 }

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Point, Rect, Size};
-use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
+use mappd_model::doc::{Camera, Document, Element, ElementId, PathData, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Field,
     FieldValue, Flag, GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample,
@@ -365,6 +365,34 @@ impl FakeEngine {
         shape.size = Size::new(size.width, size.height.max(shape.font_size));
         shape.origin.y = top;
         self.changed_doc();
+        Ok(Outcome::Applied { label })
+    }
+
+    fn replace_path(
+        &mut self,
+        id: ElementId,
+        before: Element,
+        path: PathData,
+        label: String,
+    ) -> EditResult {
+        let Some(at) = self.document.elements.iter().position(|e| e.id == id) else {
+            return Err(EditError::Stale);
+        };
+        let element = &mut self.document.elements[at];
+        if *element != before {
+            return Err(EditError::Stale);
+        }
+        let base = element.shape.base();
+        if base.locked || !base.visible {
+            return Err(EditError::Locked(vec![id]));
+        }
+        let Shape::Path(shape) = &mut element.shape else {
+            return Err(EditError::Stale);
+        };
+        shape.closed = path.is_closed();
+        shape.path = path;
+        self.changed_doc();
+        self.select(SelectIntent::Set(vec![id]));
         Ok(Outcome::Applied { label })
     }
 
@@ -736,6 +764,15 @@ impl Engine for FakeEngine {
             } => {
                 self.edit_check()?;
                 self.edit_text(id, text, top, size, label)
+            }
+            Action::ReplacePath {
+                id,
+                before,
+                path,
+                label,
+            } => {
+                self.edit_check()?;
+                self.replace_path(id, *before, path, label)
             }
             Action::RenameProject(name) => {
                 self.edit_check()?;
