@@ -2,7 +2,7 @@ use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{ElementId, Shape};
 use mappd_tools::style::CONTENT_TEXT;
 use mappd_tools::text::{
-    LINE_STEP, Measure, NEW_TEXT_SIZE, TextDone, TextEdit, TextTarget, Turn, layout_text,
+    LINE_STEP, Measure, NEW_TEXT_SIZE, TextDone, TextTarget, Turn, Writing, layout_text,
     pinned_spot,
 };
 
@@ -69,14 +69,14 @@ fn text_moves_up_to_fit_the_canvas_bottom() {
 
 #[test]
 fn empty_new_text_adds_nothing() {
-    let mut edit = TextEdit::new(TextTarget::fresh(Point::new(10.0, 40.0), None));
+    let mut edit = Writing::new(TextTarget::fresh(Point::new(10.0, 40.0), None), false);
     edit.set_text("   ");
     assert_eq!(edit.commit(CANVAS, &mut Mono, named), TextDone::Nothing);
 }
 
 #[test]
 fn new_text_adds_a_named_text_shape() {
-    let mut edit = TextEdit::new(TextTarget::fresh(Point::new(10.0, 40.0), None));
+    let mut edit = Writing::new(TextTarget::fresh(Point::new(10.0, 40.0), None), false);
     edit.set_text("hi");
     let TextDone::Add {
         shape: Shape::Text(text),
@@ -108,7 +108,7 @@ fn existing() -> TextTarget {
 
 #[test]
 fn edits_send_the_new_text_and_box() {
-    let mut edit = TextEdit::new(existing());
+    let mut edit = Writing::new(existing(), false);
     assert!(edit.untouched());
     edit.set_text("newer");
     assert!(!edit.untouched());
@@ -126,7 +126,7 @@ fn edits_send_the_new_text_and_box() {
 
 #[test]
 fn emptied_text_sends_an_empty_edit() {
-    let mut edit = TextEdit::new(existing());
+    let mut edit = Writing::new(existing(), false);
     edit.set_text("");
     let TextDone::Edit { text, .. } = edit.commit(CANVAS, &mut Mono, named) else {
         panic!("no edit");
@@ -145,9 +145,17 @@ fn turned_text_ignores_the_canvas_and_pins_its_spot() {
         at: Point::new(390.0, 20.0),
         ..existing()
     };
-    let edit = TextEdit::new(target);
+    let edit = Writing::new(target, false);
     let mut long = edit.clone();
     long.set_text(&"x".repeat(40));
     assert_eq!(long.layout(CANVAS, &mut Mono).wrap, None);
     assert_eq!(pinned_spot(turn, 40.0, 20.0), Point::new(70.0, 110.0));
+}
+
+#[test]
+fn existing_text_opens_fully_selected() {
+    let all = Writing::new(existing(), true);
+    assert_eq!(all.field.range(), (0, 3));
+    let end = Writing::new(existing(), false);
+    assert_eq!(end.field.range(), (3, 3));
 }

@@ -894,6 +894,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mappd-tools"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-fake-engine",
+ "mappd-geom",
+ "mappd-model",
+ "mappd-names",
+]
+
+[[package]]
 name = "mappd-transfer"
 version = "0.0.1"
 dependencies = [

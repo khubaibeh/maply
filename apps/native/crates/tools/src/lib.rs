@@ -4,6 +4,7 @@ pub mod place;
 pub mod style;
 pub mod text;
 pub mod tool;
+pub mod view;
 
 pub(crate) fn js_round(value: f64) -> f64 {
     (value + 0.5).floor()

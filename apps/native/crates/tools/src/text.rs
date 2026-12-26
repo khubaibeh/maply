@@ -2,6 +2,7 @@ use kurbo::{Point, Rect, Size};
 use mappd_geom::rotation::cos_sin;
 use mappd_model::doc::{Base, ElementId, NotBindable, Paint, Shape, TextShape};
 use mappd_names::names::ElementKind;
+use rune::TextEdit;
 
 use crate::js_round;
 use crate::style::CONTENT_TEXT;
@@ -113,15 +114,21 @@ pub enum TextDone {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TextEdit {
+pub struct Writing {
     target: TextTarget,
-    text: String,
+    pub field: TextEdit,
 }
 
-impl TextEdit {
-    pub fn new(target: TextTarget) -> TextEdit {
-        let text = target.text.clone();
-        TextEdit { target, text }
+impl Writing {
+    pub fn new(target: TextTarget, select_all: bool) -> Writing {
+        let mut field = TextEdit::new(&target.text);
+        let end = field.text.len();
+        if select_all {
+            field.set_selection(0, end);
+        } else {
+            field.set_caret(end);
+        }
+        Writing { target, field }
     }
 
     pub fn target(&self) -> &TextTarget {
@@ -129,15 +136,17 @@ impl TextEdit {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        &self.field.text
     }
 
     pub fn set_text(&mut self, text: impl Into<String>) {
-        self.text = text.into();
+        self.field = TextEdit::new(text.into());
+        let end = self.field.text.len();
+        self.field.set_caret(end);
     }
 
     pub fn untouched(&self) -> bool {
-        self.target.id.is_some() && self.text == self.target.text
+        self.target.id.is_some() && self.field.text == self.target.text
     }
 
     fn frame(&self, canvas: Rect) -> Option<Rect> {
@@ -145,10 +154,10 @@ impl TextEdit {
     }
 
     pub fn layout(&self, canvas: Rect, measure: &mut dyn Measure) -> TextLayout {
-        let shown = if self.text.is_empty() {
+        let shown = if self.field.text.is_empty() {
             " "
         } else {
-            &self.text
+            &self.field.text
         };
         layout_text(shown, &self.target, self.frame(canvas), measure)
     }
@@ -159,10 +168,11 @@ impl TextEdit {
         measure: &mut dyn Measure,
         name: impl FnOnce(ElementKind) -> String,
     ) -> TextDone {
-        let blank = self.text.trim().is_empty();
-        let layout =
-            (!blank).then(|| layout_text(&self.text, &self.target, self.frame(canvas), measure));
-        let TextEdit { target, text } = self;
+        let blank = self.field.text.trim().is_empty();
+        let layout = (!blank)
+            .then(|| layout_text(&self.field.text, &self.target, self.frame(canvas), measure));
+        let Writing { target, field } = self;
+        let text = field.text;
         match (target.id, layout) {
             (None, None) => TextDone::Nothing,
             (None, Some(layout)) => TextDone::Add {
