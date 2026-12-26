@@ -30,6 +30,8 @@ All calls run on the UI thread. Store work runs on the store worker thread.
 | --- | --- |
 | `Session::start(root, starry)` | Opens the store at `root` on a thread. `from_store(store, starry)` takes an open store. `starry` is the Starry Night demo bytes. |
 | `boot`, `open(id)`, `new_project(Fresh)`, `reopen_after_delete` | Start a pick. The open project closes first, with its last edits. One pick runs at a time. |
+| `adopt(engine, now, parsed)` | Opens a parsed project file as a new stored project, with its images and camera, and reports through `poll` like a pick. When an image fails to store, the open project closes and the pick reports `Failed`, or `Kept` when that close fails. |
+| `blob(hash)`, `has_blob(hash)` | Wait for the store and read an image by its hash, for save and open. A bad hash gives `None`. |
 | `poll(engine, now)` | `OpenEvent::Opened(OpenedProject { project, document, view, notice })`, `Failed(error)`, or `Kept(error)` when the open project stays. |
 | `opened(engine)` | Call after the app installs the document. Saves bind to the engine generation from then on. |
 | `tick(engine, now, gesture)` | Runs the save loop: `SaveEvent::Saved`, `Failed(problem)` or `NotOwner`. |
@@ -53,4 +55,4 @@ How saves find the changes:
 
 ## Tests
 
-`tests/all`: notice text, installs against `mappd-fake-engine`, picks against a store in a temp folder, and the session: boot, the save loop, close, flush, new and open, rename and delete, and a store that cannot open.
+`tests/all`: notice text, installs against `mappd-fake-engine`, picks against a store in a temp folder, and the session: boot, the save loop, close, flush, new and open, adopt with images, rename and delete, and a store that cannot open.

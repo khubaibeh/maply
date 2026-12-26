@@ -5,11 +5,14 @@ use std::time::{Duration, Instant};
 use kurbo::{Point, Size};
 use mappd_fake_engine::{FakeEngine, sample_document};
 use mappd_model::doc::{
-    Base, Document, Element, ElementId, NotBindable, Shape, ShapeKind, TextShape,
+    Base, Document, Element, ElementId, ImageType, NotBindable, Shape, ShapeKind, TextShape,
 };
 use mappd_model::engine::{Action, Engine, Flag, SelectIntent};
+use mappd_store::ids::BlobHash;
 use mappd_store::project::Gesture;
 use mappd_store::store::Store;
+use mappd_transfer::images::StoredImage;
+use mappd_transfer::project::ParsedProject;
 use mappd_workspace::install::install;
 use mappd_workspace::session::{FlushStart, OpenEvent, OpenedProject, SaveEvent, Session};
 use mappd_workspace::workspace::Fresh;
@@ -304,4 +307,43 @@ fn a_deleted_element_stays_deleted() {
             .iter()
             .all(|element| element.id.0 != "note")
     );
+}
+
+#[test]
+fn an_adopted_file_opens_as_a_new_project_with_its_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = fake();
+    let mut session = session(dir.path());
+    session.boot(&engine, Instant::now());
+    wait_open(&mut session, &mut engine);
+    let bytes = b"not really a png".to_vec();
+    let hash = BlobHash::of(&bytes).as_str().to_owned();
+    let parsed = ParsedProject {
+        document: Document {
+            name: "Imported".to_owned(),
+            ..shapes()
+        },
+        camera: None,
+        images: vec![StoredImage {
+            hash: hash.clone(),
+            kind: ImageType::Png,
+            bytes: bytes.clone(),
+        }],
+        repaired: 0,
+        named: 0,
+        grid_notices: Vec::new(),
+    };
+    session.adopt(&engine, Instant::now(), parsed);
+    assert!(session.is_busy());
+    let opened = wait_open(&mut session, &mut engine);
+    assert_eq!(opened.document.name, "Imported");
+    assert_eq!(opened.document.elements.len(), shapes().elements.len());
+    assert_eq!(session.open_id(), Some(&opened.project));
+    let mut names = wait_projects(&mut session, &engine, 2);
+    names.sort();
+    assert_eq!(names, ["Imported", "Untitled"]);
+    assert_eq!(session.blob(&hash), Some(bytes));
+    assert!(session.has_blob(&hash));
+    assert!(!session.has_blob(BlobHash::of(b"missing").as_str()));
+    assert!(!session.has_blob("not-a-hash"));
 }
