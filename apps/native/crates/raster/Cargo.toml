@@ -10,7 +10,7 @@ crossbeam-channel = "0.5"
 tiny-skia = "0.12"
 
 [dev-dependencies]
-flate2.workspace = true
+flate2 = { workspace = true, features = ["zlib-rs"] }
 png = "0.18"
 serde.workspace = true
 serde_json.workspace = true

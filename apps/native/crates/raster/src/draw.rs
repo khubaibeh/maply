@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use tiny_skia::{
-    FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut,
-    PixmapPaint, SpreadMode, Transform,
+    FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap,
+    PixmapMut, PixmapPaint, SpreadMode, Transform,
 };
 
 use crate::assets::Assets;
@@ -30,7 +30,10 @@ impl Split {
     }
 
     fn above(&self, item: &Item) -> bool {
-        item.order.cmp(&self.order).then_with(|| item.id.cmp(&self.id)) == std::cmp::Ordering::Greater
+        item.order
+            .cmp(&self.order)
+            .then_with(|| item.id.cmp(&self.id))
+            == std::cmp::Ordering::Greater
     }
 }
 
@@ -87,7 +90,10 @@ impl Affine {
     }
 
     fn map(self, x: f64, y: f64) -> (f64, f64) {
-        (self.a * x + self.c * y + self.e, self.b * x + self.d * y + self.f)
+        (
+            self.a * x + self.c * y + self.e,
+            self.b * x + self.d * y + self.f,
+        )
     }
 
     fn skia(self) -> Transform {
@@ -231,7 +237,12 @@ impl Pen<'_, '_> {
     }
 
     fn fill_box(&mut self, at: Affine, area: Rect, color: Color, alpha: f32) {
-        let Rect { x, y, width, height } = area;
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = area;
         let Some(rect) = box_rect(width, height) else {
             return;
         };
@@ -243,7 +254,8 @@ impl Pen<'_, '_> {
             e: x,
             f: y,
         });
-        self.pixmap.fill_rect(rect, &paint(color, alpha), at.skia(), None);
+        self.pixmap
+            .fill_rect(rect, &paint(color, alpha), at.skia(), None);
     }
 
     fn draw(&mut self, item: &Item) {
@@ -256,13 +268,27 @@ impl Pen<'_, '_> {
             } => {
                 let at = self.turned(rect, *rotation);
                 if let Some(fill) = fill {
-                    self.fill_box(at, Rect { x: 0.0, y: 0.0, ..*rect }, *fill, 1.0);
+                    self.fill_box(
+                        at,
+                        Rect {
+                            x: 0.0,
+                            y: 0.0,
+                            ..*rect
+                        },
+                        *fill,
+                        1.0,
+                    );
                 }
                 if let Some(stroke) = stroke.filter(|s| s.width > 0.0)
                     && let Some(path) = box_path(0.0, 0.0, rect.width, rect.height)
                 {
-                    self.pixmap
-                        .stroke_path(&path, &paint(stroke.color, 1.0), &sharp(stroke.width), at.skia(), None);
+                    self.pixmap.stroke_path(
+                        &path,
+                        &paint(stroke.color, 1.0),
+                        &sharp(stroke.width),
+                        at.skia(),
+                        None,
+                    );
                 }
             }
             Shape::Circle {
@@ -281,8 +307,13 @@ impl Pen<'_, '_> {
                         .fill_path(&path, &paint(*fill, 1.0), FillRule::Winding, at, None);
                 }
                 if let Some(stroke) = stroke.filter(|s| s.width > 0.0) {
-                    self.pixmap
-                        .stroke_path(&path, &paint(stroke.color, 1.0), &sharp(stroke.width), at, None);
+                    self.pixmap.stroke_path(
+                        &path,
+                        &paint(stroke.color, 1.0),
+                        &sharp(stroke.width),
+                        at,
+                        None,
+                    );
                 }
             }
             Shape::Path {
@@ -302,8 +333,13 @@ impl Pen<'_, '_> {
                         .fill_path(&traced, &paint(*fill, 1.0), FillRule::EvenOdd, at, None);
                 }
                 if let Some(stroke) = stroke.filter(|s| s.width > 0.0) {
-                    self.pixmap
-                        .stroke_path(&traced, &paint(stroke.color, 1.0), &round(stroke.width), at, None);
+                    self.pixmap.stroke_path(
+                        &traced,
+                        &paint(stroke.color, 1.0),
+                        &round(stroke.width),
+                        at,
+                        None,
+                    );
                 }
             }
             Shape::Text {
@@ -319,7 +355,17 @@ impl Pen<'_, '_> {
                 let at = self.turned(rect, *rotation);
                 if font_size * self.view.scale < TINY_TEXT_PX {
                     let height = rect.height.min(font_size * 0.55);
-                    self.fill_box(at, Rect { x: 0.0, y: font_size * 0.3, width: rect.width, height }, *fill, TINY_TEXT_ALPHA);
+                    self.fill_box(
+                        at,
+                        Rect {
+                            x: 0.0,
+                            y: font_size * 0.3,
+                            width: rect.width,
+                            height,
+                        },
+                        *fill,
+                        TINY_TEXT_ALPHA,
+                    );
                     return;
                 }
                 self.draw_text(at, rect, text, *font_size, *fill);
@@ -351,7 +397,14 @@ impl Pen<'_, '_> {
                                 SpreadMode::Pad,
                                 quality,
                                 1.0,
-                                Transform::from_row(kx as f32, 0.0, 0.0, ky as f32, (-sx * kx) as f32, (-sy * ky) as f32),
+                                Transform::from_row(
+                                    kx as f32,
+                                    0.0,
+                                    0.0,
+                                    ky as f32,
+                                    (-sx * kx) as f32,
+                                    (-sy * ky) as f32,
+                                ),
                             ),
                             ..Paint::default()
                         };
@@ -361,7 +414,16 @@ impl Pen<'_, '_> {
                         }
                     }
                     None => {
-                        self.fill_box(at, Rect { x: 0.0, y: 0.0, ..*rect }, MISSING_FILL, 1.0);
+                        self.fill_box(
+                            at,
+                            Rect {
+                                x: 0.0,
+                                y: 0.0,
+                                ..*rect
+                            },
+                            MISSING_FILL,
+                            1.0,
+                        );
                         let mut builder = PathBuilder::new();
                         builder.move_to(0.0, 0.0);
                         builder.line_to(rect.width as f32, rect.height as f32);
@@ -386,11 +448,37 @@ impl Pen<'_, '_> {
         let Some(clip_path) = box_path(0.0, 0.0, rect.width, rect.height) else {
             return;
         };
-        let corners = [(0.0, 0.0), (rect.width, 0.0), (0.0, rect.height), (rect.width, rect.height)].map(|(x, y)| at.map(x, y));
-        let x0 = corners.iter().map(|c| c.0).fold(f64::INFINITY, f64::min).floor().max(0.0);
-        let y0 = corners.iter().map(|c| c.1).fold(f64::INFINITY, f64::min).floor().max(0.0);
-        let x1 = corners.iter().map(|c| c.0).fold(f64::NEG_INFINITY, f64::max).ceil().min(f64::from(self.pixmap.width()));
-        let y1 = corners.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max).ceil().min(f64::from(self.pixmap.height()));
+        let corners = [
+            (0.0, 0.0),
+            (rect.width, 0.0),
+            (0.0, rect.height),
+            (rect.width, rect.height),
+        ]
+        .map(|(x, y)| at.map(x, y));
+        let x0 = corners
+            .iter()
+            .map(|c| c.0)
+            .fold(f64::INFINITY, f64::min)
+            .floor()
+            .max(0.0);
+        let y0 = corners
+            .iter()
+            .map(|c| c.1)
+            .fold(f64::INFINITY, f64::min)
+            .floor()
+            .max(0.0);
+        let x1 = corners
+            .iter()
+            .map(|c| c.0)
+            .fold(f64::NEG_INFINITY, f64::max)
+            .ceil()
+            .min(f64::from(self.pixmap.width()));
+        let y1 = corners
+            .iter()
+            .map(|c| c.1)
+            .fold(f64::NEG_INFINITY, f64::max)
+            .ceil()
+            .min(f64::from(self.pixmap.height()));
         if x1 <= x0 || y1 <= y0 {
             return;
         }
@@ -398,7 +486,14 @@ impl Pen<'_, '_> {
         let (Some(mut clip), Some(mut patch)) = (Mask::new(w, h), Pixmap::new(w, h)) else {
             return;
         };
-        let shift = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: -x0, f: -y0 };
+        let shift = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: -x0,
+            f: -y0,
+        };
         let at = shift.then(at);
         clip.fill_path(&clip_path, FillRule::Winding, true, at.skia());
         let lines = self.text.wrap(text, rect.width, font_size);
@@ -464,7 +559,17 @@ pub(crate) fn draw_area(
         if b.width() < tiny && b.height() < tiny && !is_image {
             if let Some(color) = item.tiny_color() {
                 let at = pen.at(b.x0, b.y0);
-                pen.fill_box(at, Rect { x: 0.0, y: 0.0, width: b.width(), height: b.height() }, color, 1.0);
+                pen.fill_box(
+                    at,
+                    Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: b.width(),
+                        height: b.height(),
+                    },
+                    color,
+                    1.0,
+                );
             }
             continue;
         }

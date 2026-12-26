@@ -831,6 +831,7 @@ dependencies = [
 name = "mappd-projects-dialog"
 version = "0.0.1"
 dependencies = [
+ "mappd-model",
  "mappd-store",
  "mappd-theme",
  "mappd-ui",

@@ -22,7 +22,7 @@ The app implements `Host`. It gives the dialog state, theme, clock, the open pro
 
 ## Differences from web
 
-- The confirm text keeps "from this browser".
+- The confirm text says "from this computer" in place of the web "from this browser". The user approved this change.
 - `Clock::offset_ms` gives the local date for ages past one day. The host reads it from the system, so the crate needs no time zone data.
 - The store always counts shapes, so the "Shapes not counted yet" text has no use here.
 

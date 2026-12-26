@@ -43,7 +43,7 @@ The workspace globs `crates/*`, so a new crate joins by its folder alone. Packag
 | Crate | Package | Role |
 | --- | --- | --- |
 | `crates/theme` | `mappd-theme` | Design tokens, assets, icons, CSS-parity layout helpers |
-| `crates/model` | `mappd-model` | Document types, web-exact wire writers, the engine API contract |
+| `crates/model` | `mappd-model` | Document types, web-exact wire writers, the engine API contract, count text |
 | `crates/formats` | `mappd-formats` | Zip, XML, CSV, sheet ingest, image headers |
 | `crates/transfer` | `mappd-transfer` | The one reader for projects, clips and SVG, plus their writers |
 | `crates/fake-engine` | `mappd-fake-engine` | In-memory `Engine` over the sample project, for tests and `--snap` |
@@ -133,6 +133,7 @@ Add new feature areas as one module each in `crates/app/src`. Planned names:
 - `crates/theme/tests/tokens.rs`: every color var in `apps/web/src/tailwind.css` has a token with the same light and dark value.
 - `crates/model/tests/demo.rs`: the demo layout.
 - `crates/model/tests/defaults.rs`: the untitled document and the history limits.
+- `crates/model/tests/text.rs`: count grouping.
 - `crates/transfer/tests/transfer`: byte-exact round trips of the sample project, the model writers, both clips and the clip HTML.
 - `crates/fake-engine/tests/contract.rs`: the fake satisfies `Engine`, pages rows, records actions and fires changes.
 - `crates/app/tests/shell.rs`: headless shell tests: grid, panel delay, boot hold, covers, toast timer and undo, strip sizes, colors and text, rename, menus, locks and scenes.
