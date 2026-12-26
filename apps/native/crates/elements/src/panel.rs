@@ -7,7 +7,6 @@ use mappd_model::engine::{
     Action, Engine, EngineMode, ROWS_PAGE, RowBind, RowFilter, RowInfo, RowsPage, SelectIntent,
     Slice,
 };
-use mappd_theme::Theme;
 use mappd_ui::menu::Place;
 use rune::{TextEdit, Tx};
 

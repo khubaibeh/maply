@@ -1,9 +1,11 @@
 use mappd_elements::{Host, Panel, PanelEvent};
+use mappd_model::doc::Document;
 use mappd_model::engine::{
     Action, Engine, EngineMode, LockState, ProjectInfo, RowFilter, SaveState, Versions,
 };
 use mappd_theme::{Scheme, motion};
 use mappd_ui::ui::Ui;
+use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit, Tx};
 
@@ -210,6 +212,7 @@ pub struct App {
     pub ui: Ui,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
+    install: Option<Install>,
     prefs: Prefs,
 }
 
@@ -238,6 +241,7 @@ impl App {
             ui: Ui::new(),
             boot_due: None,
             panel_due: None,
+            install: Some(untitled()),
             prefs,
         }
     }
@@ -275,6 +279,7 @@ impl App {
 
     pub fn open(&mut self) {
         self.phase = Phase::Opening;
+        self.install = Some(untitled());
         self.menu = None;
         self.rename = None;
         self.next_id();
@@ -297,6 +302,7 @@ impl App {
 
     pub fn failed(&mut self, reason: impl Into<String>) {
         self.phase = Phase::Failed(reason.into());
+        self.install = None;
         self.booting = false;
         self.boot_due = None;
     }
@@ -304,6 +310,7 @@ impl App {
     pub fn storage_failed(&mut self, now: f64, problem: StorageProblem) {
         if problem.keeps_project() {
             self.phase = Phase::Ready;
+            self.install = None;
             self.notice(now, problem.text(), ToastTone::Bad, None);
             if self.booting {
                 self.boot_due = Some(now + BOOT_HOLD_SECS);
@@ -459,13 +466,7 @@ impl App {
 
     pub fn tick(&mut self, now: f64) -> bool {
         let mut changed = false;
-        if self.phase == Phase::Opening
-            && self.importing.is_none()
-            && self.engine.mode() != EngineMode::Loading
-        {
-            self.opened(now, None);
-            changed = true;
-        }
+        changed |= self.step_install(now);
         if self.toast.as_ref().is_some_and(|toast| now >= toast.due) {
             self.toast = None;
             changed = true;
@@ -481,6 +482,25 @@ impl App {
             changed = true;
         }
         changed
+    }
+
+    pub fn installing(&self) -> bool {
+        self.install.is_some()
+    }
+
+    fn step_install(&mut self, now: f64) -> bool {
+        if self.importing.is_some() || self.engine.mode() == EngineMode::Loading {
+            return false;
+        }
+        let Some(mut install) = self.install.take() else {
+            return false;
+        };
+        match install.step(self.engine.as_mut(), INSTALL_SLICE) {
+            Step::Working => self.install = Some(install),
+            Step::Installed(_) => self.opened(now, None),
+            Step::Failed(_) => self.storage_failed(now, StorageProblem::InstallRejected),
+        }
+        true
     }
 
     pub fn deadlines(&self) -> impl Iterator<Item = f64> {
@@ -503,11 +523,16 @@ impl App {
 
     pub fn settle(&mut self) {
         self.phase = Phase::Ready;
+        self.install = None;
         self.booting = false;
         self.boot_due = None;
         self.panel_due = None;
         self.panel_column = self.panel_open;
     }
+}
+
+fn untitled() -> Install {
+    Install::new(Document::new_untitled(), None)
 }
 
 impl Host for App {

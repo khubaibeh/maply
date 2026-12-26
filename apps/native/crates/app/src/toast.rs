@@ -1,8 +1,8 @@
 use mappd_theme::layout::CssLayout;
-use mappd_theme::{Icon, Theme, border, radius, typography};
+use mappd_theme::{Icon, Theme, border, motion, radius, typography};
 use mappd_ui::button::{Button, Size};
 use mappd_ui::glyph::glyph;
-use rune::{El, Tx, row, text};
+use rune::{Curve, El, Transition, Tx, row, text};
 
 use crate::state::{App, Toast, ToastTone};
 
@@ -13,6 +13,7 @@ pub const PAD: f32 = 8.0;
 pub const PAD_LEFT: f32 = 12.0;
 pub const MIN_WIDTH: f32 = 320.0;
 pub const MAX_WIDTH: f32 = 520.0;
+const FLOAT_FROM: f32 = -4.0;
 
 pub fn icon(tone: ToastTone) -> Icon {
     match tone {
@@ -49,6 +50,14 @@ pub fn view(t: &Theme, toast: &Toast, can_undo: bool) -> El {
         .fill(c.raised)
         .border_gradient(border::HAIRLINE, c.pop_top, c.pop_bot)
         .shadows(&t.shadows.pop)
+        .transition(Transition::offset(0.0, FLOAT_FROM).combined(Transition::opacity()))
+        .transition_motion(
+            Curve::tween(
+                motion::FLOAT_IN.duration.as_secs_f32(),
+                motion::FLOAT_IN.easing.easing(),
+            ),
+            Curve::Instant,
+        )
         .child(glyph(icon(toast.tone)).color(ink).key("toast-icon"))
         .child(
             text(toast.text.clone())

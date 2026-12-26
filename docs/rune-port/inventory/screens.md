@@ -19,7 +19,7 @@ Fields: `phase` (`opening` | `ready` | `failed`), `booting`, `project`, `tool` (
 ## SCR-03 Shell grid (`App.ts:730`)
 
 - CSS grid: rows `44px minmax(0,1fr) 34px`; columns `256px minmax(0,1fr) 274px` (`--left + 6px`, `--right + 6px`); areas `top top top / left stage right / bottom bottom bottom`. Background `--chrome`. `user-select: none` except inputs, textareas, contenteditable.
-- Right panel hidden (`.no-right`): columns `256px minmax(0,1fr) 6px`. Closing waits `--dur-drawer` (300ms) before the column snaps (transition with `delay`, `duration-0`, `transition-discrete`); opening is instant. No delay under keyboard input.
+- Right panel hidden (`.no-right`): columns `256px minmax(0,1fr) 6px`. Closing snaps the column at once; opening waits `--dur-drawer` (300ms) before the column widens (transition with `delay`, `duration-0`, `transition-discrete`). No delay under keyboard input.
 - Minimum window: see TOK-144. Too-small screen (`App.ts:1076-1083`): empty icon `maximize`, h1 "Your window is too small" (15px semibold), "mappd needs room for its panels and canvas. Make the window bigger or zoom the page out.", "It needs at least 1100 × 660 pixels." (numbers in tnum, `--text`). Max width 320px, gap 8px, centered.
 
 ## SCR-04 Stage card (`App.ts:761-930`)

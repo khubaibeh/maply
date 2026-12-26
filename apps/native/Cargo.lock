@@ -700,6 +700,7 @@ dependencies = [
  "mappd-model",
  "mappd-theme",
  "mappd-ui",
+ "mappd-workspace",
  "rune",
 ]
 

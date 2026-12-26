@@ -5,7 +5,8 @@ use mappd_app::text::{
     SaveProblem, StorageProblem, grouped, save_state_text, save_text, title, zoom_label,
 };
 use mappd_app::top_strip::{BRAND, lock_text};
-use mappd_fake_engine::FakeEngine;
+use mappd_fake_engine::{Call, FakeEngine};
+use mappd_model::doc::Document;
 use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
 use mappd_theme::{Scheme, Theme};
 use rune::prefs::Prefs;
@@ -134,7 +135,7 @@ fn shell_regions_match_the_web_grid() {
         s.rect("stage"),
         [262.0, 44.0, 1440.0 - 256.0 - 274.0 - 12.0, 822.0]
     );
-    assert_eq!(s.rect("right-slot"), [1440.0 - 274.0, 44.0, 268.0, 822.0]);
+    assert_eq!(s.target("right-slot"), [1440.0 - 274.0, 44.0, 268.0, 822.0]);
 }
 
 #[test]
@@ -142,6 +143,7 @@ fn closing_the_panel_snaps_and_opening_waits_for_the_drawer() {
     let mut s = Shell::ready(false);
     s.click("panel-toggle");
     assert!(!s.state().panel_open);
+    assert!(s.info("right-slot").is_some_and(|e| e.exiting));
     assert!(!s.has("right-slot"));
     assert_eq!(s.target("stage")[2], 1440.0 - 256.0 - 6.0 - 12.0);
     s.click("panel-toggle");
@@ -183,6 +185,22 @@ fn opening_cover_waits_for_the_engine() {
     assert_eq!(s.state().phase, Phase::Ready);
     assert!(!s.has("opening-cover"));
     assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::Open));
+}
+
+#[test]
+fn opening_installs_an_untitled_document() {
+    let engine = FakeEngine::sample();
+    let journal = engine.journal();
+    let s = Shell::new(App::new(Box::new(engine), Prefs::memory()), false);
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert!(!s.state().installing());
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::Install(_)))
+    );
+    assert_eq!(s.state().engine.doc().name, Document::new_untitled().name);
 }
 
 #[test]
@@ -253,6 +271,7 @@ fn toast_dismisses_after_four_seconds_by_id() {
 fn toast_sits_at_the_stage_bottom_centre() {
     let mut s = Shell::ready(false);
     s.act(|app, now| app.notice(now, "Saved.", ToastTone::Ok, None));
+    s.step(0.3);
     let stage = s.rect("stage");
     let toast = s.rect("toast");
     assert!(toast[2] >= 320.0 && toast[2] <= 520.0);

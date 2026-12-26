@@ -1,5 +1,5 @@
-use mappd_theme::{Theme, shell};
-use rune::{El, Shadow, col, el};
+use mappd_theme::{Theme, motion, shell};
+use rune::{Curve, Edge, El, Shadow, Transition, col, el};
 
 use crate::state::App;
 
@@ -50,4 +50,19 @@ pub fn right(_app: &App, t: &Theme) -> El {
             color: t.colors.chrome,
             inset: false,
         })
+        .transition(
+            Transition::move_edge(Edge::Trailing)
+                .combined(Transition::offset(shell::GUTTER, 0.0))
+                .fade_last(0.01),
+        )
+        .transition_motion(
+            Curve::tween(
+                motion::dur::DRAWER.as_secs_f32(),
+                motion::ease::DRAWER.easing(),
+            ),
+            Curve::tween(
+                motion::dur::DRAWER_OUT.as_secs_f32(),
+                motion::ease::DRAWER.easing(),
+            ),
+        )
 }

@@ -50,6 +50,10 @@ Counts include lettered sub-items (for example SCR-26a, SVC-03k).
 - Tooltip timing, popover placement and roving focus live in DOM code (SCR-16, SCR-18).
 - Tokens use `color-mix` and gradients in CSS. Some values are mixes, not flat hex (TOK-10..89).
 
+## Accepted departures
+
+- Too-small screen (TOK-144). The native window has `window::MIN_SIZE` 1100 × 660, so it never gets small enough to need that screen.
+
 ## Unresolved
 
 - `apps/web/docs/*.md` (README, app, engine, persistence, stage, tabs, transfer) hold the authors' own notes. This survey works from source and did not read them.
