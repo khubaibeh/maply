@@ -1,5 +1,6 @@
 use mappd_model::engine::{Action, GridFilter, KeyOrder, KeyPlanInfo};
 use mappd_model::text::grouped;
+use mappd_stage::mapping::shape_rect;
 use mappd_theme::{Icon, Theme, border, layout::CssLayout, motion, radius, sp, typography};
 use mappd_ui::button::{Button, Look, Size};
 use mappd_ui::field::{Field, FieldEvent, FieldKind, FieldState, Props};
@@ -31,6 +32,11 @@ const FOOT_Y: f32 = 10.0;
 const FOOT_X: f32 = 12.0;
 const NOTE_Y: f32 = 6.0;
 const NOTE_X: f32 = 10.0;
+pub const LABEL_LIMIT: usize = 400;
+const LABEL_SIZE: f32 = 11.0;
+const LABEL_HALO: f32 = 3.0;
+const LABEL_BOX_W: f32 = 240.0;
+const LABEL_BOX_H: f32 = 16.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Panel {
@@ -449,4 +455,49 @@ fn view(app: &App, panel: &Panel, t: &Theme) -> El {
         .child(head)
         .child(body)
         .child(foot)
+}
+
+pub fn key_label_key(index: usize) -> String {
+    format!("assign-label-{index}")
+}
+
+pub fn key_labels(app: &App, t: &Theme) -> Vec<El> {
+    if !app.engine.key_plan().active {
+        return Vec::new();
+    }
+    let c = &t.colors;
+    let view = app.stage.view(app.engine.as_ref());
+    let viewport = app.stage.viewport();
+    app.engine
+        .key_pairs()
+        .into_iter()
+        .filter_map(|pair| {
+            let element = app.engine.element(&pair.id)?;
+            let at = view.to_screen(shape_rect(&element)?.center());
+            let inside =
+                at.x >= 0.0 && at.y >= 0.0 && at.x <= viewport.width && at.y <= viewport.height;
+            inside.then_some((at, pair.name))
+        })
+        .take(LABEL_LIMIT)
+        .enumerate()
+        .map(|(index, (at, name))| {
+            row()
+                .key(key_label_key(index))
+                .absolute(
+                    at.x as f32 - LABEL_BOX_W / 2.0,
+                    at.y as f32 - LABEL_BOX_H / 2.0,
+                )
+                .w(LABEL_BOX_W)
+                .h(LABEL_BOX_H)
+                .justify_center()
+                .items_center()
+                .a11y_hidden()
+                .child(
+                    text(name)
+                        .font(typography::style(LABEL_SIZE, typography::weight::SEMIBOLD))
+                        .color(c.accent)
+                        .text_stroke(LABEL_HALO, c.raised),
+                )
+        })
+        .collect()
 }

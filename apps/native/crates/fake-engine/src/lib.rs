@@ -97,6 +97,7 @@ pub struct FakeEngine {
     calls: Journal,
     points: PointsInfo,
     key_plan: KeyPlanInfo,
+    key_pairs: Vec<KeyPair>,
     binding: Option<BindingInfo>,
 }
 
@@ -240,6 +241,7 @@ impl FakeEngine {
             calls: Journal::default(),
             points: PointsInfo::default(),
             key_plan: KeyPlanInfo::default(),
+            key_pairs: Vec::new(),
             binding: None,
         }
     }
@@ -259,6 +261,11 @@ impl FakeEngine {
 
     pub fn set_key_plan(&mut self, plan: KeyPlanInfo) {
         self.key_plan = plan;
+        self.pending.insert(Slice::Keys);
+    }
+
+    pub fn set_key_pairs(&mut self, pairs: Vec<KeyPair>) {
+        self.key_pairs = pairs;
         self.pending.insert(Slice::Keys);
     }
 
@@ -541,7 +548,7 @@ impl Engine for FakeEngine {
     }
 
     fn key_pairs(&self) -> Vec<KeyPair> {
-        Vec::new()
+        self.key_pairs.clone()
     }
 
     fn grid(&self) -> GridInfo {

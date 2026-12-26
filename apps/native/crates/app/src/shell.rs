@@ -1,7 +1,8 @@
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::ElementId;
 use mappd_model::engine::{
-    Action, Engine, EngineMode, KeyPlanInfo, LockState, PointsInfo, SaveState, SelectIntent,
+    Action, Engine, EngineMode, KeyPair, KeyPlanInfo, LockState, PointsInfo, SaveState,
+    SelectIntent,
 };
 use mappd_stage_menu::view::Open;
 use mappd_theme::{Theme, border, shell, typography, window, z};
@@ -268,7 +269,11 @@ fn assign_keys(app: &mut App) {
             first: Some("12".to_owned()),
             last: Some("13".to_owned()),
             ..KeyPlanInfo::default()
-        })
+        });
+        e.set_key_pairs(vec![KeyPair {
+            id: ElementId("e4".to_owned()),
+            name: "12".to_owned(),
+        }]);
     });
     select(app, &["e4"]);
     assign::open(app);

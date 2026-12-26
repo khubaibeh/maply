@@ -1056,3 +1056,42 @@ fn reopening_starts_a_new_run() {
     assert_eq!(panel.run, 1);
     assert_eq!(panel.start, "1");
 }
+
+#[test]
+fn key_preview_names_sit_on_their_shapes() {
+    let mut engine = FakeEngine::sample();
+    engine.set_key_plan(plan(2));
+    engine.set_key_pairs(vec![mappd_model::engine::KeyPair {
+        id: ElementId("e4".to_owned()),
+        name: "12".to_owned(),
+    }]);
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    s.step(0.3);
+    let label = assign::key_label_key(0);
+    assert!(s.has(&label));
+    assert!(s.shows("12"));
+    let element = s
+        .state()
+        .engine
+        .element(&ElementId("e4".to_owned()))
+        .expect("e4");
+    let centre = mappd_stage::mapping::shape_rect(&element)
+        .expect("rect")
+        .center();
+    let at = View::of(s.state().engine.camera()).to_screen(centre);
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    let [x, y, w, h] = s.rect(&label);
+    assert!(((x + w / 2.0) - (cx + at.x as f32)).abs() < 0.5, "x {x}");
+    assert!(((y + h / 2.0) - (cy + at.y as f32)).abs() < 0.5, "y {y}");
+    s.act(|app, _| {
+        let mut engine = FakeEngine::sample();
+        engine.set_key_pairs(vec![mappd_model::engine::KeyPair {
+            id: ElementId("e4".to_owned()),
+            name: "12".to_owned(),
+        }]);
+        app.engine = Box::new(engine);
+    });
+    assert!(!s.has(&label));
+}
