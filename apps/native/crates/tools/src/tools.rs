@@ -4,12 +4,16 @@ use mappd_geom::rotation::to_world;
 use mappd_model::doc::{ElementId, Shape};
 use mappd_model::engine::{EditResult, Engine, EngineMode};
 use mappd_names::names::ElementKind;
+use mappd_stage::camera::View;
+use mappd_theme::Theme;
+use rune::{Cursor, El, Phase};
 
 use crate::create::{Board, Draft, Drag, Made, Mods};
 use crate::engine::{canvas_of, snap_with};
 use crate::names::Namer;
 use crate::text::{Measure, TextTarget, Turn, Writing};
 use crate::tool::Tool;
+use crate::view::{Commit, FieldOf, draft_view, text_box};
 
 #[derive(Debug)]
 pub enum Out {
@@ -23,6 +27,14 @@ pub struct Tools {
     tool: Tool,
     drag: Option<Drag>,
     writing: Option<Writing>,
+}
+
+pub fn mods_of(mods: rune::Mods) -> Mods {
+    Mods {
+        shift: mods.shift,
+        alt: mods.alt,
+        mods: mods.cmd,
+    }
 }
 
 fn name(engine: &dyn Engine) -> impl FnOnce(ElementKind) -> String + '_ {
@@ -39,6 +51,34 @@ impl Tools {
             self.drag = None;
             self.tool = tool;
         }
+    }
+
+    pub fn cursor(&self) -> Option<Cursor> {
+        match self.tool {
+            Tool::Rect | Tool::Circle | Tool::Image | Tool::Path => Some(Cursor::Crosshair),
+            Tool::Text => Some(Cursor::Text),
+            Tool::Select | Tool::Hand => None,
+        }
+    }
+
+    pub fn overlays<S: 'static>(
+        &self,
+        t: &Theme,
+        engine: &dyn Engine,
+        view: View,
+        measure: &mut dyn Measure,
+        field: FieldOf<S>,
+        commit: Commit<S>,
+    ) -> Vec<El> {
+        let mut out = self
+            .draft(engine, view.zoom)
+            .map(|draft| draft_view(t, &draft, view))
+            .unwrap_or_default();
+        if let Some(writing) = &self.writing {
+            let layout = writing.layout(canvas_of(engine), measure);
+            out.push(text_box(t, writing, layout, view, field, commit));
+        }
+        out
     }
 
     pub fn busy(&self) -> bool {
@@ -111,6 +151,32 @@ impl Tools {
                 Some(Out::Writing)
             }
             add @ Made::Add { .. } => add.action().map(|action| Out::Ran(engine.dispatch(action))),
+        }
+    }
+
+    pub fn stage_drag(
+        &mut self,
+        engine: &mut dyn Engine,
+        view: View,
+        drag: &rune::Drag,
+        mods: rune::Mods,
+    ) -> Option<Out> {
+        let at = view.to_world(Point::new(f64::from(drag.x), f64::from(drag.y)));
+        let mods = mods_of(mods);
+        match drag.phase {
+            Phase::Down => {
+                self.down(engine, at, mods, view.zoom);
+                None
+            }
+            Phase::Move => {
+                self.moved(engine, at, mods, view.zoom);
+                None
+            }
+            Phase::Up if drag.escaped => {
+                self.cancel();
+                None
+            }
+            Phase::Up => self.up(engine, view.zoom),
         }
     }
 

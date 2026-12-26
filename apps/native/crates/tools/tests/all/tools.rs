@@ -147,3 +147,23 @@ fn turned_text_pins_its_turned_corner() {
     );
     assert_eq!(turn.pin, Point::new(75.0, -15.0));
 }
+
+#[test]
+fn primary_mod_skips_snap() {
+    let mods = mappd_tools::tools::mods_of(rune::Mods {
+        shift: true,
+        cmd: true,
+        ..rune::Mods::default()
+    });
+    assert!(mods.shift && mods.mods && !mods.alt);
+}
+
+#[test]
+fn create_tools_show_their_cursor() {
+    let mut tools = Tools::default();
+    assert_eq!(tools.cursor(), None);
+    tools.set_tool(Tool::Rect);
+    assert_eq!(tools.cursor(), Some(rune::Cursor::Crosshair));
+    tools.set_tool(Tool::Text);
+    assert_eq!(tools.cursor(), Some(rune::Cursor::Text));
+}
