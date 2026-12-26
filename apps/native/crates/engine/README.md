@@ -67,10 +67,11 @@ Real:
 - `snap_point` against every shown shape and the canvas lines. It caches the targets per revision and returns the point as is when snap is off.
 - `prepare`, `install`, `hover`, `move_camera`, `take_changes`, `versions`
 - `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` for move, resize, rotate, marquee and style gestures, with snap guides
-- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject`, `EditText`, `PreviewKeys`, `ClearKeys`, `ApplyKeys` and `Snap`
+- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject`, `EditText`, `ReplacePath`, `PreviewKeys`, `ClearKeys`, `ApplyKeys` and `Snap`
 - A key preview marks `Keys` when it starts or ends, and on any doc, selection, grid or rows change while it is on. `ApplyKeys` renames the shapes as `Assign keys` in one undo step and ends the preview.
 - The sort in the view key order compares digit runs as numbers and ignores case. It does not fold accents as the web `Intl.Collator` does.
 - `EditText` sets the text, width and height (at least the font size) in one undo step. Unturned text moves to the given top. Turned text keeps its turned top-left corner. Empty text deletes the shape as `Delete` and clears the selection.
+- `ReplacePath` sets a path's data for the pen's "Continue path" and "Close path". It is `Stale` when the element is gone, differs from `before` or is not a path. A locked or hidden path gives `Locked`. `closed` follows the last node (`PathData::is_closed`). The path becomes the selection. The Rust path has no chunk stamps, so web `stampPath` has no port.
 
 Still fake: everything in the table above.
 
@@ -95,6 +96,7 @@ Still fake: everything in the table above.
 | `actions.ts` `applyAction` | `Contract::dispatch` |
 | `edits.ts` `setFields`, `removeElements`, `setProjectName` | `commands::{set_fields, remove_selection, set_project_name}` |
 | `stageInput.ts` text commit, `textEditor.ts` `pinnedSpot` | `commands::edit_text` |
+| `edits.ts` `replacePath`, `pathEdit.ts` `closedOf` | `commands::replace_path`, `PathData::is_closed` |
 | `indexCore.ts` `names`, `bindCount`, `keyRows`, `bindRevision`, `rowStatus`, `rowHasError` | `names::Names` |
 | `keyAssign.ts` `isFreeKey`, `freeKeysIn`, `rankKeys`, `planKeys`, `FreeKeys` | `keys::{is_free_key, free_keys_in, rank_keys, plan_keys}`, `Engine::free_keys` |
 | `nameEdits.ts` `assignNames`, `takenBesides`, `suggestName` | `commands::assign_names`, `Names::besides`, `Contract::suggest_name` |
