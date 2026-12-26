@@ -8,9 +8,9 @@ use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Flag,
     GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample, GridFilter,
     GridInfo, GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyPlanInfo,
-    KindCounts, Outcome, PointPart, PointSelect, PointsInfo, Prepared, ROWS_PAGE, Resources,
-    ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow,
-    SelectionInfo, Slice, Stamp, Versions,
+    KindCounts, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, ROWS_PAGE,
+    Resources, ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent,
+    SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_transfer::project::parse_project;
 use mappd_transfer::shape::KeepModes;
@@ -33,6 +33,28 @@ pub enum Call {
     CancelGesture(GestureId),
     SelectPoints(PointSelect),
     HoverPoint(Option<PointPart>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Need {
+    Select,
+    Edit,
+}
+
+fn need_of(kind: GestureKind) -> Need {
+    match kind {
+        GestureKind::Marquee | GestureKind::PointMarquee => Need::Select,
+        _ => Need::Edit,
+    }
+}
+
+fn check(mode: EngineMode, need: Need) -> Result<(), EditError> {
+    match (mode, need) {
+        (EngineMode::Closed, _) => Err(EditError::Closed),
+        (EngineMode::Ready, _) | (EngineMode::ReadOnly, Need::Select) => Ok(()),
+        (EngineMode::ReadOnly, Need::Edit) => Err(EditError::ReadOnly),
+        (EngineMode::Loading, _) => Err(EditError::Loading),
+    }
 }
 
 pub struct FakeEngine {
@@ -133,12 +155,7 @@ impl FakeEngine {
     }
 
     fn edit_check(&self) -> Result<(), EditError> {
-        match self.mode {
-            EngineMode::Ready => Ok(()),
-            EngineMode::ReadOnly => Err(EditError::ReadOnly),
-            EngineMode::Loading => Err(EditError::Loading),
-            EngineMode::Closed => Err(EditError::Closed),
-        }
+        check(self.mode, Need::Edit)
     }
 
     fn select(&mut self, intent: SelectIntent) {
@@ -208,6 +225,37 @@ impl FakeEngine {
         }
     }
 
+    fn edit_text(
+        &mut self,
+        id: ElementId,
+        text: String,
+        top: f64,
+        size: Size,
+        label: String,
+    ) -> EditResult {
+        let Some(at) = self.document.elements.iter().position(|e| e.id == id) else {
+            return Err(EditError::Invalid(InvalidReason::Missing(id)));
+        };
+        if text.is_empty() {
+            self.document.elements.remove(at);
+            self.selection.clear();
+            self.primary = None;
+            self.changed_doc();
+            self.pending.insert(Slice::Selection);
+            return Ok(Outcome::Applied {
+                label: "Delete".to_owned(),
+            });
+        }
+        let Shape::Text(shape) = &mut self.document.elements[at].shape else {
+            return Ok(Outcome::Unchanged);
+        };
+        shape.text = text;
+        shape.size = Size::new(size.width, size.height.max(shape.font_size));
+        shape.origin.y = top;
+        self.changed_doc();
+        Ok(Outcome::Applied { label })
+    }
+
     fn changed_doc(&mut self) {
         self.revision += 1;
         self.pending
@@ -230,6 +278,14 @@ impl Engine for FakeEngine {
         self.mode
     }
 
+    fn snap(&self) -> bool {
+        self.snap
+    }
+
+    fn snapshot(&self) -> Document {
+        self.document.clone()
+    }
+
     fn doc(&self) -> DocInfo {
         let mut kinds = KindCounts::default();
         for element in &self.document.elements {
@@ -247,8 +303,6 @@ impl Engine for FakeEngine {
             min_size: Size::new(1.0, 1.0),
             undo: self.undo.clone(),
             redo: self.redo.clone(),
-            mode: self.mode,
-            snap: self.snap,
         }
     }
 
@@ -496,7 +550,10 @@ impl Engine for FakeEngine {
     fn set_mode(&mut self, mode: EngineMode) {
         self.calls.push(Call::SetMode(mode));
         self.mode = mode;
-        if mode != EngineMode::Ready && self.gesture.take().is_some() {
+        if let Some((_, kind)) = self.gesture
+            && check(mode, need_of(kind)).is_err()
+        {
+            self.gesture = None;
             self.pending.insert(Slice::Gesture);
         }
         self.pending.insert(Slice::Access);
@@ -532,12 +589,22 @@ impl Engine for FakeEngine {
             }
             Action::Snap(on) => {
                 self.snap = on;
-                self.pending.insert(Slice::Doc);
+                self.pending.insert(Slice::Access);
                 Ok(Outcome::Unchanged)
             }
             Action::Toggle(flag) => {
                 self.edit_check()?;
                 Ok(self.toggle(flag))
+            }
+            Action::EditText {
+                id,
+                text,
+                top,
+                size,
+                label,
+            } => {
+                self.edit_check()?;
+                self.edit_text(id, text, top, size, label)
             }
             Action::RenameProject(name) => {
                 self.edit_check()?;
@@ -571,7 +638,7 @@ impl Engine for FakeEngine {
     fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
         let kind = intent.kind();
         self.calls.push(Call::StartGesture(intent));
-        self.edit_check()?;
+        check(self.mode, need_of(kind))?;
         if self.gesture.is_some() {
             return Err(EditError::Busy);
         }
@@ -608,6 +675,14 @@ impl Engine for FakeEngine {
 
     fn hover_point(&mut self, part: Option<PointPart>) {
         self.calls.push(Call::HoverPoint(part));
+    }
+
+    fn snap_point(&self, at: Point, _zoom: f64) -> PointSnap {
+        PointSnap {
+            at,
+            x: None,
+            y: None,
+        }
     }
 
     fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId> {

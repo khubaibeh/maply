@@ -106,6 +106,25 @@ impl Typesetter {
         lines
     }
 
+    pub fn measure_box(&mut self, text: &str, size: f64, wrap: Option<f64>) -> kurbo::Size {
+        let step = size * 1.25;
+        let height = |lines: usize| (lines.max(1) as f64 * step).ceil();
+        match wrap {
+            Some(width) => {
+                let lines = self.wrap(&Arc::from(text), width, size);
+                kurbo::Size::new(width, height(lines.len()))
+            }
+            None => {
+                let lines: Vec<&str> = text.split('\n').collect();
+                let widest = lines
+                    .iter()
+                    .map(|line| f64::from(self.measure(line, size as f32)))
+                    .fold(0.0, f64::max);
+                kurbo::Size::new((widest.ceil() + 2.0).max(1.0), height(lines.len()))
+            }
+        }
+    }
+
     pub(crate) fn line(&mut self, text: &str, size: f64) -> Arc<Line> {
         let key = (size.to_bits(), text.to_string());
         if let Some(line) = self.lines.get(&key) {

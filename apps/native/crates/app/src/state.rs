@@ -360,7 +360,7 @@ impl App {
     }
 
     pub fn toggle_snap(&mut self) {
-        let on = !self.engine.doc().snap;
+        let on = !self.engine.snap();
         let _ = self.engine.dispatch(Action::Snap(on));
     }
 

@@ -320,9 +320,9 @@ fn bottom_strip_matches_web_sizes_and_text() {
 #[test]
 fn bottom_strip_actions_reach_the_engine_and_stage() {
     let mut s = Shell::ready(false);
-    assert!(s.state().engine.doc().snap);
+    assert!(s.state().engine.snap());
     s.click("snap");
-    assert!(!s.state().engine.doc().snap);
+    assert!(!s.state().engine.snap());
     s.click("zoom-in");
     assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::In));
     s.click("zoom-value");

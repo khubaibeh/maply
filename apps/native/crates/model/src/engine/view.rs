@@ -62,8 +62,6 @@ pub struct DocInfo {
     pub min_size: Size,
     pub undo: Option<String>,
     pub redo: Option<String>,
-    pub mode: EngineMode,
-    pub snap: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -405,4 +403,11 @@ pub struct ResourcesInfo {
     pub generation: u64,
     pub revision: u64,
     pub resources: Resources,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointSnap {
+    pub at: Point,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
 }

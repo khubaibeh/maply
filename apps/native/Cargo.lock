@@ -846,6 +846,7 @@ dependencies = [
  "cosmic-text",
  "crossbeam-channel",
  "flate2",
+ "kurbo",
  "png",
  "serde",
  "serde_json",
@@ -917,6 +918,7 @@ dependencies = [
  "mappd-fake-engine",
  "mappd-formats",
  "mappd-model",
+ "serde",
  "serde_json",
  "sha2",
 ]
