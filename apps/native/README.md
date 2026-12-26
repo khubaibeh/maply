@@ -440,6 +440,8 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - Point mode (ENG-10) and name and grid edits (ENG-12) are not in the real engine. Point intents return `Invalid(Edit("not-editing"))`.
 - The web stage "settle before busy" step (`attachStage`) is not ported.
 
-- The right drawer has no open or close motion yet. The panel shows or hides at once.
+- The right drawer slides in and out, but it also slides after a keyboard toggle. The web turns the slide off under keyboard input.
+- Menu items, buttons and lock actions with no owner yet render disabled: new project, all projects, demos, open file, import SVG, download, export SVG, delete, help, take over, cancel, save as new and reload. The panel's Assign keys and Export names events do nothing yet.
+- The app opens an untitled document through the workspace install. Stored projects wait on A-19.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.
