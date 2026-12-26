@@ -1,3 +1,5 @@
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mappd_engine::engine::{Engine, Ids, Options};
@@ -33,9 +35,13 @@ pub fn sample() -> Engine {
 }
 
 pub fn id_base() -> String {
-    let mut seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos()),
+    );
+    let mut seed = hasher.finish();
     let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut base = String::with_capacity(6);
     for _ in 0..6 {
