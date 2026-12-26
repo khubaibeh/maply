@@ -257,21 +257,18 @@ pub fn scene_view(t: &Theme, scene: &PenScene, view: View) -> Vec<El> {
     vec![layer(shape)]
 }
 
-pub fn pen_view(t: &Theme, pen: &mut PenTool, engine: &dyn Engine, view: View) -> Vec<El> {
-    if !pen.valid(engine) {
+pub fn pen_view(t: &Theme, pen: &PenTool, engine: &dyn Engine, view: View) -> Vec<El> {
+    let Some(draft) = pen.live_draft(engine) else {
         let ends = pen.ring_ends(engine);
         let hot = pen.hot_ring(engine);
         return rings_view(t, &ends, hot, view);
-    }
+    };
     let (stroke, stroke_width) = pen
         .base_style()
         .map_or((CONTENT_STROKE, PEN_STROKE_WIDTH), |p| {
             (p.stroke, p.stroke_width)
         });
     let aim = pen.aim(engine);
-    let Some(draft) = pen.draft() else {
-        return Vec::new();
-    };
     let preview = draft.preview();
     let scene = PenScene {
         state: preview.state,

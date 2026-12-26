@@ -53,6 +53,8 @@ Create tools, the text editor and the pen on the stage (A-06, A-07). Port of the
 - `tools`: the Path tool routes presses, double clicks, hover and keys to the pen.
   `set_tool` finishes a draft on leaving and arms the rings on entering. `Key::Modifier`
   events update Shift and Alt during a draft.
+  - Views read through `&Tools` and treat a stale draft or stale rings as absent. `Tools::sync`
+    drops them; tool events and `set_tool` call it, and the app calls it from poll.
 - `view`: `draft_view` draws the draft box and guides; `text_box` draws the text field with the
   label "Text on the canvas". Esc, Mod+Enter and focus loss commit.
 

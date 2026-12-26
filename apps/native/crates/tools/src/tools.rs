@@ -65,6 +65,7 @@ impl Tools {
         if tool == self.tool {
             return None;
         }
+        self.pen.sync(engine);
         let out = if self.tool == Tool::Path {
             self.pen.leave(engine).map(Out::from)
         } else {
@@ -86,7 +87,11 @@ impl Tools {
         &mut self.pen
     }
 
-    pub fn pen_status(&mut self, engine: &dyn Engine) -> Option<PenStatus> {
+    pub fn sync(&mut self, engine: &dyn Engine) {
+        self.pen.sync(engine);
+    }
+
+    pub fn pen_status(&self, engine: &dyn Engine) -> Option<PenStatus> {
         (self.tool == Tool::Path).then(|| self.pen.status(engine))
     }
 
@@ -156,7 +161,7 @@ impl Tools {
     }
 
     pub fn overlays<S: 'static>(
-        &mut self,
+        &self,
         t: &Theme,
         engine: &dyn Engine,
         view: View,
@@ -169,7 +174,7 @@ impl Tools {
             .map(|draft| draft_view(t, &draft, view))
             .unwrap_or_default();
         if self.tool == Tool::Path {
-            out.extend(pen_view(t, &mut self.pen, engine, view));
+            out.extend(pen_view(t, &self.pen, engine, view));
         }
         if let Some(writing) = &self.writing {
             let layout = writing.layout(canvas_of(engine), measure);

@@ -1,7 +1,7 @@
 use kurbo::Point;
 use mappd_fake_engine::{Call, FakeEngine};
 use mappd_model::doc::{Canvas, Document, Element, ElementId, Frame, NameGrid, Paint, Shape};
-use mappd_model::engine::{Action, Engine, SelectIntent};
+use mappd_model::engine::{Action, Engine, EngineMode, SelectIntent};
 use mappd_stage::camera::View;
 use mappd_theme::{Scheme, Theme};
 use mappd_tools::create::Mods;
@@ -9,10 +9,11 @@ use mappd_tools::pen_bar::{IDLE_HINT, PEN_HINT, RING_HINT, hint, press_hint, spo
 use mappd_tools::pen_tool::{Aim, CLOSE_PATH, CONTINUE_PATH, DRAW_PATH, PenStatus};
 use mappd_tools::pen_view::{PenScene, rings_view, scene_view};
 use mappd_tools::style::CONTENT_FILL;
+use mappd_tools::text::Measure;
 use mappd_tools::tool::Tool;
 use mappd_tools::tools::{Out, Tools};
 use mappd_ui::keys::Platform;
-use rune::{Color, Key, KeyEvent};
+use rune::{Color, Key, KeyEvent, TextEdit, Tx};
 
 fn engine(elements: Vec<Element>) -> FakeEngine {
     FakeEngine::new(
@@ -221,18 +222,18 @@ fn a_selected_open_path_shows_rings_and_continues() {
     let status = tools.pen_status(&engine).expect("path tool");
     assert!(status.armed);
     assert!(!status.drafting);
-    let ends = tools.pen_mut().ring_ends(&engine);
+    let ends = tools.pen().ring_ends(&engine);
     assert_eq!(ends.len(), 2);
     let end = ends[1].at;
     tools.hover(&engine, end, Mods::default());
-    assert_eq!(tools.pen_mut().aim(&engine), Aim::Continue);
+    assert_eq!(tools.pen().aim(&engine), Aim::Continue);
     click(&mut tools, &mut engine, end.x, end.y);
     assert!(tools.pen_status(&engine).is_some_and(|s| s.continued));
     click(&mut tools, &mut engine, 120.0, 40.0);
     key(&mut tools, &mut engine, Key::Enter, false, false);
     assert_eq!(replaces(&engine), [CONTINUE_PATH]);
     assert!(adds(&engine).is_empty());
-    assert!(!tools.pen_mut().armed(&engine));
+    assert!(!tools.pen().armed(&engine));
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn closing_a_continued_path_says_close() {
             .is_ok()
     );
     let mut tools = pen_tools(&mut engine);
-    let ends = tools.pen_mut().ring_ends(&engine);
+    let ends = tools.pen().ring_ends(&engine);
     let (first, last) = (ends[0].at, ends[1].at);
     click(&mut tools, &mut engine, last.x, last.y);
     click(&mut tools, &mut engine, 60.0, 80.0);
@@ -332,4 +333,49 @@ fn views_draw_one_layer() {
         stroke_width: 2.0,
     };
     assert_eq!(scene_view(t, &scene, view).len(), 1);
+}
+
+struct Host {
+    edit: TextEdit,
+}
+
+fn field(host: &mut Host) -> &mut TextEdit {
+    &mut host.edit
+}
+
+fn commit(_: &mut Host, _: &mut Tx) {}
+
+struct Flat;
+
+impl Measure for Flat {
+    fn measure(&mut self, _: &str, _: f64, _: Option<f64>) -> kurbo::Size {
+        kurbo::Size::ZERO
+    }
+}
+
+fn shown(tools: &Tools, engine: &FakeEngine) -> usize {
+    let view = View {
+        x: 0.0,
+        y: 0.0,
+        zoom: 1.0,
+    };
+    let t = Theme::get(Scheme::Light);
+    tools
+        .overlays::<Host>(t, engine, view, &mut Flat, field, commit)
+        .len()
+}
+
+#[test]
+fn a_stale_draft_shows_nothing_until_sync_drops_it() {
+    let mut engine = engine(Vec::new());
+    let mut tools = pen_tools(&mut engine);
+    click(&mut tools, &mut engine, 10.0, 10.0);
+    click(&mut tools, &mut engine, 60.0, 10.0);
+    assert_eq!(shown(&tools, &engine), 1);
+    engine.set_mode(EngineMode::ReadOnly);
+    assert_eq!(shown(&tools, &engine), 0);
+    assert!(tools.pen_status(&engine).is_some_and(|s| !s.drafting));
+    assert!(tools.pen().draft().is_some());
+    tools.sync(&engine);
+    assert!(tools.pen().draft().is_none());
 }

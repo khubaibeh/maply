@@ -200,26 +200,51 @@ impl PenTool {
         }
     }
 
-    fn live_rings(&mut self, engine: &dyn Engine) -> Option<&Rings> {
+    fn live_rings(&self, engine: &dyn Engine) -> Option<&Rings> {
         let rings = self.rings.as_ref()?;
         let stale = self.draft.is_some()
             || engine.selection().selection_revision != rings.selection
             || engine.element(&rings.element.id).as_ref() != Some(&rings.element)
             || engine.mode() != EngineMode::Ready
             || self.finished_here.contains(&rings.element.id);
-        if stale {
-            self.rings = None;
-        }
-        self.rings.as_ref()
+        (!stale).then_some(rings)
     }
 
-    pub fn ring_ends(&mut self, engine: &dyn Engine) -> Vec<End> {
+    fn draft_live(&self, engine: &dyn Engine) -> bool {
+        let base_gone = self
+            .base
+            .as_ref()
+            .is_some_and(|b| engine.element(&b.element.id).as_ref() != Some(&b.element));
+        self.draft.is_some()
+            && engine.mode() == EngineMode::Ready
+            && engine.doc().generation == self.generation
+            && !base_gone
+    }
+
+    pub fn live_draft(&self, engine: &dyn Engine) -> Option<&PenDraft> {
+        if self.draft_live(engine) {
+            self.draft.as_ref()
+        } else {
+            None
+        }
+    }
+
+    pub fn sync(&mut self, engine: &dyn Engine) {
+        if self.draft.is_some() && !self.draft_live(engine) {
+            self.drop_draft();
+        }
+        if self.rings.is_some() && self.live_rings(engine).is_none() {
+            self.rings = None;
+        }
+    }
+
+    pub fn ring_ends(&self, engine: &dyn Engine) -> Vec<End> {
         self.live_rings(engine)
             .map(|r| r.ends.clone())
             .unwrap_or_default()
     }
 
-    pub fn ring_at(&mut self, engine: &dyn Engine, at: Point) -> Option<End> {
+    pub fn ring_at(&self, engine: &dyn Engine, at: Point) -> Option<End> {
         let zoom = engine.camera().zoom;
         let rings = self.live_rings(engine)?;
         rings
@@ -231,7 +256,7 @@ impl PenTool {
             .map(|(end, _)| *end)
     }
 
-    pub fn hot_ring(&mut self, engine: &dyn Engine) -> Option<End> {
+    pub fn hot_ring(&self, engine: &dyn Engine) -> Option<End> {
         let at = self.pointer?;
         if self.mods.mods {
             return None;
@@ -239,13 +264,13 @@ impl PenTool {
         self.ring_at(engine, at)
     }
 
-    pub fn armed(&mut self, engine: &dyn Engine) -> bool {
+    pub fn armed(&self, engine: &dyn Engine) -> bool {
         self.live_rings(engine).is_some()
     }
 
-    pub fn status(&mut self, engine: &dyn Engine) -> PenStatus {
+    pub fn status(&self, engine: &dyn Engine) -> PenStatus {
         let armed = self.armed(engine);
-        let draft = self.draft.as_ref();
+        let draft = self.live_draft(engine);
         PenStatus {
             drafting: draft.is_some_and(|d| !d.state.knots.is_empty()),
             can_finish: draft.is_some_and(PenDraft::can_finish),
@@ -260,8 +285,8 @@ impl PenTool {
         self.pointer
     }
 
-    pub fn aim(&mut self, engine: &dyn Engine) -> Aim {
-        if let Some(draft) = &self.draft {
+    pub fn aim(&self, engine: &dyn Engine) -> Aim {
+        if let Some(draft) = self.live_draft(engine) {
             return match draft.preview().target {
                 Target::Close => Aim::Close,
                 Target::Last => Aim::Last,
@@ -335,22 +360,9 @@ impl PenTool {
         }
     }
 
-    pub fn valid(&mut self, engine: &dyn Engine) -> bool {
-        if self.draft.is_none() {
-            return false;
-        }
-        let base_gone = self
-            .base
-            .as_ref()
-            .is_some_and(|b| engine.element(&b.element.id).as_ref() != Some(&b.element));
-        if engine.mode() != EngineMode::Ready
-            || engine.doc().generation != self.generation
-            || base_gone
-        {
-            self.drop_draft();
-            return false;
-        }
-        true
+    fn valid(&mut self, engine: &dyn Engine) -> bool {
+        self.sync(engine);
+        self.draft.is_some()
     }
 
     fn input<'a>(
