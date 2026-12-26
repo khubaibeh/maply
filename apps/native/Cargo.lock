@@ -832,6 +832,7 @@ dependencies = [
  "cosmic-text",
  "crossbeam-channel",
  "flate2",
+ "kurbo",
  "png",
  "serde",
  "serde_json",
