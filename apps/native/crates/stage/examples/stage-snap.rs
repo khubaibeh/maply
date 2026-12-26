@@ -1,4 +1,4 @@
-#[path = "../tests/support/starry.rs"]
+#[path = "../tests/all/support/starry.rs"]
 mod starry;
 
 use std::time::Duration;
