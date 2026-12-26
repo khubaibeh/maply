@@ -47,7 +47,6 @@ pub fn reveal<H: Host>(host: &mut H, tx: &mut Tx) {
         panel.reset_filters();
         panel::reset_scroll(tx);
     }
-    panel.emit(PanelEvent::Revealed);
     panel::reveal_selected(host, tx);
 }
 

@@ -1,5 +1,5 @@
-use mappd_theme::{Theme, shell};
-use rune::{El, Shadow, col, el};
+use mappd_theme::{Theme, motion, shell};
+use rune::{Curve, Edge, El, Shadow, Transition, col, el};
 
 use crate::inspector;
 use crate::state::App;
@@ -9,14 +9,14 @@ pub const CANVAS: &str = "canvas-slot";
 pub const NAMES: &str = "names-slot";
 pub const RIGHT: &str = "right-slot";
 
-pub fn left(app: &App, t: &Theme) -> El {
+pub fn left(app: &App, t: &'static Theme) -> El {
     col()
         .key(LEFT)
         .w(shell::LEFT)
         .h_full()
         .ml(shell::GUTTER)
         .fill(t.colors.chrome)
-        .child(mappd_elements::view(app).w_full().h_full())
+        .child(mappd_elements::view(app, t).w_full().h_full())
 }
 
 pub fn canvas(_app: &App, _t: &Theme) -> El {
@@ -51,5 +51,20 @@ pub fn right(app: &App, t: &Theme) -> El {
             color: t.colors.chrome,
             inset: false,
         })
+        .transition(
+            Transition::move_edge(Edge::Trailing)
+                .combined(Transition::offset(shell::GUTTER, 0.0))
+                .fade_last(0.01),
+        )
+        .transition_motion(
+            Curve::tween(
+                motion::dur::DRAWER.as_secs_f32(),
+                motion::ease::DRAWER.easing(),
+            ),
+            Curve::tween(
+                motion::dur::DRAWER_OUT.as_secs_f32(),
+                motion::ease::DRAWER.easing(),
+            ),
+        )
         .child(inspector::view(app, t))
 }
