@@ -61,7 +61,7 @@ pub fn encode_element(element: &Element) -> Vec<u8> {
     data
 }
 
-fn encode_block(grid: &NameGrid, block: usize) -> Option<Vec<u8>> {
+pub(crate) fn encode_block(grid: &NameGrid, block: usize) -> Option<Vec<u8>> {
     let start = block * GRID_BLOCK;
     let rows = grid
         .rows

@@ -51,6 +51,9 @@ pub trait Engine {
     fn hovered(&self) -> Option<ElementId>;
     fn resources(&self) -> ResourcesInfo;
     fn stamp(&self) -> Stamp;
+    fn edited_since(&self, _revision: u64) -> Option<Edited> {
+        None
+    }
     fn document_assets(&self) -> Vec<String>;
     fn live_assets(&self) -> BTreeSet<String>;
 

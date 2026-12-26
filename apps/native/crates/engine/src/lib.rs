@@ -2,6 +2,7 @@ mod access;
 pub mod change;
 pub mod commands;
 pub mod document;
+pub mod edited;
 pub mod edits;
 pub mod engine;
 mod gesture;
