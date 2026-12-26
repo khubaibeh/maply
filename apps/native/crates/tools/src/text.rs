@@ -172,7 +172,7 @@ impl Writing {
         let layout = (!blank)
             .then(|| layout_text(&self.field.text, &self.target, self.frame(canvas), measure));
         let Writing { target, field } = self;
-        let text = field.text;
+        let text = field.text.clone();
         match (target.id, layout) {
             (None, None) => TextDone::Nothing,
             (None, Some(layout)) => TextDone::Add {

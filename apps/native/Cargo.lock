@@ -902,6 +902,9 @@ dependencies = [
  "mappd-geom",
  "mappd-model",
  "mappd-names",
+ "mappd-stage",
+ "mappd-theme",
+ "rune",
 ]
 
 [[package]]
