@@ -4,7 +4,8 @@ use kurbo::{Point, Size};
 use mappd_geom::frame::Frame;
 use mappd_geom::rotation::{cos_sin, to_world};
 use mappd_model::doc::{Element, ElementId, Paint, Shape};
-use mappd_model::engine::{Coalesce, EditError, InvalidReason, Patch, SelectIntent};
+use mappd_model::engine::{Coalesce, EditError, InvalidReason, KeyPair, Patch, SelectIntent};
+use mappd_names::names::clean_name;
 
 use crate::change::{ChangeSet, ElementChange, Swap};
 use crate::engine::{Context, EditPlan, Planned};
@@ -178,6 +179,34 @@ pub fn edit_text(
             before,
             after: Arc::new(after),
         });
+        Ok(EditPlan::new(change_set).into())
+    }
+}
+
+pub fn assign_names(
+    pairs: Vec<KeyPair>,
+    label: &'static str,
+) -> impl FnOnce(&Context) -> Result<Planned, EditError> {
+    move |context| {
+        let mut change_set = ChangeSet::new(label);
+        for pair in pairs {
+            let Some(before) = context.document.get(&pair.id).cloned() else {
+                return Err(EditError::Invalid(InvalidReason::Missing(pair.id)));
+            };
+            let name = clean_name(&pair.name);
+            if name.is_empty() || name == before.shape.base().name {
+                continue;
+            }
+            let mut after = before.as_ref().clone();
+            after.shape.base_mut().name = name;
+            change_set.elements.push(ElementChange::Update {
+                before,
+                after: Arc::new(after),
+            });
+        }
+        if change_set.elements.is_empty() {
+            return Ok(Planned::Unchanged);
+        }
         Ok(EditPlan::new(change_set).into())
     }
 }
