@@ -425,7 +425,7 @@ impl App {
             && self.install.is_none()
             && let Some(session) = self.session.as_mut()
         {
-            let gesture = if self.stage.is_panning() {
+            let gesture = if self.engine.gesture().kind.is_some() {
                 Gesture::Active
             } else {
                 Gesture::Idle
