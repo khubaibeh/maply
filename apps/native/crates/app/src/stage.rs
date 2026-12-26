@@ -63,7 +63,8 @@ pub fn view(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
         wrap = wrap.child(over(covers::importing(t, import)).paint_order(z::Z5));
     }
     if let Phase::Failed(reason) = &app.phase {
-        wrap = wrap.child(over(covers::failed(t, Some(reason))).paint_order(z::Z6));
+        wrap =
+            wrap.child(over(covers::failed(t, Some(reason), app.has_session())).paint_order(z::Z6));
     }
     if app.screen == Screen::Canvas && app.phase == Phase::Ready {
         wrap = wrap.child(assign::layer(app, t).paint_order(z::Z7));

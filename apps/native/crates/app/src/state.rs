@@ -1,11 +1,14 @@
 use mappd_elements::{Host, Panel, PanelEvent};
 use mappd_model::doc::Document;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kurbo::Point;
 use mappd_model::engine::{
     Action, Changes, Engine, EngineMode, LockState, PointsInfo, ProjectInfo, RowFilter, SaveState,
     SelectIntent, Slice, Versions,
+};
+use mappd_projects_dialog::dialog::{
+    self as projects, Clock, DialogEvent, Host as ProjectsHost, ProjectsDialog, Target, Tone,
 };
 use mappd_stage::camera::Direction;
 use mappd_stage::look::Look;
@@ -14,9 +17,15 @@ use mappd_stage::stage::{Polled, Stage};
 use mappd_stage::view::StageHost;
 use mappd_stage_menu::entries::{Pick, rotate_by};
 use mappd_stage_menu::view::{Bar, Open, Shown};
-use mappd_theme::{Scheme, motion};
+use mappd_store::catalog::ProjectSummary;
+use mappd_store::error::{Problem, StorageError};
+use mappd_store::ids::ProjectId;
+use mappd_store::project::Gesture;
+use mappd_theme::{Scheme, Theme, motion};
 use mappd_ui::ui::Ui;
 use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
+use mappd_workspace::session::{OpenEvent, Session};
+use mappd_workspace::workspace::Fresh;
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit, Tx};
 
@@ -189,12 +198,7 @@ pub enum Request {
 impl Request {
     pub fn ready(&self) -> bool {
         match self {
-            Request::NewProject
-            | Request::NewDemo
-            | Request::NewStarryNight
-            | Request::AllProjects
-            | Request::DeleteProject
-            | Request::OpenFile
+            Request::OpenFile
             | Request::ImportSvg
             | Request::DownloadProject
             | Request::ExportSvg
@@ -204,7 +208,12 @@ impl Request {
             | Request::SaveCopy
             | Request::Reload
             | Request::ExportNames(_) => false,
-            Request::AssignKeys => true,
+            Request::NewProject
+            | Request::NewDemo
+            | Request::NewStarryNight
+            | Request::AllProjects
+            | Request::DeleteProject
+            | Request::AssignKeys => true,
         }
     }
 }
@@ -237,7 +246,11 @@ pub struct App {
     pub assign: Assign,
     pub focus: Option<String>,
     pub now: f64,
+    pub dialog: ProjectsDialog,
+    pub scheme: Scheme,
     view_done: u64,
+    session: Option<Session>,
+    open_notice: Option<String>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
     install: Option<Install>,
@@ -275,12 +288,151 @@ impl App {
             assign: Assign::default(),
             focus: None,
             now: 0.0,
+            dialog: ProjectsDialog::new(),
+            scheme: Scheme::Light,
             view_done: 0,
+            session: None,
+            open_notice: None,
             boot_due: None,
             panel_due: None,
             install: Some(untitled()),
             prefs,
         }
+    }
+
+    pub fn with_session(engine: Box<dyn Engine>, prefs: Prefs, mut session: Session) -> App {
+        let mut app = App::new(engine, prefs);
+        app.install = None;
+        session.boot(app.engine.as_ref(), Instant::now());
+        app.session = Some(session);
+        app
+    }
+
+    pub fn has_session(&self) -> bool {
+        self.session.is_some()
+    }
+
+    pub fn store_busy(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.is_busy() || session.is_saving())
+    }
+
+    pub fn store_dirty(&self) -> bool {
+        self.session.as_ref().is_some_and(Session::is_dirty) || self.dialog.open().is_some()
+    }
+
+    pub fn shown_scheme(&self) -> Scheme {
+        match self.theme {
+            ThemeChoice::System => self.scheme,
+            choice => choice.scheme(false),
+        }
+    }
+
+    fn begin_open(&mut self) {
+        self.phase = Phase::Opening;
+        self.menu = None;
+        self.stage_menu = None;
+        self.rename = None;
+        self.next_id();
+    }
+
+    pub fn new_project(&mut self, fresh: Fresh) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if session.is_busy() {
+            return;
+        }
+        session.new_project(self.engine.as_ref(), Instant::now(), fresh);
+        self.begin_open();
+    }
+
+    pub fn open_project(&mut self, project: ProjectId) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if session.is_busy() {
+            return;
+        }
+        session.open(self.engine.as_ref(), Instant::now(), project);
+        self.begin_open();
+    }
+
+    fn reopen_after_delete(&mut self, now: f64, name: String) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        session.reopen_after_delete(self.engine.as_ref(), Instant::now());
+        self.project.id = None;
+        self.begin_open();
+        self.notice(now, deleted_text(&name), ToastTone::Ok, None);
+    }
+
+    pub fn request(&mut self, request: Request, tx: &mut Tx) {
+        self.close_menu();
+        match request {
+            Request::NewProject => self.new_project(Fresh::Blank),
+            Request::NewDemo => self.new_project(Fresh::Demo),
+            Request::NewStarryNight => self.new_project(Fresh::StarryNight),
+            Request::AllProjects => projects::open_all(self, tx),
+            Request::DeleteProject => projects::open_delete(self, tx),
+            Request::AssignKeys => assign::open(self),
+            _ => {}
+        }
+    }
+
+    pub fn dialog_event(&mut self, now: f64, event: DialogEvent) {
+        match event {
+            DialogEvent::RequestedClose | DialogEvent::RequestedOpenFile => {}
+            DialogEvent::RequestedOpen(project) => self.open_project(project),
+            DialogEvent::RequestedNew => self.new_project(Fresh::Blank),
+            DialogEvent::DeletedOpenProject(name) => self.reopen_after_delete(now, name),
+            DialogEvent::Noticed { text, tone } => {
+                let tone = match tone {
+                    Tone::Ok => ToastTone::Ok,
+                    Tone::Bad => ToastTone::Bad,
+                };
+                self.notice(now, text, tone, None);
+            }
+        }
+    }
+
+    fn poll_session(&mut self, now: f64) -> bool {
+        let at = Instant::now();
+        let event = match self.session.as_mut() {
+            Some(session) if self.install.is_none() => session.poll(self.engine.as_ref(), at),
+            _ => None,
+        };
+        let changed = event.is_some();
+        match event {
+            Some(OpenEvent::Opened(opened)) => {
+                self.project.id = Some(opened.project.to_string());
+                self.open_notice = opened.notice;
+                self.install = Some(Install::new(opened.document, opened.view));
+            }
+            Some(OpenEvent::Kept(error)) => {
+                self.phase = Phase::Ready;
+                self.notice(now, problem_of(&error).text(), ToastTone::Bad, None);
+                if self.booting {
+                    self.boot_due = Some(now + BOOT_HOLD_SECS);
+                }
+            }
+            Some(OpenEvent::Failed(error)) => self.storage_failed(now, problem_of(&error)),
+            None => {}
+        }
+        if self.phase == Phase::Ready
+            && self.install.is_none()
+            && let Some(session) = self.session.as_mut()
+        {
+            let gesture = if self.stage.is_panning() {
+                Gesture::Active
+            } else {
+                Gesture::Idle
+            };
+            let _ = session.tick(self.engine.as_ref(), at, gesture);
+        }
+        changed
     }
 
     fn next_id(&mut self) -> u64 {
@@ -315,12 +467,12 @@ impl App {
     }
 
     pub fn open(&mut self) {
-        self.phase = Phase::Opening;
-        self.install = Some(untitled());
-        self.menu = None;
-        self.stage_menu = None;
-        self.rename = None;
-        self.next_id();
+        match self.session.as_mut() {
+            Some(session) if session.is_busy() => return,
+            Some(session) => session.boot(self.engine.as_ref(), Instant::now()),
+            None => self.install = Some(untitled()),
+        }
+        self.begin_open();
     }
 
     pub fn opened(&mut self, now: f64, notice: Option<String>) {
@@ -652,6 +804,7 @@ impl App {
     pub fn tick(&mut self, now: f64) -> bool {
         let mut changed = false;
         self.now = now;
+        changed |= self.poll_session(now);
         changed |= self.step_install(now);
         changed |= self.assign.tick(now);
         if self.toast.as_ref().is_some_and(|toast| now >= toast.due) {
@@ -684,7 +837,13 @@ impl App {
         };
         match install.step(self.engine.as_mut(), INSTALL_SLICE) {
             Step::Working => self.install = Some(install),
-            Step::Installed(_) => self.opened(now, None),
+            Step::Installed(_) => {
+                if let Some(session) = self.session.as_mut() {
+                    session.opened(self.engine.as_ref());
+                }
+                let notice = self.open_notice.take();
+                self.opened(now, notice);
+            }
             Step::Failed(_) => self.storage_failed(now, StorageProblem::InstallRejected),
         }
         true
@@ -726,6 +885,90 @@ impl App {
 
 fn untitled() -> Install {
     Install::new(Document::new_untitled(), None)
+}
+
+pub fn deleted_text(name: &str) -> String {
+    format!("Deleted \u{201c}{name}\u{201d}.")
+}
+
+pub fn problem_of(error: &StorageError) -> StorageProblem {
+    match error.problem {
+        Problem::Io => StorageProblem::Io,
+        Problem::Busy => StorageProblem::Busy,
+        Problem::Corrupt => StorageProblem::Corrupt,
+        Problem::InstallRejected => StorageProblem::InstallRejected,
+        Problem::Fenced => StorageProblem::Fenced,
+        Problem::Unsaved => StorageProblem::Unsaved,
+        Problem::NotCreated => StorageProblem::NotCreated,
+        Problem::InUse => StorageProblem::NotOwner,
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+impl ProjectsHost for App {
+    fn dialog(&self) -> &ProjectsDialog {
+        &self.dialog
+    }
+
+    fn dialog_mut(&mut self) -> &mut ProjectsDialog {
+        &mut self.dialog
+    }
+
+    fn theme(&self) -> &'static Theme {
+        Theme::get(self.shown_scheme())
+    }
+
+    fn clock(&self) -> Clock {
+        Clock {
+            now_ms: now_ms(),
+            offset_ms: 0,
+        }
+    }
+
+    fn current(&self) -> Option<Target> {
+        if self.phase != Phase::Ready {
+            return None;
+        }
+        let project = self.session.as_ref()?.open_id()?.clone();
+        let doc = self.engine.doc();
+        Some(Target {
+            project,
+            name: doc.name,
+            count: doc.total as u64,
+        })
+    }
+
+    fn read_only(&self) -> bool {
+        App::read_only(self)
+    }
+
+    fn projects(&self) -> Result<Vec<ProjectSummary>, StorageError> {
+        self.session
+            .as_ref()
+            .map_or_else(|| Ok(Vec::new()), Session::projects)
+    }
+
+    fn rename(&mut self, project: &ProjectId, name: &str) -> bool {
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        let renamed = session.rename(project, name);
+        if renamed && session.open_id() == Some(project) {
+            let _ = self.engine.dispatch(Action::RenameProject(name.to_owned()));
+        }
+        renamed
+    }
+
+    fn delete(&mut self, project: &ProjectId) -> bool {
+        self.session
+            .as_mut()
+            .is_some_and(|session| session.delete(project))
+    }
 }
 
 impl Host for App {

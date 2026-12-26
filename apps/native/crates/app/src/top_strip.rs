@@ -154,8 +154,12 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     let item = |key: &str, label: &str, icon: Icon| {
         MenuItem::<App>::new(key, label).mark(Mark::Icon(icon))
     };
-    let ask =
-        |item: MenuItem<App>, request: Request, off: bool| item.disabled(off || !request.ready());
+    let stored = app.has_session();
+    let ask = |item: MenuItem<App>, request: Request, off: bool| {
+        let press = request.clone();
+        item.disabled(off || !request.ready())
+            .on_press(move |s: &mut App, tx: &mut Tx| s.request(press.clone(), tx))
+    };
     Menu::new(
         "project-menu",
         "Project menu",
@@ -172,23 +176,23 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     .item(ask(
         item("pm-new", "New project", Icon::FilePlus),
         Request::NewProject,
-        false,
+        !stored,
     ))
     .item(ask(
         item("pm-all", "All projects", Icon::Folder),
         Request::AllProjects,
-        false,
+        !stored,
     ))
     .sep()
     .item(ask(
         item("pm-demo", "New 50k demo", Icon::Shapes).hint("50,000"),
         Request::NewDemo,
-        false,
+        !stored,
     ))
     .item(ask(
         item("pm-starry", "Starry Night demo", Icon::Star).hint("200,000"),
         Request::NewStarryNight,
-        false,
+        !stored,
     ))
     .sep()
     .item(ask(
@@ -215,7 +219,7 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     .item(ask(
         item("pm-delete", "Delete project", Icon::Trash).tone(ItemTone::Danger),
         Request::DeleteProject,
-        !has_doc || app.project.id.is_none(),
+        !stored || !has_doc || app.project.id.is_none(),
     ))
     .build(t)
 }

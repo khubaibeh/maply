@@ -44,7 +44,10 @@ pub fn canvas(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
                 .w(0.0)
                 .h(0.0)
                 .a11y_hidden()
-                .on_layout(move |s: &mut App, _: [f32; 4]| s.stage.set_look(Look::of(t))),
+                .on_layout(move |s: &mut App, _: [f32; 4]| {
+                    s.scheme = t.scheme;
+                    s.stage.set_look(Look::of(t));
+                }),
         )
 }
 

@@ -442,8 +442,9 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - The web stage "settle before busy" step (`attachStage`) is not ported.
 
 - The right drawer slides in and out, but it also slides after a keyboard toggle. The web turns the slide off under keyboard input.
-- Menu items, buttons and lock actions with no owner yet render disabled: new project, all projects, demos, open file, import SVG, download, export SVG, delete, help, take over, cancel, save as new and reload. The panel's Export names event does nothing yet.
-- The app opens an untitled document through the workspace install. Stored projects wait on A-19.
+- Menu items, buttons and lock actions with no owner yet render disabled: open file, import SVG, download, export SVG, help, take over, cancel, save as new and reload. The panel's Export names event does nothing yet.
+- The app window boots through `mappd_workspace::session::Session` on the store under `default_root()`. It opens the last project, and the project menu and the projects dialog create, open, rename and delete stored projects. `--snap`, `--tree`, `--script` and the tests without a session open an untitled document instead, and the store items stay disabled.
+- The app still runs on `FakeEngine`. The session saves in the background, but save notices, the save state and a flush on quit wait on pkg-save-wire. The dialog's Open file does nothing yet. Project dates use UTC, because the app reads no time zone.
 - The Assign keys panel (A-15) summary is not an `aria-live` region, and Mod+Z in the start field does nothing. The stage preview names use a rune text stroke for the web `paint-order: stroke` halo.
 - The canvas hosts the `mappd-stage` view. The zoom, fit and open view requests move its camera, and cameras save in the app prefs until the store lands. Selection overlays (A-04), tools (A-06) and the text editor (STG-09) do not show yet.
 - A right click picks at 4 / zoom and selects the hit, or clears the selection on a miss outside the selection box. The engine contract has no selection ids, so a hit inside the box of a multi-selection keeps that selection. In point mode the click does not mark the part under the pointer yet, because the contract has no point pick.

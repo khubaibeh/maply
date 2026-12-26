@@ -709,12 +709,15 @@ dependencies = [
  "mappd-fake-engine",
  "mappd-model",
  "mappd-names",
+ "mappd-projects-dialog",
  "mappd-stage",
  "mappd-stage-menu",
+ "mappd-store",
  "mappd-theme",
  "mappd-ui",
  "mappd-workspace",
  "rune",
+ "tempfile",
 ]
 
 [[package]]

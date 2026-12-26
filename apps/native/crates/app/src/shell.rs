@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::ElementId;
 use mappd_model::engine::{
@@ -15,6 +17,8 @@ use crate::text::{SaveProblem, StorageProblem, save_text};
 use crate::{assign, bottom_strip, covers, inspector, slots, stage, top_strip};
 
 pub const OVERLAYS: &str = "overlays";
+pub const STORE_POLL: Duration = Duration::from_millis(16);
+pub const STORE_IDLE: Duration = Duration::from_millis(250);
 
 pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let changes = app.engine.take_changes();
@@ -31,6 +35,10 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
             assign::open(app);
             changed = true;
         }
+    }
+    for event in app.dialog.take_events() {
+        app.dialog_event(now, event);
+        changed = true;
     }
     if let Some(key) = app.focus.take() {
         tx.focus(key, false);
@@ -53,6 +61,11 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     if app.installing() {
         tx.wake_at(now);
+    }
+    if app.store_busy() {
+        tx.wake_after(STORE_POLL);
+    } else if app.store_dirty() {
+        tx.wake_after(STORE_IDLE);
     }
     changed
 }
@@ -117,6 +130,9 @@ fn page(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
     };
     if let Some(open) = app.stage_menu {
         grid = grid.child(whole(stage::menu(app, t, open)));
+    }
+    if let Some(dialog) = mappd_projects_dialog::view::view(app) {
+        grid = grid.child(whole(dialog));
     }
     if app.booting {
         grid = grid.child(whole(covers::boot(t)).paint_order(z::Z90));

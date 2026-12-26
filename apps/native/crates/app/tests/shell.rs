@@ -4,7 +4,7 @@ use mappd_app::assign::{
 };
 use mappd_app::bottom_strip::counts_text;
 use mappd_app::shell::{self, App, Phase, Screen, ThemeChoice, TopMenu};
-use mappd_app::state::{Request, ToastTone, ViewKind};
+use mappd_app::state::{Request, ToastTone, ViewKind, deleted_text, problem_of};
 use mappd_app::text::{
     SaveProblem, StorageProblem, grouped, save_state_text, save_text, title, zoom_label,
 };
@@ -16,12 +16,17 @@ use mappd_model::engine::{
     Action, Engine, EngineMode, KeyOrder, KeyPlanInfo, LockState, PointsInfo, SaveState,
     SelectIntent,
 };
+use mappd_projects_dialog::dialog::{self as projects, DIALOG, DialogEvent, Host as _};
 use mappd_stage::camera::View;
 use mappd_stage_menu::entries::{Pick, rotate_by};
 use mappd_stage_menu::view::{
     BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
 };
-use mappd_theme::{Scheme, Theme};
+use mappd_store::error::{Problem, StorageError};
+use mappd_store::ids::ProjectId;
+use mappd_store::store::Store;
+use mappd_theme::{STARRY_NIGHT_DEMO, Scheme, Theme};
+use mappd_workspace::session::Session;
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
 use rune::{Env, Runtime, Tx};
@@ -236,7 +241,7 @@ fn failed_cover_shows_the_reason_and_retries() {
     assert!(s.shows("This project failed to open"));
     assert!(s.shows(StorageProblem::Corrupt.text()));
     assert_eq!(s.info("failed-cover").map(|e| e.role), Some("alert"));
-    assert!(!Request::AllProjects.ready());
+    assert!(!s.state().has_session());
     assert_eq!(s.info("failed-all").map(|e| e.disabled), Some(true));
     s.click("failed-retry");
     assert_eq!(s.state().phase, Phase::Ready);
@@ -1094,4 +1099,132 @@ fn key_preview_names_sit_on_their_shapes() {
         app.engine = Box::new(engine);
     });
     assert!(!s.has(&label));
+}
+
+struct Stored {
+    _dir: tempfile::TempDir,
+    s: Shell,
+}
+
+fn stored() -> Stored {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = Store::open(dir.path()).expect("store opens");
+    let session = Session::from_store(store, STARRY_NIGHT_DEMO);
+    let engine = FakeEngine::new(Document::new_untitled(), None);
+    let app = App::with_session(Box::new(engine), Prefs::memory(), session);
+    let mut s = Shell::new(app, false);
+    settle_store(&mut s);
+    Stored { _dir: dir, s }
+}
+
+fn settle_store(s: &mut Shell) {
+    for _ in 0..4000 {
+        s.step(STEP);
+        let app = s.state();
+        if app.phase == Phase::Ready && !app.store_busy() && !app.installing() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the store never settled");
+}
+
+fn listed(s: &mut Shell, count: usize) -> Vec<ProjectId> {
+    for _ in 0..4000 {
+        s.step(STEP);
+        let list = s.state().projects().expect("lists");
+        if list.len() == count {
+            return list.into_iter().map(|summary| summary.project).collect();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the list never had {count} projects");
+}
+
+fn open_id(s: &Shell) -> Option<ProjectId> {
+    s.state().current().map(|target| target.project)
+}
+
+#[test]
+fn boot_opens_a_stored_project() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    assert!(s.state().has_session());
+    let id = open_id(s).expect("a project is open");
+    assert_eq!(s.state().project.id, Some(id.to_string()));
+    assert_eq!(listed(s, 1), vec![id]);
+}
+
+#[test]
+fn project_menu_items_wake_with_a_store() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    s.click("project-trigger");
+    s.step(0.3);
+    for key in ["pm-new", "pm-all", "pm-demo", "pm-starry", "pm-delete"] {
+        assert_eq!(s.info(key).map(|e| e.disabled), Some(false), "{key}");
+    }
+    s.click("pm-all");
+    s.step(0.3);
+    assert_eq!(s.state().menu, None);
+    assert!(s.has(DIALOG));
+}
+
+#[test]
+fn new_and_open_switch_the_stored_project() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let first = open_id(s).expect("first project");
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::NewProject, tx));
+    assert_eq!(s.state().phase, Phase::Opening);
+    settle_store(s);
+    let second = open_id(s).expect("second project");
+    assert_ne!(first, second);
+    assert_eq!(listed(s, 2).len(), 2);
+    let back = first.clone();
+    s.act(|app, now| app.dialog_event(now, DialogEvent::RequestedOpen(back)));
+    settle_store(s);
+    assert_eq!(open_id(s), Some(first));
+}
+
+#[test]
+fn deleting_the_open_project_reopens_another() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::NewProject, tx));
+    settle_store(s);
+    listed(s, 2);
+    let doomed = open_id(s).expect("open project");
+    let name = s.state().engine.doc().name;
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        app.request(Request::DeleteProject, tx);
+        projects::confirm_delete(app);
+    });
+    s.poll();
+    settle_store(s);
+    let left = listed(s, 1);
+    assert!(!left.contains(&doomed));
+    assert_eq!(open_id(s), left.first().cloned());
+    assert_eq!(
+        s.state().toast.as_ref().map(|toast| toast.text.clone()),
+        Some(deleted_text(&name))
+    );
+}
+
+#[test]
+fn renaming_the_open_project_renames_the_doc() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let id = open_id(s).expect("open project");
+    s.act(|app, _| assert!(app.rename(&id, "Lake")));
+    assert_eq!(s.state().engine.doc().name, "Lake");
+}
+
+#[test]
+fn deleted_text_and_problems_match_the_web() {
+    assert_eq!(deleted_text("Lake"), "Deleted \u{201c}Lake\u{201d}.");
+    let in_use = StorageError::new(Problem::InUse, "locked");
+    assert_eq!(problem_of(&in_use), StorageProblem::NotOwner);
+    let corrupt = StorageError::new(Problem::Corrupt, "bad");
+    assert_eq!(problem_of(&corrupt), StorageProblem::Corrupt);
 }
