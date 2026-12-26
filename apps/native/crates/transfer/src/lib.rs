@@ -6,6 +6,7 @@ pub mod names;
 pub mod open;
 mod path;
 pub mod project;
+pub mod save;
 pub mod shape;
 pub mod svg_export;
 mod svg_format;

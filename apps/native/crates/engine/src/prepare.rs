@@ -60,7 +60,7 @@ fn run(document: doc::Document) -> Ready {
         grid: document.grid,
         elements: document.elements.into_iter().map(Arc::new).collect(),
     };
-    let built = Built::of(std::mem::take(&mut content.elements));
+    let built = Built::of(std::mem::take(&mut content.elements), &content.grid);
     Ready { content, built }
 }
 

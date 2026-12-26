@@ -9,7 +9,7 @@ use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Field,
     FieldValue, Flag, GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample,
-    GridFilter, GridInfo, GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep,
+    GridFilter, GridInfo, GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyPair,
     KeyPlanInfo, KindCounts, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared,
     ROWS_PAGE, Resources, ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, Scalar,
     SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
@@ -538,6 +538,10 @@ impl Engine for FakeEngine {
 
     fn key_plan(&self) -> KeyPlanInfo {
         self.key_plan.clone()
+    }
+
+    fn key_pairs(&self) -> Vec<KeyPair> {
+        Vec::new()
     }
 
     fn grid(&self) -> GridInfo {

@@ -42,6 +42,7 @@ pub trait Engine {
     fn suggest_name(&self, id: &ElementId, draft: Option<&str>) -> Option<String>;
     fn key_options(&self, id: &ElementId, draft: &str) -> Vec<String>;
     fn key_plan(&self) -> KeyPlanInfo;
+    fn key_pairs(&self) -> Vec<KeyPair>;
     fn grid(&self) -> GridInfo;
     fn grid_rows(&self, query: &GridQuery, page: usize) -> GridPage;
     fn binding(&self) -> Option<BindingInfo>;
