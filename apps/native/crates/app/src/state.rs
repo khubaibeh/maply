@@ -20,6 +20,7 @@ use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit, Tx};
 
+use crate::assign::{self, Assign};
 use crate::inspector::Inspector;
 use crate::text::{self, StorageProblem};
 
@@ -202,8 +203,8 @@ impl Request {
             | Request::CancelTakeover
             | Request::SaveCopy
             | Request::Reload
-            | Request::AssignKeys
             | Request::ExportNames(_) => false,
+            Request::AssignKeys => true,
         }
     }
 }
@@ -233,6 +234,9 @@ pub struct App {
     pub ui: Ui,
     pub inspector: Inspector,
     pub stage: Stage,
+    pub assign: Assign,
+    pub focus: Option<String>,
+    pub now: f64,
     view_done: u64,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
@@ -268,6 +272,9 @@ impl App {
             ui: Ui::new(),
             inspector: Inspector::default(),
             stage: Stage::new(Port::renderer(), None, Look::DEFAULT),
+            assign: Assign::default(),
+            focus: None,
+            now: 0.0,
             view_done: 0,
             boot_due: None,
             panel_due: None,
@@ -435,7 +442,7 @@ impl App {
             read_only: self.read_only(),
             select_tool: true,
             toast: self.toast.is_some(),
-            assign: false,
+            assign: self.assign.shown(),
             ready: self.phase == Phase::Ready,
         }
     }
@@ -644,7 +651,9 @@ impl App {
 
     pub fn tick(&mut self, now: f64) -> bool {
         let mut changed = false;
+        self.now = now;
         changed |= self.step_install(now);
+        changed |= self.assign.tick(now);
         if self.toast.as_ref().is_some_and(|toast| now >= toast.due) {
             self.toast = None;
             changed = true;
@@ -686,6 +695,7 @@ impl App {
             self.toast.as_ref().map(|toast| toast.due),
             self.boot_due,
             self.panel_due,
+            self.assign.due(),
         ]
         .into_iter()
         .flatten()
@@ -698,7 +708,8 @@ impl App {
                 self.close_menu();
                 self.close_stage_menu();
             }
-            PanelEvent::AssignKeys | PanelEvent::ExportNames(_) => {}
+            PanelEvent::AssignKeys => assign::open(self),
+            PanelEvent::ExportNames(_) => {}
         }
     }
 

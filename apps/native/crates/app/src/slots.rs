@@ -2,8 +2,8 @@ use mappd_stage::look::Look;
 use mappd_theme::{Scheme, Theme, motion, shell};
 use rune::{Curve, Edge, El, PointerEvent, Shadow, Transition, Tx, col, el};
 
-use crate::inspector;
 use crate::state::App;
+use crate::{assign, inspector};
 
 pub const LEFT: &str = "left-slot";
 pub const CANVAS: &str = "canvas-slot";
@@ -33,7 +33,11 @@ pub fn canvas(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
             s.context_click([p.x, p.y])
         })
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(mappd_stage::view::view(app, window, []))
+        .child(mappd_stage::view::view(
+            app,
+            window,
+            assign::key_labels(app, t),
+        ))
         .child(
             el().key(format!("stage-look-{scheme}"))
                 .absolute(0.0, 0.0)
