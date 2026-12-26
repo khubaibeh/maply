@@ -73,10 +73,11 @@ Real:
 - `SelectIntent::Key` selects the top bindable holder of the key. An empty key clears the selection.
 - A name patch on one shape renames it. On several shapes it numbers them `name_1`, `name_2` and so on in reading order, past names that other shapes hold.
 - `FixNames` gives each name with an error a clean free name, and each shared name a free name for all but the lowest holder. It skips names that are grid keys. It works on all flagged shapes or on the selection.
-- The grid edits are `SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `AddSelectionRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns` and `RenameHeader`. Column 0 cells and all headers get `clean_name`, and other cells get `clean_cell`. An empty column 0 header becomes `name`. A pasted block adds `column_N` headers and blank rows as it needs. Each edit is one undo step.
+- The grid edits are `SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `AddSelectionRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns` and `RenameHeader`, plus `ReplaceGrid` for the import. Column 0 cells and all headers get `clean_name`, and other cells get `clean_cell`. An empty column 0 header becomes `name`. A pasted block adds `column_N` headers and blank rows as it needs. Each edit is one undo step.
+- `ReplaceGrid { grid, label }` normalizes the grid as `mappd_names::grid::NameGrid::normalize` does, then swaps it in one undo step. An empty label gives `Import grid`. The import sends `Import names` or `Merge names`.
 - A grid edit that fails on the grid limits (50 columns, 1,000,000 cells), a bad range or the key column sets `GridInfo.problem`. The next grid edit that works, or `ClearGridProblem`, clears it.
 - A key preview marks `Keys` when it starts or ends, and on any doc, selection, grid or rows change while it is on. `ApplyKeys` renames the shapes as `Assign keys` in one undo step and ends the preview.
-- The sort in the view key order compares digit runs as numbers and ignores case. It does not fold accents as the web `Intl.Collator` does.
+- The sort in the view key order compares digit runs as numbers. It ignores case and accents, as the web `Intl.Collator` with `sensitivity: "base"` does. It drops the combining marks after an NFD split, so it does not match every collator rule, such as `ß` against `ss`.
 - `EditText` sets the text, width and height (at least the font size) in one undo step. Unturned text moves to the given top. Turned text keeps its turned top-left corner. Empty text deletes the shape as `Delete` and clears the selection.
 - `ReplacePath` sets a path's data for the pen's "Continue path" and "Close path". It is `Stale` when the element is gone, differs from `before` or is not a path. A locked or hidden path gives `Locked`. `closed` follows the last node (`PathData::is_closed`). The path becomes the selection. The Rust path has no chunk stamps, so web `stampPath` has no port.
 
@@ -111,7 +112,7 @@ Still fake: everything in the table above.
 | `keyAssign.ts` `isFreeKey`, `freeKeysIn`, `rankKeys`, `planKeys`, `FreeKeys` | `keys::{is_free_key, free_keys_in, rank_keys, plan_keys}`, `Engine::free_keys` |
 | `nameEdits.ts` `assignNames`, `takenBesides`, `suggestName` | `commands::assign_names`, `Names::besides`, `Contract::suggest_name` |
 | `gridView.ts` `GridView.order` | `keys::grid_order` |
-| `gridEdits.ts` `setCells`, `writeBlock`, `insertRows`, `insertBlankRows`, `addKeyRows`, `addElementRows`, `removeRows`, `moveRows`, `insertColumns`, `removeColumns`, `renameHeader` | `grid_edits` |
+| `gridEdits.ts` `setCells`, `writeBlock`, `insertRows`, `insertBlankRows`, `addKeyRows`, `addElementRows`, `removeRows`, `moveRows`, `insertColumns`, `removeColumns`, `renameHeader`, `replaceGrid` | `grid_edits` |
 | `engine.ts` `runGrid`, `clearGridProblem`; `gridView.ts` `gridProblem` | `Engine::run_grid`, `Engine::clear_grid_problem`, `grid_problem` |
 | `nameEdits.ts` `rename`, `renameEach`, `fixedName`, `fixNames`, `applySuggestion` | `commands::{rename, rename_each, fix_names, apply_suggestion}`, `names::fixed_name` |
 | `NamesView.ts` `DownloadMapping` holders | `Contract::key_holders` |

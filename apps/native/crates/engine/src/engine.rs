@@ -40,7 +40,7 @@ use crate::edits::{
 use crate::gesture::{self, Gesture, Motion, Preview, Targets};
 use crate::grid_edits::{
     add_element_rows, add_key_rows, add_selection_rows, insert_blank_rows, insert_columns,
-    move_rows, remove_columns, remove_rows, rename_header, set_cells, write_block,
+    move_rows, remove_columns, remove_rows, rename_header, replace_grid, set_cells, write_block,
 };
 use crate::history::{History, Record, measure};
 use crate::keys::{
@@ -1575,6 +1575,7 @@ impl Contract for Engine {
             Action::RemoveColumns { at, count } => self.run_grid(remove_columns(at, count)),
             Action::RenameHeader { col, name } => self.run_grid(rename_header(col, name)),
             Action::ClearGridProblem => self.clear_grid_problem(),
+            Action::ReplaceGrid { grid, label } => self.run_grid(replace_grid(grid, label)),
             _ => {
                 self.access.check(Need::Edit)?;
                 Ok(Outcome::Unchanged)

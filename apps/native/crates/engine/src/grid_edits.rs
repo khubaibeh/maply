@@ -2,10 +2,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use mappd_model::doc::{Element, ElementId, NameGrid};
 use mappd_model::engine::{CellWrite, EditError, GridLimit, InvalidReason};
-use mappd_names::grid::{KEY_HEADER, MAX_CELLS, MAX_COLUMNS, clean_cell};
+use mappd_names::grid::{KEY_HEADER, MAX_CELLS, MAX_COLUMNS, NameGrid as Grid, clean_cell};
 use mappd_names::names::{NameIssues, clean_name};
 
-use crate::change::{CellChange, ChangeSet, ColumnSlice, GridChange};
+use crate::change::{CellChange, ChangeSet, ColumnSlice, GridChange, Swap};
 use crate::engine::{Context, EditPlan, Planned};
 use crate::names::{bindable, name_of};
 
@@ -422,6 +422,37 @@ pub fn rename_header(col: usize, raw: String) -> Command {
                 before: before.clone(),
                 after,
             },
+        )
+    })
+}
+
+pub fn replace_grid(next: NameGrid, label: String) -> Command {
+    Box::new(move |context| {
+        let normal = Grid {
+            headers: next.headers,
+            rows: next.rows,
+        }
+        .normalize()
+        .grid;
+        let after = NameGrid {
+            headers: normal.headers,
+            rows: normal.rows,
+        };
+        let before = context.document.grid();
+        if after == *before {
+            return Ok(Planned::Unchanged);
+        }
+        let label = if label.is_empty() {
+            "Import grid"
+        } else {
+            &label
+        };
+        grid_plan(
+            label,
+            GridChange::Replace(Swap {
+                before: before.clone(),
+                after,
+            }),
         )
     })
 }

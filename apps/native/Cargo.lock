@@ -762,6 +762,7 @@ dependencies = [
  "mappd-names",
  "mappd-steps",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 use kurbo::{Point, Rect, Size};
 
 use super::view::GestureKind;
-use crate::doc::{Element, ElementId, Paint, PathData, Shape, ShapeKind};
+use crate::doc::{Element, ElementId, NameGrid, Paint, PathData, Shape, ShapeKind};
 use crate::wire::clip::Clip;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -260,6 +260,10 @@ pub enum Action {
         name: String,
     },
     ClearGridProblem,
+    ReplaceGrid {
+        grid: NameGrid,
+        label: String,
+    },
     EnterPoints(Option<ElementId>),
     ExitPoints,
     PointEdit(PointEdit),

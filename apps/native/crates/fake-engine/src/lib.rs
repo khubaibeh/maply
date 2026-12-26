@@ -807,6 +807,23 @@ impl Engine for FakeEngine {
                 self.edit_check()?;
                 self.replace_path(id, *before, path, label)
             }
+            Action::ReplaceGrid { grid, label } => {
+                self.edit_check()?;
+                if grid == self.document.grid {
+                    return Ok(Outcome::Unchanged);
+                }
+                self.document.grid = grid;
+                self.revision += 1;
+                self.pending
+                    .merge(Changes::of(&[Slice::Grid, Slice::Doc, Slice::Rows]));
+                Ok(Outcome::Applied {
+                    label: if label.is_empty() {
+                        "Import grid".to_owned()
+                    } else {
+                        label
+                    },
+                })
+            }
             Action::RenameProject(name) => {
                 self.edit_check()?;
                 self.document.name = name;

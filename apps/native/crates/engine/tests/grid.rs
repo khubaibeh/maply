@@ -643,3 +643,40 @@ fn key_holders_count_bindable_holders() {
     assert_eq!(engine.key_holders("label"), 0);
     assert_eq!(engine.key_holders(""), 0);
 }
+
+#[test]
+fn replace_grid_normalizes_and_undoes_in_one_step() {
+    let mut engine = sample();
+    let before = grid_of(&engine);
+    let next = NameGrid {
+        headers: vec![String::new(), " notes ".to_owned()],
+        rows: vec![
+            vec![" n1 ".to_owned()],
+            vec!["n2".to_owned(), "x".to_owned(), "dropped".to_owned()],
+        ],
+    };
+    let outcome = engine.dispatch(Action::ReplaceGrid {
+        grid: next.clone(),
+        label: "Import names".to_owned(),
+    });
+    assert_eq!(outcome, applied("Import names"));
+    let grid = grid_of(&engine);
+    assert_eq!(grid.headers, ["name", "notes"]);
+    assert_eq!(grid.rows, [vec!["n1", ""], vec!["n2", "x"]]);
+    assert_eq!(engine.grid().row_count, 2);
+    assert_eq!(engine.key_holders("n1"), 0);
+    assert_eq!(
+        engine.dispatch(Action::ReplaceGrid {
+            grid: next,
+            label: String::new(),
+        }),
+        Ok(Outcome::Unchanged)
+    );
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(grid_of(&engine), before);
+    let outcome = engine.dispatch(Action::ReplaceGrid {
+        grid: keys(&["a"]),
+        label: String::new(),
+    });
+    assert_eq!(outcome, applied("Import grid"));
+}
