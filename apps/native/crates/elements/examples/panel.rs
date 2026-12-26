@@ -48,10 +48,6 @@ impl Host for Snap {
     fn engine_mut(&mut self) -> &mut dyn Engine {
         &mut self.engine
     }
-
-    fn theme(&self) -> &'static Theme {
-        Theme::get(self.scheme)
-    }
 }
 
 fn base(name: String) -> Base {
@@ -133,10 +129,10 @@ fn starry() -> FakeEngine {
 }
 
 fn view(s: &Snap, cx: &mut Cx<Snap>) -> El {
-    let t = s.theme();
+    let t = Theme::get(s.scheme);
     s.ui.view(t, cx, |_| {
         row().w_full().h_full().fill(t.colors.chrome).child(
-            mappd_elements::view(s)
+            mappd_elements::view(s, t)
                 .ml(shell::GUTTER)
                 .w(shell::LEFT - shell::GUTTER),
         )

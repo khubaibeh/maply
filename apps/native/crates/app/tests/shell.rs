@@ -10,7 +10,7 @@ use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
 use mappd_theme::{Scheme, Theme};
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
-use rune::{Env, Runtime};
+use rune::{Env, Runtime, Tx};
 
 const SIZE: (f32, f32) = (1440.0, 900.0);
 const STEP: f64 = 0.05;
@@ -197,13 +197,16 @@ fn window_title_follows_the_project_name() {
 fn failed_cover_shows_the_reason_and_retries() {
     let mut s = Shell::ready(false);
     s.act(|app, now| app.storage_failed(now, StorageProblem::Corrupt));
-    assert_eq!(s.state().phase, Phase::Failed);
+    assert_eq!(
+        s.state().phase,
+        Phase::Failed(StorageProblem::Corrupt.text().to_owned())
+    );
     assert!(s.has("failed-cover"));
     assert!(s.shows("This project failed to open"));
     assert!(s.shows(StorageProblem::Corrupt.text()));
     assert_eq!(s.info("failed-cover").map(|e| e.role), Some("alert"));
-    s.click("failed-all");
-    assert_eq!(s.state().requests, vec![Request::AllProjects]);
+    assert!(!Request::AllProjects.ready());
+    assert_eq!(s.info("failed-all").map(|e| e.disabled), Some(true));
     s.click("failed-retry");
     assert_eq!(s.state().phase, Phase::Ready);
     assert!(!s.has("failed-cover"));
@@ -408,8 +411,8 @@ fn undo_and_redo_carry_labels_and_lock_out_readers() {
     assert_eq!(s.info("undo").map(|e| e.disabled), Some(true));
     assert!(s.shows("Open in another tab. You can look but not edit."));
     assert!(s.shows("Take over"));
-    s.click("lock-action");
-    assert_eq!(s.state().requests, vec![Request::TakeOver]);
+    assert!(!Request::TakeOver.ready());
+    assert_eq!(s.info("lock-action").map(|e| e.disabled), Some(true));
 }
 
 #[test]
@@ -489,9 +492,17 @@ fn project_menu_lists_the_web_items() {
         assert!(s.shows(label), "{label}");
     }
     assert_eq!(s.info("pm-delete").map(|e| e.disabled), Some(true));
-    s.click("pm-new");
-    assert_eq!(s.state().requests, vec![Request::NewProject]);
-    assert_eq!(s.state().menu, None);
+    for key in [
+        "pm-new",
+        "pm-all",
+        "pm-demo",
+        "pm-starry",
+        "pm-open",
+        "pm-download",
+    ] {
+        assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
+    }
+    assert_eq!(s.info("pm-rename").map(|e| e.disabled), Some(false));
 }
 
 #[test]
@@ -515,13 +526,16 @@ fn preferences_round_trip() {
     prefs
         .set("mappd:panel", "closed")
         .expect("memory prefs write");
-    let mut app = App::new(Box::new(FakeEngine::sample()), prefs);
+    let app = App::new(Box::new(FakeEngine::sample()), prefs);
     assert_eq!(app.theme, ThemeChoice::Dark);
     assert!(!app.panel_open);
-    app.set_theme(ThemeChoice::System);
-    app.set_panel(0.0, true);
-    assert_eq!(app.theme, ThemeChoice::System);
-    assert!(app.panel_open);
+    let mut s = Shell::new(app, false);
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        app.set_theme(ThemeChoice::System, tx);
+        app.set_panel(0.0, true);
+    });
+    assert_eq!(s.state().theme, ThemeChoice::System);
+    assert!(s.state().panel_open);
     assert_eq!(ThemeChoice::System.scheme(true), Scheme::Dark);
     assert_eq!(ThemeChoice::System.scheme(false), Scheme::Light);
     assert_eq!(ThemeChoice::Light.scheme(true), Scheme::Light);
@@ -605,5 +619,6 @@ fn panel_events_reach_the_shell() {
     app.panel_event(PanelEvent::FocusSelection);
     assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Selection));
     app.panel_event(PanelEvent::AssignKeys);
-    assert_eq!(app.requests, vec![Request::AssignKeys]);
+    assert_eq!(app.menu, None);
+    assert!(!Request::AssignKeys.ready());
 }

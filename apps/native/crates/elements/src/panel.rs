@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mappd_model::doc::{ElementId, ShapeKind};
 use mappd_model::engine::{
-    Action, EditError, Engine, EngineMode, ROWS_PAGE, RowBind, RowFilter, RowInfo, RowsPage,
-    SelectIntent, Slice,
+    Action, Engine, EngineMode, ROWS_PAGE, RowBind, RowFilter, RowInfo, RowsPage, SelectIntent,
+    Slice,
 };
 use mappd_theme::Theme;
 use mappd_ui::menu::Place;
@@ -24,10 +24,8 @@ pub const LIST_PAD: f32 = 4.0;
 pub enum PanelEvent {
     FocusSelection,
     OpenedMenu,
-    Revealed,
     AssignKeys,
     ExportNames(RowFilter),
-    Failed(EditError),
 }
 
 pub trait Host: 'static {
@@ -35,7 +33,6 @@ pub trait Host: 'static {
     fn panel_mut(&mut self) -> &mut Panel;
     fn engine(&self) -> &dyn Engine;
     fn engine_mut(&mut self) -> &mut dyn Engine;
-    fn theme(&self) -> &'static Theme;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -266,12 +263,8 @@ pub(crate) fn read_only<H: Host>(s: &H) -> bool {
 }
 
 pub(crate) fn run<H: Host>(s: &mut H, action: Action) {
-    let result = s.engine_mut().dispatch(action);
-    let panel = s.panel_mut();
-    panel.touch();
-    if let Err(error) = result {
-        panel.emit(PanelEvent::Failed(error));
-    }
+    let _ = s.engine_mut().dispatch(action);
+    s.panel_mut().touch();
 }
 
 pub(crate) fn reveal_selected<H: Host>(s: &mut H, tx: &mut Tx) {

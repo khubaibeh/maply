@@ -44,8 +44,7 @@ const KEY_MENU_INSET: f32 = 24.0;
 const RENAME_PAD_LEFT: f32 = 27.0;
 const EMPTY_TEXT_WIDTH: f32 = 240.0;
 
-pub fn view<H: Host>(s: &H) -> El {
-    let t = s.theme();
+pub fn view<H: Host>(s: &H, t: &'static Theme) -> El {
     let c = &t.colors;
     let panel = s.panel();
     let doc = s.engine().doc();
@@ -283,7 +282,7 @@ fn issues_bar<H: Host>(s: &H, t: &Theme, doc: &DocInfo) -> Option<El> {
     )
 }
 
-fn list<H: Host>(s: &H, t: &Theme, count: usize) -> El {
+fn list<H: Host>(s: &H, t: &'static Theme, count: usize) -> El {
     let c = &t.colors;
     let panel = s.panel();
     let area = col()
@@ -305,7 +304,7 @@ fn list<H: Host>(s: &H, t: &Theme, count: usize) -> El {
             count,
             ROW_HEIGHT,
             |_: &H, i| Cow::Owned(row_key(i)),
-            move |s: &H, i| row_view(s, i, frozen),
+            move |s: &H, i| row_view(s, t, i, frozen),
         )
         .virtual_rows_version(ROWS);
     let viewport = col()
@@ -420,8 +419,7 @@ fn skeleton(t: &Theme, index: usize) -> El {
         .child(bar((72 + (index * 37) % 80) as f32))
 }
 
-fn row_view<H: Host>(s: &H, index: usize, frozen: bool) -> El {
-    let t = s.theme();
+fn row_view<H: Host>(s: &H, t: &'static Theme, index: usize, frozen: bool) -> El {
     let inner = s
         .panel()
         .with_row(s.engine(), index, |info| row_el(s, t, info, index, frozen))

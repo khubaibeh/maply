@@ -154,7 +154,8 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     let item = |key: &str, label: &str, icon: Icon| {
         MenuItem::<App>::new(key, label).mark(Mark::Icon(icon))
     };
-    let ask = |request: Request| move |s: &mut App, _: &mut Tx| s.request(request.clone());
+    let ask =
+        |item: MenuItem<App>, request: Request, off: bool| item.disabled(off || !request.ready());
     Menu::new(
         "project-menu",
         "Project menu",
@@ -168,48 +169,54 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
             .disabled(!editable)
             .on_press(start_rename),
     )
-    .item(item("pm-new", "New project", Icon::FilePlus).on_press(ask(Request::NewProject)))
-    .item(item("pm-all", "All projects", Icon::Folder).on_press(ask(Request::AllProjects)))
+    .item(ask(
+        item("pm-new", "New project", Icon::FilePlus),
+        Request::NewProject,
+        false,
+    ))
+    .item(ask(
+        item("pm-all", "All projects", Icon::Folder),
+        Request::AllProjects,
+        false,
+    ))
     .sep()
-    .item(
-        item("pm-demo", "New 50k demo", Icon::Shapes)
-            .hint("50,000")
-            .on_press(ask(Request::NewDemo)),
-    )
-    .item(
-        item("pm-starry", "Starry Night demo", Icon::Star)
-            .hint("200,000")
-            .on_press(ask(Request::NewStarryNight)),
-    )
+    .item(ask(
+        item("pm-demo", "New 50k demo", Icon::Shapes).hint("50,000"),
+        Request::NewDemo,
+        false,
+    ))
+    .item(ask(
+        item("pm-starry", "Starry Night demo", Icon::Star).hint("200,000"),
+        Request::NewStarryNight,
+        false,
+    ))
     .sep()
-    .item(
-        item("pm-open", "Open file", Icon::Upload)
-            .hint(".mappd, .svg")
-            .disabled(opening)
-            .on_press(ask(Request::OpenFile)),
-    )
-    .item(
-        item("pm-import", "Import SVG", Icon::Image)
-            .disabled(!editable || app.reader())
-            .on_press(ask(Request::ImportSvg)),
-    )
-    .item(
-        item("pm-download", "Download project", Icon::Download)
-            .disabled(!has_doc)
-            .on_press(ask(Request::DownloadProject)),
-    )
-    .item(
-        item("pm-export", "Export SVG", Icon::Download)
-            .disabled(!has_doc)
-            .on_press(ask(Request::ExportSvg)),
-    )
+    .item(ask(
+        item("pm-open", "Open file", Icon::Upload).hint(".mappd, .svg"),
+        Request::OpenFile,
+        opening,
+    ))
+    .item(ask(
+        item("pm-import", "Import SVG", Icon::Image),
+        Request::ImportSvg,
+        !editable || app.reader(),
+    ))
+    .item(ask(
+        item("pm-download", "Download project", Icon::Download),
+        Request::DownloadProject,
+        !has_doc,
+    ))
+    .item(ask(
+        item("pm-export", "Export SVG", Icon::Download),
+        Request::ExportSvg,
+        !has_doc,
+    ))
     .sep()
-    .item(
-        item("pm-delete", "Delete project", Icon::Trash)
-            .tone(ItemTone::Danger)
-            .disabled(!has_doc || app.project.id.is_none())
-            .on_press(ask(Request::DeleteProject)),
-    )
+    .item(ask(
+        item("pm-delete", "Delete project", Icon::Trash).tone(ItemTone::Danger),
+        Request::DeleteProject,
+        !has_doc || app.project.id.is_none(),
+    ))
     .build(t)
 }
 
@@ -238,8 +245,7 @@ pub fn scheme_menu(app: &App, t: &Theme) -> El {
                     )
                     .mark(mark)
                     .on_press(move |s: &mut App, tx: &mut Tx| {
-                        s.set_theme(choice);
-                        tx.set_color_scheme(s.theme.color_scheme());
+                        s.set_theme(choice, tx);
                     }),
                 )
             },
@@ -356,10 +362,9 @@ fn center(app: &App, t: &Theme) -> El {
         .shrink();
     match lock_notice(app.lock()) {
         Some(lock) => {
-            let request = lock.request;
             let button = Button::text("lock-action", lock.action)
                 .look(if lock.solid { Look::Solid } else { Look::Plain })
-                .on_press(move |s: &mut App, _: &mut Tx| s.request(request.clone()))
+                .disabled(!lock.request.ready())
                 .build(t);
             area.child(
                 notice(t, Some(lock.lead), lock.message, lock.tone)
@@ -414,8 +419,8 @@ fn tools(app: &App, t: &Theme) -> El {
         .child(redo)
         .child(sep(t).mx(TOOLS_SEP_X))
         .child(
-            Button::icon("shortcuts", Icon::Keyboard, "Shortcuts  ?")
-                .on_press(|s: &mut App, _: &mut Tx| s.request(Request::Help))
+            Button::icon("shortcuts", Icon::Keyboard, "Keyboard shortcuts")
+                .disabled(!Request::Help.ready())
                 .build(t)
                 .tip_on("Shortcuts  ?", TipSide::DownEnd),
         )
@@ -426,12 +431,13 @@ fn tools(app: &App, t: &Theme) -> El {
                 .tip_on("Color scheme", TipSide::DownEnd),
         )
         .child(
-            Button::icon("panel-toggle", Icon::PanelRight, panel_tip)
+            Button::icon("panel-toggle", Icon::PanelRight, "Properties panel")
                 .on_press(|s: &mut App, tx: &mut Tx| {
                     let open = !s.panel_open;
                     s.set_panel(tx.clock(), open);
                 })
                 .build(t)
+                .expanded(app.panel_open)
                 .tip_on(panel_tip, TipSide::DownEnd),
         )
 }
@@ -444,6 +450,8 @@ pub fn view(app: &App, t: &Theme) -> El {
     };
     row()
         .key("top-strip")
+        .role("banner")
+        .label("Project")
         .h_full()
         .min_w(0.0)
         .items_center()

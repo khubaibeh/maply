@@ -40,7 +40,6 @@ fn whole(layer: El) -> El {
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
-    app.system_dark.set(cx.system_dark());
     let t = theme_of(app, cx);
     let c = &t.colors;
     cx.foreground(c.text);

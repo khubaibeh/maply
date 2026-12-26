@@ -8,14 +8,14 @@ pub const CANVAS: &str = "canvas-slot";
 pub const NAMES: &str = "names-slot";
 pub const RIGHT: &str = "right-slot";
 
-pub fn left(app: &App, t: &Theme) -> El {
+pub fn left(app: &App, t: &'static Theme) -> El {
     col()
         .key(LEFT)
         .w(shell::LEFT)
         .h_full()
         .ml(shell::GUTTER)
         .fill(t.colors.chrome)
-        .child(mappd_elements::view(app).w_full().h_full())
+        .child(mappd_elements::view(app, t).w_full().h_full())
 }
 
 pub fn canvas(_app: &App, _t: &Theme) -> El {
