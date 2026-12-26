@@ -11,6 +11,7 @@ use mappd_model::doc::ElementId;
 use mappd_model::engine::{
     Action, Engine, EngineMode, LockState, PointsInfo, SaveState, SelectIntent,
 };
+use mappd_stage::camera::View;
 use mappd_stage_menu::entries::{Pick, rotate_by};
 use mappd_stage_menu::view::{
     BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
@@ -676,7 +677,65 @@ fn right_click_opens_the_stage_menu_at_the_canvas_point() {
     let [x, y, _, _] = s.rect(MENU_KEY);
     assert!((x - (cx + 100.0)).abs() < 0.5, "x {x}");
     assert!((y - (cy + 60.0)).abs() < 0.5, "y {y}");
-    assert!(s.has("cut"));
+}
+
+fn screen_of_rect(s: &Shell) -> (f32, f32) {
+    let engine = s.state().engine.as_ref();
+    let bounds = engine.selection().bounds.expect("e4 bounds");
+    let view = View::of(engine.camera());
+    let at = view.to_screen(bounds.center());
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    (cx + at.x as f32, cy + at.y as f32)
+}
+
+#[test]
+fn right_click_selects_the_shape_under_the_pointer() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    select_rect(&mut s);
+    let (x, y) = screen_of_rect(&s);
+    s.act(|app, _| {
+        let _ = app.engine.dispatch(Action::Select(SelectIntent::None));
+    });
+    right_click(&mut s, x, y);
+    let selection = s.state().engine.selection();
+    assert_eq!(selection.primary, Some(ElementId("e4".to_owned())));
+    assert_eq!(selection.size, 1);
+    assert!(s.state().stage_menu.is_some());
+}
+
+#[test]
+fn right_click_on_empty_canvas_clears_the_selection() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    select_rect(&mut s);
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    right_click(&mut s, cx + 4.0, cy + 4.0);
+    assert_eq!(s.state().engine.selection().size, 0);
+    assert!(s.state().stage_menu.is_some());
+}
+
+#[test]
+fn view_requests_move_the_stage_camera() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    s.act(|app, _| app.request_view(ViewKind::Actual));
+    assert!((s.state().engine.camera().zoom - 1.0).abs() < 1e-9);
+    s.act(|app, _| app.request_view(ViewKind::In));
+    assert!(s.state().engine.camera().zoom > 1.0);
+}
+
+#[test]
+fn the_canvas_hosts_the_stage_view() {
+    let mut s = Shell::ready(true);
+    s.step(0.3);
+    assert_eq!(s.rect("stage-view"), s.rect("canvas-slot"));
+    assert!(s.has("stage-paper"));
+    assert!(s.has("stage-look-dark"));
+    assert_eq!(
+        s.state().stage.look(),
+        mappd_stage::look::Look::of(Theme::get(Scheme::Dark))
+    );
 }
 
 #[test]

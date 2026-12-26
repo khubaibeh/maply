@@ -1,4 +1,5 @@
-use mappd_theme::{Theme, motion, shell};
+use mappd_stage::look::Look;
+use mappd_theme::{Scheme, Theme, motion, shell};
 use rune::{Curve, Edge, El, PointerEvent, Shadow, Transition, Tx, col, el};
 
 use crate::inspector;
@@ -8,6 +9,7 @@ pub const LEFT: &str = "left-slot";
 pub const CANVAS: &str = "canvas-slot";
 pub const NAMES: &str = "names-slot";
 pub const RIGHT: &str = "right-slot";
+pub const STAGE_VIEW: &str = "stage-view";
 
 pub fn left(app: &App, t: &'static Theme) -> El {
     col()
@@ -19,15 +21,27 @@ pub fn left(app: &App, t: &'static Theme) -> El {
         .child(mappd_elements::view(app, t).w_full().h_full())
 }
 
-pub fn canvas(_app: &App, _t: &Theme) -> El {
+pub fn canvas(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
+    let scheme = match t.scheme {
+        Scheme::Light => "light",
+        Scheme::Dark => "dark",
+    };
     el().key(CANVAS)
         .role("application")
         .label("Drawing canvas")
-        .focusable(true)
         .on_secondary_press_local(|s: &mut App, p: PointerEvent, _: &mut Tx| {
-            s.open_stage_menu([p.x, p.y])
+            s.context_click([p.x, p.y])
         })
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .child(mappd_stage::view::view(app, window, []))
+        .child(
+            el().key(format!("stage-look-{scheme}"))
+                .absolute(0.0, 0.0)
+                .w(0.0)
+                .h(0.0)
+                .a11y_hidden()
+                .on_layout(move |s: &mut App, _: [f32; 4]| s.stage.set_look(Look::of(t))),
+        )
 }
 
 pub fn names(_app: &App, t: &Theme) -> El {

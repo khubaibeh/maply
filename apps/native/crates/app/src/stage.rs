@@ -19,7 +19,7 @@ pub fn over(layer: El) -> El {
     layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }
 
-pub fn view(app: &App, t: &Theme) -> El {
+pub fn view(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
     let c = &t.colors;
     let mut wrap = el()
         .key("stage")
@@ -35,7 +35,7 @@ pub fn view(app: &App, t: &Theme) -> El {
         .radius(shell::STAGE_RADIUS)
         .clip_rounded(shell::STAGE_RADIUS)
         .fill(c.stage)
-        .child(slots::canvas(app, t));
+        .child(slots::canvas(app, t, window));
     if app.project.updating {
         wrap = wrap.child(
             row()
@@ -102,7 +102,7 @@ pub fn menu(app: &App, t: &Theme, open: Open) -> El {
         read_only: app.read_only(),
         open,
         stage: slots::CANVAS,
-        back: slots::CANVAS,
+        back: slots::STAGE_VIEW,
     }
     .build(
         t,

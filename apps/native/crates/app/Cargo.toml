@@ -22,9 +22,9 @@ mappd-elements.workspace = true
 mappd-workspace.workspace = true
 mappd-names.workspace = true
 mappd-stage-menu.workspace = true
-
-[dev-dependencies]
+mappd-stage.workspace = true
 kurbo.workspace = true
+
 
 [lints]
 workspace = true

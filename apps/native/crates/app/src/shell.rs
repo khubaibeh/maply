@@ -27,6 +27,11 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= mappd_elements::poll(app, tx);
     changed |= app.tick(now);
+    let polled = app.poll_stage(changes, now);
+    changed |= polled.changed;
+    if let Some(wake) = polled.wake {
+        tx.wake_after(wake);
+    }
     let title = app.window_title();
     if title != app.title {
         tx.set_title(title.clone());
@@ -55,10 +60,11 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let c = &t.colors;
     cx.foreground(c.text);
     cx.focus_ring(border::FOCUS_OUTLINE, border::FOCUS_OFFSET, c.ff_line);
-    app.ui.view(t, cx, |_| page(app, t))
+    let window = cx.window_size();
+    app.ui.view(t, cx, |_| page(app, t, window))
 }
 
-fn page(app: &App, t: &'static Theme) -> El {
+fn page(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
     let right = if app.panel_column {
         shell::RIGHT + shell::GUTTER
     } else {
@@ -83,7 +89,7 @@ fn page(app: &App, t: &'static Theme) -> El {
         ])
         .child(top_strip::view(app, t).grid_place(0, 3, 0, 1))
         .child(slots::left(app, t).grid_place(0, 1, 1, 1))
-        .child(stage::view(app, t).grid_place(1, 1, 1, 1))
+        .child(stage::view(app, t, window).grid_place(1, 1, 1, 1))
         .child(bottom_strip::view(app, t).grid_place(0, 3, 2, 1));
     grid = grid.child(
         row()
