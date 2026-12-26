@@ -52,6 +52,14 @@ impl Engine for Edited {
         self.inner.mode()
     }
 
+    fn snap(&self) -> bool {
+        self.inner.snap()
+    }
+
+    fn snapshot(&self) -> Document {
+        self.document.clone().unwrap_or_else(|| self.inner.snapshot())
+    }
+
     fn doc(&self) -> DocInfo {
         let mut doc = self.inner.doc();
         doc.revision += self.bump;

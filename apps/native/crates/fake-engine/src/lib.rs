@@ -241,6 +241,10 @@ impl Engine for FakeEngine {
         self.snap
     }
 
+    fn snapshot(&self) -> Document {
+        self.document.clone()
+    }
+
     fn doc(&self) -> DocInfo {
         let mut kinds = KindCounts::default();
         for element in &self.document.elements {

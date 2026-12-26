@@ -357,3 +357,9 @@ fn snap_is_an_access_read() {
     assert!(!fake.snap());
     assert_eq!(fake.take_changes(), Changes::of(&[Slice::Access]));
 }
+
+#[test]
+fn the_snapshot_is_the_document() {
+    let (document, _) = sample_document();
+    assert_eq!(FakeEngine::sample().snapshot(), document);
+}

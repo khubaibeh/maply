@@ -881,6 +881,23 @@ impl Contract for Engine {
         self.access.mode()
     }
 
+    fn snap(&self) -> bool {
+        self.snap
+    }
+
+    fn snapshot(&self) -> doc::Document {
+        doc::Document {
+            name: self.document.name().to_owned(),
+            canvas: self.document.canvas().clone(),
+            grid: self.document.grid().clone(),
+            elements: self
+                .document
+                .elements()
+                .map(|element| element.as_ref().clone())
+                .collect(),
+        }
+    }
+
     fn doc(&self) -> DocInfo {
         self.projections.doc(|| DocInfo {
             generation: self.document.generation(),
@@ -894,8 +911,6 @@ impl Contract for Engine {
             min_size: self.stats.min_size(),
             undo: self.history.undo_label().map(str::to_owned),
             redo: self.history.redo_label().map(str::to_owned),
-            mode: self.access.mode(),
-            snap: self.snap,
         })
     }
 
@@ -1080,7 +1095,7 @@ impl Contract for Engine {
             self.gesture = None;
             self.mark(Changes::NONE.with(Slice::Gesture));
         }
-        self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
+        self.mark(Changes::NONE.with(Slice::Access));
     }
 
     fn set_resources(&mut self, resources: Resources) {
@@ -1166,7 +1181,7 @@ impl Contract for Engine {
                 self.access.check(Need::Read)?;
                 if self.snap != on {
                     self.snap = on;
-                    self.mark(Changes::of(&[Slice::Access, Slice::Doc]));
+                    self.mark(Changes::NONE.with(Slice::Access));
                 }
                 Ok(Outcome::Unchanged)
             }

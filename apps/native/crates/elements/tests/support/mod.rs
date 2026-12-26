@@ -171,6 +171,14 @@ impl Engine for TestEngine {
         self.inner.mode()
     }
 
+    fn snap(&self) -> bool {
+        self.inner.snap()
+    }
+
+    fn snapshot(&self) -> Document {
+        self.document.clone()
+    }
+
     fn doc(&self) -> DocInfo {
         self.inner.doc()
     }

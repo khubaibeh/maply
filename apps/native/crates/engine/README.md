@@ -59,7 +59,7 @@ The row filter ignores `issues_only` and `unbound_only` until names land.
 
 Real:
 
-- `mode`, `doc`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`, `gesture`
+- `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`, `gesture`
 - `pick_at`, `pick_handle`, `pick_turn` and `query_rect` through the spatial index
 - `prepare`, `install`, `hover`, `move_camera`, `take_changes`, `versions`
 - `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` for move, resize, rotate, marquee and style gestures, with snap guides

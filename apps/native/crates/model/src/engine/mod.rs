@@ -32,6 +32,7 @@ pub trait Engine {
     fn mode(&self) -> EngineMode;
     fn snap(&self) -> bool;
     fn doc(&self) -> DocInfo;
+    fn snapshot(&self) -> Document;
     fn selection(&self) -> SelectionInfo;
     fn points(&self) -> PointsInfo;
     fn gesture(&self) -> GestureInfo;
