@@ -11,6 +11,9 @@ use rune::{Cursor, El, Phase};
 use crate::create::{Board, Draft, Drag, Made, Mods};
 use crate::engine::{canvas_of, snap_with};
 use crate::names::Namer;
+use crate::pen_bar::spoken;
+use crate::pen_tool::{PenOut, PenStatus, PenTool};
+use crate::pen_view::pen_view;
 use crate::text::{Measure, TextTarget, Turn, Writing};
 use crate::tool::Tool;
 use crate::view::{Commit, FieldOf, draft_view, text_box};
@@ -20,6 +23,16 @@ pub enum Out {
     Ran(EditResult),
     PlaceImage { rect: Option<Rect>, at: Point },
     Writing,
+    Notice(String),
+}
+
+impl From<PenOut> for Out {
+    fn from(out: PenOut) -> Self {
+        match out {
+            PenOut::Ran(result) => Out::Ran(result),
+            PenOut::Notice(text) => Out::Notice(text),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -27,6 +40,8 @@ pub struct Tools {
     tool: Tool,
     drag: Option<Drag>,
     writing: Option<Writing>,
+    pen: PenTool,
+    spoken: Option<&'static str>,
 }
 
 pub fn mods_of(mods: rune::Mods) -> Mods {
@@ -46,11 +61,95 @@ impl Tools {
         self.tool
     }
 
-    pub fn set_tool(&mut self, tool: Tool) {
-        if tool != self.tool {
-            self.drag = None;
-            self.tool = tool;
+    pub fn set_tool(&mut self, engine: &mut dyn Engine, tool: Tool) -> Option<Out> {
+        if tool == self.tool {
+            return None;
         }
+        self.pen.sync(engine);
+        let out = if self.tool == Tool::Path {
+            self.pen.leave(engine).map(Out::from)
+        } else {
+            None
+        };
+        self.drag = None;
+        self.tool = tool;
+        if tool == Tool::Path {
+            self.pen.arm(engine);
+        }
+        out
+    }
+
+    pub fn pen(&self) -> &PenTool {
+        &self.pen
+    }
+
+    pub fn pen_mut(&mut self) -> &mut PenTool {
+        &mut self.pen
+    }
+
+    pub fn sync(&mut self, engine: &dyn Engine) {
+        self.pen.sync(engine);
+    }
+
+    pub fn pen_status(&self, engine: &dyn Engine) -> Option<PenStatus> {
+        (self.tool == Tool::Path).then(|| self.pen.status(engine))
+    }
+
+    pub fn pen_spoken(&mut self, engine: &dyn Engine) -> Option<&'static str> {
+        let now = self.pen_status(engine).map(|status| spoken(&status));
+        if now == self.spoken {
+            return None;
+        }
+        self.spoken = now;
+        now
+    }
+
+    pub fn finish_draft(&mut self, engine: &mut dyn Engine) -> Option<Out> {
+        self.pen.finish_draft(engine).map(Out::from)
+    }
+
+    pub fn close_draft(&mut self, engine: &mut dyn Engine) -> Option<Out> {
+        self.pen.close_draft(engine).map(Out::from)
+    }
+
+    pub fn set_independent(&mut self, engine: &dyn Engine, on: bool) {
+        self.pen.set_independent(engine, on);
+    }
+
+    pub fn new_path(&mut self) {
+        self.pen.new_path();
+    }
+
+    pub fn discard(&mut self) {
+        self.pen.discard();
+    }
+
+    pub fn hover(&mut self, engine: &dyn Engine, at: Point, mods: Mods) {
+        if self.tool == Tool::Path {
+            self.pen.moved(engine, at, mods);
+        }
+    }
+
+    pub fn stage_hover(&mut self, engine: &dyn Engine, view: View, at: [f32; 2], mods: rune::Mods) {
+        let at = view.to_world(Point::new(f64::from(at[0]), f64::from(at[1])));
+        self.hover(engine, at, mods_of(mods));
+    }
+
+    pub fn modifiers(&mut self, engine: &dyn Engine, mods: Mods) {
+        if self.tool == Tool::Path {
+            self.pen.modifiers(engine, mods);
+        }
+    }
+
+    pub fn key(&mut self, engine: &mut dyn Engine, event: &rune::KeyEvent) -> Option<Option<Out>> {
+        if self.tool != Tool::Path {
+            return None;
+        }
+        if let rune::Key::Modifier { .. } = event.key {
+            self.pen.modifiers(engine, mods_of(event.mods));
+            return None;
+        }
+        self.pen.key(engine, event).map(|out| out.map(Out::from))
     }
 
     pub fn cursor(&self) -> Option<Cursor> {
@@ -74,6 +173,9 @@ impl Tools {
             .draft(engine, view.zoom)
             .map(|draft| draft_view(t, &draft, view))
             .unwrap_or_default();
+        if self.tool == Tool::Path {
+            out.extend(pen_view(t, &self.pen, engine, view));
+        }
         if let Some(writing) = &self.writing {
             let layout = writing.layout(canvas_of(engine), measure);
             out.push(text_box(t, writing, layout, view, field, commit));
@@ -82,7 +184,7 @@ impl Tools {
     }
 
     pub fn busy(&self) -> bool {
-        self.drag.is_some()
+        self.drag.is_some() || self.pen.drafting()
     }
 
     pub fn writing(&self) -> Option<&Writing> {
@@ -163,6 +265,9 @@ impl Tools {
     ) -> Option<Out> {
         let at = view.to_world(Point::new(f64::from(drag.x), f64::from(drag.y)));
         let mods = mods_of(mods);
+        if self.tool == Tool::Path {
+            return self.pen_drag(engine, at, drag, mods);
+        }
         match drag.phase {
             Phase::Down => {
                 self.down(engine, at, mods, view.zoom);
@@ -180,8 +285,35 @@ impl Tools {
         }
     }
 
+    fn pen_drag(
+        &mut self,
+        engine: &mut dyn Engine,
+        at: Point,
+        drag: &rune::Drag,
+        mods: Mods,
+    ) -> Option<Out> {
+        match drag.phase {
+            Phase::Down => {
+                self.pen.touch = drag.touch;
+                self.pen
+                    .down(engine, at, mods, drag.clicks >= 2)
+                    .map(Out::from)
+            }
+            Phase::Move => {
+                self.pen.moved(engine, at, mods);
+                None
+            }
+            Phase::Up if drag.escaped => {
+                self.pen.cancel_press();
+                None
+            }
+            Phase::Up => self.pen.up(engine).map(Out::from),
+        }
+    }
+
     pub fn cancel(&mut self) -> bool {
-        self.drag.take().is_some()
+        let pressed = self.pen.cancel_press();
+        self.drag.take().is_some() || pressed
     }
 
     pub fn edit_text(&mut self, engine: &dyn Engine, id: &ElementId) -> bool {

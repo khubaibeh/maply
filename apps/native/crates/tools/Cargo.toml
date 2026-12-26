@@ -9,9 +9,11 @@ kurbo.workspace = true
 rune.workspace = true
 mappd-stage.workspace = true
 mappd-theme.workspace = true
+mappd-ui.workspace = true
 mappd-geom.workspace = true
 mappd-model.workspace = true
 mappd-names.workspace = true
+mappd-path.workspace = true
 mappd-raster.workspace = true
 
 [dev-dependencies]

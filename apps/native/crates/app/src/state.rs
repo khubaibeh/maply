@@ -509,7 +509,9 @@ impl App {
     }
 
     fn set_tool(&mut self, tool: Tool) {
-        self.tools.set_tool(tool);
+        if let Some(out) = self.tools.set_tool(self.engine.as_mut(), tool) {
+            self.tool_out(out);
+        }
         self.stage.set_hand(tool == Tool::Hand);
     }
 
@@ -542,6 +544,7 @@ impl App {
         match out {
             Out::Ran(_) | Out::Writing => {}
             Out::PlaceImage { .. } => self.set_tool(Tool::Select),
+            Out::Notice(text) => self.notice(self.now, text, ToastTone::Info, None),
         }
     }
 

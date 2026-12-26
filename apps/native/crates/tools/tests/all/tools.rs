@@ -51,10 +51,10 @@ fn engine() -> FakeEngine {
 
 #[test]
 fn select_and_path_do_not_take_the_press() {
-    let engine = engine();
+    let mut engine = engine();
     let mut tools = Tools::default();
     assert!(!tools.down(&engine, Point::new(5.0, 5.0), Mods::default(), 1.0));
-    tools.set_tool(Tool::Path);
+    tools.set_tool(&mut engine, Tool::Path);
     assert!(!tools.down(&engine, Point::new(5.0, 5.0), Mods::default(), 1.0));
 }
 
@@ -62,7 +62,7 @@ fn select_and_path_do_not_take_the_press() {
 fn rect_clicks_dispatch_and_keep_the_tool() {
     let mut engine = engine();
     let mut tools = Tools::default();
-    tools.set_tool(Tool::Rect);
+    tools.set_tool(&mut engine, Tool::Rect);
     assert!(tools.down(&engine, Point::new(5.0, 5.0), Mods::default(), 1.0));
     assert!(tools.busy());
     assert!(matches!(tools.up(&mut engine, 1.0), Some(Out::Ran(_))));
@@ -75,7 +75,7 @@ fn read_only_documents_block_create_tools() {
     let mut engine = engine();
     engine.set_mode(EngineMode::ReadOnly);
     let mut tools = Tools::default();
-    tools.set_tool(Tool::Rect);
+    tools.set_tool(&mut engine, Tool::Rect);
     assert!(!tools.down(&engine, Point::new(5.0, 5.0), Mods::default(), 1.0));
 }
 
@@ -83,7 +83,7 @@ fn read_only_documents_block_create_tools() {
 fn text_clicks_open_a_fresh_writing() {
     let mut engine = engine();
     let mut tools = Tools::default();
-    tools.set_tool(Tool::Text);
+    tools.set_tool(&mut engine, Tool::Text);
     tools.down(&engine, Point::new(50.0, 60.0), Mods::default(), 1.0);
     assert!(matches!(tools.up(&mut engine, 1.0), Some(Out::Writing)));
     let writing = tools.writing().expect("writing");
@@ -97,7 +97,7 @@ fn text_clicks_open_a_fresh_writing() {
 fn image_drags_hand_the_box_back() {
     let mut engine = engine();
     let mut tools = Tools::default();
-    tools.set_tool(Tool::Image);
+    tools.set_tool(&mut engine, Tool::Image);
     tools.down(&engine, Point::new(10.0, 10.0), Mods::default(), 1.0);
     tools.moved(&engine, Point::new(60.0, 40.0), Mods::default(), 1.0);
     let Some(Out::PlaceImage { rect, at }) = tools.up(&mut engine, 1.0) else {
@@ -111,7 +111,7 @@ fn image_drags_hand_the_box_back() {
 fn escape_cancels_a_drag() {
     let mut engine = engine();
     let mut tools = Tools::default();
-    tools.set_tool(Tool::Rect);
+    tools.set_tool(&mut engine, Tool::Rect);
     tools.down(&engine, Point::new(10.0, 10.0), Mods::default(), 1.0);
     assert!(tools.cancel());
     assert!(tools.up(&mut engine, 1.0).is_none());
@@ -160,10 +160,11 @@ fn primary_mod_skips_snap() {
 
 #[test]
 fn create_tools_show_their_cursor() {
+    let mut engine = engine();
     let mut tools = Tools::default();
     assert_eq!(tools.cursor(), None);
-    tools.set_tool(Tool::Rect);
+    tools.set_tool(&mut engine, Tool::Rect);
     assert_eq!(tools.cursor(), Some(rune::Cursor::Crosshair));
-    tools.set_tool(Tool::Text);
+    tools.set_tool(&mut engine, Tool::Text);
     assert_eq!(tools.cursor(), Some(rune::Cursor::Text));
 }

@@ -2,7 +2,7 @@ use mappd_model::doc::Paint;
 use mappd_model::engine::Engine;
 use mappd_theme::Css;
 use mappd_theme::layout::CssLayout;
-use rune::{Color, Cursor, Drag, El, Phase, PixelsWrap, PointerButton, Shadow, Tx, el};
+use rune::{Color, Cursor, Drag, El, KeyEvent, Phase, PixelsWrap, PointerButton, Shadow, Tx, el};
 
 use crate::stage::{PaperFill, Picture, PxRect, Stage};
 
@@ -12,6 +12,10 @@ pub trait StageHost: 'static {
     fn stage(&self) -> &Stage;
     fn stage_parts(&mut self) -> (&mut Stage, &mut dyn Engine);
     fn tool_drag(&mut self, _drag: &Drag, _tx: &mut Tx) {}
+    fn tool_hover(&mut self, _at: [f32; 2], _tx: &mut Tx) {}
+    fn tool_key(&mut self, _event: &KeyEvent, _tx: &mut Tx) -> bool {
+        false
+    }
     fn tool_cursor(&self) -> Option<Cursor> {
         None
     }
@@ -221,7 +225,15 @@ pub fn view<S: StageHost>(
                 s.tool_drag(drag, tx);
             }
         })
-        .on_key(|s: &mut S, event, _tx| {
+        .on_pointer_move_local(|s: &mut S, p, tx| {
+            if !p.pressing {
+                s.tool_hover([p.x, p.y], tx);
+            }
+        })
+        .on_key(|s: &mut S, event, tx| {
+            if s.tool_key(event, tx) {
+                return true;
+            }
             let (stage, engine) = s.stage_parts();
             stage.key(engine, event)
         })
