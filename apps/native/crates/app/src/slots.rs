@@ -1,6 +1,6 @@
 use mappd_stage::look::Look;
 use mappd_theme::{Scheme, Theme, motion, shell};
-use rune::{Curve, Edge, El, PointerEvent, Shadow, Transition, Tx, col, el};
+use rune::{Curve, Edge, El, PointerEvent, Shadow, TextEdit, Transition, Tx, col, el};
 
 use crate::state::App;
 use crate::{assign, inspector};
@@ -21,6 +21,29 @@ pub fn left(app: &App, t: &'static Theme) -> El {
         .child(mappd_elements::view(app, t).w_full().h_full())
 }
 
+fn text_field(s: &mut App) -> &mut TextEdit {
+    s.text_field()
+}
+
+fn commit_text(s: &mut App, tx: &mut Tx) {
+    let _ = s.commit_text();
+    tx.request_poll();
+}
+
+fn overlays(app: &App, t: &'static Theme) -> Vec<El> {
+    let view = app.stage.view(app.engine.as_ref());
+    let mut out = app.tools.overlays(
+        t,
+        app.engine.as_ref(),
+        view,
+        &mut *app.measure(),
+        text_field,
+        commit_text,
+    );
+    out.extend(assign::key_labels(app, t));
+    out
+}
+
 pub fn canvas(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
     let scheme = match t.scheme {
         Scheme::Light => "light",
@@ -33,11 +56,7 @@ pub fn canvas(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
             s.context_click([p.x, p.y])
         })
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(mappd_stage::view::view(
-            app,
-            window,
-            assign::key_labels(app, t),
-        ))
+        .child(mappd_stage::view::view(app, window, overlays(app, t)))
         .child(
             el().key(format!("stage-look-{scheme}"))
                 .absolute(0.0, 0.0)
