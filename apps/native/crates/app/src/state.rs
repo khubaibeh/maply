@@ -1,14 +1,26 @@
 use mappd_elements::{Host, Panel, PanelEvent};
 use mappd_model::doc::Document;
+use std::time::Duration;
+
+use kurbo::Point;
 use mappd_model::engine::{
-    Action, Engine, EngineMode, LockState, ProjectInfo, RowFilter, SaveState, Versions,
+    Action, Changes, Engine, EngineMode, LockState, PointsInfo, ProjectInfo, RowFilter, SaveState,
+    SelectIntent, Slice, Versions,
 };
+use mappd_stage::camera::Direction;
+use mappd_stage::look::Look;
+use mappd_stage::port::Port;
+use mappd_stage::stage::{Polled, Stage};
+use mappd_stage::view::StageHost;
+use mappd_stage_menu::entries::{Pick, rotate_by};
+use mappd_stage_menu::view::{Bar, Open, Shown};
 use mappd_theme::{Scheme, motion};
 use mappd_ui::ui::Ui;
 use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit, Tx};
 
+use crate::assign::{self, Assign};
 use crate::inspector::Inspector;
 use crate::text::{self, StorageProblem};
 
@@ -128,6 +140,12 @@ pub struct ViewRequest {
     pub id: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PasteRequest {
+    pub at: [f32; 2],
+    pub id: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Import {
     pub token: u64,
@@ -185,8 +203,8 @@ impl Request {
             | Request::CancelTakeover
             | Request::SaveCopy
             | Request::Reload
-            | Request::AssignKeys
             | Request::ExportNames(_) => false,
+            Request::AssignKeys => true,
         }
     }
 }
@@ -205,6 +223,9 @@ pub struct App {
     pub seq: u64,
     pub view: Option<ViewRequest>,
     pub menu: Option<TopMenu>,
+    pub stage_menu: Option<Open>,
+    pub paste: Option<PasteRequest>,
+    pub pen: Option<u64>,
     pub rename: Option<TextEdit>,
     pub project: ProjectInfo,
     pub save: SaveState,
@@ -212,6 +233,11 @@ pub struct App {
     pub elements: Panel,
     pub ui: Ui,
     pub inspector: Inspector,
+    pub stage: Stage,
+    pub assign: Assign,
+    pub focus: Option<String>,
+    pub now: f64,
+    view_done: u64,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
     install: Option<Install>,
@@ -235,6 +261,9 @@ impl App {
             seq: 0,
             view: None,
             menu: None,
+            stage_menu: None,
+            paste: None,
+            pen: None,
             rename: None,
             project: ProjectInfo::default(),
             save: SaveState::None,
@@ -242,6 +271,11 @@ impl App {
             elements: Panel::new(),
             ui: Ui::new(),
             inspector: Inspector::default(),
+            stage: Stage::new(Port::renderer(), None, Look::DEFAULT),
+            assign: Assign::default(),
+            focus: None,
+            now: 0.0,
+            view_done: 0,
             boot_due: None,
             panel_due: None,
             install: Some(untitled()),
@@ -284,12 +318,15 @@ impl App {
         self.phase = Phase::Opening;
         self.install = Some(untitled());
         self.menu = None;
+        self.stage_menu = None;
         self.rename = None;
         self.next_id();
     }
 
     pub fn opened(&mut self, now: f64, notice: Option<String>) {
         self.phase = Phase::Ready;
+        self.stage
+            .set_project(&mut self.prefs, self.project.id.clone());
         let id = self.next_id();
         self.view = Some(ViewRequest {
             kind: ViewKind::Open,
@@ -391,6 +428,148 @@ impl App {
 
     pub fn set_screen(&mut self, screen: Screen) {
         self.screen = screen;
+        self.stage_menu = None;
+    }
+
+    pub fn stage_points(&self) -> Option<PointsInfo> {
+        let points = self.engine.points();
+        points.active.then_some(points)
+    }
+
+    pub fn shown(&self) -> Shown {
+        Shown {
+            on_canvas: self.screen == Screen::Canvas,
+            read_only: self.read_only(),
+            select_tool: true,
+            toast: self.toast.is_some(),
+            assign: self.assign.shown(),
+            ready: self.phase == Phase::Ready,
+        }
+    }
+
+    pub fn can_open_stage_menu(&self) -> bool {
+        self.phase == Phase::Ready && self.screen == Screen::Canvas && self.importing.is_none()
+    }
+
+    pub fn open_stage_menu(&mut self, at: [f32; 2]) {
+        if !self.can_open_stage_menu() {
+            return;
+        }
+        self.menu = None;
+        self.stage_menu = Some(Open::At(at));
+    }
+
+    pub fn context_click(&mut self, at: [f32; 2]) {
+        if !self.can_open_stage_menu() || self.stage.is_panning() {
+            return;
+        }
+        let view = self.stage.view(self.engine.as_ref());
+        let world = view.to_world(Point::new(f64::from(at[0]), f64::from(at[1])));
+        if self.engine.points().active {
+            let _ = self.engine.dispatch(Action::CancelFit);
+        } else {
+            let hit = self.engine.pick_at(world, 4.0 / view.zoom);
+            let selection = self.engine.selection();
+            let inside = selection.bounds.is_some_and(|b| b.contains(world));
+            let intent = match hit {
+                Some(id)
+                    if selection.primary.as_ref() != Some(&id)
+                        && !(selection.size > 1 && inside) =>
+                {
+                    Some(SelectIntent::Set(vec![id]))
+                }
+                None if !inside => Some(SelectIntent::None),
+                _ => None,
+            };
+            if let Some(intent) = intent {
+                let _ = self.engine.dispatch(Action::Select(intent));
+            }
+        }
+        self.open_stage_menu(at);
+    }
+
+    pub fn poll_stage(&mut self, mut changes: Changes, now: f64) -> Polled {
+        if self.apply_view() {
+            changes.insert(Slice::Camera);
+        }
+        let polled = self.stage.poll(
+            self.engine.as_mut(),
+            changes,
+            Duration::from_secs_f64(now.max(0.0)),
+            &mut self.prefs,
+        );
+        for text in self.stage.take_notices() {
+            self.notice(now, text, ToastTone::Info, None);
+        }
+        polled
+    }
+
+    fn apply_view(&mut self) -> bool {
+        let Some(request) = self.view else {
+            return false;
+        };
+        if request.id == self.view_done || self.stage.viewport().width <= 1.0 {
+            return false;
+        }
+        self.view_done = request.id;
+        let engine = self.engine.as_mut();
+        match request.kind {
+            ViewKind::Fit => self.stage.fit(engine),
+            ViewKind::In => self.stage.zoom_step(engine, Direction::In),
+            ViewKind::Out => self.stage.zoom_step(engine, Direction::Out),
+            ViewKind::Actual => self.stage.zoom_to(engine, 1.0),
+            ViewKind::Selection => self.stage.fit_selection(engine),
+            ViewKind::Open => {
+                if !self.stage.restore_camera(engine, &self.prefs) {
+                    self.stage.fit(engine);
+                }
+            }
+        }
+        true
+    }
+
+    pub fn close_stage_menu(&mut self) {
+        self.stage_menu = None;
+    }
+
+    pub fn stage_pick(&mut self, pick: Pick, tx: &mut Tx) {
+        self.stage_menu = None;
+        match pick {
+            Pick::Engine(action) => {
+                let _ = self.engine.dispatch(action);
+            }
+            Pick::Paste { at } => {
+                let id = self.next_id();
+                self.paste = Some(PasteRequest { at, id });
+            }
+            Pick::Pen => {
+                let id = self.next_id();
+                self.pen = Some(id);
+            }
+            Pick::ZoomSelection => self.request_view(ViewKind::Selection),
+            Pick::Fit => self.request_view(ViewKind::Fit),
+            Pick::Reveal => mappd_elements::reveal(self, tx),
+        }
+    }
+
+    pub fn stage_bar(&mut self, bar: Bar) {
+        let action = match bar {
+            Bar::More => {
+                self.stage_menu = match self.stage_menu {
+                    Some(_) => None,
+                    None => Some(Open::More),
+                };
+                if self.stage_menu.is_some() {
+                    self.menu = None;
+                }
+                return;
+            }
+            Bar::Duplicate => Action::Duplicate,
+            Bar::Rotate => rotate_by(90.0),
+            Bar::Point(edit) => Action::PointEdit(edit),
+        };
+        self.stage_menu = None;
+        let _ = self.engine.dispatch(action);
     }
 
     pub fn set_theme(&mut self, theme: ThemeChoice, tx: &mut Tx) {
@@ -433,6 +612,9 @@ impl App {
         } else {
             Some(menu)
         };
+        if self.menu.is_some() {
+            self.stage_menu = None;
+        }
     }
 
     pub fn close_menu(&mut self) {
@@ -469,7 +651,9 @@ impl App {
 
     pub fn tick(&mut self, now: f64) -> bool {
         let mut changed = false;
+        self.now = now;
         changed |= self.step_install(now);
+        changed |= self.assign.tick(now);
         if self.toast.as_ref().is_some_and(|toast| now >= toast.due) {
             self.toast = None;
             changed = true;
@@ -511,6 +695,7 @@ impl App {
             self.toast.as_ref().map(|toast| toast.due),
             self.boot_due,
             self.panel_due,
+            self.assign.due(),
         ]
         .into_iter()
         .flatten()
@@ -519,13 +704,18 @@ impl App {
     pub fn panel_event(&mut self, event: PanelEvent) {
         match event {
             PanelEvent::FocusSelection => self.request_view(ViewKind::Selection),
-            PanelEvent::OpenedMenu => self.close_menu(),
-            PanelEvent::AssignKeys | PanelEvent::ExportNames(_) => {}
+            PanelEvent::OpenedMenu => {
+                self.close_menu();
+                self.close_stage_menu();
+            }
+            PanelEvent::AssignKeys => assign::open(self),
+            PanelEvent::ExportNames(_) => {}
         }
     }
 
     pub fn settle(&mut self) {
         self.phase = Phase::Ready;
+        self.request_view(ViewKind::Open);
         self.install = None;
         self.booting = false;
         self.boot_due = None;
@@ -553,5 +743,15 @@ impl Host for App {
 
     fn engine_mut(&mut self) -> &mut dyn Engine {
         self.engine.as_mut()
+    }
+}
+
+impl StageHost for App {
+    fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    fn stage_parts(&mut self) -> (&mut Stage, &mut dyn Engine) {
+        (&mut self.stage, self.engine.as_mut())
     }
 }

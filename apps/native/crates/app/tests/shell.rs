@@ -1,3 +1,7 @@
+use mappd_app::assign::{
+    self, APPLY, LAYER, assigned_text, left_note, panel_key, skipped_note, start_row, summary,
+    view_text,
+};
 use mappd_app::bottom_strip::counts_text;
 use mappd_app::shell::{self, App, Phase, Screen, ThemeChoice, TopMenu};
 use mappd_app::state::{Request, ToastTone, ViewKind};
@@ -7,7 +11,16 @@ use mappd_app::text::{
 use mappd_app::top_strip::{BRAND, lock_text};
 use mappd_fake_engine::{Call, FakeEngine};
 use mappd_model::doc::Document;
-use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
+use mappd_model::doc::ElementId;
+use mappd_model::engine::{
+    Action, Engine, EngineMode, KeyOrder, KeyPlanInfo, LockState, PointsInfo, SaveState,
+    SelectIntent,
+};
+use mappd_stage::camera::View;
+use mappd_stage_menu::entries::{Pick, rotate_by};
+use mappd_stage_menu::view::{
+    BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
+};
 use mappd_theme::{Scheme, Theme};
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
@@ -639,5 +652,446 @@ fn panel_events_reach_the_shell() {
     assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Selection));
     app.panel_event(PanelEvent::AssignKeys);
     assert_eq!(app.menu, None);
-    assert!(!Request::AssignKeys.ready());
+    assert!(app.assign.open().is_some());
+    assert!(Request::AssignKeys.ready());
+}
+
+fn select_rect(s: &mut Shell) {
+    s.act(|app, _| {
+        let ids = vec![ElementId("e4".to_owned())];
+        let _ = app.engine.dispatch(Action::Select(SelectIntent::Set(ids)));
+    });
+    s.step(0.3);
+}
+
+fn right_click(s: &mut Shell, x: f32, y: f32) {
+    s.rt.pointer_move(x, y);
+    s.rt.secondary_down(x, y);
+    s.rt.secondary_up(x, y);
+    s.rt.frame(0.0);
+    s.poll();
+}
+
+#[test]
+fn right_click_opens_the_stage_menu_at_the_canvas_point() {
+    let mut s = Shell::ready(false);
+    select_rect(&mut s);
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    right_click(&mut s, cx + 100.0, cy + 60.0);
+    assert_eq!(s.state().stage_menu, Some(Open::At([100.0, 60.0])));
+    s.step(0.3);
+    let [x, y, _, _] = s.rect(MENU_KEY);
+    assert!((x - (cx + 100.0)).abs() < 0.5, "x {x}");
+    assert!((y - (cy + 60.0)).abs() < 0.5, "y {y}");
+}
+
+fn screen_of_rect(s: &Shell) -> (f32, f32) {
+    let engine = s.state().engine.as_ref();
+    let bounds = engine.selection().bounds.expect("e4 bounds");
+    let view = View::of(engine.camera());
+    let at = view.to_screen(bounds.center());
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    (cx + at.x as f32, cy + at.y as f32)
+}
+
+#[test]
+fn right_click_selects_the_shape_under_the_pointer() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    select_rect(&mut s);
+    let (x, y) = screen_of_rect(&s);
+    s.act(|app, _| {
+        let _ = app.engine.dispatch(Action::Select(SelectIntent::None));
+    });
+    right_click(&mut s, x, y);
+    let selection = s.state().engine.selection();
+    assert_eq!(selection.primary, Some(ElementId("e4".to_owned())));
+    assert_eq!(selection.size, 1);
+    assert!(s.state().stage_menu.is_some());
+}
+
+#[test]
+fn right_click_on_empty_canvas_clears_the_selection() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    select_rect(&mut s);
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    right_click(&mut s, cx + 4.0, cy + 4.0);
+    assert_eq!(s.state().engine.selection().size, 0);
+    assert!(s.state().stage_menu.is_some());
+}
+
+#[test]
+fn view_requests_move_the_stage_camera() {
+    let mut s = Shell::ready(false);
+    s.step(0.3);
+    s.act(|app, _| app.request_view(ViewKind::Actual));
+    assert!((s.state().engine.camera().zoom - 1.0).abs() < 1e-9);
+    s.act(|app, _| app.request_view(ViewKind::In));
+    assert!(s.state().engine.camera().zoom > 1.0);
+}
+
+#[test]
+fn the_canvas_hosts_the_stage_view() {
+    let mut s = Shell::ready(true);
+    s.step(0.3);
+    assert_eq!(s.rect("stage-view"), s.rect("canvas-slot"));
+    assert!(s.has("stage-paper"));
+    assert!(s.has("stage-look-dark"));
+    assert_eq!(
+        s.state().stage.look(),
+        mappd_stage::look::Look::of(Theme::get(Scheme::Dark))
+    );
+}
+
+#[test]
+fn stage_menu_waits_for_a_ready_canvas() {
+    let mut app = app();
+    app.open_stage_menu([10.0, 10.0]);
+    assert_eq!(app.stage_menu, None);
+    app.settle();
+    app.set_screen(Screen::Names);
+    app.open_stage_menu([10.0, 10.0]);
+    assert_eq!(app.stage_menu, None);
+    app.set_screen(Screen::Canvas);
+    app.open_stage_menu([10.0, 10.0]);
+    assert_eq!(app.stage_menu, Some(Open::At([10.0, 10.0])));
+    app.set_screen(Screen::Names);
+    assert_eq!(app.stage_menu, None);
+}
+
+#[test]
+fn stage_menu_picks_reach_the_engine_and_close() {
+    let engine = FakeEngine::sample();
+    let journal = engine.journal();
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    select_rect(&mut s);
+    s.act(|app, _| app.open_stage_menu([100.0, 60.0]));
+    s.step(0.3);
+    s.click("duplicate");
+    assert_eq!(s.state().stage_menu, None);
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(Action::Duplicate))
+    );
+}
+
+#[test]
+fn app_picks_become_requests() {
+    let mut s = Shell::ready(false);
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        app.stage_pick(Pick::Paste { at: [40.0, 30.0] }, tx);
+        assert_eq!(app.paste.map(|p| p.at), Some([40.0, 30.0]));
+        app.stage_pick(Pick::Fit, tx);
+        assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Fit));
+        app.stage_pick(Pick::ZoomSelection, tx);
+        assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Selection));
+        app.stage_pick(Pick::Pen, tx);
+        assert!(app.pen.is_some());
+    });
+}
+
+#[test]
+fn selection_bar_sits_at_the_stage_bottom_centre() {
+    let mut s = Shell::ready(false);
+    assert!(!s.has(SELECTION_BAR_KEY));
+    select_rect(&mut s);
+    assert!(s.has(SELECTION_BAR_KEY));
+    let [sx, sy, sw, sh] = s.inner("stage");
+    let [x, y, w, h] = s.target(SELECTION_BAR_KEY);
+    assert!(((x + w / 2.0) - (sx + sw / 2.0)).abs() < 0.5, "x {x} w {w}");
+    assert!(
+        ((y + h) - (sy + sh - BAR_BOTTOM)).abs() < 0.5,
+        "y {y} h {h}"
+    );
+}
+
+#[test]
+fn selection_bar_runs_actions_and_toggles_the_menu() {
+    let engine = FakeEngine::sample();
+    let journal = engine.journal();
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    select_rect(&mut s);
+    s.click("selection-rotate");
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(rotate_by(90.0)))
+    );
+    s.click(MORE_KEY);
+    assert_eq!(s.state().stage_menu, Some(Open::More));
+    s.step(0.3);
+    assert!(s.has(MENU_KEY));
+    s.click(MORE_KEY);
+    assert_eq!(s.state().stage_menu, None);
+}
+
+#[test]
+fn toast_hides_the_selection_bar() {
+    let mut s = Shell::ready(false);
+    select_rect(&mut s);
+    s.act(|app, now| app.notice(now, "Saved.", ToastTone::Ok, None));
+    assert!(!s.has(SELECTION_BAR_KEY));
+}
+
+#[test]
+fn point_bar_replaces_the_selection_bar_while_editing_points() {
+    let mut s = Shell::ready(false);
+    select_rect(&mut s);
+    s.act(|app, _| {
+        let mut engine = FakeEngine::sample();
+        engine.set_points(PointsInfo {
+            active: true,
+            anchors: 3,
+            ..PointsInfo::default()
+        });
+        app.engine = Box::new(engine);
+    });
+    s.step(0.3);
+    assert!(s.has(POINT_BAR_KEY));
+    assert!(!s.has(SELECTION_BAR_KEY));
+    assert!(s.shows("3 points"));
+}
+
+fn plan(assigned: usize) -> KeyPlanInfo {
+    KeyPlanInfo {
+        active: true,
+        shapes: 3,
+        assigned,
+        left: 3 - assigned,
+        keys: 1,
+        first: Some("12".to_owned()),
+        last: Some("13".to_owned()),
+        ..KeyPlanInfo::default()
+    }
+}
+
+fn assign_shell(plan: KeyPlanInfo) -> (Shell, mappd_fake_engine::Journal) {
+    let mut engine = FakeEngine::sample();
+    engine.set_key_plan(plan);
+    let journal = engine.journal();
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    s.act(|app, _| app.panel_event(mappd_elements::PanelEvent::AssignKeys));
+    s.step(0.4);
+    (s, journal)
+}
+
+fn previews(journal: &mappd_fake_engine::Journal) -> Vec<(KeyOrder, usize)> {
+    journal
+        .calls()
+        .iter()
+        .filter_map(|c| match c {
+            Call::Dispatch(Action::PreviewKeys { order, start }) => Some((*order, *start)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn start_row_reads_leading_digits_like_parse_int() {
+    assert_eq!(start_row("7"), 7);
+    assert_eq!(start_row(" 12 "), 12);
+    assert_eq!(start_row("3abc"), 3);
+    assert_eq!(start_row("+4"), 4);
+    assert_eq!(start_row("0"), 1);
+    assert_eq!(start_row("-2"), 1);
+    assert_eq!(start_row("abc"), 1);
+    assert_eq!(start_row(""), 1);
+}
+
+#[test]
+fn assign_texts_match_the_web() {
+    let idle = KeyPlanInfo::default();
+    assert_eq!(summary(&idle, 1), "Reading the grid…");
+    let empty = KeyPlanInfo {
+        active: true,
+        ..KeyPlanInfo::default()
+    };
+    assert_eq!(
+        summary(&empty, 1),
+        "Select bindable shapes to give them keys."
+    );
+    assert_eq!(
+        summary(&plan(0), 1200),
+        "3 shapes picked. Keys go from row 1,200 down."
+    );
+    assert_eq!(summary(&plan(1), 1), "1 shape gets 12.");
+    assert_eq!(summary(&plan(2), 1), "2 shapes get 12 to 13.");
+    assert_eq!(
+        assigned_text(&plan(2)),
+        "Assigned 2 keys. 1 shape got no key."
+    );
+    assert_eq!(assigned_text(&plan(3)), "Assigned 3 keys.");
+    assert_eq!(
+        left_note(&plan(1)).as_deref(),
+        Some("2 shapes get no key. Only 1 free key is left.")
+    );
+    let none_left = KeyPlanInfo { keys: 0, ..plan(2) };
+    assert_eq!(
+        left_note(&none_left).as_deref(),
+        Some("1 shape gets no key. No keys are left.")
+    );
+    let skipped = KeyPlanInfo {
+        skipped: 1,
+        ..plan(3)
+    };
+    assert_eq!(
+        skipped_note(&skipped).as_deref(),
+        Some("1 element is not bindable and keep its name.")
+    );
+    assert_eq!(view_text(&plan(3)), None);
+    let viewed = KeyPlanInfo {
+        view_sorted: true,
+        view_filter: mappd_model::engine::GridFilter::Missing,
+        view_search: "lake".to_owned(),
+        ..plan(3)
+    };
+    assert_eq!(
+        view_text(&viewed).as_deref(),
+        Some("Names view: sorted, missing only, search “lake”")
+    );
+}
+
+#[test]
+fn assign_opens_over_the_stage_and_previews_view_order() {
+    let (s, journal) = assign_shell(plan(2));
+    assert!(s.has(&panel_key(0)));
+    assert!(s.has(LAYER));
+    assert_eq!(previews(&journal), vec![(KeyOrder::View, 1)]);
+    let [_, sy, _, sh] = s.inner("stage");
+    let [_, y, w, h] = s.target(&panel_key(0));
+    assert!((w - assign::WIDTH).abs() < 0.5, "w {w}");
+    assert!(
+        ((y + h) - (sy + sh - assign::BOTTOM)).abs() < 0.5,
+        "y {y} h {h}"
+    );
+    assert!(!s.has("selection-bar"));
+}
+
+#[test]
+fn order_and_start_preview_only_on_change() {
+    let (mut s, journal) = assign_shell(plan(2));
+    s.act(|app, _| assign::choose(app, KeyOrder::View));
+    s.act(|app, _| assign::choose(app, KeyOrder::Grid));
+    s.act(|app, _| assign::typed(app, "1".to_owned()));
+    s.act(|app, _| assign::typed(app, "abc".to_owned()));
+    s.act(|app, _| assign::typed(app, "5".to_owned()));
+    assert_eq!(
+        previews(&journal),
+        vec![
+            (KeyOrder::View, 1),
+            (KeyOrder::Grid, 1),
+            (KeyOrder::Grid, 5)
+        ]
+    );
+}
+
+#[test]
+fn apply_needs_assigned_keys() {
+    let (mut s, journal) = assign_shell(plan(0));
+    assert!(s.info(APPLY).expect("apply").disabled);
+    s.act(|app, _| assign::apply(app));
+    assert!(s.state().assign.open().is_some());
+    assert!(
+        !journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(Action::ApplyKeys))
+    );
+}
+
+#[test]
+fn apply_runs_and_closes_with_the_toast() {
+    let (mut s, journal) = assign_shell(plan(2));
+    s.click(APPLY);
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(Action::ApplyKeys))
+    );
+    let toast = s.state().toast.clone().expect("toast");
+    assert_eq!(toast.text, "Assigned 2 keys. 1 shape got no key.");
+    assert_eq!(toast.tone, ToastTone::Ok);
+    assert_eq!(toast.undo.as_deref(), Some(assign::LABEL));
+    assert!(s.state().assign.open().is_none());
+}
+
+#[test]
+fn escape_clears_the_preview_and_the_panel_leaves() {
+    let (mut s, journal) = assign_shell(plan(2));
+    s.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    s.poll();
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(Action::ClearKeys))
+    );
+    assert!(s.state().assign.open().is_none());
+    assert!(s.state().assign.shown());
+    s.step(0.3);
+    assert!(!s.state().assign.shown());
+    assert!(!s.has(&panel_key(0)));
+}
+
+#[test]
+fn reopening_starts_a_new_run() {
+    let (mut s, _) = assign_shell(plan(2));
+    s.act(|app, _| assign::cancel(app));
+    s.act(|app, _| app.panel_event(mappd_elements::PanelEvent::AssignKeys));
+    let panel = s.state().assign.open().cloned().expect("open");
+    assert_eq!(panel.run, 1);
+    assert_eq!(panel.start, "1");
+}
+
+#[test]
+fn key_preview_names_sit_on_their_shapes() {
+    let mut engine = FakeEngine::sample();
+    engine.set_key_plan(plan(2));
+    engine.set_key_pairs(vec![mappd_model::engine::KeyPair {
+        id: ElementId("e4".to_owned()),
+        name: "12".to_owned(),
+    }]);
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    s.step(0.3);
+    let label = assign::key_label_key(0);
+    assert!(s.has(&label));
+    assert!(s.shows("12"));
+    let element = s
+        .state()
+        .engine
+        .element(&ElementId("e4".to_owned()))
+        .expect("e4");
+    let centre = mappd_stage::mapping::shape_rect(&element)
+        .expect("rect")
+        .center();
+    let at = View::of(s.state().engine.camera()).to_screen(centre);
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    let [x, y, w, h] = s.rect(&label);
+    assert!(((x + w / 2.0) - (cx + at.x as f32)).abs() < 0.5, "x {x}");
+    assert!(((y + h / 2.0) - (cy + at.y as f32)).abs() < 0.5, "y {y}");
+    s.act(|app, _| {
+        let mut engine = FakeEngine::sample();
+        engine.set_key_pairs(vec![mappd_model::engine::KeyPair {
+            id: ElementId("e4".to_owned()),
+            name: "12".to_owned(),
+        }]);
+        app.engine = Box::new(engine);
+    });
+    assert!(!s.has(&label));
 }

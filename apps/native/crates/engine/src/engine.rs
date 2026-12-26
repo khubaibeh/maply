@@ -29,7 +29,9 @@ use mappd_steps::turn::TurnStart;
 
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
-use crate::commands::{assign_names, edit_text, remove_selection, set_fields, set_project_name};
+use crate::commands::{
+    assign_names, edit_text, remove_selection, replace_path, set_fields, set_project_name,
+};
 use crate::document::{Document, bits};
 use crate::edits::{
     add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
@@ -90,6 +92,8 @@ fn base36(mut n: u64) -> String {
     }
     digits.iter().rev().collect()
 }
+
+type FreeKeys = ((u64, u64), Arc<KeyList>);
 
 #[derive(Clone, Debug, PartialEq)]
 struct PlanKey {
@@ -307,7 +311,7 @@ pub struct Engine {
     key_revision: u64,
     names_query: RefCell<GridQuery>,
     key_plan: RefCell<Option<(PlanKey, Arc<KeyPlan>)>>,
-    free_keys: RefCell<Option<((u64, u64), Arc<KeyList>)>>,
+    free_keys: RefCell<Option<FreeKeys>>,
     turned: Option<Turned>,
     resources: Resources,
     keys: u64,
@@ -1357,6 +1361,12 @@ impl Contract for Engine {
                 size,
                 label,
             } => Ok(self.run(edit_text(id, text, top, size, label))?.into()),
+            Action::ReplacePath {
+                id,
+                before,
+                path,
+                label,
+            } => Ok(self.run(replace_path(id, *before, path, label))?.into()),
             Action::Snap(on) => {
                 self.access.check(Need::Read)?;
                 if self.snap != on {

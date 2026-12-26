@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Point, Rect, Size};
-use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
+use mappd_model::doc::{Camera, Document, Element, ElementId, PathData, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Field,
     FieldValue, Flag, GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample,
@@ -96,6 +96,8 @@ pub struct FakeEngine {
     versions: Versions,
     calls: Journal,
     points: PointsInfo,
+    key_plan: KeyPlanInfo,
+    key_pairs: Vec<KeyPair>,
     binding: Option<BindingInfo>,
 }
 
@@ -238,6 +240,8 @@ impl FakeEngine {
             versions: Versions::default(),
             calls: Journal::default(),
             points: PointsInfo::default(),
+            key_plan: KeyPlanInfo::default(),
+            key_pairs: Vec::new(),
             binding: None,
         }
     }
@@ -253,6 +257,16 @@ impl FakeEngine {
     pub fn set_points(&mut self, points: PointsInfo) {
         self.points = points;
         self.pending.insert(Slice::Points);
+    }
+
+    pub fn set_key_plan(&mut self, plan: KeyPlanInfo) {
+        self.key_plan = plan;
+        self.pending.insert(Slice::Keys);
+    }
+
+    pub fn set_key_pairs(&mut self, pairs: Vec<KeyPair>) {
+        self.key_pairs = pairs;
+        self.pending.insert(Slice::Keys);
     }
 
     pub fn set_binding(&mut self, binding: Option<BindingInfo>) {
@@ -365,6 +379,34 @@ impl FakeEngine {
         shape.size = Size::new(size.width, size.height.max(shape.font_size));
         shape.origin.y = top;
         self.changed_doc();
+        Ok(Outcome::Applied { label })
+    }
+
+    fn replace_path(
+        &mut self,
+        id: ElementId,
+        before: Element,
+        path: PathData,
+        label: String,
+    ) -> EditResult {
+        let Some(at) = self.document.elements.iter().position(|e| e.id == id) else {
+            return Err(EditError::Stale);
+        };
+        let element = &mut self.document.elements[at];
+        if *element != before {
+            return Err(EditError::Stale);
+        }
+        let base = element.shape.base();
+        if base.locked || !base.visible {
+            return Err(EditError::Locked(vec![id]));
+        }
+        let Shape::Path(shape) = &mut element.shape else {
+            return Err(EditError::Stale);
+        };
+        shape.closed = path.is_closed();
+        shape.path = path;
+        self.changed_doc();
+        self.select(SelectIntent::Set(vec![id]));
         Ok(Outcome::Applied { label })
     }
 
@@ -530,11 +572,11 @@ impl Engine for FakeEngine {
     }
 
     fn key_plan(&self) -> KeyPlanInfo {
-        KeyPlanInfo::default()
+        self.key_plan.clone()
     }
 
     fn key_pairs(&self) -> Vec<KeyPair> {
-        Vec::new()
+        self.key_pairs.clone()
     }
 
     fn grid(&self) -> GridInfo {
@@ -736,6 +778,15 @@ impl Engine for FakeEngine {
             } => {
                 self.edit_check()?;
                 self.edit_text(id, text, top, size, label)
+            }
+            Action::ReplacePath {
+                id,
+                before,
+                path,
+                label,
+            } => {
+                self.edit_check()?;
+                self.replace_path(id, *before, path, label)
             }
             Action::RenameProject(name) => {
                 self.edit_check()?;

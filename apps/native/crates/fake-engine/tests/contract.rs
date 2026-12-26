@@ -3,7 +3,8 @@ use std::time::Duration;
 use kurbo::{Point, Size, Vec2};
 use mappd_fake_engine::{Call, FakeEngine, sample_document};
 use mappd_model::doc::{
-    Base, Document, Element, ElementId, NotBindable, Shape, ShapeKind, TextShape,
+    Base, Document, Element, ElementId, Node, NotBindable, Paint, PathData, PathShape, Segment,
+    Shape, ShapeKind, TextShape,
 };
 use mappd_model::engine::{
     Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureKind,
@@ -455,5 +456,101 @@ fn the_fake_point_snap_leaves_the_point() {
             x: None,
             y: None,
         }
+    );
+}
+
+fn node(segment: Segment, x: f64, y: f64) -> Node {
+    Node {
+        segment,
+        points: [Point::new(x, y); 3],
+        meta: 0,
+    }
+}
+
+fn line() -> Element {
+    Element {
+        id: ElementId("line".to_owned()),
+        order_key: "zz".to_owned(),
+        shape: Shape::Path(PathShape {
+            base: Base {
+                name: "line".to_owned(),
+                locked: false,
+                visible: true,
+            },
+            origin: Point::new(10.0, 20.0),
+            path: PathData {
+                nodes: vec![
+                    node(Segment::Move, 0.0, 0.0),
+                    node(Segment::Line, 40.0, 0.0),
+                ],
+            },
+            closed: false,
+            fill: Paint::None,
+            stroke: Paint::None,
+            stroke_width: 2.0,
+            bindable: true,
+        }),
+    }
+}
+
+fn with_line(before: &Element) -> FakeEngine {
+    let (mut document, camera) = sample_document();
+    document.elements.push(before.clone());
+    FakeEngine::new(document, camera)
+}
+
+fn closed() -> PathData {
+    PathData {
+        nodes: vec![
+            node(Segment::Move, 0.0, 0.0),
+            node(Segment::Line, 40.0, 0.0),
+            node(Segment::Line, 40.0, 30.0),
+            node(Segment::Close, 0.0, 0.0),
+        ],
+    }
+}
+
+fn replace_path(before: &Element) -> Action {
+    Action::ReplacePath {
+        id: before.id.clone(),
+        before: Box::new(before.clone()),
+        path: closed(),
+        label: "Close path".to_owned(),
+    }
+}
+
+#[test]
+fn replacing_a_path_closes_it_and_selects_it() {
+    let before = line();
+    let mut fake = with_line(&before);
+    assert_eq!(
+        fake.dispatch(replace_path(&before)),
+        Ok(Outcome::Applied {
+            label: "Close path".to_owned()
+        })
+    );
+    let after = fake.snapshot().elements.pop().expect("line");
+    let Shape::Path(shape) = after.shape else {
+        panic!("not a path");
+    };
+    assert_eq!(shape.path, closed());
+    assert!(shape.closed);
+    assert_eq!(fake.selection().size, 1);
+    assert_eq!(fake.selection().primary, Some(before.id));
+}
+
+#[test]
+fn replacing_a_changed_or_locked_path_is_rejected() {
+    let before = line();
+    let mut fake = with_line(&before);
+    let mut changed = before.clone();
+    changed.shape.base_mut().name = "other".to_owned();
+    assert_eq!(fake.dispatch(replace_path(&changed)), Err(EditError::Stale));
+    let mut locked = before.clone();
+    locked.shape.base_mut().locked = true;
+    let mut fake = with_line(&locked);
+    assert_eq!(
+        fake.dispatch(replace_path(&locked)),
+        Err(EditError::Locked(vec![locked.id.clone()]))
     );
 }
