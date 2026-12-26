@@ -7,7 +7,7 @@ use mappd_geom::rotation::{cos_sin, to_world};
 use mappd_model::doc::{Element, ElementId, Paint, PathData, Shape};
 use mappd_model::engine::{Coalesce, EditError, InvalidReason, KeyPair, Patch, SelectIntent};
 use mappd_names::names::{NameIssues, NamePass, clean_name};
-use mappd_names::reading::reading_order;
+use mappd_names::reading::{Rect, reading_order};
 
 use crate::change::{ChangeSet, ElementChange, Swap};
 use crate::document::Document;
@@ -326,6 +326,12 @@ pub fn rename_each(
         let first = format!("{base}_1");
         let placed = found.into_iter().map(|element| {
             let rect = shape_rect(&element.shape);
+            let rect = Rect {
+                x: rect.x0,
+                y: rect.y0,
+                width: rect.width(),
+                height: rect.height(),
+            };
             (element, rect)
         });
         let mut change_set = ChangeSet::new("Rename");
