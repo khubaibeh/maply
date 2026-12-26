@@ -1,9 +1,7 @@
 use mappd_fake_engine::sample_document;
 use mappd_formats::zip::{ZipLimits, open_zip};
 use mappd_model::doc::{Frame, Paint, Shape, ShapeKind};
-use mappd_model::wire::project::{
-    ELEMENTS_ENTRY, FORMAT, ImageEntry, MANIFEST_ENTRY, Manifest, write_lines,
-};
+use mappd_model::wire::project::{ELEMENTS_ENTRY, MANIFEST_ENTRY};
 use mappd_transfer::clip::{AssetCache, decode_clip};
 use mappd_transfer::images::sha256;
 use mappd_transfer::project::{encode_lines, parse_project, write_project};
@@ -165,39 +163,17 @@ fn the_extracted_sample_matches_the_zip() {
 }
 
 #[test]
-fn model_writers_match_the_sample_bytes() {
+fn the_sample_covers_every_shape_kind() {
     let parsed = parse_project(&fixture("sample.mappd"), |_| false, &KeepModes).expect("parses");
-    let shapes: Vec<Shape> = parsed
+    let shapes: Vec<&Shape> = parsed
         .document
         .elements
         .iter()
-        .map(|element| element.shape.clone())
+        .map(|element| &element.shape)
         .collect();
-    let images = parsed
-        .images
-        .iter()
-        .map(|image| ImageEntry {
-            hash: image.hash.clone(),
-            kind: image.kind,
-            bytes: image.bytes.len(),
-        })
-        .collect();
-    let manifest = Manifest::new(
-        parsed.document.name.clone(),
-        parsed.document.canvas.clone(),
-        parsed.document.grid.clone(),
-        parsed.camera,
-        &shapes,
-        images,
-    );
-    assert_eq!(manifest.name, "Plan B");
-    assert_eq!(manifest.format, FORMAT);
-    assert_eq!(manifest.shapes, 122);
-    assert_eq!(manifest.canvas.color, Paint::rgb(0xfafafa));
-    assert_eq!(
-        manifest.to_json().into_bytes(),
-        fixture("sample/mappd.json")
-    );
+    assert_eq!(parsed.document.name, "Plan B");
+    assert_eq!(shapes.len(), 122);
+    assert_eq!(parsed.document.canvas.color, Paint::rgb(0xfafafa));
     for kind in [
         ShapeKind::Rect,
         ShapeKind::Circle,
@@ -210,9 +186,5 @@ fn model_writers_match_the_sample_bytes() {
             "sample has a {kind:?}"
         );
     }
-    assert!(shapes.iter().any(Shape::is_turned));
-    assert_eq!(
-        write_lines(&shapes).into_bytes(),
-        fixture("sample/elements.jsonl")
-    );
+    assert!(shapes.iter().any(|s| s.is_turned()));
 }

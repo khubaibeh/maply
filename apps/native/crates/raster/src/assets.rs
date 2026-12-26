@@ -112,7 +112,11 @@ impl AssetFeed {
         Self::default()
     }
 
-    pub fn sync<'a>(&mut self, ids: impl IntoIterator<Item = &'a AssetId>, now: Duration) -> Vec<Load> {
+    pub fn sync<'a>(
+        &mut self,
+        ids: impl IntoIterator<Item = &'a AssetId>,
+        now: Duration,
+    ) -> Vec<Load> {
         let mut loads = Vec::new();
         for id in ids {
             if self.sent.contains(id) || self.loading.contains(id) {
@@ -140,7 +144,12 @@ impl AssetFeed {
         self.loading.clear();
     }
 
-    pub fn settle(&mut self, load: Load, outcome: Result<(), AssetProblem>, now: Duration) -> Settled {
+    pub fn settle(
+        &mut self,
+        load: Load,
+        outcome: Result<(), AssetProblem>,
+        now: Duration,
+    ) -> Settled {
         if load.epoch != self.epoch {
             return Settled::Quiet;
         }

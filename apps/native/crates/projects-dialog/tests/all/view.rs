@@ -74,7 +74,7 @@ fn row_tools_show_only_on_a_lit_row() {
     assert!(shows(&rt, "Delete “Town”?"));
     assert!(shows(
         &rt,
-        "This removes the project and its 1 shape from this browser. You cannot undo it."
+        "This removes the project and its 1 shape from this computer. You cannot undo it."
     ));
     let confirm = keyed(&rt, "projects-delete").expect("delete button");
     click(&mut rt, &confirm);
@@ -126,7 +126,7 @@ fn the_delete_only_dialog_targets_the_open_project() {
     assert!(shows(&rt, "Delete “Harbor”?"));
     assert!(shows(
         &rt,
-        "This removes the project and its 4 shapes from this browser. You cannot undo it."
+        "This removes the project and its 4 shapes from this computer. You cannot undo it."
     ));
     assert!(keyed(&rt, "projects-cancel").is_some_and(|cancel| cancel.focused));
 }
@@ -138,6 +138,6 @@ fn an_empty_project_leaves_the_shapes_out_of_the_warning() {
     settle(&mut rt);
     assert!(shows(
         &rt,
-        "This removes the project from this browser. You cannot undo it."
+        "This removes the project from this computer. You cannot undo it."
     ));
 }

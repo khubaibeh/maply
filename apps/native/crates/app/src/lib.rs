@@ -1,5 +1,6 @@
 pub mod bottom_strip;
 pub mod covers;
+pub mod inspector;
 pub mod shell;
 pub mod slots;
 pub mod stage;

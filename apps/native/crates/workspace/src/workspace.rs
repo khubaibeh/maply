@@ -14,7 +14,8 @@ use mappd_transfer::shape::ModeRepair;
 
 use crate::codec::{Loaded, decode, encode};
 use crate::install::camera_view;
-use crate::notice::{grouped, load_notes};
+use crate::notice::load_notes;
+use mappd_model::text::grouped;
 
 pub const DEMO_COUNT: usize = 50_000;
 pub const DEMO_SPAN: f64 = 10_000.0;

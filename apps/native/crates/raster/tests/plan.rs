@@ -1,20 +1,33 @@
 use std::collections::HashMap;
 
 use mappd_raster::{
-    Backdrop, Camera, Coverage, PaintOp, Placement, Scale, TileCache, TileKey, TileSpec, Variant, VisibleRange,
-    missing_tiles, plan_paint,
+    Backdrop, Camera, Coverage, PaintOp, Placement, Scale, TileCache, TileKey, TileSpec, Variant,
+    VisibleRange, missing_tiles, plan_paint,
 };
 
-const CAMERA: Camera = Camera { x: 0.0, y: 0.0, zoom: 1.0 };
+const CAMERA: Camera = Camera {
+    x: 0.0,
+    y: 0.0,
+    zoom: 1.0,
+};
 
 fn place() -> Placement {
-    Placement { camera: CAMERA, k: 1.0, ox: 0, oy: 0 }
+    Placement {
+        camera: CAMERA,
+        k: 1.0,
+        ox: 0,
+        oy: 0,
+    }
 }
 
 fn key(step: i32, col: i32, row: i32) -> TileKey {
     TileKey {
         variant: Variant::BASE,
-        spec: TileSpec { scale: Scale::from_step(step), col, row },
+        spec: TileSpec {
+            scale: Scale::from_step(step),
+            col,
+            row,
+        },
     }
 }
 
@@ -35,7 +48,15 @@ fn covers_the_view_with_exact_tiles() {
     let mut cache = TileCache::new();
     cache.reset(1, 1);
     for spec in range.tiles() {
-        cache.put(TileKey { variant: Variant::BASE, spec }, 1, 1, ());
+        cache.put(
+            TileKey {
+                variant: Variant::BASE,
+                spec,
+            },
+            1,
+            1,
+            (),
+        );
     }
     let plan = plan_paint(&cache, None, &range, Variant::BASE, 1, place());
     assert_eq!(plan.coverage, Coverage::Full);
@@ -50,7 +71,13 @@ fn patches_missing_tiles_from_another_scale() {
     cache.put(key(-2, 0, 0), 1, 1, ());
     let plan = plan_paint(&cache, None, &range, Variant::BASE, 1, place());
     assert_eq!(plan.coverage, Coverage::Partial { gaps: 0 });
-    assert_eq!(plan.ops.iter().filter(|op| matches!(op, PaintOp::Patch { .. })).count(), 4);
+    assert_eq!(
+        plan.ops
+            .iter()
+            .filter(|op| matches!(op, PaintOp::Patch { .. }))
+            .count(),
+        4
+    );
 }
 
 #[test]
@@ -58,7 +85,12 @@ fn falls_back_to_the_backdrop_where_nothing_covers() {
     let range = VisibleRange::of(CAMERA, 1000.0, 600.0, 1.0);
     let mut cache: TileCache<()> = TileCache::new();
     cache.reset(1, 1);
-    let backdrop = Backdrop { revision: 1, x: 0.0, y: 0.0, scale: 0.25 };
+    let backdrop = Backdrop {
+        revision: 1,
+        x: 0.0,
+        y: 0.0,
+        scale: 0.25,
+    };
     let plan = plan_paint(&cache, Some(backdrop), &range, Variant::BASE, 1, place());
     assert!(matches!(plan.ops.last(), Some(PaintOp::Backdrop { cells, .. }) if cells.len() == 4));
     let bare = plan_paint(&cache, None, &range, Variant::BASE, 1, place());
@@ -67,14 +99,27 @@ fn falls_back_to_the_backdrop_where_nothing_covers() {
 
 #[test]
 fn asks_for_missing_tiles_nearest_the_center_first() {
-    let range = VisibleRange::of(Camera { x: 0.0, y: 0.0, zoom: 1.0 }, 2500.0, 512.0, 1.0);
+    let range = VisibleRange::of(
+        Camera {
+            x: 0.0,
+            y: 0.0,
+            zoom: 1.0,
+        },
+        2500.0,
+        512.0,
+        1.0,
+    );
     let mut cache = TileCache::new();
     cache.reset(1, 1);
     cache.put(key(0, 2, 0), 1, 1, ());
     let mut requested = HashMap::new();
     requested.insert(key(0, 3, 0), 1);
     let wanted = missing_tiles(&cache, &range, Variant::BASE, 1, &requested);
-    let cols: Vec<i32> = wanted.iter().filter(|s| s.row == 0).map(|s| s.col).collect();
+    let cols: Vec<i32> = wanted
+        .iter()
+        .filter(|s| s.row == 0)
+        .map(|s| s.col)
+        .collect();
     assert_eq!(cols, [1, 0, 4]);
     assert!(!cols.contains(&2) && !cols.contains(&3));
 }

@@ -116,7 +116,7 @@ pub fn view(app: &App, t: &Theme) -> El {
     let doc = app.engine.doc();
     let selected = app.engine.selection().size;
     let zoom = app.engine.camera().zoom;
-    let snap = doc.snap;
+    let snap = app.engine.snap();
     let shift = shift_key();
     let cursor_width = CURSOR_CH * typography::size::SM * 0.6;
     row()

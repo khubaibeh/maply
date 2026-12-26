@@ -30,7 +30,9 @@ pub type EditResult = Result<Outcome, EditError>;
 
 pub trait Engine {
     fn mode(&self) -> EngineMode;
+    fn snap(&self) -> bool;
     fn doc(&self) -> DocInfo;
+    fn snapshot(&self) -> Document;
     fn selection(&self) -> SelectionInfo;
     fn points(&self) -> PointsInfo;
     fn gesture(&self) -> GestureInfo;
@@ -68,6 +70,7 @@ pub trait Engine {
     fn hover_point(&mut self, part: Option<PointPart>);
 
     fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId>;
+    fn snap_point(&self, at: Point, zoom: f64) -> PointSnap;
     fn pick_handle(&self, at: Point) -> Option<Handle>;
     fn pick_turn(&self, at: Point) -> Option<Handle>;
     fn query_rect(&self, rect: Rect, limit: usize) -> Vec<ElementId>;

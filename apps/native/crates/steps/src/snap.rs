@@ -1,5 +1,6 @@
 use kurbo::Point;
 use mappd_geom::frame::Frame;
+use mappd_model::engine::PointSnap;
 
 use crate::guide::Axis;
 
@@ -112,13 +113,6 @@ pub fn snap_axis(targets: &[f64], frame: &[f64], edges: &[f64], reach: f64) -> O
         }
     }
     best
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PointSnap {
-    pub at: Point,
-    pub x: Option<f64>,
-    pub y: Option<f64>,
 }
 
 pub fn snap_point(

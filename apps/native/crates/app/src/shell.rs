@@ -1,18 +1,23 @@
 use mappd_fake_engine::FakeEngine;
-use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
+use mappd_model::doc::ElementId;
+use mappd_model::engine::{Action, Engine, EngineMode, LockState, SaveState, SelectIntent};
 use mappd_theme::{Theme, border, shell, typography, window, z};
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
 
+use crate::inspector::commit::ColorTarget;
 use crate::state::ToastTone;
 pub use crate::state::{APP_ID, App, Phase, Screen, ThemeChoice, TopMenu};
 use crate::text::{SaveProblem, StorageProblem, save_text};
-use crate::{bottom_strip, covers, slots, stage, top_strip};
+use crate::{bottom_strip, covers, inspector, slots, stage, top_strip};
+
+pub const OVERLAYS: &str = "overlays";
 
 pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let changes = app.engine.take_changes();
     app.versions = app.engine.versions();
     let mut changed = !changes.is_empty();
     mappd_elements::sync(app, changes, tx);
+    inspector::sync(app);
     for event in app.elements.take_events() {
         app.panel_event(event);
         changed = true;
@@ -58,6 +63,8 @@ fn page(app: &App, t: &'static Theme) -> El {
     };
     let mut grid = el()
         .key("shell")
+        .overlay_target(OVERLAYS)
+        .on_layout(|s: &mut App, [_, _, w, h]: [f32; 4]| inspector::window_moved(s, (w, h)))
         .w_full()
         .h_full()
         .fill(t.colors.chrome)
@@ -188,6 +195,32 @@ fn rename(app: &mut App) {
     app.start_rename();
 }
 
+fn select(app: &mut App, ids: &[&str]) {
+    app.settle();
+    let ids = ids.iter().map(|id| ElementId((*id).to_owned())).collect();
+    if let Err(error) = app.engine.dispatch(Action::Select(SelectIntent::Set(ids))) {
+        eprintln!("mappd: scene selection refused: {error}");
+    }
+    inspector::sync(app);
+}
+
+fn rect(app: &mut App) {
+    select(app, &["e4"]);
+}
+
+fn text(app: &mut App) {
+    select(app, &["e5"]);
+}
+
+fn mixed(app: &mut App) {
+    select(app, &["e0", "e4", "e6"]);
+}
+
+fn picker(app: &mut App) {
+    select(app, &["e4"]);
+    inspector::toggle_picker(app, ColorTarget::Fill);
+}
+
 pub type Scene = (&'static str, fn(&mut App));
 
 macro_rules! scenes {
@@ -221,6 +254,10 @@ pub const SCENES: &[Scene] = scenes![
     "-project-menu" => project_menu,
     "-scheme-menu" => scheme_menu,
     "-rename" => rename,
+    "-rect" => rect,
+    "-text" => text,
+    "-mixed" => mixed,
+    "-picker" => picker,
 ];
 
 pub const FONTS: &[&[u8]] = &[typography::FONT_FILE];

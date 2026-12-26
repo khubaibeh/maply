@@ -1,8 +1,8 @@
 use mappd_model::doc::ImageType;
 use mappd_raster::AssetProblem;
 use mappd_stage::images::{
-    AssetBytes, AssetSource, DecodeError, MISSING_NOTICE, UNREADABLE_NOTICE, Unreadable, decode, images_fit,
-    notice, read_asset,
+    AssetBytes, AssetSource, DecodeError, MISSING_NOTICE, UNREADABLE_NOTICE, Unreadable, decode,
+    images_fit, notice, read_asset,
 };
 
 fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
@@ -51,7 +51,10 @@ fn svg_does_not_decode() {
         kind: ImageType::Svg,
         bytes: b"<svg/>".to_vec(),
     };
-    assert_eq!(decode(&asset).err(), Some(DecodeError::Unsupported(ImageType::Svg)));
+    assert_eq!(
+        decode(&asset).err(),
+        Some(DecodeError::Unsupported(ImageType::Svg))
+    );
 }
 
 #[test]
@@ -66,9 +69,18 @@ fn broken_bytes_are_broken() {
 #[test]
 fn reads_map_to_notices() {
     assert!(read_asset(&Shelf, "red").is_ok());
-    assert_eq!(read_asset(&Shelf, "gone").err(), Some(AssetProblem::Missing));
-    assert_eq!(read_asset(&Shelf, "junk").err(), Some(AssetProblem::Unreadable));
-    assert_eq!(read_asset(&Shelf, "locked").err(), Some(AssetProblem::Unreadable));
+    assert_eq!(
+        read_asset(&Shelf, "gone").err(),
+        Some(AssetProblem::Missing)
+    );
+    assert_eq!(
+        read_asset(&Shelf, "junk").err(),
+        Some(AssetProblem::Unreadable)
+    );
+    assert_eq!(
+        read_asset(&Shelf, "locked").err(),
+        Some(AssetProblem::Unreadable)
+    );
     assert_eq!(notice(AssetProblem::Missing), MISSING_NOTICE);
     assert_eq!(notice(AssetProblem::Unreadable), UNREADABLE_NOTICE);
 }

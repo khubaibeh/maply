@@ -123,6 +123,8 @@ fn main() {
         ..AppSpec::without_init("stage-snap", (1280.0, 800.0), snap_view)
     }
     .with_init(init)
-    .settle_ready(Duration::from_secs(120), |s| s.placed && s.stage.is_settled())
+    .settle_ready(Duration::from_secs(120), |s| {
+        s.placed && s.stage.is_settled()
+    })
     .run();
 }

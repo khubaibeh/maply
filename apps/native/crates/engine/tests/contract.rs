@@ -54,7 +54,8 @@ fn loads_the_sample_through_the_trait() {
     let doc = boxed.doc();
     assert_eq!(doc.name, "Plan B");
     assert_eq!(doc.total, 122);
-    assert_eq!(doc.mode, EngineMode::Ready);
+    assert_eq!(boxed.mode(), EngineMode::Ready);
+    assert!(boxed.snap());
     assert!(doc.kinds.get(ShapeKind::Image) >= 1);
     assert_eq!(boxed.camera().zoom, 2.0);
     assert_eq!(boxed.grid().headers, ["name", "room"]);
@@ -220,8 +221,8 @@ fn renames_the_project_and_sets_snap() {
     );
     engine.take_changes();
     assert_eq!(engine.dispatch(Action::Snap(false)), Ok(Outcome::Unchanged));
-    assert!(engine.take_changes().contains(Slice::Access));
-    assert!(!engine.doc().snap);
+    assert_eq!(engine.take_changes(), Changes::NONE.with(Slice::Access));
+    assert!(!engine.snap());
 }
 
 #[test]
@@ -289,7 +290,7 @@ fn read_only_refuses_edits_but_allows_reads_and_selection() {
             .start_gesture(GestureIntent::Marquee { at: Point::ZERO })
             .is_ok()
     );
-    assert_eq!(engine.doc().mode, EngineMode::ReadOnly);
+    assert_eq!(engine.mode(), EngineMode::ReadOnly);
     engine.close();
     assert_eq!(engine.dispatch(Action::Undo), Err(EditError::Closed));
 }
@@ -308,4 +309,26 @@ fn hovers_and_moves_the_camera_once() {
     engine.move_camera(camera);
     assert_eq!(engine.take_changes(), Changes::NONE.with(Slice::Camera));
     assert_eq!(engine.versions().get(Slice::Camera), 2);
+}
+
+#[test]
+fn a_mode_change_marks_only_access() {
+    let mut engine = sample();
+    engine.take_changes();
+    engine.set_mode(EngineMode::ReadOnly);
+    assert_eq!(engine.take_changes(), Changes::NONE.with(Slice::Access));
+}
+
+#[test]
+fn the_snapshot_holds_the_document_in_paint_order() {
+    let engine = sample();
+    let (document, _) = sample_document();
+    let snapshot = engine.snapshot();
+    assert_eq!(snapshot.name, document.name);
+    assert_eq!(snapshot.canvas, document.canvas);
+    assert_eq!(snapshot.grid, document.grid);
+    let mut painted = Vec::new();
+    engine.paint_order(&mut |element| painted.push(element.clone()));
+    assert_eq!(snapshot.elements, painted);
+    assert_eq!(snapshot.elements.len(), document.elements.len());
 }

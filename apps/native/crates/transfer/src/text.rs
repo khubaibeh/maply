@@ -1,4 +1,5 @@
 use mappd_formats::zip::ZipError;
+use mappd_model::text::grouped;
 
 use crate::open::OpenError;
 use crate::project::{ProjectFailure, ProjectFileError, ProjectReadError};
@@ -86,25 +87,13 @@ fn svg_text(failure: SvgFailure) -> &'static str {
     }
 }
 
-fn grouped(whole: u128) -> String {
-    let digits = whole.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 fn megabytes(bytes: usize) -> String {
     const MEGABYTE: u128 = 1_048_576;
     let scaled = bytes as u128 * 10;
     let tenths = scaled / MEGABYTE + u128::from((scaled % MEGABYTE) * 2 >= MEGABYTE);
     match tenths % 10 {
-        0 => grouped(tenths / 10),
-        fraction => format!("{}.{fraction}", grouped(tenths / 10)),
+        0 => grouped((tenths / 10) as usize),
+        fraction => format!("{}.{fraction}", grouped((tenths / 10) as usize)),
     }
 }
 
@@ -136,7 +125,7 @@ pub fn missing_images_text<S: AsRef<str>>(names: &[S]) -> Option<String> {
         .join(", ");
     let more = match names.len() {
         0..=3 => String::new(),
-        count => format!(" and {} more", grouped((count - 3) as u128)),
+        count => format!(" and {} more", grouped(count - 3)),
     };
     Some(format!(
         "No image data for {shown}{more}. They show as grey boxes."

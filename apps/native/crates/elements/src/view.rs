@@ -4,6 +4,7 @@ use mappd_model::doc::ElementId;
 use mappd_model::engine::{
     Action, DocInfo, FixScope, Patch, Reorder, RowBind, RowInfo, SelectIntent, SelectedRow,
 };
+use mappd_model::text::grouped;
 use mappd_names::names::NAME_LIMIT;
 use mappd_theme::controls::field::RING;
 use mappd_theme::controls::menu::UNDER_GAP;
@@ -26,7 +27,7 @@ use rune::{
 use crate::drag::MOVING_OPACITY;
 use crate::issues::{self, check_draft, describe};
 use crate::keys::{ALT, DELETE, MOD, SHIFT, combo};
-use crate::look::{KINDS, grouped, kind_icon, kind_name, marked, short_count, unnamed};
+use crate::look::{KINDS, kind_icon, kind_name, marked, short_count, unnamed};
 use crate::panel::{
     self, Fix, Host, LIST_PAD, PanelEvent, Press, RENAME_INPUT, ROW_HEIGHT, ROWS, RowMenu,
     RowState, VIEWPORT, read_only, row_key, run, select,

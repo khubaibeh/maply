@@ -7,10 +7,11 @@ publish.workspace = true
 [dependencies]
 cosmic-text = "0.19"
 crossbeam-channel = "0.5"
+kurbo.workspace = true
 tiny-skia = "0.12"
 
 [dev-dependencies]
-flate2.workspace = true
+flate2 = { workspace = true, features = ["zlib-rs"] }
 png = "0.18"
 serde.workspace = true
 serde_json.workspace = true

@@ -69,13 +69,25 @@ Not ported:
 - The web XML parser throws a `TypeError` when content follows the root element. This crate returns the syntax error "content after the root" that the web code means to return.
 - The web entity decoder accepts names such as `&constructor;` through the JavaScript `in` operator. This crate rejects them.
 - Rust strings cannot hold lone surrogates. `unescape_data` turns an escaped lone surrogate into U+FFFD.
-- Workbooks come through `calamine`, not SheetJS. Text, numbers, booleans, errors, merged cells, positions, limits and sheet order match SheetJS for xlsx and xls.
-  - Number cells use the SheetJS General format, including its rounding.
-  - Date cells use format 14, `m/d/yy`. Calamine does not expose number formats. Cells with custom number formats, percent, currency, fixed decimals or time formats show General or `m/d/yy` text instead of the formatted text.
-  - Duration cells show the General number of days.
-  - ODS cells other than text and booleans show General text or the ISO value. SheetJS shows the cell's display text.
-  - Only worksheets count. Chart, dialog and macro sheets give no rows.
-  - A sheet that calamine cannot read makes the whole workbook unreadable.
+- Workbooks follow SheetJS 0.20.3 as the web app loads it. The crate ports the SheetJS readers for xlsx, xls and ODS, and its SSF number format engine. Cell text, number formats, both date systems, errors, positions, limits and sheet order match.
+  - xlsx: the reader ports `parse_zip`. Number formats come from `numFmts`, `cellXfs` and each cell's `s` index. A sheet that fails drops only that sheet, as in SheetJS.
+  - xls: the reader ports `parse_workbook` for BIFF5 and BIFF8. `FORMAT` and `XF` records give each cell its format.
+  - ODS: the reader ports `parse_ods`. Cells show their `text:p` text, as SheetJS does.
+  - xlsb files and other bytes still go through `calamine`. Their number cells show General text and their date cells show `m/d/yy`.
+- SheetJS keeps xls number formats in one global table, so a format from one xls read can leak into the next. Each read in this crate starts from a fresh table.
+- The web app loads SheetJS without its code page tables. BIFF5 text decodes as latin1, and this crate does the same. SheetJS under Node decodes it with the file's code page.
+- Gaps against SheetJS:
+  - BIFF2, BIFF3 and BIFF4 files fail. SheetJS reads them.
+  - xlsb number formats.
+  - Apple Numbers files fail.
+  - Zip files that the crate's zip reader rejects, such as zip64, fail.
+  - Lone UTF-16 surrogates in cell text become U+FFFD.
+  - xlsx `t="d"` text outside ISO and the SheetJS date forms. V8 parses such text in local time.
+  - The time zone that SheetJS uses for the `b2` Hijri weekday.
+  - Errors that SheetJS throws while it parses formula tokens or ODS number styles.
+  - A `numFmtId=""` attribute.
+  - ODS repeat or row counts that are not whole numbers.
+- `js_number` ports the fdlibm `log` from V8. See [NOTICE-fdlibm](NOTICE-fdlibm).
 - The web image header sniff decodes the first 4096 bytes with `TextDecoder`. This crate uses lossy UTF-8, which gives the same text.
 
 ## Tests
@@ -86,4 +98,4 @@ Not ported:
 node tests/data/generate.cjs tests/data <path to apps/web/node_modules/xlsx>
 ```
 
-The second argument points at the web app's SheetJS package. The script strips the spaces between tags in its ODS output, since calamine rejects them.
+The second argument points at the web app's SheetJS package. The script also writes hand-built `crafted` workbooks for xlsx and ODS edge cases, and the SSF and number goldens.

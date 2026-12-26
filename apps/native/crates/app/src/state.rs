@@ -9,6 +9,7 @@ use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit, Tx};
 
+use crate::inspector::Inspector;
 use crate::text::{self, StorageProblem};
 
 pub const APP_ID: &str = "mappd";
@@ -210,6 +211,7 @@ pub struct App {
     pub title: String,
     pub elements: Panel,
     pub ui: Ui,
+    pub inspector: Inspector,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
     install: Option<Install>,
@@ -239,6 +241,7 @@ impl App {
             title: String::new(),
             elements: Panel::new(),
             ui: Ui::new(),
+            inspector: Inspector::default(),
             boot_due: None,
             panel_due: None,
             install: Some(untitled()),
@@ -377,7 +380,7 @@ impl App {
     }
 
     pub fn toggle_snap(&mut self) {
-        let on = !self.engine.doc().snap;
+        let on = !self.engine.snap();
         let _ = self.engine.dispatch(Action::Snap(on));
     }
 
