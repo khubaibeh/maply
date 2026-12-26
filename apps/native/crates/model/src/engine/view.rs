@@ -389,6 +389,12 @@ pub struct Stamp {
     pub revision: u64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edited {
+    pub elements: Vec<ElementId>,
+    pub grid: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Resources {
     pub fonts_ready: bool,

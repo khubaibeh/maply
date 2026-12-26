@@ -9,7 +9,7 @@ use mappd_ui::keys::Platform;
 use rune::{El, Tx, el, row};
 
 use crate::state::{App, Phase, Screen};
-use crate::{assign, covers, slots, toast};
+use crate::{assign, covers, rail, slots, toast};
 
 pub const UPDATING_TOP: f32 = 12.0;
 pub const UPDATING_TEXT: &str = "Other tab is updating";
@@ -55,6 +55,9 @@ pub fn view(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
                 .paint_order(z::Z10)
                 .child(bar),
         );
+    }
+    if app.screen == Screen::Canvas {
+        wrap = wrap.child(rail::layer(app, t).paint_order(z::Z6));
     }
     if app.phase == Phase::Opening && !app.booting {
         wrap = wrap.child(over(covers::opening(t)).paint_order(z::Z5));

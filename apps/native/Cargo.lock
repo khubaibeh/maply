@@ -710,10 +710,12 @@ dependencies = [
  "mappd-model",
  "mappd-names",
  "mappd-projects-dialog",
+ "mappd-raster",
  "mappd-stage",
  "mappd-stage-menu",
  "mappd-store",
  "mappd-theme",
+ "mappd-tools",
  "mappd-ui",
  "mappd-workspace",
  "rune",
@@ -913,6 +915,21 @@ dependencies = [
 name = "mappd-theme"
 version = "0.0.1"
 dependencies = [
+ "rune",
+]
+
+[[package]]
+name = "mappd-tools"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+ "mappd-fake-engine",
+ "mappd-geom",
+ "mappd-model",
+ "mappd-names",
+ "mappd-raster",
+ "mappd-stage",
+ "mappd-theme",
  "rune",
 ]
 

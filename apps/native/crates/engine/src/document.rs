@@ -10,8 +10,10 @@ use mappd_index::index::{Change, Direction as Way, Edit, Index, Stamp};
 use mappd_index::order::JsOrder;
 use mappd_index::slots::Slot;
 use mappd_model::doc::{Canvas, Element, ElementId, Frame, NameGrid, Paint, ShapeKind};
+use mappd_model::engine::Edited;
 
 use crate::change::{ChangeSet, Direction, ElementChange, apply_grid};
+use crate::edited::EditLog;
 use crate::names::Names;
 use crate::shape::{geom_of, geometry_changed};
 
@@ -221,6 +223,14 @@ pub struct Document {
     revision: u64,
     order_revision: u64,
     content_revision: u64,
+    log: EditLog,
+}
+
+fn change_id(change: &ElementChange) -> &ElementId {
+    match change {
+        ElementChange::Add(element) | ElementChange::Remove(element) => &element.id,
+        ElementChange::Update { after, .. } => &after.id,
+    }
 }
 
 impl Default for Document {
@@ -239,6 +249,7 @@ impl Default for Document {
             revision: 0,
             order_revision: 0,
             content_revision: 0,
+            log: EditLog::default(),
         }
     }
 }
@@ -475,6 +486,11 @@ impl Document {
         self.revision = 0;
         self.order_revision += 1;
         self.content_revision += 1;
+        self.log.clear();
+    }
+
+    pub fn edited_since(&self, revision: u64) -> Option<Edited> {
+        self.log.since(revision)
     }
 
     pub(crate) fn apply(&mut self, change_set: &ChangeSet, direction: Direction) {
@@ -517,6 +533,12 @@ impl Document {
             self.names.set_grid(&self.grid);
         }
         self.revision += 1;
+        let ids = change_set
+            .elements
+            .iter()
+            .map(|change| change_id(change).clone());
+        self.log
+            .push(self.revision, ids.collect(), change_set.grid.is_some());
         if !change_set.elements.is_empty() {
             self.content_revision += 1;
             let edit = Arc::new(Edit {

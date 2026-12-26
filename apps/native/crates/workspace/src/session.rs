@@ -1,21 +1,21 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Instant;
 
-use mappd_model::doc::{Document, Element};
+use mappd_model::doc::Document;
 use mappd_model::engine::{Engine, Stamp};
 use mappd_store::catalog::ProjectSummary;
 use mappd_store::error::{Problem, SaveProblem, StorageError, SwitchError};
 use mappd_store::ids::ProjectId;
 use mappd_store::project::{Closing, Flush, Gesture, Project, Saved, Written};
-use mappd_store::records::{RecordKey, View};
+use mappd_store::records::View;
 use mappd_store::store::{Opened, Store};
 use mappd_store::worker::{Pending, Worker};
 use mappd_transfer::shape::KeepModes;
 
-use crate::codec::{DocumentSource, Loaded, element_key, grid_keys};
+use crate::codec::Loaded;
 use crate::install::camera_view;
+use crate::mirror::Mirror;
 use crate::workspace::{Fresh, Picks, pick};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,21 +66,22 @@ struct Bound {
     project: Project,
     generation: Option<u64>,
     seen: u64,
-    last: Document,
+    mirror: Mirror,
     view: View,
 }
 
 impl Bound {
-    fn catch_up(&mut self, engine: &dyn Engine, now: Instant) -> Document {
-        let revision = engine.stamp().revision;
-        if revision != self.seen {
-            self.seen = revision;
+    fn catch_up(&mut self, engine: &dyn Engine, now: Instant) {
+        let stamp = engine.stamp();
+        if self.generation != Some(stamp.generation) {
+            return;
+        }
+        if stamp.revision != self.seen {
+            self.seen = stamp.revision;
             self.project.mark_meta(now);
         }
-        let snapshot = engine.snapshot();
-        self.project
-            .mark_many(changed_keys(&self.last, &snapshot), now);
-        snapshot
+        let keys = self.mirror.sync(engine);
+        self.project.mark_many(keys, now);
     }
 }
 
@@ -104,35 +105,6 @@ fn now_ms() -> i64 {
 
 fn closed() -> StorageError {
     StorageError::new(Problem::Io, "the store is not open")
-}
-
-fn changed_keys(last: &Document, next: &Document) -> Vec<RecordKey> {
-    let before: HashMap<&str, &Element> = last
-        .elements
-        .iter()
-        .map(|element| (element.id.0.as_str(), element))
-        .collect();
-    let mut keys: Vec<RecordKey> = next
-        .elements
-        .iter()
-        .filter(|element| before.get(element.id.0.as_str()) != Some(element))
-        .map(|element| element_key(&element.id))
-        .collect();
-    let after: HashMap<&str, &Element> = next
-        .elements
-        .iter()
-        .map(|element| (element.id.0.as_str(), element))
-        .collect();
-    keys.extend(
-        last.elements
-            .iter()
-            .filter(|element| !after.contains_key(element.id.0.as_str()))
-            .map(|element| element_key(&element.id)),
-    );
-    if last.grid != next.grid {
-        keys.extend(grid_keys(last.grid.rows.len(), next.grid.rows.len()));
-    }
-    keys
 }
 
 impl Session {
@@ -222,12 +194,12 @@ impl Session {
         let mut bound = self.open.take()?;
         self.writing = None;
         if bound.generation != Some(engine.stamp().generation) {
-            let source = DocumentSource::new(&bound.last, bound.view);
+            let source = bound.mirror.source(bound.view);
             return Some(bound.project.closing(&source, bound.view, now));
         }
-        let snapshot = bound.catch_up(engine, now);
+        bound.catch_up(engine, now);
         let view = camera_view(engine.camera());
-        let source = DocumentSource::new(&snapshot, view);
+        let source = bound.mirror.source(view);
         Some(bound.project.closing(&source, view, now))
     }
 
@@ -305,7 +277,7 @@ impl Session {
                     project: opened.project,
                     generation: None,
                     seen: 0,
-                    last: document.clone(),
+                    mirror: Mirror::new(document.clone(), 0),
                     view: view.unwrap_or(crate::workspace::HOME),
                 });
                 Some(OpenEvent::Opened(OpenedProject {
@@ -321,7 +293,7 @@ impl Session {
                     project: kept.project,
                     generation: None,
                     seen: 0,
-                    last: engine.snapshot(),
+                    mirror: Mirror::new(engine.snapshot(), engine.stamp().revision),
                     view: camera_view(engine.camera()),
                 });
                 self.opened(engine);
@@ -339,6 +311,10 @@ impl Session {
         if let Some(bound) = &mut self.open {
             bound.generation = Some(generation);
             bound.seen = revision;
+            let keys = bound.mirror.rebase(engine);
+            if !keys.is_empty() {
+                bound.project.mark_many(keys, Instant::now());
+            }
         }
     }
 
@@ -386,10 +362,9 @@ impl Session {
         let Some(bound) = self.open.as_mut() else {
             return;
         };
-        let snapshot = bound.catch_up(engine, now);
-        let source = DocumentSource::new(&snapshot, bound.view);
+        bound.catch_up(engine, now);
+        let source = bound.mirror.source(bound.view);
         let batch = bound.project.freeze(&source);
-        bound.last = snapshot;
         if let (Some(batch), Storage::Ready(worker)) = (batch, &self.storage) {
             self.writing = Some(worker.write(batch));
         }
@@ -402,12 +377,11 @@ impl Session {
         if self.writing.is_some() {
             return FlushStart::Writing;
         }
-        let snapshot = bound.catch_up(engine, now);
+        bound.catch_up(engine, now);
         let view = camera_view(engine.camera());
         bound.view = view;
-        let source = DocumentSource::new(&snapshot, view);
+        let source = bound.mirror.source(view);
         let flushed = bound.project.flush(&source, view, now);
-        bound.last = snapshot;
         match (flushed, &self.storage) {
             (Flush::Write(batch), Storage::Ready(worker)) => {
                 self.writing = Some(worker.write(batch));
