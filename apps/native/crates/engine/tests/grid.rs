@@ -6,17 +6,22 @@ use mappd_engine::engine::Engine;
 use mappd_engine::names::Names;
 use mappd_model::doc::{Element, NameGrid, Paint, RectShape, Shape};
 use mappd_model::engine::{
-    Action, BindStatus, ElementTotals, Engine as _, GRID_PAGE, GridFilter, GridQuery, RowBind,
-    RowFilter, RowStatus, RowTotals, SelectIntent,
+    Action, BindStatus, EditError, ElementTotals, Engine as _, FixScope, GRID_PAGE, GridFilter,
+    GridQuery, InvalidReason, Outcome, Patch, RowBind, RowFilter, RowStatus, RowTotals,
+    SelectIntent,
 };
 
 fn rect(key: &str, name: &str) -> Element {
+    placed(key, name, 0.0)
+}
+
+fn placed(key: &str, name: &str, x: f64) -> Element {
     Element {
         id: id(key),
         order_key: format!("a{key}"),
         shape: Shape::Rect(RectShape {
             base: base(name),
-            origin: Point::new(0.0, 0.0),
+            origin: Point::new(x, 0.0),
             size: Size::new(10.0, 10.0),
             fill: "#336699".parse().expect("paint"),
             stroke: Paint::None,
@@ -254,4 +259,162 @@ fn rows_show_issues_and_binds_and_filter_by_them() {
     assert_eq!(engine.selection().rowless, 1);
     select(&mut engine, &["b"]);
     assert_eq!(engine.selection().rowless, 0);
+}
+
+fn named(engine: &Engine, key: &str) -> String {
+    engine
+        .document()
+        .get(&id(key))
+        .expect("element")
+        .shape
+        .base()
+        .name
+        .clone()
+}
+
+fn applied(label: &str) -> Result<Outcome, EditError> {
+    Ok(Outcome::Applied {
+        label: label.to_owned(),
+    })
+}
+
+fn loose() -> Engine {
+    let mut engine = engine_with(content(vec![
+        rect("x1", "x"),
+        rect("x2", "x"),
+        rect("bad", "bad name"),
+        rect("blank", ""),
+        rect("ok", "fine"),
+    ]));
+    engine.take_changes();
+    engine
+}
+
+#[test]
+fn rename_to_cleans_the_name() {
+    let mut engine = sample();
+    assert_eq!(
+        engine.dispatch(Action::RenameTo {
+            id: id("b"),
+            name: "  room  ".to_owned(),
+        }),
+        applied("Rename")
+    );
+    assert_eq!(named(&engine, "b"), "room");
+    assert_eq!(
+        engine.dispatch(Action::RenameTo {
+            id: id("b"),
+            name: "   ".to_owned(),
+        }),
+        Ok(Outcome::Unchanged)
+    );
+    assert_eq!(
+        engine.dispatch(Action::RenameTo {
+            id: id("gone"),
+            name: "x".to_owned(),
+        }),
+        Err(EditError::Invalid(InvalidReason::Missing(id("gone"))))
+    );
+}
+
+#[test]
+fn a_name_patch_numbers_several_shapes_in_reading_order() {
+    let mut engine = engine_with(content(vec![
+        placed("r", "r", 200.0),
+        placed("p", "p", 0.0),
+        placed("q", "q", 100.0),
+    ]));
+    select(&mut engine, &["r", "q", "p"]);
+    assert_eq!(
+        engine.dispatch(Action::Patch {
+            ids: None,
+            patch: Patch {
+                name: Some("room".to_owned()),
+                ..Patch::default()
+            },
+            label: "Edit".to_owned(),
+            coalesce: None,
+        }),
+        applied("Rename")
+    );
+    assert_eq!(
+        [
+            named(&engine, "p"),
+            named(&engine, "q"),
+            named(&engine, "r")
+        ],
+        ["room_1", "room_2", "room_3"]
+    );
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(named(&engine, "p"), "p");
+}
+
+#[test]
+fn fixing_all_names_clears_every_issue_and_keeps_the_lowest_holder() {
+    let mut engine = loose();
+    assert_eq!(engine.doc().issue_count, 4);
+    assert_eq!(
+        engine.dispatch(Action::FixNames(FixScope::All)),
+        applied("Fix names")
+    );
+    assert_eq!(engine.doc().issue_count, 0);
+    assert_eq!(named(&engine, "x1"), "x");
+    assert_ne!(named(&engine, "x2"), "x");
+    assert_eq!(named(&engine, "ok"), "fine");
+    assert!(!named(&engine, "blank").is_empty());
+    assert_eq!(
+        engine.dispatch(Action::FixNames(FixScope::All)),
+        Ok(Outcome::Unchanged)
+    );
+}
+
+#[test]
+fn fixing_the_selection_touches_only_selected_shapes() {
+    let mut engine = loose();
+    select(&mut engine, &["x2"]);
+    assert_eq!(
+        engine.dispatch(Action::FixNames(FixScope::Selection)),
+        applied("Fix names")
+    );
+    assert_ne!(named(&engine, "x2"), "x");
+    assert_eq!(named(&engine, "x1"), "x");
+    assert_eq!(named(&engine, "bad"), "bad name");
+    assert_eq!(engine.doc().issue_count, 2);
+}
+
+#[test]
+fn applying_a_suggestion_renames_to_a_free_name() {
+    let mut engine = loose();
+    assert_eq!(
+        engine.dispatch(Action::ApplySuggestion {
+            id: id("x2"),
+            draft: None,
+        }),
+        applied("Rename")
+    );
+    assert_ne!(named(&engine, "x2"), "x");
+    assert_eq!(
+        engine.dispatch(Action::ApplySuggestion {
+            id: id("ok"),
+            draft: None,
+        }),
+        Ok(Outcome::Unchanged)
+    );
+}
+
+#[test]
+fn a_key_selects_its_top_bindable_holder() {
+    let mut engine = sample();
+    engine
+        .dispatch(Action::Select(SelectIntent::Key("d".to_owned())))
+        .expect("select");
+    assert_eq!(engine.selected().ids(), [id("d2")]);
+    engine
+        .dispatch(Action::Select(SelectIntent::Key("k1".to_owned())))
+        .expect("select");
+    assert!(engine.selected().ids().is_empty());
+    engine
+        .dispatch(Action::Select(SelectIntent::Key(String::new())))
+        .expect("select");
+    assert!(engine.selected().ids().is_empty());
 }

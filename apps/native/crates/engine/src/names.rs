@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use mappd_model::doc::{Element, ElementId, NameGrid, Shape, ShapeKind};
 use mappd_model::engine::{BindStatus, RowBind, RowStatus, RowTotals};
-use mappd_names::names::{NameIssues, TakenNames};
+use mappd_names::names::{
+    ElementKind, NameIssues, TakenNames, clean_name, next_free_name, sanitize_name,
+};
 
 pub fn bindable(element: &Element) -> bool {
     match &element.shape {
@@ -15,6 +17,23 @@ pub fn bindable(element: &Element) -> bool {
 
 pub fn name_of(element: &Element) -> &str {
     &element.shape.base().name
+}
+
+pub fn element_kind(kind: ShapeKind) -> ElementKind {
+    match kind {
+        ShapeKind::Rect => ElementKind::Rect,
+        ShapeKind::Circle => ElementKind::Circle,
+        ShapeKind::Path => ElementKind::Path,
+        ShapeKind::Text => ElementKind::Text,
+        ShapeKind::Image => ElementKind::Image,
+    }
+}
+
+pub fn fixed_name(element: &Element) -> String {
+    sanitize_name(
+        name_of(element),
+        &element_kind(element.shape.kind()).default_name(),
+    )
 }
 
 pub fn can_bind(kind: ShapeKind) -> bool {
@@ -274,6 +293,22 @@ impl Names {
             && !name.is_empty()
             && self.rows(name) == 0
             && !NameIssues::of(name).has_error()
+    }
+
+    pub fn suggest(&self, element: &Element, draft: Option<&str>) -> Option<String> {
+        let name = draft.map_or_else(|| name_of(element).to_owned(), clean_name);
+        let own = HashSet::from([element.id.clone()]);
+        let taken = self.besides(&own);
+        let issues = NameIssues::of(&name);
+        if !issues.has_error() && (name.is_empty() || !taken.has(&name)) {
+            return None;
+        }
+        let base = if issues.has_error() {
+            sanitize_name(&name, &element_kind(element.shape.kind()).default_name())
+        } else {
+            name
+        };
+        Some(next_free_name(&base, &taken))
     }
 
     pub fn row_keys(&self) -> RowKeys<'_> {

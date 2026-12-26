@@ -10,6 +10,7 @@ use mappd_model::engine::{Changes, RowFilter, SameBy, SelectIntent, Slice};
 
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::document::Document;
+use crate::names::bindable;
 use crate::projections::RowList;
 use crate::shape::geom_of;
 
@@ -296,7 +297,20 @@ impl Session {
                 self.make(document, slots, primary)
             }
             SelectIntent::Rect { rect, inside, add } => self.rect(document, rect, inside, add),
-            SelectIntent::Key(_) => current,
+            SelectIntent::Key(key) => {
+                let top = if key.is_empty() {
+                    None
+                } else {
+                    document
+                        .names()
+                        .holders(&key)
+                        .iter()
+                        .filter(|id| document.get(id).is_some_and(|e| bindable(e)))
+                        .max_by_key(|id| document.position_of(id))
+                        .cloned()
+                };
+                self.of_ids(document, top, None)
+            }
         }
     }
 

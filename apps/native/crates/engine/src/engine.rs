@@ -11,16 +11,14 @@ use mappd_geom::shape::Shape as Geom;
 use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
     Action, BindStatus, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult,
-    ElementTotals, Engine as Contract, EngineMode, Field, FieldValue, Flag, GRID_PAGE, GestureId,
-    GestureInfo, GestureIntent, GestureKind, GestureSample, GridInfo, GridPage, GridQuery,
-    GridRowInfo, Handle, InvalidReason, Keep, KeyOrder, KeyPair, KeyPlanInfo, Outcome,
+    ElementTotals, Engine as Contract, EngineMode, Field, FieldValue, FixScope, Flag, GRID_PAGE,
+    GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample, GridInfo, GridPage,
+    GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyOrder, KeyPair, KeyPlanInfo, Outcome,
     PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
     ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice,
     Stamp, Versions,
 };
-use mappd_names::names::{
-    ElementKind, NameIssues, TakenNames, clean_name, next_free_name, sanitize_name,
-};
+use mappd_names::names::{NameIssues, TakenNames, clean_name, next_free_name, sanitize_name};
 use mappd_steps::guide::extend_guides;
 use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
 use mappd_steps::resize::{OwnStart, Ratio, ResizeStart, TurnFrame};
@@ -31,7 +29,8 @@ use mappd_steps::turn::TurnStart;
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{
-    assign_names, edit_text, remove_selection, replace_path, set_fields, set_project_name,
+    apply_suggestion, assign_names, edit_text, fix_names, remove_selection, rename, rename_each,
+    replace_path, set_fields, set_project_name,
 };
 use crate::document::{Document, bits};
 use crate::edits::{
@@ -43,7 +42,7 @@ use crate::history::{History, Record, measure};
 use crate::keys::{
     ASSIGN_LABEL, KEY_OPTIONS, KeyList, KeyPlan, free_keys_in, grid_order, plan_keys, rank_keys,
 };
-use crate::names::{RowKeys, bindable, name_of};
+use crate::names::{RowKeys, bindable, element_kind, name_of};
 use crate::prepare::{Prepare, Ready};
 use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session, SessionKeep};
@@ -108,6 +107,14 @@ struct PlanKey {
 
 const SUGGESTIONS: usize = 3;
 
+fn later(first: Outcome, next: Outcome) -> Outcome {
+    if next == Outcome::Unchanged {
+        first
+    } else {
+        next
+    }
+}
+
 type GridOrder = ((u64, u64, GridQuery), Arc<Vec<usize>>);
 
 fn key_suggestion(key: &str, issues: &[String], taken: &RowKeys) -> Option<String> {
@@ -116,16 +123,6 @@ fn key_suggestion(key: &str, issues: &[String], taken: &RowKeys) -> Option<Strin
     }
     let name = next_free_name(&sanitize_name(key, "row"), taken);
     (name != key).then_some(name)
-}
-
-fn kind_of(kind: ShapeKind) -> ElementKind {
-    match kind {
-        ShapeKind::Rect => ElementKind::Rect,
-        ShapeKind::Circle => ElementKind::Circle,
-        ShapeKind::Path => ElementKind::Path,
-        ShapeKind::Text => ElementKind::Text,
-        ShapeKind::Image => ElementKind::Image,
-    }
 }
 
 pub struct Options {
@@ -730,7 +727,7 @@ impl Engine {
         } else {
             vec![base.clone()]
         };
-        let fallback = kind_of(element.shape.kind()).default_name();
+        let fallback = element_kind(element.shape.kind()).default_name();
         let mut out: Vec<String> = Vec::new();
         for seed in seeds {
             let clean = sanitize_name(&seed, &fallback);
@@ -1066,10 +1063,19 @@ impl Engine {
                 .run(set_rotation(ids.clone(), degrees, coalesce.clone()))?
                 .into();
         }
+        if let Some(name) = patch.name {
+            let targets = ids
+                .clone()
+                .unwrap_or_else(|| self.session.selection().ids().to_vec());
+            outcome = later(outcome, self.run(rename_each(targets, name))?.into());
+        }
         if fields == Patch::default() {
             return Ok(outcome);
         }
-        Ok(self.run(set_fields(ids, fields, label, coalesce))?.into())
+        Ok(later(
+            outcome,
+            self.run(set_fields(ids, fields, label, coalesce))?.into(),
+        ))
     }
 }
 
@@ -1163,19 +1169,7 @@ impl Contract for Engine {
             return None;
         }
         let element = self.document.get(id)?;
-        let name = draft.map_or_else(|| name_of(element).to_owned(), clean_name);
-        let own = HashSet::from([id.clone()]);
-        let taken = self.document.names().besides(&own);
-        let issues = NameIssues::of(&name);
-        if !issues.has_error() && (name.is_empty() || !taken.has(&name)) {
-            return None;
-        }
-        let base = if issues.has_error() {
-            sanitize_name(&name, &kind_of(element.shape.kind()).default_name())
-        } else {
-            name
-        };
-        Some(next_free_name(&base, &taken))
+        self.document.names().suggest(element, draft)
     }
 
     fn key_options(&self, id: &ElementId, draft: &str) -> Vec<String> {
@@ -1473,6 +1467,17 @@ impl Contract for Engine {
                 color,
             } => Ok(self.run(set_canvas(width, height, color))?.into()),
             Action::RenameProject(name) => Ok(self.run(set_project_name(name))?.into()),
+            Action::RenameTo { id, name } => Ok(self.run(rename(id, name))?.into()),
+            Action::ApplySuggestion { id, draft } => {
+                Ok(self.run(apply_suggestion(id, draft))?.into())
+            }
+            Action::FixNames(scope) => {
+                let ids = match scope {
+                    FixScope::All => None,
+                    FixScope::Selection => Some(self.session.selection().ids().to_vec()),
+                };
+                Ok(self.run(fix_names(ids))?.into())
+            }
             Action::EditText {
                 id,
                 text,
