@@ -16,7 +16,10 @@ struct Chunked<T> {
 
 impl<T> Default for Chunked<T> {
     fn default() -> Self {
-        Self { chunks: Vec::new(), len: 0 }
+        Self {
+            chunks: Vec::new(),
+            len: 0,
+        }
     }
 }
 
@@ -256,7 +259,9 @@ impl Index {
     pub fn query(&self, area: &Bounds) -> Vec<usize> {
         let span = CellSpan::of(area);
         let mut out: Vec<usize> = if span.count() > self.cells.len() as i64 {
-            (0..self.items.len()).filter(|&i| self.boxes.get(i).meets(area)).collect()
+            (0..self.items.len())
+                .filter(|&i| self.boxes.get(i).meets(area))
+                .collect()
         } else {
             span.keys()
                 .filter_map(|key| self.cells.get(&key))
@@ -287,7 +292,8 @@ impl Index {
     }
 
     fn position(&self, item: &Item) -> usize {
-        self.items.partition_point(|at| order(at, item) == Ordering::Less)
+        self.items
+            .partition_point(|at| order(at, item) == Ordering::Less)
     }
 
     fn patch(&mut self, items: &HashMap<ItemId, Arc<Item>>, patched: &HashSet<ItemId>) {
@@ -299,7 +305,10 @@ impl Index {
         for &i in &changed {
             let b = *self.boxes.get(i);
             if let Some(bounds) = self.bounds
-                && (b.x0 <= bounds.x0 || b.y0 <= bounds.y0 || b.x1 >= bounds.x1 || b.y1 >= bounds.y1)
+                && (b.x0 <= bounds.x0
+                    || b.y0 <= bounds.y0
+                    || b.x1 >= bounds.x1
+                    || b.y1 >= bounds.y1)
             {
                 edge = true;
             }

@@ -17,6 +17,12 @@ rune.workspace = true
 mappd-theme.workspace = true
 mappd-model.workspace = true
 mappd-fake-engine.workspace = true
+mappd-ui.workspace = true
+mappd-elements.workspace = true
+mappd-names.workspace = true
+
+[dev-dependencies]
+kurbo.workspace = true
 
 [lints]
 workspace = true

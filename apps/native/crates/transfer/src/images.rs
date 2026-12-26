@@ -26,7 +26,7 @@ pub(crate) fn model_type(kind: image_header::ImageType) -> ImageType {
     }
 }
 
-pub(crate) fn mime(kind: ImageType) -> &'static str {
+pub fn mime(kind: ImageType) -> &'static str {
     match kind {
         ImageType::Png => "image/png",
         ImageType::Jpeg => "image/jpeg",

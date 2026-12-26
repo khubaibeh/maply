@@ -6,9 +6,10 @@ use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Base, Camera, Document, Element, ElementId, Paint, RectShape, Shape};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
-    GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo,
-    Outcome, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter,
-    RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp, Versions,
+    GestureInfo, GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep,
+    KeyPlanInfo, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
+    ResourcesInfo, RowFilter, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Side, Stamp,
+    Versions,
 };
 use mappd_names::names::NameIssue;
 use mappd_theme::{Scheme, Theme};
@@ -171,6 +172,14 @@ impl Engine for TestEngine {
         self.inner.mode()
     }
 
+    fn snap(&self) -> bool {
+        self.inner.snap()
+    }
+
+    fn snapshot(&self) -> Document {
+        self.document.clone()
+    }
+
     fn doc(&self) -> DocInfo {
         self.inner.doc()
     }
@@ -181,6 +190,10 @@ impl Engine for TestEngine {
 
     fn points(&self) -> PointsInfo {
         self.inner.points()
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        self.inner.gesture()
     }
 
     fn camera(&self) -> Camera {
@@ -378,6 +391,10 @@ impl Engine for TestEngine {
 
     fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId> {
         self.inner.pick_at(at, tolerance)
+    }
+
+    fn snap_point(&self, at: Point, zoom: f64) -> PointSnap {
+        self.inner.snap_point(at, zoom)
     }
 
     fn pick_handle(&self, at: Point) -> Option<Handle> {

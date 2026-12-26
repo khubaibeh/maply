@@ -16,7 +16,9 @@ fn fonts() -> &'static Fonts {
 }
 
 fn read_png(path: &std::path::Path) -> Vec<u8> {
-    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).expect("open reference png")));
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(path).expect("open reference png"),
+    ));
     let mut reader = decoder.read_info().expect("read png header");
     let mut buf = vec![0; reader.output_buffer_size().expect("png size")];
     let info = reader.next_frame(&mut buf).expect("decode png");
@@ -44,7 +46,7 @@ fn check(name: &str, limits: Limits) {
     }
     let index = scene.snapshot();
     let mut text = Typesetter::new(fonts());
-    let out_dir = crate_dir().join("target/pixels");
+    let out_dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pixels");
     std::fs::create_dir_all(&out_dir).expect("create pixel output dir");
     let mut failures = Vec::new();
     for (step, col, row) in fixture.tiles {
@@ -63,7 +65,10 @@ fn check(name: &str, limits: Limits) {
         write_png(&out_dir.join(&file), bitmap.rgba());
         let expected = premultiply(&read_png(&crate_dir().join("tests/refs").join(&file)));
         let d = diff(&premultiplied(&bitmap), &expected, 48);
-        println!("{file}: max {} mean {:.3} over {:.5}", d.max, d.mean, d.over);
+        println!(
+            "{file}: max {} mean {:.3} over {:.5}",
+            d.max, d.mean, d.over
+        );
         if d.mean > limits.mean || d.over > limits.over {
             failures.push(format!("{file}: mean {:.3} over {:.5}", d.mean, d.over));
         }
@@ -73,30 +78,66 @@ fn check(name: &str, limits: Limits) {
 
 #[test]
 fn shapes_match_web() {
-    check("shapes", Limits { mean: 0.5, over: 0.002 });
+    check(
+        "shapes",
+        Limits {
+            mean: 0.5,
+            over: 0.002,
+        },
+    );
 }
 
 #[test]
 fn tiny_elements_match_web() {
-    check("tiny", Limits { mean: 1.0, over: 0.002 });
+    check(
+        "tiny",
+        Limits {
+            mean: 1.0,
+            over: 0.002,
+        },
+    );
 }
 
 #[test]
 fn images_match_web() {
-    check("images", Limits { mean: 2.0, over: 0.001 });
+    check(
+        "images",
+        Limits {
+            mean: 2.0,
+            over: 0.001,
+        },
+    );
 }
 
 #[test]
 fn text_matches_web() {
-    check("text", Limits { mean: 1.5, over: 0.012 });
+    check(
+        "text",
+        Limits {
+            mean: 1.5,
+            over: 0.012,
+        },
+    );
 }
 
 #[test]
 fn starry_night_matches_web() {
-    check("starry", Limits { mean: 2.0, over: 0.001 });
+    check(
+        "starry",
+        Limits {
+            mean: 2.0,
+            over: 0.001,
+        },
+    );
 }
 
 #[test]
 fn edge_cases_match_web() {
-    check("edges", Limits { mean: 0.5, over: 0.002 });
+    check(
+        "edges",
+        Limits {
+            mean: 0.5,
+            over: 0.002,
+        },
+    );
 }

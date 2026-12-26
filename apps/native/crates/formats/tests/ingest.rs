@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use mappd_formats::ingest::{
     DecodedText, decode_text, ingest_bytes, is_ingest_name, read_workbook,
@@ -173,6 +174,46 @@ fn fails_on_a_broken_or_empty_workbook() {
     );
 }
 
+fn looped_compound() -> Vec<u8> {
+    let sector = 1usize << 16;
+    let mut file = vec![0u8; 2 * sector];
+    file[..8].copy_from_slice(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    file[0x1a..0x1c].copy_from_slice(&4u16.to_le_bytes());
+    file[0x1c..0x1e].copy_from_slice(&0xfffeu16.to_le_bytes());
+    file[0x1e..0x20].copy_from_slice(&16u16.to_le_bytes());
+    file[0x20..0x22].copy_from_slice(&6u16.to_le_bytes());
+    file[0x2c..0x30].copy_from_slice(&109u32.to_le_bytes());
+    file[0x38..0x3c].copy_from_slice(&4096u32.to_le_bytes());
+    file[0x3c..0x40].copy_from_slice(&0xffff_fffeu32.to_le_bytes());
+    file[0x44..0x48].copy_from_slice(&0xffff_fffeu32.to_le_bytes());
+    file
+}
+
+#[test]
+fn stops_on_a_sector_chain_that_loops() {
+    let started = Instant::now();
+    assert_eq!(
+        ingest_bytes("loop.xls", &looped_compound()),
+        Err(IngestFailure::Unreadable)
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn reads_markup_and_sylk_bytes_as_text_like_the_web() {
+    for (bytes, first) in [
+        (
+            &b"<table>\n<tr><td>key</td></tr>\n<tr><td>a</td></tr>\n</table>\n"[..],
+            "<table>",
+        ),
+        (&b"ID;P\nC;Y1;X1;K\"key\"\nE\n"[..], "ID"),
+    ] {
+        let table = ingest_bytes("sheet.xls", bytes).expect("text table");
+        assert!(table.encoding.is_some());
+        assert!(table.sheets[0].rows[0][0].starts_with(first));
+    }
+}
+
 #[test]
 fn accepts_the_ingest_names() {
     for name in ["a.csv", "a.TSV", "a.txt", "b.c.xlsx", "a.xls", "noext"] {
@@ -184,44 +225,19 @@ fn accepts_the_ingest_names() {
 }
 
 #[test]
-fn matches_sheetjs_on_xlsx_and_xls_workbooks() {
+fn matches_sheetjs_on_every_workbook() {
     let expected = json("workbooks.json");
-    for book in ["key", "mixed", "dates", "blank"] {
-        for kind in ["xlsx", "xls"] {
-            let file = format!("{book}.{kind}");
-            let found = bytes(&file);
-            assert_eq!(
-                read_workbook(&found, INGEST_LIMITS.table()).unwrap(),
-                sheets_of(&expected[&file]["big"]),
-                "{file}"
-            );
-            assert_eq!(
-                read_workbook(&found, SMALL).unwrap(),
-                sheets_of(&expected[&file]["small"]),
-                "{file} small"
-            );
-        }
-    }
-}
-
-#[test]
-fn matches_sheetjs_on_ods_text_cells() {
-    let expected = json("workbooks.json");
-    let file = "mixed.ods";
-    let found = read_workbook(&bytes(file), INGEST_LIMITS.table()).unwrap();
-    let wanted = sheets_of(&expected[file]["big"]);
-    assert_eq!(
-        found.iter().map(|sheet| &sheet.name).collect::<Vec<_>>(),
-        wanted.iter().map(|sheet| &sheet.name).collect::<Vec<_>>()
-    );
-    for (sheet, want) in found.iter().zip(&wanted) {
-        assert_eq!(sheet.rows.len(), want.rows.len());
-        for (row, want_row) in sheet.rows.iter().zip(&want.rows) {
-            for (cell, want_cell) in row.iter().zip(want_row) {
-                if want_cell.parse::<f64>().is_err() && !want_cell.is_empty() {
-                    assert_eq!(cell, want_cell);
-                }
-            }
-        }
+    for (file, wanted) in expected.as_object().unwrap() {
+        let found = bytes(file);
+        assert_eq!(
+            read_workbook(&found, INGEST_LIMITS.table()).unwrap(),
+            sheets_of(&wanted["big"]),
+            "{file}"
+        );
+        assert_eq!(
+            read_workbook(&found, SMALL).unwrap(),
+            sheets_of(&wanted["small"]),
+            "{file} small"
+        );
     }
 }

@@ -6,6 +6,8 @@ use mappd_model::wire::clip::{
     ASSET_BUDGET, Clip, ClipAsset, ClipElement, KIND, LEGACY_VERSION, NEWER_NOTICE, PLAIN_VERSION,
     VERSION,
 };
+use mappd_model::wire::json::to_js_string;
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::images::{decode_base64, encode_base64};
@@ -121,9 +123,14 @@ impl AssetCache {
             })
             .collect();
         let clip = Clip::new(token.to_owned(), bounds, items, carried);
+        let json = clip_json(&clip);
         ClipOut {
-            json: clip.to_json(),
-            html: clip.to_html(text),
+            html: format!(
+                "<pre data-mappd-clip=\"{}\">{}</pre>",
+                escape_html(&json),
+                escape_html(text)
+            ),
+            json,
             text: text.to_owned(),
         }
     }
@@ -158,6 +165,72 @@ impl AssetCache {
             })
             .collect()
     }
+}
+
+#[derive(Serialize)]
+struct ClipJson<'a> {
+    kind: &'a str,
+    version: u64,
+    token: &'a str,
+    #[serde(rename = "box")]
+    bounds: &'a Frame,
+    elements: Vec<ClipElementJson<'a>>,
+    assets: IndexMap<&'a str, ClipAssetJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct ClipElementJson<'a> {
+    id: &'a str,
+    #[serde(rename = "orderKey")]
+    order_key: &'a str,
+    #[serde(flatten)]
+    shape: &'a Shape,
+}
+
+#[derive(Serialize)]
+struct ClipAssetJson<'a> {
+    #[serde(rename = "type")]
+    mime: &'a str,
+    data: &'a str,
+}
+
+fn clip_json(clip: &Clip) -> String {
+    let json = ClipJson {
+        kind: &clip.kind,
+        version: clip.version,
+        token: &clip.token,
+        bounds: &clip.bounds,
+        elements: clip
+            .elements
+            .iter()
+            .map(|element| ClipElementJson {
+                id: &element.id,
+                order_key: &element.order_key,
+                shape: &element.shape,
+            })
+            .collect(),
+        assets: clip
+            .assets
+            .iter()
+            .map(|(id, asset)| {
+                (
+                    id.as_str(),
+                    ClipAssetJson {
+                        mime: &asset.mime,
+                        data: &asset.data,
+                    },
+                )
+            })
+            .collect(),
+    };
+    to_js_string(&json).expect("clips serialize")
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 pub fn plain_text(elements: &[Element]) -> String {

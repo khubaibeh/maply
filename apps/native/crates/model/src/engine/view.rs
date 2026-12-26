@@ -62,8 +62,6 @@ pub struct DocInfo {
     pub min_size: Size,
     pub undo: Option<String>,
     pub redo: Option<String>,
-    pub mode: EngineMode,
-    pub snap: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +108,57 @@ pub struct SelectionInfo {
     pub asset: Option<String>,
     pub bindable: usize,
     pub rowless: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GestureKind {
+    Move,
+    Marquee,
+    Resize,
+    Rotate,
+    Style,
+    PointMarquee,
+    Anchors,
+    PointHandle,
+    Bend,
+    PointBox,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GuideAxis {
+    X,
+    Y,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuideLine {
+    pub axis: GuideAxis,
+    pub at: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TurnedBox {
+    pub bounds: Rect,
+    pub angle: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GestureInfo {
+    pub generation: u64,
+    pub revision: u64,
+    pub kind: Option<GestureKind>,
+    pub bounds: Option<Rect>,
+    pub guides: Vec<GuideLine>,
+    pub frame: Option<TurnedBox>,
+    pub angle: Option<f64>,
+}
+
+impl GestureInfo {
+    pub fn active(&self) -> bool {
+        self.kind.is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -354,4 +403,11 @@ pub struct ResourcesInfo {
     pub generation: u64,
     pub revision: u64,
     pub resources: Resources,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointSnap {
+    pub at: Point,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
 }

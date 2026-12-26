@@ -68,7 +68,9 @@ pub enum Damage {
 }
 
 impl Damage {
-    pub fn of_changes<'a>(changes: impl ExactSizeIterator<Item = (Option<&'a Item>, Option<&'a Item>)>) -> Self {
+    pub fn of_changes<'a>(
+        changes: impl ExactSizeIterator<Item = (Option<&'a Item>, Option<&'a Item>)>,
+    ) -> Self {
         if changes.len() > BOX_LIMIT {
             return Damage::Everything;
         }
@@ -82,7 +84,8 @@ impl Damage {
     }
 
     pub fn shifted(moved: Bounds, pad: f64, margin: f64, dx: f64, dy: f64) -> Self {
-        let reach = moved.x0.abs() + moved.y0.abs() + moved.width() + moved.height() + dx.abs() + dy.abs();
+        let reach =
+            moved.x0.abs() + moved.y0.abs() + moved.width() + moved.height() + dx.abs() + dy.abs();
         let p = pad + margin + reach * 1e-12 + 1e-9;
         let after = Bounds::new(moved.x0 - p, moved.y0 - p, moved.x1 + p, moved.y1 + p);
         let before = Bounds::new(after.x0 - dx, after.y0 - dy, after.x1 - dx, after.y1 - dy);
@@ -335,7 +338,10 @@ impl<T> TileCache<T> {
                 if entry.revision != base {
                     continue;
                 }
-                if entry.key.variant != Variant::BASE && entry.key.variant == lift_variant && lift_only {
+                if entry.key.variant != Variant::BASE
+                    && entry.key.variant == lift_variant
+                    && lift_only
+                {
                     entry.revision = target;
                     continue;
                 }
@@ -359,7 +365,11 @@ impl<T> TileCache<T> {
         if self.entries.len() <= limit {
             return;
         }
-        let mut order: Vec<(u64, u64, TileKey)> = self.entries.values().map(|e| (e.used.get(), e.born, e.key)).collect();
+        let mut order: Vec<(u64, u64, TileKey)> = self
+            .entries
+            .values()
+            .map(|e| (e.used.get(), e.born, e.key))
+            .collect();
         order.sort_unstable_by_key(|&(used, born, _)| (used, born));
         for (_, _, key) in order {
             if self.entries.len() <= limit {

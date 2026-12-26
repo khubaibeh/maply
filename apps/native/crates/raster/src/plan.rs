@@ -60,8 +60,14 @@ pub struct Placed<'a, T> {
 #[derive(Debug)]
 pub enum PaintOp<'a, T> {
     Tile(Placed<'a, T>),
-    Patch { cell: CellBox, tiles: Vec<Placed<'a, T>> },
-    Backdrop { cells: Vec<CellBox>, holes: Vec<CellBox> },
+    Patch {
+        cell: CellBox,
+        tiles: Vec<Placed<'a, T>>,
+    },
+    Backdrop {
+        cells: Vec<CellBox>,
+        holes: Vec<CellBox>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +101,15 @@ impl<'a, T> Lookup<'a, T> {
         )
     }
 
-    fn covering(&self, scale: Scale, x0: f64, y0: f64, x1: f64, y1: f64, out: &mut Vec<Placed<'a, T>>) -> bool {
+    fn covering(
+        &self,
+        scale: Scale,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        out: &mut Vec<Placed<'a, T>>,
+    ) -> bool {
         let world = scale.tile_world();
         let c0 = (x0 / world).floor() as i64;
         let c1 = (x1 / world).ceil() as i64 - 1;
@@ -159,7 +173,11 @@ pub fn plan_paint<'a, T>(
             coverage: Coverage::Full,
         };
     }
-    let mut others: Vec<Scale> = cache.scales(variant).into_iter().filter(|&s| s != range.scale).collect();
+    let mut others: Vec<Scale> = cache
+        .scales(variant)
+        .into_iter()
+        .filter(|&s| s != range.scale)
+        .collect();
     others.sort_by_key(|s| (s.step() - range.scale.step()).abs());
     let mut left = Vec::new();
     let mut late: Vec<(CellBox, Vec<Placed<'a, T>>)> = Vec::new();

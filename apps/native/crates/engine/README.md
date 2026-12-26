@@ -1,0 +1,104 @@
+# mappd-engine
+
+`mappd-engine` holds the editor state for the native app. It owns the document, the edit and undo model, change flags, and the read views the UI draws from. It implements the `mappd_model::engine::Engine` trait, so the app can swap `mappd-fake-engine` for it.
+
+## Architecture
+
+The engine has one owner per fact:
+
+| Module | Owns |
+| --- | --- |
+| `document` | The element store: elements by id, the paint order, arrival order, name, canvas and grid. It also owns the generation and revision counters. |
+| `change` | The edit unit: `ChangeSet`, `ElementChange`, `GridChange` and `Swap`. A change set applies forward or backward. |
+| `history` | Undo and redo stacks, coalescing, the byte cost model, eviction and image pins. |
+| `session` | Selection, anchor and hover. It rebuilds the selection after each change set. |
+| `access` | The mode table. It decides which kind of call each mode allows. |
+| `projections` | Cached read views: `DocInfo`, `SelectionInfo`, row pages and search lists. |
+| `stats` | Kind counts and the largest element size. It updates them with each change set. |
+| `prepare` | Load work that runs off the engine. `Prepare` is `Send`, so a worker thread can run it. |
+| `commands` | The edit commands the engine dispatches itself. |
+| `edits` | Move, place, resize, rotate, align, order, duplicate, add and canvas plans. Each plan ends with the canvas confine step. |
+| `gesture` | Move, resize, rotate, marquee and style gestures, with snap targets, guides and the gesture slice. |
+| `order` | Fractional order keys for the paint order. |
+| `shape` | The bridge from model shapes to `mappd-geom` shapes for hit tests and bounds. |
+| `engine` | The `Engine` struct, the edit pipeline and the trait impl. |
+
+### Edit pipeline
+
+1. A command is a function `FnOnce(&Context) -> Result<Planned, EditError>`. It reads the document and the selection, and it returns a plan or `Unchanged`.
+2. `Engine::run` checks the mode, then calls the command.
+3. The engine passes the change set through the optional `Confine` hook.
+4. `verify` rejects adds of ids that exist. It also rejects updates and removes whose `before` is not the stored `Arc`. That check catches stale plans.
+5. The cost model measures the change set. A payload over 32 MB fails with `InvalidReason::Payload` before any write.
+6. The document, the stats and the session apply the change set. The engine collects the changed slices.
+7. History records the entry. It merges entries that share a coalesce key and evicts old entries past 200 entries or 64 MiB.
+8. The engine marks the slices and pushes a `SceneChange` for the renderer.
+
+### Change notice
+
+The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag per `Slice`. The UI calls `take_changes()` once per frame, and that call bumps `Versions`. The renderer calls `take_scene()` to get each commit or load. A command gets a shared borrow of the document, so it cannot reach back into the engine.
+
+### Load
+
+`Engine::prepare` builds a `Prepare` from a document and the current state. `Prepared::step` sorts and merges with no access to the engine. `Engine::install` swaps the result in. It refuses the result if the selection or the revision moved since `prepare`.
+
+## Still fake
+
+| Area | State |
+| --- | --- |
+| Selection | `SelectIntent::Key` leaves the selection as it is. |
+| Moves | Each move writes one change per element. The web compact move for 2048 or more members is not ported. |
+| Names and grid | `Patch.name`, rename, fix names, keys, cell writes, rows and columns return `Unchanged`. `suggest_name`, `key_options`, `key_plan`, `grid_rows` and `binding` return empty values. `RowInfo.bind` is `RowBind::None`, and the issue counts are zero. `GridChange` and `apply_grid` already apply and undo grid edits. |
+| Point editing | `points` returns the default. `select_points` and `hover_point` do nothing. The point actions return `Unchanged`. |
+| Clipboard | `Copy`, `Cut` and `Paste` return `Unchanged`. |
+| Load | `Prepared::step` does all its work in the first call and ignores the budget. |
+
+The row filter ignores `issues_only` and `unbound_only` until names land.
+
+## Contract status
+
+Real:
+
+- `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`, `gesture`
+- `pick_at`, `pick_handle`, `pick_turn` and `query_rect` through the spatial index
+- `snap_point` against every shown shape and the canvas lines. It caches the targets per revision and returns the point as is when snap is off.
+- `prepare`, `install`, `hover`, `move_camera`, `take_changes`, `versions`
+- `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` for move, resize, rotate, marquee and style gestures, with snap guides
+- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject`, `EditText` and `Snap`
+- `EditText` sets the text, width and height (at least the font size) in one undo step. Unturned text moves to the given top. Turned text keeps its turned top-left corner. Empty text deletes the shape as `Delete` and clears the selection.
+
+Still fake: everything in the table above.
+
+## Web to Rust
+
+| Web (`apps/web/src/engine`) | Rust |
+| --- | --- |
+| `access.ts` mode table | `access::Access::check` |
+| `topics.ts` bit mask | `mappd_model::engine::{Changes, Slice}` |
+| `publisher.ts` mark and flush | `Engine::mark`, `take_changes`, `take_scene` |
+| `document.ts` `byId` and `order` | `document::Document` |
+| JS `Map` insertion order | `Document::arrival`, an arrival number per slot |
+| `history.ts` | `history::History` |
+| `entryCost` | `history::ENTRY_COST` |
+| `historyLimits` | `mappd_model::engine::{HISTORY_ENTRIES, HISTORY_BYTES, PAYLOAD_BYTES}` |
+| `session.ts` | `session::Session` |
+| `steps.ts` `selectionFor` | `Session::resolve` |
+| `prepare.ts` time-sliced steps | `prepare::Prepare::run` on any thread |
+| `projections.ts` slices | `projections::Projections` and the trait reads |
+| `projections.ts` cached search orders | `Projections::order` |
+| `engine.ts` `run`, `undo`, `redo` | `Engine::run`, `Engine::undo`, `Engine::redo` |
+| `actions.ts` `applyAction` | `Contract::dispatch` |
+| `edits.ts` `setFields`, `removeElements`, `setProjectName` | `commands::{set_fields, remove_selection, set_project_name}` |
+| `stageInput.ts` text commit, `textEditor.ts` `pinnedSpot` | `commands::edit_text` |
+| `indexes.snapTargets(emptySelection)` with `snapPoint` | `Contract::snap_point` |
+| element objects | `Arc<mappd_model::doc::Element>` |
+| reference equality on elements | `Arc::ptr_eq` |
+| "busy during planning" error | The borrow checker blocks it. |
+
+## Tests
+
+- `tests/engine.rs` ports the in-scope cases of `engine.test.ts`.
+- `tests/history.rs` ports `history.test.ts`. It checks the byte count against an independent count over 1,500 random steps.
+- `tests/contract.rs` drives the trait with the sample project.
+- `tests/edits.rs`, `tests/gestures.rs` and `tests/queries.rs` cover the edit plans, the gestures and the hit tests.
+- `tests/starry.rs` loads the 200,000-element starry-night demo and times each read. Run `cargo test --release -p mappd-engine --test starry -- --nocapture` to see the numbers.

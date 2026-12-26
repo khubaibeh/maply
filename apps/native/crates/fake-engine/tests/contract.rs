@@ -1,12 +1,14 @@
 use std::time::Duration;
 
-use kurbo::{Point, Vec2};
+use kurbo::{Point, Size, Vec2};
 use mappd_fake_engine::{Call, FakeEngine, sample_document};
-use mappd_model::doc::{Document, ElementId, ShapeKind};
+use mappd_model::doc::{
+    Base, Document, Element, ElementId, NotBindable, Shape, ShapeKind, TextShape,
+};
 use mappd_model::engine::{
-    Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureSample, GridQuery,
-    InvalidReason, Keep, Outcome, Prepared, ROWS_PAGE, Resources, RowFilter, SelectIntent, Slice,
-    Stamp,
+    Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureKind,
+    GestureSample, GridQuery, InvalidReason, Keep, Outcome, PointSnap, Prepared, ROWS_PAGE,
+    Resources, RowFilter, SelectIntent, Slice, Stamp,
 };
 
 fn engine() -> Box<dyn Engine> {
@@ -19,7 +21,8 @@ fn the_fake_satisfies_the_trait_with_sample_data() {
     let doc = engine.doc();
     assert_eq!(doc.name, "Plan B");
     assert_eq!(doc.total, 122);
-    assert_eq!(doc.mode, EngineMode::Ready);
+    assert_eq!(engine.mode(), EngineMode::Ready);
+    assert!(engine.snap());
     assert!(doc.kinds.get(ShapeKind::Image) >= 1);
     assert_eq!(engine.camera().zoom, 2.0);
     assert_eq!(engine.grid().headers, ["name", "room"]);
@@ -176,6 +179,7 @@ fn every_slice_carries_generation_and_revision() {
     let grid = fake.grid();
     let page = fake.grid_rows(&GridQuery::default(), 0);
     let resources = fake.resources();
+    let gesture = fake.gesture();
     for (generation, revision) in [
         (doc.generation, doc.revision),
         (selection.generation, selection.revision),
@@ -184,6 +188,7 @@ fn every_slice_carries_generation_and_revision() {
         (grid.generation, grid.revision),
         (page.generation, page.revision),
         (resources.generation, resources.revision),
+        (gesture.generation, gesture.revision),
     ] {
         assert_eq!(
             Stamp {
@@ -194,6 +199,30 @@ fn every_slice_carries_generation_and_revision() {
         );
     }
     assert!(selection.summary_ready);
+}
+
+#[test]
+fn the_gesture_slice_reports_the_running_gesture() {
+    let mut fake = FakeEngine::sample();
+    assert!(!fake.gesture().active());
+    fake.take_changes();
+    let id = fake
+        .start_gesture(GestureIntent::Move { at: Point::ZERO })
+        .expect("gesture starts");
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    let running = fake.gesture();
+    assert!(running.active());
+    assert_eq!(running.kind, Some(GestureKind::Move));
+    assert_eq!(
+        Stamp {
+            generation: running.generation,
+            revision: running.revision
+        },
+        fake.stamp()
+    );
+    fake.cancel_gesture(id);
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    assert!(!fake.gesture().active());
 }
 
 #[test]
@@ -295,5 +324,136 @@ fn image_assets_are_listed() {
         assets
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>()
+    );
+}
+
+#[test]
+fn mode_change_keeps_a_gesture_the_new_mode_allows() {
+    let mut fake = FakeEngine::sample();
+    let marquee = fake
+        .start_gesture(GestureIntent::Marquee { at: Point::ZERO })
+        .expect("marquee starts");
+    fake.take_changes();
+    fake.set_mode(EngineMode::ReadOnly);
+    let changes = fake.take_changes();
+    assert!(changes.contains(Slice::Access));
+    assert!(!changes.contains(Slice::Gesture));
+    assert_eq!(fake.commit_gesture(marquee, None), Ok(Outcome::Unchanged));
+    let marquee = fake
+        .start_gesture(GestureIntent::Marquee { at: Point::ZERO })
+        .expect("marquee starts in read-only");
+    fake.set_mode(EngineMode::Loading);
+    assert!(fake.take_changes().contains(Slice::Gesture));
+    fake.set_mode(EngineMode::Ready);
+    assert_ne!(
+        fake.start_gesture(GestureIntent::Marquee { at: Point::ZERO }),
+        Ok(marquee)
+    );
+}
+
+#[test]
+fn snap_is_an_access_read() {
+    let mut fake = FakeEngine::sample();
+    fake.take_changes();
+    assert_eq!(fake.dispatch(Action::Snap(false)), Ok(Outcome::Unchanged));
+    assert!(!fake.snap());
+    assert_eq!(fake.take_changes(), Changes::of(&[Slice::Access]));
+}
+
+#[test]
+fn the_snapshot_is_the_document() {
+    let (document, _) = sample_document();
+    assert_eq!(FakeEngine::sample().snapshot(), document);
+}
+
+fn with_text() -> FakeEngine {
+    let (mut document, camera) = sample_document();
+    document.elements.push(Element {
+        id: ElementId("note".to_owned()),
+        order_key: "zz".to_owned(),
+        shape: Shape::Text(TextShape {
+            base: Base {
+                name: "note".to_owned(),
+                locked: false,
+                visible: true,
+            },
+            origin: Point::new(10.0, 20.0),
+            size: Size::new(80.0, 20.0),
+            text: "label".to_owned(),
+            font_size: 14.0,
+            fill: "#000000".parse().expect("paint"),
+            bindable: NotBindable,
+            rotation: None,
+        }),
+    });
+    FakeEngine::new(document, camera)
+}
+
+fn edit_text(text: &str) -> Action {
+    Action::EditText {
+        id: ElementId("note".to_owned()),
+        text: text.to_owned(),
+        top: 15.0,
+        size: Size::new(50.0, 10.0),
+        label: "Edit text".to_owned(),
+    }
+}
+
+#[test]
+fn editing_text_sets_the_text_box_and_top() {
+    let mut fake = with_text();
+    assert_eq!(
+        fake.dispatch(edit_text("hello")),
+        Ok(Outcome::Applied {
+            label: "Edit text".to_owned()
+        })
+    );
+    let note = fake.snapshot().elements.pop().expect("note");
+    let Shape::Text(shape) = note.shape else {
+        panic!("not text");
+    };
+    assert_eq!(shape.text, "hello");
+    assert_eq!(shape.origin, Point::new(10.0, 15.0));
+    assert_eq!(shape.size, Size::new(50.0, 14.0));
+}
+
+#[test]
+fn empty_text_deletes_the_shape() {
+    let mut fake = with_text();
+    fake.dispatch(Action::Select(SelectIntent::Set(vec![ElementId(
+        "note".to_owned(),
+    )])))
+    .expect("select");
+    assert_eq!(
+        fake.dispatch(edit_text("")),
+        Ok(Outcome::Applied {
+            label: "Delete".to_owned()
+        })
+    );
+    assert!(fake.snapshot().elements.iter().all(|e| e.id.0 != "note"));
+    assert_eq!(fake.selection().size, 0);
+}
+
+#[test]
+fn editing_missing_text_is_invalid() {
+    let mut fake = FakeEngine::sample();
+    assert_eq!(
+        fake.dispatch(edit_text("x")),
+        Err(EditError::Invalid(InvalidReason::Missing(ElementId(
+            "note".to_owned()
+        ))))
+    );
+}
+
+#[test]
+fn the_fake_point_snap_leaves_the_point() {
+    let at = Point::new(3.0, 4.0);
+    assert_eq!(
+        FakeEngine::sample().snap_point(at, 1.0),
+        PointSnap {
+            at,
+            x: None,
+            y: None,
+        }
     );
 }

@@ -16,7 +16,7 @@ The shared UI kit for the native mappd app. It runs on rune and takes every size
 | `tip` | the `Tip` trait (`.tip`, `.tip_on`), `TipSide` with start and end alignments, `tip_key`, `tip_parts`, `key_chips` |
 | `glyph` | `glyph(Icon)` and `glyph_sized`, all 82 icons, tinted by `.color()` |
 | `focus` | `FocusRing::focus_ring_web`, `pressed_inset` |
-| `menu` | `Menu` (`header`, `sep`, `align`, `offset`), `MenuItem` (`hint` text, `keys` chips), `Mark`, `ItemTone`, `MenuAction` (menu glyph map), `Place::Under`/`Place::Point`, `Dismiss::Modal`/`Dismiss::PassThrough`, `MenuSelect` |
+| `menu` | `Menu` (`header`, `sep`, `align`, `offset`, `width`, `focus_back`), `MenuItem` (`hint` text, `keys` chips), `Mark` (`Radio(checked)` gives role `menuitemradio` with a tick only when checked), `ItemTone`, `MenuAction` (menu glyph map), `Place::Under`/`Place::Point`, `Dismiss::Modal`/`Dismiss::PassThrough`, `MenuSelect` |
 | `field` | `Field` view, `FieldState` core, `FieldEvent`, `field_box` with `FieldLook`, `eval_number`, `step_option` |
 | `search` | `search_box`, `project_input` |
 | `dialog` | `Dialog`, `dialog_head`, `dialog_foot` with `FootKind` |
@@ -106,7 +106,7 @@ if s.menu_open {
 
 For a context menu at a point, use `Place::Point { at: [x, y], above: row_top }`. The menu opens below the point and flips above `above` when it does not fit. It grows from the point.
 
-`Dismiss::Modal` is the default. It matches the ui-kit `Menu` and `Select`: an outside press only closes the menu. The stage menu and the row menu on the web let the outside press through. Use `Dismiss::PassThrough { keep }` for them. `keep` names an element whose press does not close the menu, such as the menu anchor, and takes focus back on close.
+`Dismiss::Modal` is the default. It matches the ui-kit `Menu` and `Select`: an outside press only closes the menu. The stage menu and the row menu on the web let the outside press through. Use `Dismiss::PassThrough { keep }` for them. `keep` names an element whose press does not close the menu, such as the menu anchor, and takes focus back on close. `focus_back(key)` sends focus to another element on close, as the web stage menu returns focus to the stage. `width(w)` gives the menu a fixed width, as the web stage menu has (256 px).
 
 `MenuSelect` fills its parent. Size the parent, and the menu takes the trigger width from the last layout. It sits 4 px under the trigger; `align` picks the edge.
 
@@ -155,6 +155,7 @@ Scenes: `light`, `dark`, `light-dialog`, `dark-dialog`, `light-hover`, `dark-hov
 - Pass-through menus use `El::on_any_press`. It sees each press in the window without taking it. The menu closes when the press lands outside it, and the press then reaches its target. Modal menus and dialogs use `modal_tx`, which matches the web `Menu`, `Select` and `<dialog closedby="any">`.
 - The menu scale origin comes from `memo::anchor_placement` and `memo::layout_size`. On the first frame, before any layout exists, the menu predicts its height from its rows and its side from the window size.
 - Input kind comes from `on_any_press` and `on_key_preview` on the root and on each menu, since a modal blocks the root observers. These observers never take the key, so one Escape hides a tooltip and closes the menu under it. Rune commits no view after a key or wheel handler that returns `false`, so the tip layer sits in a `RetainedRegion`, and a hide from those handlers calls `Tx::invalidate_region` on it. The segment pill and the switch also skip their motion after key input.
+- Rune builds `virtual_rows` rows during layout, outside `Ui::view`, where `rune::provided` gives nothing. Tips and hover tracking there use the hub of the last `Ui::view`. They go in late sets that a new view build does not clear, so a commit that skips a versioned list keeps its row tips.
 - The `Ui` root drops hover and focus marks for parts that leave the view, so a brand mark or search box that comes back starts clean. A key input skips the menu transition and makes the close instant with `Tx::instant`.
 - The pressed inset is an overlay with `group_opacity` and `group_focus_within`. A hover group with no hit target holds it, so pointer hover does not hide it.
 - The search box keeps its focus state in the `Ui` root through `on_focus_within_change_any`, and draws the `FieldLook::Focus` border and ring.

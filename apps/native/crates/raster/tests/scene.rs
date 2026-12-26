@@ -2,7 +2,9 @@ mod support;
 
 use std::sync::Arc;
 
-use mappd_raster::{Bounds, Color, Ending, Item, ItemId, PathData, Rect, Scene, Segment, Shape, Stroke};
+use mappd_raster::{
+    Bounds, Color, Ending, Item, ItemId, PathData, Rect, Scene, Segment, Shape, Stroke,
+};
 use support::item;
 
 fn random(seed: u32) -> impl FnMut() -> f64 {
@@ -29,7 +31,12 @@ fn make_items(count: usize, seed: u32) -> Vec<Item> {
             let color = Color::rgb((rand() * 16_777_215.0) as u32);
             let shape = if kind < 0.55 {
                 Shape::Rect {
-                    rect: Rect { x, y, width: w, height: h },
+                    rect: Rect {
+                        x,
+                        y,
+                        width: w,
+                        height: h,
+                    },
                     rotation: if i % 5 == 0 { 30.0 } else { 0.0 },
                     fill: Some(color),
                     stroke: Some(Stroke { color, width: 2.0 }),
@@ -56,7 +63,12 @@ fn make_items(count: usize, seed: u32) -> Vec<Item> {
                 }
             } else {
                 Shape::Text {
-                    rect: Rect { x, y, width: w, height: h },
+                    rect: Rect {
+                        x,
+                        y,
+                        width: w,
+                        height: h,
+                    },
                     rotation: 0.0,
                     text: Arc::from("note"),
                     font_size: 16.0,
@@ -153,7 +165,10 @@ fn order_key_changes_and_removals_rebuild() {
 
 #[test]
 fn path_bounds_follow_the_curve_not_its_handles() {
-    let path = PathData::new(vec![Segment::Move([0.0, 0.0]), Segment::Cubic([30.0, -60.0], [90.0, -60.0], [120.0, 0.0])]);
+    let path = PathData::new(vec![
+        Segment::Move([0.0, 0.0]),
+        Segment::Cubic([30.0, -60.0], [90.0, -60.0], [120.0, 0.0]),
+    ]);
     let b = path.bounds();
     assert_eq!((b.x0, b.x1, b.y1), (0.0, 120.0, 0.0));
     assert!((b.y0 + 45.0).abs() < 1e-9);

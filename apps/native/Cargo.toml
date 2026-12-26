@@ -13,16 +13,27 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 indexmap = { version = "2", features = ["serde"] }
 kurbo = { version = "0.13", features = ["serde"] }
-flate2 = "1"
+flate2 = { version = "1", default-features = false }
 mappd-theme = { path = "crates/theme" }
 mappd-model = { path = "crates/model" }
 mappd-fake-engine = { path = "crates/fake-engine" }
 mappd-ui = { path = "crates/ui" }
+mappd-geom = { path = "crates/geom" }
+mappd-steps = { path = "crates/steps" }
+mappd-path = { path = "crates/path" }
+mappd-index = { path = "crates/index" }
 mappd-names = { path = "crates/names" }
+mappd-elements = { path = "crates/elements" }
 mappd-formats = { path = "crates/formats" }
 mappd-transfer = { path = "crates/transfer" }
+mappd-store = { path = "crates/store" }
+mappd-demos = { path = "crates/demos" }
+mappd-workspace = { path = "crates/workspace" }
+mappd-projects-dialog = { path = "crates/projects-dialog" }
 sha2 = "0.11"
-mappd-geom = { path = "crates/geom" }
+mappd-raster = { path = "crates/raster" }
+mappd-stage = { path = "crates/stage" }
+mappd-stage-menu = { path = "crates/stage-menu" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -45,5 +56,11 @@ opt-level = 3
 [profile.dev.package.mappd-raster]
 opt-level = 3
 
+[profile.dev.package.image]
+opt-level = 3
+
 [profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
 opt-level = 3

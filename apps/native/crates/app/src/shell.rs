@@ -1,140 +1,71 @@
-use mappd_model::engine::{Engine, Versions};
-use mappd_theme::{Scheme, Theme, border, shell, typography, window};
-use rune::prefs::Prefs;
-use rune::{AppSpec, ColorScheme, Cx, El, GridTrack, Tx, el, row};
+use mappd_fake_engine::FakeEngine;
+use mappd_model::doc::ElementId;
+use mappd_model::engine::{Action, Engine, EngineMode, LockState, SaveState, SelectIntent};
+use mappd_theme::{Theme, border, shell, typography, window, z};
+use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
 
-use crate::{bottom_strip, element_list, inspector, stage, top_strip};
+use crate::inspector::commit::ColorTarget;
+use crate::state::ToastTone;
+pub use crate::state::{APP_ID, App, Phase, Screen, ThemeChoice, TopMenu};
+use crate::text::{SaveProblem, StorageProblem, save_text};
+use crate::{bottom_strip, covers, inspector, slots, stage, top_strip};
 
-pub const APP_ID: &str = "mappd";
-const THEME_KEY: &str = "mappd:theme";
-const PANEL_KEY: &str = "mappd:panel";
+pub const OVERLAYS: &str = "overlays";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum ThemeChoice {
-    #[default]
-    System,
-    Light,
-    Dark,
-}
-
-impl ThemeChoice {
-    pub fn scheme(self, system_dark: bool) -> Scheme {
-        match self {
-            ThemeChoice::Light => Scheme::Light,
-            ThemeChoice::Dark => Scheme::Dark,
-            ThemeChoice::System if system_dark => Scheme::Dark,
-            ThemeChoice::System => Scheme::Light,
-        }
-    }
-
-    fn from_pref(value: Option<String>) -> ThemeChoice {
-        match value.as_deref() {
-            Some("light") => ThemeChoice::Light,
-            Some("dark") => ThemeChoice::Dark,
-            _ => ThemeChoice::System,
-        }
-    }
-
-    fn pref(self) -> Option<&'static str> {
-        match self {
-            ThemeChoice::System => None,
-            ThemeChoice::Light => Some("light"),
-            ThemeChoice::Dark => Some("dark"),
-        }
-    }
-
-    fn color_scheme(self) -> ColorScheme {
-        match self {
-            ThemeChoice::System => ColorScheme::System,
-            ThemeChoice::Light => ColorScheme::Light,
-            ThemeChoice::Dark => ColorScheme::Dark,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Screen {
-    #[default]
-    Canvas,
-    Names,
-}
-
-pub struct App {
-    pub engine: Box<dyn Engine>,
-    pub theme: ThemeChoice,
-    pub panel_open: bool,
-    pub screen: Screen,
-    pub versions: Versions,
-    prefs: Prefs,
-    applied: Option<ThemeChoice>,
-}
-
-impl App {
-    pub fn new(engine: Box<dyn Engine>, prefs: Prefs) -> App {
-        App {
-            engine,
-            theme: ThemeChoice::from_pref(prefs.get(THEME_KEY)),
-            panel_open: prefs.get::<String>(PANEL_KEY).as_deref() != Some("closed"),
-            screen: Screen::Canvas,
-            versions: Versions::default(),
-            prefs,
-            applied: None,
-        }
-    }
-
-    pub fn set_theme(&mut self, theme: ThemeChoice) {
-        self.theme = theme;
-        let saved = match theme.pref() {
-            Some(value) => self.prefs.set(THEME_KEY, value),
-            None => self.prefs.remove(THEME_KEY),
-        };
-        if let Err(error) = saved {
-            eprintln!("mappd: theme preference not saved: {error}");
-        }
-    }
-
-    pub fn set_panel(&mut self, open: bool) {
-        self.panel_open = open;
-        let saved = if open {
-            self.prefs.remove(PANEL_KEY)
-        } else {
-            self.prefs.set(PANEL_KEY, "closed")
-        };
-        if let Err(error) = saved {
-            eprintln!("mappd: panel preference not saved: {error}");
-        }
-    }
-
-    pub fn theme_for(&self, cx: &Cx<App>) -> &'static Theme {
-        Theme::get(self.theme.scheme(cx.system_dark()))
-    }
-}
-
-pub fn poll(app: &mut App, _seconds: f64, tx: &mut Tx) -> bool {
-    if app.applied != Some(app.theme) {
-        tx.set_color_scheme(app.theme.color_scheme());
-        app.applied = Some(app.theme);
-    }
+pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let changes = app.engine.take_changes();
     app.versions = app.engine.versions();
-    !changes.is_empty()
+    let mut changed = !changes.is_empty();
+    mappd_elements::sync(app, changes, tx);
+    inspector::sync(app);
+    for event in app.elements.take_events() {
+        app.panel_event(event);
+        changed = true;
+    }
+    changed |= mappd_elements::poll(app, tx);
+    changed |= app.tick(now);
+    let title = app.window_title();
+    if title != app.title {
+        tx.set_title(title.clone());
+        app.title = title;
+        changed = true;
+    }
+    for due in app.deadlines() {
+        tx.wake_at(due);
+    }
+    changed
+}
+
+pub fn theme_of(app: &App, cx: &Cx<App>) -> &'static Theme {
+    Theme::get(app.theme.scheme(cx.system_dark()))
+}
+
+fn whole(layer: El) -> El {
+    layer.grid_place(0, 3, 0, 3)
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
-    let theme = app.theme_for(cx);
-    let colors = &theme.colors;
-    cx.foreground(colors.text);
-    cx.focus_ring(border::FOCUS_OUTLINE, border::FOCUS_OFFSET, colors.ff_line);
-    let right = if app.panel_open {
+    app.system_dark.set(cx.system_dark());
+    let t = theme_of(app, cx);
+    let c = &t.colors;
+    cx.foreground(c.text);
+    cx.focus_ring(border::FOCUS_OUTLINE, border::FOCUS_OFFSET, c.ff_line);
+    app.ui.view(t, cx, |_| page(app, t))
+}
+
+fn page(app: &App, t: &'static Theme) -> El {
+    let right = if app.panel_column {
         shell::RIGHT + shell::GUTTER
     } else {
         shell::GUTTER
     };
     let mut grid = el()
         .key("shell")
+        .overlay_target(OVERLAYS)
+        .on_layout(|s: &mut App, [_, _, w, h]: [f32; 4]| inspector::window_moved(s, (w, h)))
         .w_full()
         .h_full()
-        .fill(colors.chrome)
+        .fill(t.colors.chrome)
         .grid_rows(&[
             GridTrack::fixed(shell::TOP),
             GridTrack::new(0.0, 1.0),
@@ -145,36 +76,188 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             GridTrack::new(0.0, 1.0),
             GridTrack::fixed(right),
         ])
-        .child(top_strip::view(app, theme, cx).grid_place(0, 3, 0, 1))
-        .child(element_list::view(app, theme, cx).grid_place(0, 1, 1, 1))
-        .child(stage::view(app, theme, cx).grid_place(1, 1, 1, 1))
-        .child(bottom_strip::view(app, theme, cx).grid_place(0, 3, 2, 1));
+        .child(top_strip::view(app, t).grid_place(0, 3, 0, 1))
+        .child(slots::left(app, t).grid_place(0, 1, 1, 1))
+        .child(stage::view(app, t).grid_place(1, 1, 1, 1))
+        .child(bottom_strip::view(app, t).grid_place(0, 3, 2, 1));
     if app.panel_open {
         grid = grid.child(
             row()
+                .key("right-layer")
                 .justify_end()
                 .h_full()
-                .paint_order(mappd_theme::z::Z1)
-                .child(inspector::view(app, theme, cx))
+                .paint_order(z::Z1)
+                .child(slots::right(app, t))
                 .grid_place(1, 2, 1, 1),
         );
+    }
+    grid = match app.menu {
+        Some(TopMenu::Project) => grid.child(whole(top_strip::project_menu(app, t))),
+        Some(TopMenu::Scheme) => grid.child(whole(top_strip::scheme_menu(app, t))),
+        None => grid,
+    };
+    if app.booting {
+        grid = grid.child(whole(covers::boot(t)).paint_order(z::Z90));
     }
     grid
 }
 
+fn fake(setup: impl FnOnce(&mut FakeEngine)) -> Box<FakeEngine> {
+    let mut engine = FakeEngine::sample();
+    setup(&mut engine);
+    Box::new(engine)
+}
+
+fn ready(app: &mut App) {
+    app.settle();
+}
+
+fn panel_closed(app: &mut App) {
+    app.panel_open = false;
+    app.settle();
+}
+
+fn boot(app: &mut App) {
+    app.engine = fake(|e| e.set_mode(EngineMode::Loading));
+}
+
+fn opening(app: &mut App) {
+    app.engine = fake(|e| e.set_mode(EngineMode::Loading));
+    app.booting = false;
+}
+
+fn importing(app: &mut App) {
+    app.settle();
+    app.start_import("Lake map.svg");
+}
+
+fn failed(app: &mut App) {
+    app.failed(StorageProblem::Corrupt.text());
+}
+
+fn toast(app: &mut App) {
+    app.engine = fake(|e| e.set_history(Some("Rename project"), None));
+    app.settle();
+    app.save = SaveState::Saved;
+    app.notice(
+        0.0,
+        "Renamed project.",
+        ToastTone::Ok,
+        Some("Rename project".to_owned()),
+    );
+}
+
+fn toast_bad(app: &mut App) {
+    app.settle();
+    app.save = SaveState::Failed;
+    app.notice(0.0, save_text(Some(SaveProblem::Io)), ToastTone::Bad, None);
+}
+
+fn reader(app: &mut App) {
+    app.settle();
+    app.project.id = Some("project-7".to_owned());
+    app.project.lock = LockState::Reader;
+    app.save = SaveState::ReadOnly;
+}
+
+fn removed(app: &mut App) {
+    app.settle();
+    app.project.id = Some("project-7".to_owned());
+    app.project.lock = LockState::Removed;
+}
+
+fn updating(app: &mut App) {
+    app.engine = fake(|e| e.set_history(Some("Move"), Some("Rename project")));
+    app.settle();
+    app.project.updating = true;
+    app.save = SaveState::Saving;
+}
+
+fn names(app: &mut App) {
+    app.settle();
+    app.screen = Screen::Names;
+    app.save = SaveState::Unsaved;
+}
+
+fn project_menu(app: &mut App) {
+    app.settle();
+    app.project.id = Some("project-7".to_owned());
+    app.menu = Some(TopMenu::Project);
+}
+
+fn scheme_menu(app: &mut App) {
+    app.settle();
+    app.menu = Some(TopMenu::Scheme);
+}
+
+fn rename(app: &mut App) {
+    app.settle();
+    app.start_rename();
+}
+
+fn select(app: &mut App, ids: &[&str]) {
+    app.settle();
+    let ids = ids.iter().map(|id| ElementId((*id).to_owned())).collect();
+    if let Err(error) = app.engine.dispatch(Action::Select(SelectIntent::Set(ids))) {
+        eprintln!("mappd: scene selection refused: {error}");
+    }
+    inspector::sync(app);
+}
+
+fn rect(app: &mut App) {
+    select(app, &["e4"]);
+}
+
+fn text(app: &mut App) {
+    select(app, &["e5"]);
+}
+
+fn mixed(app: &mut App) {
+    select(app, &["e0", "e4", "e6"]);
+}
+
+fn picker(app: &mut App) {
+    select(app, &["e4"]);
+    inspector::toggle_picker(app, ColorTarget::Fill);
+}
+
 pub type Scene = (&'static str, fn(&mut App));
 
-pub const SCENES: &[Scene] = &[
-    ("light", |app| app.theme = ThemeChoice::Light),
-    ("dark", |app| app.theme = ThemeChoice::Dark),
-    ("light-panel-closed", |app| {
-        app.theme = ThemeChoice::Light;
-        app.panel_open = false;
-    }),
-    ("dark-panel-closed", |app| {
-        app.theme = ThemeChoice::Dark;
-        app.panel_open = false;
-    }),
+macro_rules! scenes {
+    ($($suffix:literal => $state:path),* $(,)?) => {
+        &[$(
+            (concat!("light", $suffix), |app: &mut App| {
+                app.theme = ThemeChoice::Light;
+                $state(app);
+            }),
+            (concat!("dark", $suffix), |app: &mut App| {
+                app.theme = ThemeChoice::Dark;
+                $state(app);
+            }),
+        )*]
+    };
+}
+
+pub const SCENES: &[Scene] = scenes![
+    "" => ready,
+    "-panel-closed" => panel_closed,
+    "-boot" => boot,
+    "-opening" => opening,
+    "-importing" => importing,
+    "-failed" => failed,
+    "-toast" => toast,
+    "-toast-bad" => toast_bad,
+    "-reader" => reader,
+    "-removed" => removed,
+    "-updating" => updating,
+    "-names" => names,
+    "-project-menu" => project_menu,
+    "-scheme-menu" => scheme_menu,
+    "-rename" => rename,
+    "-rect" => rect,
+    "-text" => text,
+    "-mixed" => mixed,
+    "-picker" => picker,
 ];
 
 pub const FONTS: &[&[u8]] = &[typography::FONT_FILE];
@@ -186,6 +269,10 @@ pub fn spec() -> AppSpec<App> {
         fonts: FONTS,
         families: (typography::FAMILY, "ui-monospace"),
         poll: Some(poll),
+        on_key: Some(|app, event, tx| {
+            app.ui.key(event, tx);
+            false
+        }),
         ..AppSpec::without_init(window::TITLE, window::SIZE, view)
     }
 }

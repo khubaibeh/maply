@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::NonZeroUsize;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
 
 use crate::assets::{Assets, Image};
 use crate::cache::Variant;
@@ -13,7 +14,8 @@ use crate::item::{AssetId, Item, ItemId};
 use crate::scene::{Index, Scene};
 use crate::text::{Fonts, Typesetter};
 use crate::tile::{
-    Bitmap, Layers, Overview, Region, TILE_BYTES, TileSpec, render_overview, render_region, render_tile,
+    Bitmap, Layers, Overview, Region, TILE_BYTES, TileSpec, render_overview, render_region,
+    render_tile,
 };
 
 pub const FRAME_BYTES: usize = 4 * TILE_BYTES;
@@ -28,10 +30,17 @@ pub struct Translate {
     pub dy: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chunk {
+    More,
+    Last,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Apply {
     pub generation: u64,
     pub revision: u64,
+    pub chunk: Chunk,
     pub put: Vec<Item>,
     pub remove: Vec<ItemId>,
     pub translate: Option<Translate>,
@@ -65,34 +74,62 @@ pub enum Output {
     Resync {
         generation: u64,
     },
+    Failed,
 }
 
 impl Output {
     fn bytes(&self) -> usize {
         match self {
             Output::Tile { bitmap, .. } | Output::Layer { bitmap, .. } => bitmap.byte_len(),
-            Output::Overview { overview, .. } => overview.as_ref().map_or(0, |o| o.bitmap.byte_len()),
-            Output::Resync { .. } => 0,
+            Output::Overview { overview, .. } => {
+                overview.as_ref().map_or(0, |o| o.bitmap.byte_len())
+            }
+            Output::Resync { .. } | Output::Failed => 0,
         }
     }
 
     fn job(&self) -> Option<Job> {
         match self {
-            Output::Tile { stamp, .. } | Output::Layer { stamp, .. } | Output::Overview { stamp, .. } => Some(stamp.job),
-            Output::Resync { .. } => None,
+            Output::Tile { stamp, .. }
+            | Output::Layer { stamp, .. }
+            | Output::Overview { stamp, .. } => Some(stamp.job),
+            Output::Resync { .. } | Output::Failed => None,
         }
     }
 }
 
 enum Command {
-    Reset { generation: u64, revision: u64 },
+    Reset {
+        generation: u64,
+        revision: u64,
+    },
     Apply(Apply),
-    Lift { variant: Variant, ids: Arc<HashSet<ItemId>> },
-    Split { variant: Variant, split: Split },
-    Tiles { job: Job, variant: Variant, specs: Vec<TileSpec> },
-    Layer { job: Job, variant: Variant, region: Region },
-    Overview { job: Job, px: u32 },
-    Asset { id: AssetId, image: Image },
+    Lift {
+        variant: Variant,
+        ids: Arc<HashSet<ItemId>>,
+    },
+    Split {
+        variant: Variant,
+        split: Split,
+    },
+    Tiles {
+        job: Job,
+        variant: Variant,
+        specs: Vec<TileSpec>,
+    },
+    Layer {
+        job: Job,
+        variant: Variant,
+        region: Region,
+    },
+    Overview {
+        job: Job,
+        px: u32,
+    },
+    Asset {
+        id: AssetId,
+        image: Image,
+    },
 }
 
 enum Task {
@@ -115,6 +152,7 @@ pub struct Renderer {
     queue: VecDeque<Output>,
     core: Option<JoinHandle<()>>,
     jobs: HashMap<Job, usize>,
+    failed: bool,
 }
 
 impl Renderer {
@@ -131,6 +169,7 @@ impl Renderer {
             queue: VecDeque::new(),
             core: Some(core),
             jobs: HashMap::new(),
+            failed: false,
         }
     }
 
@@ -145,7 +184,10 @@ impl Renderer {
     }
 
     pub fn reset(&mut self, generation: u64, revision: u64) {
-        self.send(Command::Reset { generation, revision });
+        self.send(Command::Reset {
+            generation,
+            revision,
+        });
     }
 
     pub fn apply(&mut self, apply: Apply) {
@@ -168,12 +210,20 @@ impl Renderer {
         if !specs.is_empty() {
             *self.jobs.entry(job).or_default() += specs.len();
         }
-        self.send(Command::Tiles { job, variant, specs });
+        self.send(Command::Tiles {
+            job,
+            variant,
+            specs,
+        });
     }
 
     pub fn layer(&mut self, job: Job, variant: Variant, region: Region) {
         *self.jobs.entry(job).or_default() += 1;
-        self.send(Command::Layer { job, variant, region });
+        self.send(Command::Layer {
+            job,
+            variant,
+            region,
+        });
     }
 
     pub fn overview(&mut self, job: Job, px: u32) {
@@ -194,9 +244,22 @@ impl Renderer {
     }
 
     pub fn deliver(&mut self) -> Vec<Output> {
-        while let Ok(output) = self.results.try_recv() {
-            let output = self.take(output);
-            self.queue.push_back(output);
+        loop {
+            match self.results.try_recv() {
+                Ok(output) => {
+                    let output = self.take(output);
+                    self.queue.push_back(output);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    if !self.failed {
+                        self.failed = true;
+                        self.jobs.clear();
+                        self.queue.push_back(Output::Failed);
+                    }
+                    break;
+                }
+            }
         }
         let mut out = Vec::new();
         let mut bytes = 0;
@@ -292,7 +355,10 @@ impl Core {
             };
         }
         let (lift_variant, ids) = &self.lift;
-        match (side == Side::Inside, *lift_variant == variant && !ids.is_empty()) {
+        match (
+            side == Side::Inside,
+            *lift_variant == variant && !ids.is_empty(),
+        ) {
             (true, true) => Filter::Only(ids.clone()),
             (false, true) => Filter::Except(ids.clone()),
             (true, false) => Filter::Nothing,
@@ -302,7 +368,10 @@ impl Core {
 
     fn handle(&mut self, command: Command, work: &Sender<Work>) {
         match command {
-            Command::Reset { generation, revision } => {
+            Command::Reset {
+                generation,
+                revision,
+            } => {
                 self.scene.clear();
                 self.generation = generation;
                 self.revision = revision;
@@ -324,22 +393,34 @@ impl Core {
                 if let Some(t) = apply.translate {
                     self.scene.translate(&t.ids, t.dx, t.dy);
                 }
-                self.revision = apply.revision;
+                if apply.chunk == Chunk::Last {
+                    self.revision = apply.revision;
+                }
             }
             Command::Lift { variant, ids } => self.lift = (variant, ids),
             Command::Split { variant, split } => self.split = Some((variant, split)),
             Command::Asset { id, image } => Arc::make_mut(&mut self.assets).put(id, image),
-            Command::Tiles { job, variant, specs } => {
+            Command::Tiles {
+                job,
+                variant,
+                specs,
+            } => {
                 let filter = self.filter_for(variant, Side::Outside);
                 for spec in specs {
                     self.dispatch(work, job, filter.clone(), Task::Tile { variant, spec });
                 }
             }
-            Command::Layer { job, variant, region } => {
+            Command::Layer {
+                job,
+                variant,
+                region,
+            } => {
                 let filter = self.filter_for(variant, Side::Inside);
                 self.dispatch(work, job, filter, Task::Layer { variant, region });
             }
-            Command::Overview { job, px } => self.dispatch(work, job, Filter::All, Task::Overview { px }),
+            Command::Overview { job, px } => {
+                self.dispatch(work, job, Filter::All, Task::Overview { px })
+            }
         }
     }
 
@@ -367,7 +448,8 @@ fn worker(fonts: &Fonts, jobs: &Receiver<Work>, results: &Sender<Output>) {
             filter: &work.filter,
         };
         let stamp = work.stamp;
-        let output = match work.task {
+        let task = work.task;
+        let output = catch_unwind(AssertUnwindSafe(|| match task {
             Task::Tile { variant, spec } => Output::Tile {
                 stamp,
                 variant,
@@ -384,7 +466,8 @@ fn worker(fonts: &Fonts, jobs: &Receiver<Work>, results: &Sender<Output>) {
                 stamp,
                 overview: render_overview(&source, px, &mut text),
             },
-        };
+        }))
+        .unwrap_or(Output::Failed);
         if results.send(output).is_err() {
             return;
         }

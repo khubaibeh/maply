@@ -74,7 +74,7 @@ Shape sizes show in MB, which is bytes / 1,048,576. They show at most one fracti
 | `read_clip_json(json, ..)`, `read_clip_html(html, ..) -> ClipRead::{None, Clip, Bad(notice)}` | `Bad` holds `UNREADABLE_NOTICE` or the model's `NEWER_NOTICE`. |
 | `plain_text(&[Element])` | Texts joined by a blank line, else names joined by a newline. |
 
-The MIME type, versions and asset budget live in `mappd_model::wire::clip`.
+The MIME type, versions, asset budget and the `Clip` type live in `mappd_model::wire::clip`. This crate writes the clip JSON and HTML.
 
 ### Shared pieces
 
@@ -82,7 +82,7 @@ The MIME type, versions and asset budget live in `mappd_model::wire::clip`.
 | --- | --- |
 | `shape::parse_shape(&Value, MetaRule)`, `encode_shape(&Shape)`, `normalized(&Shape)` | Web `parseShape` / `parseLegacyShape` / `encodeShape`. |
 | `shape::ModeRepair`, `KeepModes` | Port for path mode repair. `KeepModes` changes nothing. |
-| `shape::ShapeTooBig`, `PAYLOAD_LIMIT` | One shape over 32 MiB. |
+| `shape::ShapeTooBig` | One shape over `mappd_model::engine::PAYLOAD_BYTES` (32 MiB). |
 | `images::{StoredImage, sha256, is_hash, check_image}` | Image checks shared by project and SVG. |
 | `grid::{coerce_grid, normalize_grid, GridNotice, NormalGrid}` | Grid repair with notices. |
 | `names::{clean_name, has_name_error}` | Name rules. |
@@ -136,7 +136,6 @@ The MIME type, versions and asset budget live in `mappd_model::wire::clip`.
 - serde_json rejects numbers past the f64 range (such as `1e400`) and lone surrogate escapes. The web reads them as `Infinity` or as lone surrogates, so those files fail here as broken JSON.
 - The 49-byte legacy path payload size is not modeled. All path sizes use 50 bytes per segment.
 - `ShapeTooBig.name` is empty for a nameless shape.
-- `mappd_model::wire::project::Manifest::parse` and `mappd_model::wire::clip::Clip::parse` are looser older readers. This crate does the web-exact read; prefer it.
 
 ## Tests
 

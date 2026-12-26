@@ -1,15 +1,18 @@
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Point, Rect, Size};
 use mappd_model::doc::{Camera, Document, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
-    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Flag,
-    GRID_PAGE, GestureId, GestureIntent, GestureSample, GridFilter, GridInfo, GridPage, GridQuery,
-    GridRowInfo, Handle, InvalidReason, Keep, KeyPlanInfo, KindCounts, Outcome, PointPart,
-    PointSelect, PointsInfo, Prepared, ROWS_PAGE, Resources, ResourcesInfo, RowBind, RowFilter,
-    RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
+    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Field,
+    FieldValue, Flag, GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample,
+    GridFilter, GridInfo, GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep,
+    KeyPlanInfo, KindCounts, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared,
+    ROWS_PAGE, Resources, ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, Scalar,
+    SelectIntent, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_transfer::project::parse_project;
 use mappd_transfer::shape::KeepModes;
@@ -34,6 +37,45 @@ pub enum Call {
     HoverPoint(Option<PointPart>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Need {
+    Select,
+    Edit,
+}
+
+fn need_of(kind: GestureKind) -> Need {
+    match kind {
+        GestureKind::Marquee | GestureKind::PointMarquee => Need::Select,
+        _ => Need::Edit,
+    }
+}
+
+fn check(mode: EngineMode, need: Need) -> Result<(), EditError> {
+    match (mode, need) {
+        (EngineMode::Closed, _) => Err(EditError::Closed),
+        (EngineMode::Ready, _) | (EngineMode::ReadOnly, Need::Select) => Ok(()),
+        (EngineMode::ReadOnly, Need::Edit) => Err(EditError::ReadOnly),
+        (EngineMode::Loading, _) => Err(EditError::Loading),
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Journal(Rc<RefCell<Vec<Call>>>);
+
+impl Journal {
+    fn push(&self, call: Call) {
+        self.0.borrow_mut().push(call);
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.0.borrow().clone()
+    }
+
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
 pub struct FakeEngine {
     mode: EngineMode,
     document: Document,
@@ -42,15 +84,19 @@ pub struct FakeEngine {
     primary: Option<ElementId>,
     hovered: Option<ElementId>,
     snap: bool,
+    undo: Option<String>,
+    redo: Option<String>,
     resources: Resources,
     generation: u64,
     revision: u64,
     selection_revision: u64,
     next_gesture: u64,
-    gesture: Option<GestureId>,
+    gesture: Option<(GestureId, GestureKind)>,
     pending: Changes,
     versions: Versions,
-    calls: Vec<Call>,
+    calls: Journal,
+    points: PointsInfo,
+    binding: Option<BindingInfo>,
 }
 
 pub fn sample_document() -> (Document, Option<Camera>) {
@@ -75,6 +121,81 @@ pub fn bounds(shape: &Shape) -> Rect {
                 + s.origin.to_vec2()
         }
     }
+}
+
+fn turn_of(element: &Element) -> Option<f64> {
+    match &element.shape {
+        Shape::Rect(s) => Some(s.rotation.unwrap_or(0.0)),
+        Shape::Text(s) => Some(s.rotation.unwrap_or(0.0)),
+        Shape::Image(s) => Some(s.rotation.unwrap_or(0.0)),
+        Shape::Circle(_) | Shape::Path(_) => None,
+    }
+}
+
+fn own_size(shape: &Shape) -> Option<Size> {
+    match shape {
+        Shape::Rect(s) => s.rotation.map(|_| s.size),
+        Shape::Text(s) => s.rotation.map(|_| s.size),
+        Shape::Image(s) => s.rotation.map(|_| s.size),
+        Shape::Circle(_) | Shape::Path(_) => None,
+    }
+}
+
+fn bindable_of(element: &Element) -> Option<bool> {
+    match &element.shape {
+        Shape::Rect(s) => Some(s.bindable),
+        Shape::Circle(s) => Some(s.bindable),
+        Shape::Path(s) => Some(s.bindable),
+        Shape::Text(_) | Shape::Image(_) => None,
+    }
+}
+
+fn scalars(element: &Element) -> Vec<(Field, Scalar)> {
+    let base = element.shape.base();
+    let mut out = vec![
+        (Field::Locked, Scalar::Bool(base.locked)),
+        (Field::Visible, Scalar::Bool(base.visible)),
+    ];
+    out.push((Field::Name, Scalar::Text(base.name.clone())));
+    let paints = match &element.shape {
+        Shape::Rect(s) => Some((s.fill, Some((s.stroke, s.stroke_width)))),
+        Shape::Circle(s) => Some((s.fill, Some((s.stroke, s.stroke_width)))),
+        Shape::Path(s) => Some((s.fill, Some((s.stroke, s.stroke_width)))),
+        Shape::Text(s) => Some((s.fill, None)),
+        Shape::Image(_) => None,
+    };
+    if let Some((fill, stroke)) = paints {
+        out.push((Field::Fill, Scalar::Text(fill.to_string())));
+        if let Some((stroke, width)) = stroke {
+            out.push((Field::Stroke, Scalar::Text(stroke.to_string())));
+            out.push((Field::StrokeWidth, Scalar::Number(width)));
+        }
+    }
+    if let Shape::Text(s) = &element.shape {
+        out.push((Field::FontSize, Scalar::Number(s.font_size)));
+        out.push((Field::Text, Scalar::Text(s.text.clone())));
+    }
+    if let Some(bindable) = bindable_of(element) {
+        out.push((Field::Bindable, Scalar::Bool(bindable)));
+    }
+    out
+}
+
+fn fields_of(chosen: &[&Element]) -> BTreeMap<Field, FieldValue> {
+    let mut fields = BTreeMap::new();
+    for element in chosen {
+        for (field, value) in scalars(element) {
+            fields
+                .entry(field)
+                .and_modify(|seen: &mut FieldValue| {
+                    if *seen != FieldValue::Same(value.clone()) {
+                        *seen = FieldValue::Mixed;
+                    }
+                })
+                .or_insert(FieldValue::Same(value));
+        }
+    }
+    fields
 }
 
 fn name_of(element: &Element) -> &str {
@@ -105,6 +226,8 @@ impl FakeEngine {
             primary: None,
             hovered: None,
             snap: true,
+            undo: None,
+            redo: None,
             resources: Resources::default(),
             generation: 1,
             revision: 0,
@@ -113,21 +236,38 @@ impl FakeEngine {
             gesture: None,
             pending: Changes::ALL,
             versions: Versions::default(),
-            calls: Vec::new(),
+            calls: Journal::default(),
+            points: PointsInfo::default(),
+            binding: None,
         }
     }
 
-    pub fn calls(&self) -> &[Call] {
-        &self.calls
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.calls()
+    }
+
+    pub fn journal(&self) -> Journal {
+        self.calls.clone()
+    }
+
+    pub fn set_points(&mut self, points: PointsInfo) {
+        self.points = points;
+        self.pending.insert(Slice::Points);
+    }
+
+    pub fn set_binding(&mut self, binding: Option<BindingInfo>) {
+        self.binding = binding;
+        self.pending.insert(Slice::Selection);
+    }
+
+    pub fn set_history(&mut self, undo: Option<&str>, redo: Option<&str>) {
+        self.undo = undo.map(str::to_owned);
+        self.redo = redo.map(str::to_owned);
+        self.pending.insert(Slice::Doc);
     }
 
     fn edit_check(&self) -> Result<(), EditError> {
-        match self.mode {
-            EngineMode::Ready => Ok(()),
-            EngineMode::ReadOnly => Err(EditError::ReadOnly),
-            EngineMode::Loading => Err(EditError::Loading),
-            EngineMode::Closed => Err(EditError::Closed),
-        }
+        check(self.mode, Need::Edit)
     }
 
     fn select(&mut self, intent: SelectIntent) {
@@ -197,6 +337,37 @@ impl FakeEngine {
         }
     }
 
+    fn edit_text(
+        &mut self,
+        id: ElementId,
+        text: String,
+        top: f64,
+        size: Size,
+        label: String,
+    ) -> EditResult {
+        let Some(at) = self.document.elements.iter().position(|e| e.id == id) else {
+            return Err(EditError::Invalid(InvalidReason::Missing(id)));
+        };
+        if text.is_empty() {
+            self.document.elements.remove(at);
+            self.selection.clear();
+            self.primary = None;
+            self.changed_doc();
+            self.pending.insert(Slice::Selection);
+            return Ok(Outcome::Applied {
+                label: "Delete".to_owned(),
+            });
+        }
+        let Shape::Text(shape) = &mut self.document.elements[at].shape else {
+            return Ok(Outcome::Unchanged);
+        };
+        shape.text = text;
+        shape.size = Size::new(size.width, size.height.max(shape.font_size));
+        shape.origin.y = top;
+        self.changed_doc();
+        Ok(Outcome::Applied { label })
+    }
+
     fn changed_doc(&mut self) {
         self.revision += 1;
         self.pending
@@ -204,7 +375,7 @@ impl FakeEngine {
     }
 
     fn end_gesture(&mut self, id: GestureId) {
-        if self.gesture == Some(id) {
+        if self.gesture.is_some_and(|(active, _)| active == id) {
             self.gesture = None;
         }
     }
@@ -217,6 +388,14 @@ impl FakeEngine {
 impl Engine for FakeEngine {
     fn mode(&self) -> EngineMode {
         self.mode
+    }
+
+    fn snap(&self) -> bool {
+        self.snap
+    }
+
+    fn snapshot(&self) -> Document {
+        self.document.clone()
     }
 
     fn doc(&self) -> DocInfo {
@@ -234,10 +413,8 @@ impl Engine for FakeEngine {
             unbound: 0,
             canvas: self.document.canvas.clone(),
             min_size: Size::new(1.0, 1.0),
-            undo: None,
-            redo: None,
-            mode: self.mode,
-            snap: self.snap,
+            undo: self.undo.clone(),
+            redo: self.redo.clone(),
         }
     }
 
@@ -248,6 +425,10 @@ impl Engine for FakeEngine {
             .iter()
             .filter(|e| self.selection.contains(&e.id))
             .collect();
+        let single = match chosen.as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        };
         let mut kinds: Vec<ShapeKind> = chosen.iter().map(|e| e.shape.kind()).collect();
         kinds.sort_by_key(|k| *k as u8);
         kinds.dedup();
@@ -263,8 +444,19 @@ impl Engine for FakeEngine {
                 .iter()
                 .map(|e| bounds(&e.shape))
                 .reduce(|a, b| a.union(b)),
+            angle: single.and_then(turn_of),
+            own_size: single.and_then(|e| own_size(&e.shape)),
             locked: chosen.iter().any(|e| e.shape.base().locked),
-            ..SelectionInfo::default()
+            fields: fields_of(&chosen),
+            asset: single.and_then(|e| match &e.shape {
+                Shape::Image(image) => image.asset_id.clone(),
+                _ => None,
+            }),
+            bindable: chosen
+                .iter()
+                .filter(|e| bindable_of(e) == Some(true))
+                .count(),
+            rowless: 0,
         }
     }
 
@@ -272,7 +464,7 @@ impl Engine for FakeEngine {
         PointsInfo {
             generation: self.generation,
             revision: self.revision,
-            ..PointsInfo::default()
+            ..self.points.clone()
         }
     }
 
@@ -387,7 +579,7 @@ impl Engine for FakeEngine {
     }
 
     fn binding(&self) -> Option<BindingInfo> {
-        None
+        self.binding.clone()
     }
 
     fn element(&self, id: &ElementId) -> Option<Element> {
@@ -485,7 +677,10 @@ impl Engine for FakeEngine {
     fn set_mode(&mut self, mode: EngineMode) {
         self.calls.push(Call::SetMode(mode));
         self.mode = mode;
-        if mode != EngineMode::Ready && self.gesture.take().is_some() {
+        if let Some((_, kind)) = self.gesture
+            && check(mode, need_of(kind)).is_err()
+        {
+            self.gesture = None;
             self.pending.insert(Slice::Gesture);
         }
         self.pending.insert(Slice::Access);
@@ -521,12 +716,22 @@ impl Engine for FakeEngine {
             }
             Action::Snap(on) => {
                 self.snap = on;
-                self.pending.insert(Slice::Doc);
+                self.pending.insert(Slice::Access);
                 Ok(Outcome::Unchanged)
             }
             Action::Toggle(flag) => {
                 self.edit_check()?;
                 Ok(self.toggle(flag))
+            }
+            Action::EditText {
+                id,
+                text,
+                top,
+                size,
+                label,
+            } => {
+                self.edit_check()?;
+                self.edit_text(id, text, top, size, label)
             }
             Action::RenameProject(name) => {
                 self.edit_check()?;
@@ -558,14 +763,15 @@ impl Engine for FakeEngine {
     }
 
     fn start_gesture(&mut self, intent: GestureIntent) -> Result<GestureId, EditError> {
+        let kind = intent.kind();
         self.calls.push(Call::StartGesture(intent));
-        self.edit_check()?;
+        check(self.mode, need_of(kind))?;
         if self.gesture.is_some() {
             return Err(EditError::Busy);
         }
         self.next_gesture += 1;
         let id = GestureId(self.next_gesture);
-        self.gesture = Some(id);
+        self.gesture = Some((id, kind));
         self.pending.insert(Slice::Gesture);
         Ok(id)
     }
@@ -598,6 +804,14 @@ impl Engine for FakeEngine {
         self.calls.push(Call::HoverPoint(part));
     }
 
+    fn snap_point(&self, at: Point, _zoom: f64) -> PointSnap {
+        PointSnap {
+            at,
+            x: None,
+            y: None,
+        }
+    }
+
     fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId> {
         self.document
             .elements
@@ -616,6 +830,15 @@ impl Engine for FakeEngine {
 
     fn pick_turn(&self, _at: Point) -> Option<Handle> {
         None
+    }
+
+    fn gesture(&self) -> GestureInfo {
+        GestureInfo {
+            generation: self.generation,
+            revision: self.revision,
+            kind: self.gesture.map(|(_, kind)| kind),
+            ..GestureInfo::default()
+        }
     }
 
     fn query_rect(&self, rect: Rect, limit: usize) -> Vec<ElementId> {

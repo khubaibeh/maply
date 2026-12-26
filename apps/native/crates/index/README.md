@@ -108,6 +108,7 @@ These parts of the web index need domain types or document state, so they stay w
 - the snap index;
 - the element cache;
 - the `TopicMask` that `apply` returns. Rust `apply` returns nothing, and the engine works out its own change topics.
+- web-only state and getters with no use in Rust: `visits`, the `replayCost` getter, `forest`, `groups`, `base`, `pending`, `groupOf`, `matrixOf`.
 
 The engine keeps its min-size heaps with `MaxHeap`.
 `selectable` can use `SlotTable::in_entry_order` for the web `inIdOrder` check.

@@ -1,7 +1,8 @@
 use mappd_formats::zip::{ZipInput, ZipMethod, write_zip};
+use mappd_model::engine::PAYLOAD_BYTES;
 use mappd_transfer::open::{OpenedFile, open_file};
 use mappd_transfer::project::{ProjectFailure, ProjectFileError};
-use mappd_transfer::shape::{KeepModes, PAYLOAD_LIMIT, ShapeTooBig};
+use mappd_transfer::shape::{KeepModes, ShapeTooBig};
 use mappd_transfer::svg_import::{SvgFailure, SvgImportError};
 use mappd_transfer::text::{TransferError, missing_images_text, transfer_text};
 
@@ -23,7 +24,7 @@ fn too_big(bytes: usize) -> String {
     transfer_text(&TransferError::ShapeTooBig(ShapeTooBig {
         name: "rect_1".into(),
         bytes,
-        limit: PAYLOAD_LIMIT,
+        limit: PAYLOAD_BYTES,
     }))
 }
 
