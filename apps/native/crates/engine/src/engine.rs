@@ -12,11 +12,11 @@ use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKin
 use mappd_model::engine::{
     Action, BindStatus, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult,
     ElementTotals, Engine as Contract, EngineMode, Field, FieldValue, FixScope, Flag, GRID_PAGE,
-    GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample, GridInfo, GridPage,
-    GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyOrder, KeyPair, KeyPlanInfo, Outcome,
-    PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
-    ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice,
-    Stamp, Versions,
+    GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample, GridInfo, GridLimit,
+    GridPage, GridProblem, GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyOrder, KeyPair,
+    KeyPlanInfo, Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo,
+    Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
+    SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_names::names::{NameIssues, TakenNames, clean_name, next_free_name, sanitize_name};
 use mappd_steps::guide::extend_guides;
@@ -38,6 +38,10 @@ use crate::edits::{
     restack, rotate_by, set_canvas, set_rotation,
 };
 use crate::gesture::{self, Gesture, Motion, Preview, Targets};
+use crate::grid_edits::{
+    add_element_rows, add_key_rows, add_selection_rows, insert_blank_rows, insert_columns,
+    move_rows, remove_columns, remove_rows, rename_header, set_cells, write_block,
+};
 use crate::history::{History, Record, measure};
 use crate::keys::{
     ASSIGN_LABEL, KEY_OPTIONS, KeyList, KeyPlan, free_keys_in, grid_order, plan_keys, rank_keys,
@@ -106,6 +110,18 @@ struct PlanKey {
 }
 
 const SUGGESTIONS: usize = 3;
+
+fn grid_problem(error: &EditError) -> Option<GridProblem> {
+    match error {
+        EditError::Invalid(InvalidReason::GridLimit(GridLimit::Columns)) => {
+            Some(GridProblem::Columns)
+        }
+        EditError::Invalid(InvalidReason::GridLimit(GridLimit::Cells)) => Some(GridProblem::Cells),
+        EditError::Invalid(InvalidReason::GridRange) => Some(GridProblem::Range),
+        EditError::Invalid(InvalidReason::KeyColumn) => Some(GridProblem::KeyColumn),
+        _ => None,
+    }
+}
 
 fn later(first: Outcome, next: Outcome) -> Outcome {
     if next == Outcome::Unchanged {
@@ -321,6 +337,7 @@ pub struct Engine {
     key_revision: u64,
     names_query: RefCell<GridQuery>,
     grid_cache: RefCell<Option<GridOrder>>,
+    grid_problem: Option<GridProblem>,
     key_plan: RefCell<Option<(PlanKey, Arc<KeyPlan>)>>,
     free_keys: RefCell<Option<FreeKeys>>,
     turned: Option<Turned>,
@@ -352,6 +369,7 @@ impl Engine {
             key_revision: 0,
             names_query: RefCell::new(GridQuery::default()),
             grid_cache: RefCell::new(None),
+            grid_problem: None,
             key_plan: RefCell::new(None),
             free_keys: RefCell::new(None),
             turned: None,
@@ -597,6 +615,32 @@ impl Engine {
 
     fn kept(&self, keep: Keep) -> Option<SessionKeep> {
         (keep == Keep::Session).then(|| self.session.keep())
+    }
+
+    fn run_grid(
+        &mut self,
+        command: impl FnOnce(&Context) -> Result<Planned, EditError>,
+    ) -> EditResult {
+        let ran = self.run(command);
+        let problem = match &ran {
+            Ok(_) => None,
+            Err(error) => match grid_problem(error) {
+                Some(problem) => Some(problem),
+                None => return ran.map(Outcome::from),
+            },
+        };
+        if self.grid_problem != problem {
+            self.grid_problem = problem;
+            self.mark(Changes::NONE.with(Slice::Grid));
+        }
+        ran.map(Outcome::from)
+    }
+
+    fn clear_grid_problem(&mut self) -> EditResult {
+        if self.grid_problem.take().is_some() {
+            self.mark(Changes::NONE.with(Slice::Grid));
+        }
+        Ok(Outcome::Unchanged)
     }
 
     fn toggle(&mut self, flag: Flag) -> EditResult {
@@ -1220,7 +1264,7 @@ impl Contract for Engine {
                 unbound,
                 off: self.document.len() - bindable,
             },
-            problem: None,
+            problem: self.grid_problem,
         }
     }
 
@@ -1257,6 +1301,13 @@ impl Contract for Engine {
             start,
             rows,
         }
+    }
+
+    fn key_holders(&self, key: &str) -> usize {
+        if self.access.mode() == EngineMode::Closed || key.is_empty() {
+            return 0;
+        }
+        self.document.names().bound(key)
     }
 
     fn binding(&self) -> Option<BindingInfo> {
@@ -1512,6 +1563,18 @@ impl Contract for Engine {
                 Ok(Outcome::Unchanged)
             }
             Action::ApplyKeys => self.apply_keys(),
+            Action::SetCells { writes, label } => self.run_grid(set_cells(writes, label)),
+            Action::WriteBlock { row, col, block } => self.run_grid(write_block(row, col, block)),
+            Action::InsertRows { at, count } => self.run_grid(insert_blank_rows(at, count)),
+            Action::AddKeyRows(keys) => self.run_grid(add_key_rows(keys)),
+            Action::AddElementRows(ids) => self.run_grid(add_element_rows(ids)),
+            Action::AddSelectionRows => self.run_grid(add_selection_rows()),
+            Action::RemoveRows(indexes) => self.run_grid(remove_rows(indexes)),
+            Action::MoveRows { from, count, to } => self.run_grid(move_rows(from, count, to)),
+            Action::InsertColumns { at, headers } => self.run_grid(insert_columns(at, headers)),
+            Action::RemoveColumns { at, count } => self.run_grid(remove_columns(at, count)),
+            Action::RenameHeader { col, name } => self.run_grid(rename_header(col, name)),
+            Action::ClearGridProblem => self.clear_grid_problem(),
             _ => {
                 self.access.check(Need::Edit)?;
                 Ok(Outcome::Unchanged)

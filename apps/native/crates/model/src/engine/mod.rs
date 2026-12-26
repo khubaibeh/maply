@@ -46,6 +46,9 @@ pub trait Engine {
     fn grid(&self) -> GridInfo;
     fn grid_rows(&self, query: &GridQuery, page: usize) -> GridPage;
     fn binding(&self) -> Option<BindingInfo>;
+    fn key_holders(&self, _key: &str) -> usize {
+        0
+    }
     fn element(&self, id: &ElementId) -> Option<Element>;
     fn paint_order(&self, visit: &mut dyn FnMut(&Element));
     fn hovered(&self) -> Option<ElementId>;

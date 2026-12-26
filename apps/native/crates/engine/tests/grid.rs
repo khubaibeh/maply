@@ -6,9 +6,9 @@ use mappd_engine::engine::Engine;
 use mappd_engine::names::Names;
 use mappd_model::doc::{Element, NameGrid, Paint, RectShape, Shape};
 use mappd_model::engine::{
-    Action, BindStatus, EditError, ElementTotals, Engine as _, FixScope, GRID_PAGE, GridFilter,
-    GridQuery, InvalidReason, Outcome, Patch, RowBind, RowFilter, RowStatus, RowTotals,
-    SelectIntent,
+    Action, BindStatus, CellWrite, EditError, ElementTotals, Engine as _, FixScope, GRID_PAGE,
+    GridFilter, GridLimit, GridProblem, GridQuery, InvalidReason, Outcome, Patch, RowBind,
+    RowFilter, RowStatus, RowTotals, SelectIntent,
 };
 
 fn rect(key: &str, name: &str) -> Element {
@@ -417,4 +417,229 @@ fn a_key_selects_its_top_bindable_holder() {
         .dispatch(Action::Select(SelectIntent::Key(String::new())))
         .expect("select");
     assert!(engine.selected().ids().is_empty());
+}
+
+fn grid_of(engine: &Engine) -> NameGrid {
+    engine.document().grid().clone()
+}
+
+fn keys_of(engine: &Engine) -> Vec<String> {
+    grid_of(engine)
+        .rows
+        .iter()
+        .map(|row| row[0].clone())
+        .collect()
+}
+
+fn write(row: usize, col: usize, value: &str) -> CellWrite {
+    CellWrite {
+        row,
+        col,
+        value: value.to_owned(),
+    }
+}
+
+#[test]
+fn set_cells_cleans_values_and_undoes() {
+    let mut engine = sample();
+    let before = grid_of(&engine);
+    let outcome = engine.dispatch(Action::SetCells {
+        writes: vec![write(4, 0, "  k2 "), write(4, 1, " y "), write(4, 1, " z ")],
+        label: String::new(),
+    });
+    assert_eq!(outcome, applied("Edit cells"));
+    assert_eq!(grid_of(&engine).rows[4], ["k2", " z "]);
+    let same = engine.dispatch(Action::SetCells {
+        writes: vec![write(4, 0, "k2")],
+        label: "Edit cells".to_owned(),
+    });
+    assert_eq!(same, Ok(Outcome::Unchanged));
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(grid_of(&engine), before);
+}
+
+#[test]
+fn a_grid_error_sets_the_problem_until_a_grid_edit_works() {
+    let mut engine = sample();
+    let outcome = engine.dispatch(Action::SetCells {
+        writes: vec![write(99, 0, "x")],
+        label: String::new(),
+    });
+    assert_eq!(outcome, Err(EditError::Invalid(InvalidReason::GridRange)));
+    assert_eq!(engine.grid().problem, Some(GridProblem::Range));
+    assert!(
+        engine
+            .take_changes()
+            .contains(mappd_model::engine::Slice::Grid)
+    );
+    let outcome = engine.dispatch(Action::InsertColumns {
+        at: 0,
+        headers: vec!["notes".to_owned()],
+    });
+    assert_eq!(outcome, Err(EditError::Invalid(InvalidReason::KeyColumn)));
+    assert_eq!(engine.grid().problem, Some(GridProblem::KeyColumn));
+    engine
+        .dispatch(Action::RenameHeader {
+            col: 1,
+            name: "room".to_owned(),
+        })
+        .expect("unchanged");
+    assert_eq!(engine.grid().problem, None);
+    let wide = (0..60).map(|c| format!("c{c}")).collect();
+    let outcome = engine.dispatch(Action::InsertColumns {
+        at: 1,
+        headers: wide,
+    });
+    assert_eq!(
+        outcome,
+        Err(EditError::Invalid(InvalidReason::GridLimit(
+            GridLimit::Columns
+        )))
+    );
+    assert_eq!(engine.grid().problem, Some(GridProblem::Columns));
+    engine.dispatch(Action::ClearGridProblem).expect("clears");
+    assert_eq!(engine.grid().problem, None);
+}
+
+#[test]
+fn a_block_grows_the_grid_and_undoes_in_one_step() {
+    let mut engine = sample();
+    let before = grid_of(&engine);
+    let block = vec![vec!["p".to_owned(), "q".to_owned()], vec!["r".to_owned()]];
+    let outcome = engine.dispatch(Action::WriteBlock {
+        row: 6,
+        col: 1,
+        block,
+    });
+    assert_eq!(outcome, applied("Paste cells"));
+    let grid = grid_of(&engine);
+    assert_eq!(grid.headers, ["key", "room", "column_3"]);
+    assert_eq!(grid.rows.len(), 8);
+    assert_eq!(grid.rows[0], ["a", "x", ""]);
+    assert_eq!(grid.rows[6], ["", "p", "q"]);
+    assert_eq!(grid.rows[7], ["", "r", ""]);
+    assert_eq!(engine.grid().row_count, 8);
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(grid_of(&engine), before);
+    let outcome = engine.dispatch(Action::WriteBlock {
+        row: 7,
+        col: 0,
+        block: vec![vec!["x".to_owned()]],
+    });
+    assert_eq!(outcome, Err(EditError::Invalid(InvalidReason::GridRange)));
+}
+
+#[test]
+fn rows_insert_remove_and_move() {
+    let mut engine = sample();
+    let before = grid_of(&engine);
+    assert_eq!(
+        engine.dispatch(Action::InsertRows { at: 1, count: 2 }),
+        applied("Add rows")
+    );
+    assert_eq!(
+        keys_of(&engine),
+        ["a", "", "", "d", "d", "", "k1", "bad key"]
+    );
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(
+        engine.dispatch(Action::RemoveRows(vec![5, 0, 1])),
+        applied("Delete rows")
+    );
+    assert_eq!(keys_of(&engine), ["d", "", "k1"]);
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(grid_of(&engine), before);
+    assert_eq!(
+        engine.dispatch(Action::MoveRows {
+            from: 0,
+            count: 2,
+            to: 3,
+        }),
+        applied("Move rows")
+    );
+    assert_eq!(keys_of(&engine), ["d", "", "k1", "a", "d", "bad key"]);
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(grid_of(&engine), before);
+    assert_eq!(
+        engine.dispatch(Action::MoveRows {
+            from: 0,
+            count: 2,
+            to: 5,
+        }),
+        Err(EditError::Invalid(InvalidReason::GridRange))
+    );
+}
+
+#[test]
+fn key_and_element_rows_add_only_new_keys() {
+    let mut engine = sample();
+    let outcome = engine.dispatch(Action::AddKeyRows(vec![
+        " n1 ".to_owned(),
+        "n1".to_owned(),
+        "a".to_owned(),
+        String::new(),
+    ]));
+    assert_eq!(outcome, applied("Add as rows"));
+    assert_eq!(grid_of(&engine).rows[6], ["n1", ""]);
+    assert_eq!(engine.grid().row_count, 7);
+    assert_eq!(
+        engine.dispatch(Action::AddElementRows(None)),
+        applied("Add as rows")
+    );
+    assert_eq!(keys_of(&engine)[7..], ["b"]);
+    assert_eq!(
+        engine.dispatch(Action::AddElementRows(None)),
+        Ok(Outcome::Unchanged)
+    );
+    select(&mut engine, &["t"]);
+    assert_eq!(
+        engine.dispatch(Action::AddSelectionRows),
+        Ok(Outcome::Unchanged)
+    );
+}
+
+#[test]
+fn columns_insert_remove_and_rename() {
+    let mut engine = sample();
+    let before = grid_of(&engine);
+    assert_eq!(
+        engine.dispatch(Action::InsertColumns {
+            at: 1,
+            headers: vec![" notes ".to_owned()],
+        }),
+        applied("Add column")
+    );
+    let grid = grid_of(&engine);
+    assert_eq!(grid.headers, ["key", "notes", "room"]);
+    assert_eq!(grid.rows[0], ["a", "", "x"]);
+    assert_eq!(
+        engine.dispatch(Action::RemoveColumns { at: 1, count: 2 }),
+        applied("Delete columns")
+    );
+    assert_eq!(grid_of(&engine).headers, ["key"]);
+    assert_eq!(grid_of(&engine).rows[0], ["a"]);
+    engine.dispatch(Action::Undo).expect("undo");
+    engine.dispatch(Action::Undo).expect("undo");
+    assert_eq!(grid_of(&engine), before);
+    assert_eq!(
+        engine.dispatch(Action::RenameHeader {
+            col: 0,
+            name: " ".to_owned(),
+        }),
+        applied("Rename column")
+    );
+    assert_eq!(grid_of(&engine).headers[0], "name");
+    assert_eq!(
+        engine.dispatch(Action::RemoveColumns { at: 0, count: 1 }),
+        Err(EditError::Invalid(InvalidReason::KeyColumn))
+    );
+}
+
+#[test]
+fn key_holders_count_bindable_holders() {
+    let engine = sample();
+    assert_eq!(engine.key_holders("d"), 2);
+    assert_eq!(engine.key_holders("a"), 1);
+    assert_eq!(engine.key_holders("label"), 0);
+    assert_eq!(engine.key_holders(""), 0);
 }

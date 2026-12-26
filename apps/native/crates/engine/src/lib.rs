@@ -5,6 +5,7 @@ pub mod document;
 pub mod edits;
 pub mod engine;
 mod gesture;
+pub mod grid_edits;
 pub mod history;
 pub mod keys;
 pub mod names;

@@ -19,6 +19,7 @@ The engine has one owner per fact:
 | `stats` | Kind counts and the largest element size. It updates them with each change set. |
 | `prepare` | Load work that runs off the engine. `Prepare` is `Send`, so a worker thread can run it. |
 | `commands` | The edit commands the engine dispatches itself. |
+| `grid_edits` | Cell writes, pasted blocks, rows and columns, with the web grid limits. |
 | `edits` | Move, place, resize, rotate, align, order, duplicate, add and canvas plans. Each plan ends with the canvas confine step. |
 | `gesture` | Move, resize, rotate, marquee and style gestures, with snap targets, guides and the gesture slice. |
 | `order` | Fractional order keys for the paint order. |
@@ -48,9 +49,7 @@ The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag
 
 | Area | State |
 | --- | --- |
-| Selection | `SelectIntent::Key` leaves the selection as it is. |
 | Moves | Each move writes one change per element. The web compact move for 2048 or more members is not ported. |
-| Names and grid | `Patch.name`, rename, fix names, cell writes, rows and columns return `Unchanged`. `GridInfo.problem` is always `None`. `GridChange` and `apply_grid` already apply and undo grid edits. |
 | Point editing | `points` returns the default. `select_points` and `hover_point` do nothing. The point actions return `Unchanged`. |
 | Clipboard | `Copy`, `Cut` and `Paste` return `Unchanged`. |
 | Load | `Prepared::step` does all its work in the first call and ignores the budget. |
@@ -59,7 +58,8 @@ The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag
 
 Real:
 
-- `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid`, `grid_rows`, `binding`, `element`, `paint_order`, `hovered`, `gesture`
+- `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid`, `grid_rows`, `binding`, `key_holders`, `element`, `paint_order`, `hovered`, `gesture`
+- `key_holders(key)` counts the bindable shapes named `key`. The mapping CSV writes the key once per holder, so this count is enough, and it leaves the names query alone.
 - `doc` counts elements with a name error or a shared name (`issue_count`) and bindable elements without a row (`unbound`). `grid` gives the row totals (missing, bound, conflict, rows with errors) and the element totals (bound, unbound, off).
 - `grid_rows` pages the view order 64 rows at a time (`GRID_PAGE`). Each row has its status, its issues (`blank-key`, `duplicate-key`, `key-error`, `key-note`), its bound holders and a free key suggestion. The order is cached per revision and query.
 - `binding` reads the one selected element: bind status, first row when bound, name issues and up to 3 free name suggestions when the name has an error. Text and images get `Off`, since the contract has no `none` status.
@@ -69,7 +69,12 @@ Real:
 - `snap_point` against every shown shape and the canvas lines. It caches the targets per revision and returns the point as is when snap is off.
 - `prepare`, `install`, `hover`, `move_camera`, `take_changes`, `versions`
 - `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` for move, resize, rotate, marquee and style gestures, with snap guides
-- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject`, `EditText`, `ReplacePath`, `PreviewKeys`, `ClearKeys`, `ApplyKeys` and `Snap`
+- `dispatch` for `Undo`, `Redo`, `Select`, `Patch` (style, flags, text, font size and name), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject`, `EditText`, `ReplacePath`, `RenameTo`, `ApplySuggestion`, `FixNames`, `PreviewKeys`, `ClearKeys`, `ApplyKeys`, `Snap` and the grid edits
+- `SelectIntent::Key` selects the top bindable holder of the key. An empty key clears the selection.
+- A name patch on one shape renames it. On several shapes it numbers them `name_1`, `name_2` and so on in reading order, past names that other shapes hold.
+- `FixNames` gives each name with an error a clean free name, and each shared name a free name for all but the lowest holder. It skips names that are grid keys. It works on all flagged shapes or on the selection.
+- The grid edits are `SetCells`, `WriteBlock`, `InsertRows`, `AddKeyRows`, `AddElementRows`, `AddSelectionRows`, `RemoveRows`, `MoveRows`, `InsertColumns`, `RemoveColumns` and `RenameHeader`. Column 0 cells and all headers get `clean_name`, and other cells get `clean_cell`. An empty column 0 header becomes `name`. A pasted block adds `column_N` headers and blank rows as it needs. Each edit is one undo step.
+- A grid edit that fails on the grid limits (50 columns, 1,000,000 cells), a bad range or the key column sets `GridInfo.problem`. The next grid edit that works, or `ClearGridProblem`, clears it.
 - A key preview marks `Keys` when it starts or ends, and on any doc, selection, grid or rows change while it is on. `ApplyKeys` renames the shapes as `Assign keys` in one undo step and ends the preview.
 - The sort in the view key order compares digit runs as numbers and ignores case. It does not fold accents as the web `Intl.Collator` does.
 - `EditText` sets the text, width and height (at least the font size) in one undo step. Unturned text moves to the given top. Turned text keeps its turned top-left corner. Empty text deletes the shape as `Delete` and clears the selection.
@@ -106,6 +111,10 @@ Still fake: everything in the table above.
 | `keyAssign.ts` `isFreeKey`, `freeKeysIn`, `rankKeys`, `planKeys`, `FreeKeys` | `keys::{is_free_key, free_keys_in, rank_keys, plan_keys}`, `Engine::free_keys` |
 | `nameEdits.ts` `assignNames`, `takenBesides`, `suggestName` | `commands::assign_names`, `Names::besides`, `Contract::suggest_name` |
 | `gridView.ts` `GridView.order` | `keys::grid_order` |
+| `gridEdits.ts` `setCells`, `writeBlock`, `insertRows`, `insertBlankRows`, `addKeyRows`, `addElementRows`, `removeRows`, `moveRows`, `insertColumns`, `removeColumns`, `renameHeader` | `grid_edits` |
+| `engine.ts` `runGrid`, `clearGridProblem`; `gridView.ts` `gridProblem` | `Engine::run_grid`, `Engine::clear_grid_problem`, `grid_problem` |
+| `nameEdits.ts` `rename`, `renameEach`, `fixedName`, `fixNames`, `applySuggestion` | `commands::{rename, rename_each, fix_names, apply_suggestion}`, `names::fixed_name` |
+| `NamesView.ts` `DownloadMapping` holders | `Contract::key_holders` |
 | `engine.ts` `previewKeys`, `keyPlan`, `applyKeys`, `keySuggestions` | `Engine::preview_keys`, `Engine::plan`, `Engine::apply_keys`, `Contract::key_options` |
 | `indexes.snapTargets(emptySelection)` with `snapPoint` | `Contract::snap_point` |
 | element objects | `Arc<mappd_model::doc::Element>` |
@@ -118,5 +127,6 @@ Still fake: everything in the table above.
 - `tests/history.rs` ports `history.test.ts`. It checks the byte count against an independent count over 1,500 random steps.
 - `tests/contract.rs` drives the trait with the sample project.
 - `tests/names.rs` covers the name index, key options, key previews, key apply and name suggestions.
+- `tests/grid.rs` covers the grid reads, the binding, row issues, renames, fix names, the key select, the grid edits with undo, the grid problem and `key_holders`.
 - `tests/edits.rs`, `tests/gestures.rs` and `tests/queries.rs` cover the edit plans, the gestures and the hit tests.
 - `tests/starry.rs` loads the 200,000-element starry-night demo and times each read. Run `cargo test --release -p mappd-engine --test starry -- --nocapture` to see the numbers.

@@ -628,6 +628,25 @@ impl Engine for FakeEngine {
         self.binding.clone()
     }
 
+    fn key_holders(&self, key: &str) -> usize {
+        if key.is_empty() {
+            return 0;
+        }
+        self.document
+            .elements
+            .iter()
+            .filter(|element| {
+                let bindable = match &element.shape {
+                    Shape::Rect(s) => s.bindable,
+                    Shape::Circle(s) => s.bindable,
+                    Shape::Path(s) => s.bindable,
+                    Shape::Text(_) | Shape::Image(_) => false,
+                };
+                bindable && element.shape.base().name == key
+            })
+            .count()
+    }
+
     fn element(&self, id: &ElementId) -> Option<Element> {
         self.element_at(id).cloned()
     }
