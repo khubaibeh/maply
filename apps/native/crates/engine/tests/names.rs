@@ -264,6 +264,9 @@ fn natural_order_reads_numbers_as_numbers() {
     assert_eq!(natural("a2", "a10"), Ordering::Less);
     assert_eq!(natural("B", "a"), Ordering::Greater);
     assert_eq!(natural("Room 7", "room 07"), Ordering::Equal);
+    assert_eq!(natural("\u{e9}", "e"), Ordering::Equal);
+    assert_eq!(natural("E\u{301}clair 2", "\u{e9}clair 10"), Ordering::Less);
+    assert_eq!(natural("\u{c9}t\u{e9}", "ete"), Ordering::Equal);
     assert_eq!(natural("a", "ab"), Ordering::Less);
 }
 

@@ -10,16 +10,15 @@ use mappd_geom::rotation::centre_of;
 use mappd_geom::shape::Shape as Geom;
 use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
-    Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
-    EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyOrder, KeyPair,
+    Action, BindStatus, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult,
+    ElementTotals, Engine as Contract, EngineMode, Field, FieldValue, FixScope, Flag, GRID_PAGE,
+    GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample, GridInfo, GridLimit,
+    GridPage, GridProblem, GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyOrder, KeyPair,
     KeyPlanInfo, Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo,
     Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
     SelectionInfo, Slice, Stamp, Versions,
 };
-use mappd_names::names::{
-    ElementKind, NameIssues, TakenNames, clean_name, next_free_name, sanitize_name,
-};
+use mappd_names::names::{NameIssues, TakenNames, clean_name, next_free_name, sanitize_name};
 use mappd_steps::guide::extend_guides;
 use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
 use mappd_steps::resize::{OwnStart, Ratio, ResizeStart, TurnFrame};
@@ -30,7 +29,8 @@ use mappd_steps::turn::TurnStart;
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
 use crate::commands::{
-    assign_names, edit_text, remove_selection, replace_path, set_fields, set_project_name,
+    apply_suggestion, assign_names, edit_text, fix_names, remove_selection, rename, rename_each,
+    replace_path, set_fields, set_project_name,
 };
 use crate::document::{Document, bits};
 use crate::edits::{
@@ -38,11 +38,15 @@ use crate::edits::{
     restack, rotate_by, set_canvas, set_rotation,
 };
 use crate::gesture::{self, Gesture, Motion, Preview, Targets};
+use crate::grid_edits::{
+    add_element_rows, add_key_rows, add_selection_rows, insert_blank_rows, insert_columns,
+    move_rows, remove_columns, remove_rows, rename_header, replace_grid, set_cells, write_block,
+};
 use crate::history::{History, Record, measure};
 use crate::keys::{
     ASSIGN_LABEL, KEY_OPTIONS, KeyList, KeyPlan, free_keys_in, grid_order, plan_keys, rank_keys,
 };
-use crate::names::{bindable, name_of};
+use crate::names::{RowKeys, bindable, element_kind, name_of};
 use crate::prepare::{Prepare, Ready};
 use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session, SessionKeep};
@@ -105,14 +109,36 @@ struct PlanKey {
     view: Option<GridQuery>,
 }
 
-fn kind_of(kind: ShapeKind) -> ElementKind {
-    match kind {
-        ShapeKind::Rect => ElementKind::Rect,
-        ShapeKind::Circle => ElementKind::Circle,
-        ShapeKind::Path => ElementKind::Path,
-        ShapeKind::Text => ElementKind::Text,
-        ShapeKind::Image => ElementKind::Image,
+const SUGGESTIONS: usize = 3;
+
+fn grid_problem(error: &EditError) -> Option<GridProblem> {
+    match error {
+        EditError::Invalid(InvalidReason::GridLimit(GridLimit::Columns)) => {
+            Some(GridProblem::Columns)
+        }
+        EditError::Invalid(InvalidReason::GridLimit(GridLimit::Cells)) => Some(GridProblem::Cells),
+        EditError::Invalid(InvalidReason::GridRange) => Some(GridProblem::Range),
+        EditError::Invalid(InvalidReason::KeyColumn) => Some(GridProblem::KeyColumn),
+        _ => None,
     }
+}
+
+fn later(first: Outcome, next: Outcome) -> Outcome {
+    if next == Outcome::Unchanged {
+        first
+    } else {
+        next
+    }
+}
+
+type GridOrder = ((u64, u64, GridQuery), Arc<Vec<usize>>);
+
+fn key_suggestion(key: &str, issues: &[String], taken: &RowKeys) -> Option<String> {
+    if key.is_empty() || issues.is_empty() {
+        return None;
+    }
+    let name = next_free_name(&sanitize_name(key, "row"), taken);
+    (name != key).then_some(name)
 }
 
 pub struct Options {
@@ -310,6 +336,8 @@ pub struct Engine {
     key_source: Option<(KeyOrder, usize)>,
     key_revision: u64,
     names_query: RefCell<GridQuery>,
+    grid_cache: RefCell<Option<GridOrder>>,
+    grid_problem: Option<GridProblem>,
     key_plan: RefCell<Option<(PlanKey, Arc<KeyPlan>)>>,
     free_keys: RefCell<Option<FreeKeys>>,
     turned: Option<Turned>,
@@ -340,6 +368,8 @@ impl Engine {
             key_source: None,
             key_revision: 0,
             names_query: RefCell::new(GridQuery::default()),
+            grid_cache: RefCell::new(None),
+            grid_problem: None,
             key_plan: RefCell::new(None),
             free_keys: RefCell::new(None),
             turned: None,
@@ -496,7 +526,7 @@ impl Engine {
             mask.insert(Slice::Grid);
         }
         if change_set.grid.is_some() {
-            mask.merge(Changes::of(&[Slice::Grid, Slice::Doc]));
+            mask.merge(Changes::of(&[Slice::Grid, Slice::Doc, Slice::Rows]));
         }
         if change_set.name.is_some() || change_set.canvas.is_some() {
             mask.insert(Slice::Doc);
@@ -585,6 +615,32 @@ impl Engine {
 
     fn kept(&self, keep: Keep) -> Option<SessionKeep> {
         (keep == Keep::Session).then(|| self.session.keep())
+    }
+
+    fn run_grid(
+        &mut self,
+        command: impl FnOnce(&Context) -> Result<Planned, EditError>,
+    ) -> EditResult {
+        let ran = self.run(command);
+        let problem = match &ran {
+            Ok(_) => None,
+            Err(error) => match grid_problem(error) {
+                Some(problem) => Some(problem),
+                None => return ran.map(Outcome::from),
+            },
+        };
+        if self.grid_problem != problem {
+            self.grid_problem = problem;
+            self.mark(Changes::NONE.with(Slice::Grid));
+        }
+        ran.map(Outcome::from)
+    }
+
+    fn clear_grid_problem(&mut self) -> EditResult {
+        if self.grid_problem.take().is_some() {
+            self.mark(Changes::NONE.with(Slice::Grid));
+        }
+        Ok(Outcome::Unchanged)
     }
 
     fn toggle(&mut self, flag: Flag) -> EditResult {
@@ -683,6 +739,55 @@ impl Engine {
         *self.key_plan.borrow_mut() = None;
         self.mark(Changes::NONE.with(Slice::Keys));
         Ok(())
+    }
+
+    fn grid_view(&self, query: &GridQuery) -> Option<Arc<Vec<usize>>> {
+        let key = (
+            self.document.generation(),
+            self.document.revision(),
+            query.clone(),
+        );
+        if let Some((at, order)) = self.grid_cache.borrow().as_ref()
+            && *at == key
+        {
+            return Some(Arc::clone(order));
+        }
+        let order = Arc::new(grid_order(
+            self.document.grid(),
+            self.document.names(),
+            query,
+        )?);
+        *self.grid_cache.borrow_mut() = Some((key, Arc::clone(&order)));
+        Some(order)
+    }
+
+    fn name_suggestions(&self, element: &Element) -> Vec<String> {
+        let own = HashSet::from([element.id.clone()]);
+        let taken = self.document.names().besides(&own);
+        let base = clean_name(name_of(element));
+        let words: Vec<&str> = base.split_whitespace().collect();
+        let seeds = if words.len() > 1 {
+            vec![words.join("_"), words.join("-"), words.concat()]
+        } else {
+            vec![base.clone()]
+        };
+        let fallback = element_kind(element.shape.kind()).default_name();
+        let mut out: Vec<String> = Vec::new();
+        for seed in seeds {
+            let clean = sanitize_name(&seed, &fallback);
+            let free = if taken.has(&clean) {
+                next_free_name(&clean, &taken)
+            } else {
+                clean
+            };
+            if !out.contains(&free) && !NameIssues::of(&free).has_error() {
+                out.push(free);
+            }
+            if out.len() == SUGGESTIONS {
+                break;
+            }
+        }
+        out
     }
 
     fn free_keys(&self) -> Arc<KeyList> {
@@ -1002,10 +1107,19 @@ impl Engine {
                 .run(set_rotation(ids.clone(), degrees, coalesce.clone()))?
                 .into();
         }
+        if let Some(name) = patch.name {
+            let targets = ids
+                .clone()
+                .unwrap_or_else(|| self.session.selection().ids().to_vec());
+            outcome = later(outcome, self.run(rename_each(targets, name))?.into());
+        }
         if fields == Patch::default() {
             return Ok(outcome);
         }
-        Ok(self.run(set_fields(ids, fields, label, coalesce))?.into())
+        Ok(later(
+            outcome,
+            self.run(set_fields(ids, fields, label, coalesce))?.into(),
+        ))
     }
 }
 
@@ -1038,8 +1152,8 @@ impl Contract for Engine {
             name: self.document.name().to_owned(),
             total: self.document.len(),
             kinds: self.stats.kinds(),
-            issue_count: 0,
-            unbound: 0,
+            issue_count: self.document.names().flagged_count(),
+            unbound: self.document.names().unbound_count(),
             canvas: self.document.canvas().clone(),
             min_size: self.stats.min_size(),
             undo: self.history.undo_label().map(str::to_owned),
@@ -1099,19 +1213,7 @@ impl Contract for Engine {
             return None;
         }
         let element = self.document.get(id)?;
-        let name = draft.map_or_else(|| name_of(element).to_owned(), clean_name);
-        let own = HashSet::from([id.clone()]);
-        let taken = self.document.names().besides(&own);
-        let issues = NameIssues::of(&name);
-        if !issues.has_error() && (name.is_empty() || !taken.has(&name)) {
-            return None;
-        }
-        let base = if issues.has_error() {
-            sanitize_name(&name, &kind_of(element.shape.kind()).default_name())
-        } else {
-            name
-        };
-        Some(next_free_name(&base, &taken))
+        self.document.names().suggest(element, draft)
     }
 
     fn key_options(&self, id: &ElementId, draft: &str) -> Vec<String> {
@@ -1148,28 +1250,90 @@ impl Contract for Engine {
     }
 
     fn grid(&self) -> GridInfo {
+        let names = self.document.names();
+        let bindable = names.bindable_count();
+        let unbound = names.unbound_count();
         GridInfo {
             generation: self.document.generation(),
             revision: self.document.revision(),
             headers: self.document.grid().headers.clone(),
             row_count: self.document.grid().rows.len(),
-            ..GridInfo::default()
+            rows: names.totals(),
+            elements: ElementTotals {
+                bound: bindable - unbound,
+                unbound,
+                off: self.document.len() - bindable,
+            },
+            problem: self.grid_problem,
         }
     }
 
-    fn grid_rows(&self, query: &GridQuery, _page: usize) -> GridPage {
+    fn grid_rows(&self, query: &GridQuery, page: usize) -> GridPage {
         if self.access.mode() != EngineMode::Closed {
             self.names_query.borrow_mut().clone_from(query);
         }
+        let grid = self.document.grid();
+        let names = self.document.names();
+        let order = self.grid_view(query);
+        let total = order.as_ref().map_or(grid.rows.len(), |order| order.len());
+        let start = page.saturating_mul(GRID_PAGE).min(total);
+        let taken = names.row_keys();
+        let rows = (start..total.min(start + GRID_PAGE))
+            .map(|i| {
+                let index = order.as_ref().map_or(i, |order| order[i]);
+                let cells = &grid.rows[index];
+                let key = cells.first().map_or("", String::as_str);
+                let issues = names.row_issues(key);
+                GridRowInfo {
+                    index,
+                    cells: cells.clone(),
+                    status: names.row_status(key),
+                    holders: if key.is_empty() { 0 } else { names.bound(key) },
+                    suggestion: key_suggestion(key, &issues, &taken),
+                    issues,
+                }
+            })
+            .collect();
         GridPage {
             generation: self.document.generation(),
             revision: self.document.revision(),
-            ..GridPage::default()
+            total,
+            start,
+            rows,
         }
     }
 
+    fn key_holders(&self, key: &str) -> usize {
+        if self.access.mode() == EngineMode::Closed || key.is_empty() {
+            return 0;
+        }
+        self.document.names().bound(key)
+    }
+
     fn binding(&self) -> Option<BindingInfo> {
-        None
+        let selection = self.session.selection();
+        if selection.len() != 1 {
+            return None;
+        }
+        let id = selection.primary()?;
+        let element = self.document.get(id)?;
+        let names = self.document.names();
+        let issues = names.issues_of(element);
+        let status = names.bind_status(element);
+        Some(BindingInfo {
+            id: id.clone(),
+            status,
+            row: (status == BindStatus::Bound)
+                .then(|| names.first_row(name_of(element)))
+                .flatten(),
+            name: name_of(element).to_owned(),
+            issues: issues.iter().map(|issue| issue.key().to_owned()).collect(),
+            suggestions: if issues.has_error() {
+                self.name_suggestions(element)
+            } else {
+                Vec::new()
+            },
+        })
     }
 
     fn element(&self, id: &ElementId) -> Option<Element> {
@@ -1358,6 +1522,17 @@ impl Contract for Engine {
                 color,
             } => Ok(self.run(set_canvas(width, height, color))?.into()),
             Action::RenameProject(name) => Ok(self.run(set_project_name(name))?.into()),
+            Action::RenameTo { id, name } => Ok(self.run(rename(id, name))?.into()),
+            Action::ApplySuggestion { id, draft } => {
+                Ok(self.run(apply_suggestion(id, draft))?.into())
+            }
+            Action::FixNames(scope) => {
+                let ids = match scope {
+                    FixScope::All => None,
+                    FixScope::Selection => Some(self.session.selection().ids().to_vec()),
+                };
+                Ok(self.run(fix_names(ids))?.into())
+            }
             Action::EditText {
                 id,
                 text,
@@ -1392,6 +1567,19 @@ impl Contract for Engine {
                 Ok(Outcome::Unchanged)
             }
             Action::ApplyKeys => self.apply_keys(),
+            Action::SetCells { writes, label } => self.run_grid(set_cells(writes, label)),
+            Action::WriteBlock { row, col, block } => self.run_grid(write_block(row, col, block)),
+            Action::InsertRows { at, count } => self.run_grid(insert_blank_rows(at, count)),
+            Action::AddKeyRows(keys) => self.run_grid(add_key_rows(keys)),
+            Action::AddElementRows(ids) => self.run_grid(add_element_rows(ids)),
+            Action::AddSelectionRows => self.run_grid(add_selection_rows()),
+            Action::RemoveRows(indexes) => self.run_grid(remove_rows(indexes)),
+            Action::MoveRows { from, count, to } => self.run_grid(move_rows(from, count, to)),
+            Action::InsertColumns { at, headers } => self.run_grid(insert_columns(at, headers)),
+            Action::RemoveColumns { at, count } => self.run_grid(remove_columns(at, count)),
+            Action::RenameHeader { col, name } => self.run_grid(rename_header(col, name)),
+            Action::ClearGridProblem => self.clear_grid_problem(),
+            Action::ReplaceGrid { grid, label } => self.run_grid(replace_grid(grid, label)),
             _ => {
                 self.access.check(Need::Edit)?;
                 Ok(Outcome::Unchanged)

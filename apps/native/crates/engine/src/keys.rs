@@ -5,6 +5,8 @@ use mappd_model::doc::{ElementId, NameGrid};
 use mappd_model::engine::{GridFilter, GridQuery, KeyPair, RowStatus, SortDir};
 use mappd_names::names::{NameIssues, TakenNames, clean_name};
 use mappd_names::reading::{Rect as Placed, reading_order};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 use crate::document::Document;
 use crate::names::{Names, bindable};
@@ -173,9 +175,16 @@ fn digits(chars: &[char], from: usize) -> usize {
         .count()
 }
 
+fn folded(text: &str) -> Vec<char> {
+    text.to_lowercase()
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect()
+}
+
 pub fn natural(a: &str, b: &str) -> Ordering {
-    let a: Vec<char> = a.to_lowercase().chars().collect();
-    let b: Vec<char> = b.to_lowercase().chars().collect();
+    let a = folded(a);
+    let b = folded(b);
     let (mut i, mut j) = (0, 0);
     while i < a.len() && j < b.len() {
         let (da, db) = (digits(&a, i), digits(&b, j));

@@ -12,6 +12,7 @@ mappd-steps.workspace = true
 mappd-names.workspace = true
 kurbo.workspace = true
 foldhash = "0.2"
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 mappd-fake-engine.workspace = true

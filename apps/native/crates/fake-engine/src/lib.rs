@@ -639,6 +639,25 @@ impl Engine for FakeEngine {
         self.binding.clone()
     }
 
+    fn key_holders(&self, key: &str) -> usize {
+        if key.is_empty() {
+            return 0;
+        }
+        self.document
+            .elements
+            .iter()
+            .filter(|element| {
+                let bindable = match &element.shape {
+                    Shape::Rect(s) => s.bindable,
+                    Shape::Circle(s) => s.bindable,
+                    Shape::Path(s) => s.bindable,
+                    Shape::Text(_) | Shape::Image(_) => false,
+                };
+                bindable && element.shape.base().name == key
+            })
+            .count()
+    }
+
     fn element(&self, id: &ElementId) -> Option<Element> {
         self.element_at(id).cloned()
     }
@@ -815,6 +834,22 @@ impl Engine for FakeEngine {
             } => {
                 self.edit_check()?;
                 self.replace_path(id, *before, path, label)
+            }
+            Action::ReplaceGrid { grid, label } => {
+                self.edit_check()?;
+                if grid == self.document.grid {
+                    return Ok(Outcome::Unchanged);
+                }
+                self.document.grid = grid;
+                self.changed_doc();
+                self.pending.insert(Slice::Grid);
+                Ok(Outcome::Applied {
+                    label: if label.is_empty() {
+                        "Import grid".to_owned()
+                    } else {
+                        label
+                    },
+                })
             }
             Action::RenameProject(name) => {
                 self.edit_check()?;
