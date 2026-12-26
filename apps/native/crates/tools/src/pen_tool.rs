@@ -44,19 +44,28 @@ struct PenBase {
     contour: usize,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Replace {
-    pub id: ElementId,
-    pub before: Box<Element>,
-    pub path: PathData,
-    pub label: String,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aim {
+    Close,
+    Last,
+    Continue,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PenStatus {
+    pub drafting: bool,
+    pub can_finish: bool,
+    pub can_close: bool,
+    pub armed: bool,
+    pub independent: bool,
+    pub continued: bool,
 }
 
 #[derive(Debug)]
 pub enum PenOut {
     Ran(EditResult),
     Notice(String),
-    Replace(Replace),
 }
 
 #[derive(Debug, Default)]
@@ -222,12 +231,47 @@ impl PenTool {
             .map(|(end, _)| *end)
     }
 
-    pub fn target(&mut self, engine: &dyn Engine) -> Option<Target> {
-        if let Some(draft) = &self.draft {
-            return Some(draft.preview().target);
-        }
+    pub fn hot_ring(&mut self, engine: &dyn Engine) -> Option<End> {
         let at = self.pointer?;
-        (!self.mods.mods && self.ring_at(engine, at).is_some()).then_some(Target::Last)
+        if self.mods.mods {
+            return None;
+        }
+        self.ring_at(engine, at)
+    }
+
+    pub fn armed(&mut self, engine: &dyn Engine) -> bool {
+        self.live_rings(engine).is_some()
+    }
+
+    pub fn status(&mut self, engine: &dyn Engine) -> PenStatus {
+        let armed = self.armed(engine);
+        let draft = self.draft.as_ref();
+        PenStatus {
+            drafting: draft.is_some_and(|d| !d.state.knots.is_empty()),
+            can_finish: draft.is_some_and(PenDraft::can_finish),
+            can_close: draft.is_some_and(|d| !d.pressing() && d.can_close()),
+            armed,
+            independent: self.independent,
+            continued: draft.is_some_and(PenDraft::continued),
+        }
+    }
+
+    pub fn pointer(&self) -> Option<Point> {
+        self.pointer
+    }
+
+    pub fn aim(&mut self, engine: &dyn Engine) -> Aim {
+        if let Some(draft) = &self.draft {
+            return match draft.preview().target {
+                Target::Close => Aim::Close,
+                Target::Last => Aim::Last,
+                Target::None => Aim::None,
+            };
+        }
+        match self.pointer {
+            Some(at) if !self.mods.mods && self.ring_at(engine, at).is_some() => Aim::Continue,
+            _ => Aim::None,
+        }
     }
 
     fn start(&mut self, engine: &dyn Engine, state: PenState, base: Option<PenBase>) {
@@ -290,7 +334,7 @@ impl PenTool {
         }
     }
 
-    fn valid(&mut self, engine: &dyn Engine) -> bool {
+    pub fn valid(&mut self, engine: &dyn Engine) -> bool {
         if self.draft.is_none() {
             return false;
         }
@@ -401,11 +445,30 @@ impl PenTool {
         }
     }
 
-    pub fn set_independent(&mut self, on: bool) {
+    pub fn set_independent(&mut self, engine: &dyn Engine, on: bool) {
         self.independent = on;
         if let Some(draft) = self.draft.as_mut() {
             draft.independent = on;
         }
+        self.modifiers(engine, self.mods);
+    }
+
+    pub fn modifiers(&mut self, engine: &dyn Engine, mods: Mods) {
+        self.mods = mods;
+        if self.draft.is_none() || self.pointer.is_none() {
+            return;
+        }
+        let zoom = engine.camera().zoom;
+        let snap_fn = snap_with(engine, zoom);
+        let board = Self::board(engine, zoom, &snap_fn);
+        let snap = |p: Point| board.snapped(p, false);
+        if let Some(draft) = self.draft.as_mut() {
+            draft.modifiers(mods, Some(&snap));
+        }
+    }
+
+    pub fn cancel_press(&mut self) -> bool {
+        self.draft.as_mut().is_some_and(PenDraft::cancel_press)
     }
 
     pub fn new_path(&mut self) {
@@ -458,31 +521,28 @@ impl PenTool {
     pub fn key(
         &mut self,
         engine: &mut dyn Engine,
-        key: &rune::Key,
-        shift: bool,
-        mods: bool,
+        event: &rune::KeyEvent,
     ) -> Option<Option<PenOut>> {
         if !self.valid(engine) {
             return None;
         }
         let zoom = engine.camera().zoom;
-        let undo_key = |c: &str| matches!(key, rune::Key::Text(k) if k.eq_ignore_ascii_case(c));
-        if mods && (undo_key("z") || undo_key("y")) {
+        if event.is_command('z') || event.is_command('y') {
             let snap_fn = snap_with(engine, zoom);
             let board = Self::board(engine, zoom, &snap_fn);
             let snap = |p: Point| board.snapped(p, false);
             let draft = self.draft.as_mut()?;
-            if undo_key("y") || shift {
+            if event.is_command('y') || event.mods.shift {
                 draft.redo(Some(&snap));
             } else {
                 draft.undo(Some(&snap));
             }
             return Some(None);
         }
-        if mods {
+        if event.mods.cmd || matches!(event.key, rune::Key::Command(_)) {
             return None;
         }
-        match key {
+        match event.key {
             rune::Key::Enter => Some(self.finish_draft(engine)),
             rune::Key::Escape => {
                 let draft = self.draft.as_mut()?;
@@ -534,18 +594,22 @@ impl PenTool {
                     PathEdit::Rejected(problem) => Some(PenOut::Notice(problem.text().to_owned())),
                     PathEdit::Unchanged => None,
                     PathEdit::Changed(changed) => {
-                        self.finished_here.insert(base.element.id.clone());
                         let label = if draft.state.closed {
                             CLOSE_PATH
                         } else {
                             CONTINUE_PATH
                         };
-                        Some(PenOut::Replace(Replace {
-                            id: base.element.id.clone(),
+                        let id = base.element.id.clone();
+                        let result = engine.dispatch(Action::ReplacePath {
+                            id: id.clone(),
                             before: Box::new(base.element),
                             path: changed.path,
                             label: label.to_owned(),
-                        }))
+                        });
+                        if result.is_ok() {
+                            self.finished_here.insert(id);
+                        }
+                        Some(PenOut::Ran(result))
                     }
                 }
             }

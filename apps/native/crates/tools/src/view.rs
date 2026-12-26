@@ -61,7 +61,7 @@ pub fn draft_view(t: &Theme, draft: &Draft, view: View) -> Vec<El> {
     out
 }
 
-fn paint(paint: Paint) -> Color {
+pub(crate) fn paint(paint: Paint) -> Color {
     match paint {
         Paint::None => Color::TRANSPARENT,
         Paint::Color(c) => Color::srgb(c.rgb).alpha(f32::from(c.alpha.unwrap_or(255)) / 255.0),
