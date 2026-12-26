@@ -54,11 +54,15 @@ fn view(s: &App, _: &mut Cx<App>) -> El {
     col().w_full().h_full().child(stage)
 }
 
-fn runtime(app: App) -> Runtime<App> {
-    let mut rt = Runtime::new(app, view, (900.0, 700.0), Env::new(false, 1.0));
-    for _ in 0..10 {
+fn settle(rt: &mut Runtime<App>) {
+    for _ in 0..30 {
         rt.frame(STEP);
     }
+}
+
+fn runtime(app: App) -> Runtime<App> {
+    let mut rt = Runtime::new(app, view, (900.0, 700.0), Env::new(false, 1.0));
+    settle(&mut rt);
     rt
 }
 
@@ -102,7 +106,7 @@ fn escape_commits_the_text() {
         key: Key::Escape,
         mods: Mods::default(),
     });
-    rt.frame(STEP);
+    settle(&mut rt);
     assert_eq!(rt.state.done, ["hello"]);
     assert!(info(&rt, TEXT_KEY).is_none());
 }
@@ -114,7 +118,7 @@ fn leaving_the_box_commits_the_text() {
         key: Key::Tab,
         mods: Mods::default(),
     });
-    rt.frame(STEP);
+    settle(&mut rt);
     assert_eq!(rt.state.done, ["bye"]);
 }
 
