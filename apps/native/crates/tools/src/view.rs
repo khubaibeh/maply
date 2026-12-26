@@ -108,7 +108,7 @@ pub fn text_box<S: 'static>(
         color: t.colors.accent,
         inset: false,
     })
-    .autofocus()
+    .on_mount(|_: &mut S, tx: &mut Tx| tx.focus(TEXT_KEY, false))
     .on_edit(field)
     .on_submit(move |s: &mut S, tx: &mut Tx| commit(s, tx))
     .on_input_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
