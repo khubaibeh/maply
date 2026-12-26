@@ -13,7 +13,7 @@ use mappd_workspace::workspace::Fresh;
 
 const STARRY: &[u8] = include_bytes!("../../../theme/assets/starry-night.bin");
 
-fn engine() -> FakeEngine {
+fn fake() -> FakeEngine {
     FakeEngine::new(Document::new_untitled(), None)
 }
 
@@ -86,7 +86,7 @@ fn edit(engine: &mut FakeEngine) {
 #[test]
 fn boot_opens_a_blank_project_in_an_empty_store() {
     let dir = tempfile::tempdir().unwrap();
-    let mut engine = engine();
+    let mut engine = fake();
     let mut session = session(dir.path());
     session.boot(&engine, Instant::now());
     let opened = wait_open(&mut session, &mut engine);
@@ -98,7 +98,7 @@ fn boot_opens_a_blank_project_in_an_empty_store() {
 #[test]
 fn edits_save_after_the_idle_time_and_come_back_on_boot() {
     let dir = tempfile::tempdir().unwrap();
-    let mut engine = engine();
+    let mut engine = fake();
     {
         let mut session = session(dir.path());
         session.boot(&engine, Instant::now());
@@ -121,7 +121,7 @@ fn edits_save_after_the_idle_time_and_come_back_on_boot() {
         session.close(&engine, later).expect("closes");
     }
     let edited = engine.snapshot();
-    let mut fresh = engine();
+    let mut fresh = fake();
     let mut session = session(dir.path());
     session.boot(&fresh, Instant::now());
     let opened = wait_open(&mut session, &mut fresh);
@@ -142,7 +142,7 @@ fn edits_save_after_the_idle_time_and_come_back_on_boot() {
 #[test]
 fn closing_writes_the_last_edits() {
     let dir = tempfile::tempdir().unwrap();
-    let mut engine = engine();
+    let mut engine = fake();
     {
         let mut session = session(dir.path());
         session.boot(&engine, Instant::now());
@@ -160,7 +160,7 @@ fn closing_writes_the_last_edits() {
 #[test]
 fn a_flush_writes_at_once() {
     let dir = tempfile::tempdir().unwrap();
-    let mut engine = engine();
+    let mut engine = fake();
     let mut session = session(dir.path());
     session.boot(&engine, Instant::now());
     wait_open(&mut session, &mut engine);
@@ -177,7 +177,7 @@ fn a_flush_writes_at_once() {
 #[test]
 fn a_new_project_closes_the_current_one() {
     let dir = tempfile::tempdir().unwrap();
-    let mut engine = engine();
+    let mut engine = fake();
     let mut session = session(dir.path());
     session.boot(&engine, Instant::now());
     let first = wait_open(&mut session, &mut engine);
@@ -195,7 +195,7 @@ fn a_new_project_closes_the_current_one() {
 #[test]
 fn rename_and_delete_update_the_list() {
     let dir = tempfile::tempdir().unwrap();
-    let mut engine = engine();
+    let mut engine = fake();
     let mut session = session(dir.path());
     session.boot(&engine, Instant::now());
     let first = wait_open(&mut session, &mut engine);
@@ -216,7 +216,7 @@ fn rename_and_delete_update_the_list() {
 fn a_store_that_cannot_open_fails_the_boot() {
     let dir = tempfile::tempdir().unwrap();
     let _held = Store::open(dir.path()).expect("store opens");
-    let engine = engine();
+    let engine = fake();
     let mut session = Session::start(dir.path().to_path_buf(), STARRY);
     session.boot(&engine, Instant::now());
     for _ in 0..5000 {
