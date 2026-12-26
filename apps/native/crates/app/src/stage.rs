@@ -46,8 +46,8 @@ pub fn view(app: &App, t: &Theme) -> El {
     if let Some(import) = &app.importing {
         wrap = wrap.child(over(covers::importing(t, import)).paint_order(z::Z5));
     }
-    if app.phase == Phase::Failed {
-        wrap = wrap.child(over(covers::failed(t, app.error.as_deref())).paint_order(z::Z6));
+    if let Phase::Failed(reason) = &app.phase {
+        wrap = wrap.child(over(covers::failed(t, Some(reason))).paint_order(z::Z6));
     }
     if app.screen == Screen::Names && app.phase == Phase::Ready {
         wrap = wrap.child(slots::names(app, t).paint_order(z::Z7));

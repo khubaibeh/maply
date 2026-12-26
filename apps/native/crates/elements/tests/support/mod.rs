@@ -446,19 +446,15 @@ impl Host for App {
     fn engine_mut(&mut self) -> &mut dyn Engine {
         &mut self.engine
     }
-
-    fn theme(&self) -> &'static Theme {
-        Theme::get(Scheme::Light)
-    }
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = s.theme();
+    let t = Theme::get(Scheme::Light);
     s.ui.view(t, cx, |_| {
         row()
             .w_full()
             .h_full()
-            .child(mappd_elements::view(s).w(244.0))
+            .child(mappd_elements::view(s, t).w(244.0))
     })
 }
 
