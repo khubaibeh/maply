@@ -4,6 +4,7 @@ pub mod covers;
 pub mod engine;
 pub mod files;
 pub mod inspector;
+pub mod rail;
 pub mod shell;
 pub mod slots;
 pub mod stage;
