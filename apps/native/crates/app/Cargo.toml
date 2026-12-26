@@ -23,6 +23,8 @@ mappd-workspace.workspace = true
 mappd-names.workspace = true
 mappd-stage-menu.workspace = true
 mappd-stage.workspace = true
+mappd-tools.workspace = true
+mappd-raster.workspace = true
 kurbo.workspace = true
 
 

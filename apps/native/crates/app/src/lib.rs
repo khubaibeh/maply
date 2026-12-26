@@ -2,6 +2,7 @@ pub mod assign;
 pub mod bottom_strip;
 pub mod covers;
 pub mod inspector;
+pub mod rail;
 pub mod shell;
 pub mod slots;
 pub mod stage;
