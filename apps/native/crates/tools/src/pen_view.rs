@@ -213,7 +213,7 @@ pub fn scene_view(t: &Theme, scene: &PenScene, view: View) -> Vec<El> {
     };
     let prefix = prefix_of(state);
     if let Some(last) = knots.last() {
-        if n - 1 >= prefix || prefix.checked_sub(1) == Some(n - 1) {
+        if n > prefix || prefix.checked_sub(1) == Some(n - 1) {
             handle(last.at, last.in_h);
             handle(last.at, last.out_h);
         }
