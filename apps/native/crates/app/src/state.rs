@@ -829,7 +829,7 @@ impl App {
     }
 
     fn step_install(&mut self, now: f64) -> bool {
-        if self.importing.is_some() || self.engine.mode() == EngineMode::Loading {
+        if self.importing.is_some() {
             return false;
         }
         let Some(mut install) = self.install.take() else {
@@ -838,6 +838,9 @@ impl App {
         match install.step(self.engine.as_mut(), INSTALL_SLICE) {
             Step::Working => self.install = Some(install),
             Step::Installed(_) => {
+                if self.engine.mode() == EngineMode::Loading {
+                    self.engine.set_mode(EngineMode::Ready);
+                }
                 if let Some(session) = self.session.as_mut() {
                     session.opened(self.engine.as_ref());
                 }
@@ -870,6 +873,11 @@ impl App {
             PanelEvent::AssignKeys => assign::open(self),
             PanelEvent::ExportNames(_) => {}
         }
+    }
+
+    pub fn hold_opening(&mut self) {
+        self.phase = Phase::Opening;
+        self.install = None;
     }
 
     pub fn settle(&mut self) {

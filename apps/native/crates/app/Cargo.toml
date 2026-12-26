@@ -16,7 +16,8 @@ path = "src/lib.rs"
 rune.workspace = true
 mappd-theme.workspace = true
 mappd-model.workspace = true
-mappd-fake-engine.workspace = true
+mappd-engine.workspace = true
+mappd-transfer.workspace = true
 mappd-ui.workspace = true
 mappd-elements.workspace = true
 mappd-workspace.workspace = true
@@ -28,6 +29,7 @@ mappd-projects-dialog.workspace = true
 kurbo.workspace = true
 
 [dev-dependencies]
+mappd-fake-engine.workspace = true
 tempfile = "3.27.0"
 
 [lints]

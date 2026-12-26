@@ -1,4 +1,4 @@
-use mappd_stage_menu::entries;
+use mappd_stage_menu::entries::{self, Item};
 use mappd_stage_menu::view::{
     BAR_BOTTOM, Open, StageMenu, point_bar, selection_bar, shows_point_bar, shows_selection_bar,
 };
@@ -8,6 +8,7 @@ use mappd_ui::bits::updating_pill;
 use mappd_ui::keys::Platform;
 use rune::{El, Tx, el, row};
 
+use crate::engine::UNBUILT;
 use crate::state::{App, Phase, Screen};
 use crate::{assign, covers, slots, toast};
 
@@ -100,7 +101,15 @@ fn bar(app: &App, t: &Theme) -> Option<El> {
 pub fn menu(app: &App, t: &Theme, open: Open) -> El {
     let selection = app.engine.selection();
     let points = app.stage_points();
-    let layout = entries::layout(Some(&selection), points.as_ref(), Platform::current());
+    let mut layout = entries::layout(Some(&selection), points.as_ref(), Platform::current());
+    for entry in layout.groups.iter_mut().flatten() {
+        if matches!(
+            entry.item,
+            Item::EditPoints | Item::Cut | Item::Copy | Item::Paste
+        ) {
+            entry.reason.get_or_insert_with(|| UNBUILT.to_owned());
+        }
+    }
     StageMenu {
         layout: &layout,
         read_only: app.read_only(),

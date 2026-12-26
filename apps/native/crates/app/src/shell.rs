@@ -1,11 +1,7 @@
 use std::time::Duration;
 
-use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::ElementId;
-use mappd_model::engine::{
-    Action, Engine, EngineMode, KeyPair, KeyPlanInfo, LockState, PointsInfo, SaveState,
-    SelectIntent,
-};
+use mappd_model::engine::{Action, Engine, LockState, SaveState, SelectIntent};
 use mappd_stage_menu::view::Open;
 use mappd_theme::{Theme, border, shell, typography, window, z};
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
@@ -17,6 +13,7 @@ use crate::text::{SaveProblem, StorageProblem, save_text};
 use crate::{assign, bottom_strip, covers, inspector, slots, stage, top_strip};
 
 pub const OVERLAYS: &str = "overlays";
+pub const SCENE_NAME: &str = "Lake map";
 pub const STORE_POLL: Duration = Duration::from_millis(16);
 pub const STORE_IDLE: Duration = Duration::from_millis(250);
 
@@ -140,10 +137,10 @@ fn page(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
     grid
 }
 
-fn fake(setup: impl FnOnce(&mut FakeEngine)) -> Box<FakeEngine> {
-    let mut engine = FakeEngine::sample();
-    setup(&mut engine);
-    Box::new(engine)
+fn run(app: &mut App, action: Action) {
+    if let Err(error) = app.engine.dispatch(action) {
+        eprintln!("mappd: scene action refused: {error}");
+    }
 }
 
 fn ready(app: &mut App) {
@@ -156,11 +153,11 @@ fn panel_closed(app: &mut App) {
 }
 
 fn boot(app: &mut App) {
-    app.engine = fake(|e| e.set_mode(EngineMode::Loading));
+    app.hold_opening();
 }
 
 fn opening(app: &mut App) {
-    app.engine = fake(|e| e.set_mode(EngineMode::Loading));
+    app.hold_opening();
     app.booting = false;
 }
 
@@ -174,7 +171,7 @@ fn failed(app: &mut App) {
 }
 
 fn toast(app: &mut App) {
-    app.engine = fake(|e| e.set_history(Some("Rename project"), None));
+    run(app, Action::RenameProject(SCENE_NAME.to_owned()));
     app.settle();
     app.save = SaveState::Saved;
     app.notice(
@@ -205,8 +202,18 @@ fn removed(app: &mut App) {
 }
 
 fn updating(app: &mut App) {
-    app.engine = fake(|e| e.set_history(Some("Move"), Some("Rename project")));
-    app.settle();
+    select(app, &["e4"]);
+    run(
+        app,
+        Action::MoveBy {
+            delta: kurbo::Vec2::new(10.0, 0.0),
+            coalesce: None,
+        },
+    );
+    run(app, Action::RenameProject(SCENE_NAME.to_owned()));
+    run(app, Action::Undo);
+    run(app, Action::Select(SelectIntent::None));
+    inspector::sync(app);
     app.project.updating = true;
     app.save = SaveState::Saving;
 }
@@ -259,38 +266,12 @@ fn stage_menu(app: &mut App) {
     app.open_stage_menu([160.0, 120.0]);
 }
 
-fn points(app: &mut App) {
-    app.engine = fake(|e| {
-        e.set_points(PointsInfo {
-            active: true,
-            anchors: 2,
-            ..PointsInfo::default()
-        })
-    });
-    app.settle();
-}
-
 fn more_menu(app: &mut App) {
     select(app, &["e4"]);
     app.stage_menu = Some(Open::More);
 }
 
 fn assign_keys(app: &mut App) {
-    app.engine = fake(|e| {
-        e.set_key_plan(KeyPlanInfo {
-            active: true,
-            shapes: 3,
-            assigned: 2,
-            left: 1,
-            first: Some("12".to_owned()),
-            last: Some("13".to_owned()),
-            ..KeyPlanInfo::default()
-        });
-        e.set_key_pairs(vec![KeyPair {
-            id: ElementId("e4".to_owned()),
-            name: "12".to_owned(),
-        }]);
-    });
     select(app, &["e4"]);
     assign::open(app);
 }
@@ -339,7 +320,6 @@ pub const SCENES: &[Scene] = scenes![
     "-picker" => picker,
     "-stage-menu" => stage_menu,
     "-more-menu" => more_menu,
-    "-points" => points,
     "-assign" => assign_keys,
 ];
 

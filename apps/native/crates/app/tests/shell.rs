@@ -189,8 +189,9 @@ fn boot_cover_holds_half_a_second_after_the_first_open() {
 }
 
 #[test]
-fn opening_cover_waits_for_the_engine() {
-    let mut app = app_with(|e| e.set_mode(EngineMode::Loading));
+fn opening_cover_waits_for_the_open() {
+    let mut app = app();
+    app.hold_opening();
     app.booting = false;
     let mut s = Shell::new(app, false);
     assert_eq!(s.state().phase, Phase::Opening);
@@ -199,7 +200,7 @@ fn opening_cover_waits_for_the_engine() {
     assert!(s.shows("Opening…"));
     assert_eq!(s.state().window_title(), "mappd");
     assert_eq!(s.rect("opening-cover"), s.inner("stage"));
-    s.act(|app, _| app.engine = Box::new(FakeEngine::sample()));
+    s.act(|app, _| app.open());
     assert_eq!(s.state().phase, Phase::Ready);
     assert!(!s.has("opening-cover"));
     assert_eq!(s.state().view.map(|v| v.kind), Some(ViewKind::Open));
@@ -619,7 +620,7 @@ fn every_scene_renders() {
     let names: Vec<&str> = shell::SCENES.iter().map(|(name, _)| *name).collect();
     assert!(names.contains(&"light") && names.contains(&"dark"));
     for (name, apply) in shell::SCENES {
-        let mut app = app();
+        let mut app = App::new(Box::new(mappd_app::engine::sample()), Prefs::memory());
         apply(&mut app);
         let s = Shell::new(app, false);
         assert!(s.has("shell"), "{name}");
@@ -1227,4 +1228,27 @@ fn deleted_text_and_problems_match_the_web() {
     assert_eq!(problem_of(&in_use), StorageProblem::NotOwner);
     let corrupt = StorageError::new(Problem::Corrupt, "bad");
     assert_eq!(problem_of(&corrupt), StorageProblem::Corrupt);
+}
+
+#[test]
+fn installing_into_a_loading_engine_makes_it_ready() {
+    let s = Shell::new(app_with(|e| e.set_mode(EngineMode::Loading)), false);
+    assert_eq!(s.state().phase, Phase::Ready);
+    assert_eq!(s.state().engine.mode(), EngineMode::Ready);
+}
+
+#[test]
+fn the_real_engine_sample_disables_unbuilt_actions() {
+    let engine = mappd_app::engine::sample();
+    assert_eq!(engine.mode(), EngineMode::Ready);
+    assert!(engine.element(&ElementId("e4".to_owned())).is_some());
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    select_rect(&mut s);
+    s.act(|app, _| app.open_stage_menu([100.0, 60.0]));
+    s.step(0.3);
+    for key in ["copy", "paste"] {
+        assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
+    }
 }
