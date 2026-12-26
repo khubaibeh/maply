@@ -1,6 +1,6 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use kurbo::{Point, Rect, Vec2};
@@ -12,10 +12,13 @@ use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKin
 use mappd_model::engine::{
     Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
     EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyPair,
+    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyOrder, KeyPair,
     KeyPlanInfo, Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo,
     Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
     SelectionInfo, Slice, Stamp, Versions,
+};
+use mappd_names::names::{
+    ElementKind, NameIssues, TakenNames, clean_name, next_free_name, sanitize_name,
 };
 use mappd_steps::guide::extend_guides;
 use mappd_steps::handles::{SelectionBox, handle_at, turn_at, turns_nothing};
@@ -26,7 +29,7 @@ use mappd_steps::turn::TurnStart;
 
 use crate::access::{Access, Need};
 use crate::change::{ChangeSet, Direction, ElementChange};
-use crate::commands::{edit_text, remove_selection, set_fields, set_project_name};
+use crate::commands::{assign_names, edit_text, remove_selection, set_fields, set_project_name};
 use crate::document::{Document, bits};
 use crate::edits::{
     add_elements, align, box_of, canvas_box, duplicate, locked_in, move_by, reorder, resize,
@@ -34,6 +37,10 @@ use crate::edits::{
 };
 use crate::gesture::{self, Gesture, Motion, Preview, Targets};
 use crate::history::{History, Record, measure};
+use crate::keys::{
+    ASSIGN_LABEL, KEY_OPTIONS, KeyList, KeyPlan, free_keys_in, grid_order, plan_keys, rank_keys,
+};
+use crate::names::{bindable, name_of};
 use crate::prepare::{Prepare, Ready};
 use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session, SessionKeep};
@@ -82,6 +89,26 @@ fn base36(mut n: u64) -> String {
         }
     }
     digits.iter().rev().collect()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PlanKey {
+    generation: u64,
+    revision: u64,
+    selection: u64,
+    keys: u64,
+    bind: u64,
+    view: Option<GridQuery>,
+}
+
+fn kind_of(kind: ShapeKind) -> ElementKind {
+    match kind {
+        ShapeKind::Rect => ElementKind::Rect,
+        ShapeKind::Circle => ElementKind::Circle,
+        ShapeKind::Path => ElementKind::Path,
+        ShapeKind::Text => ElementKind::Text,
+        ShapeKind::Image => ElementKind::Image,
+    }
 }
 
 pub struct Options {
@@ -211,15 +238,6 @@ fn row_fields(a: &Element, b: &Element) -> bool {
         || bindable(a) != bindable(b)
 }
 
-fn bindable(element: &Element) -> bool {
-    match &element.shape {
-        Shape::Rect(s) => s.bindable,
-        Shape::Circle(s) => s.bindable,
-        Shape::Path(s) => s.bindable,
-        Shape::Text(_) | Shape::Image(_) => false,
-    }
-}
-
 fn asset_of(element: &Element) -> Option<&str> {
     match &element.shape {
         Shape::Image(image) => image.asset_id.as_deref(),
@@ -285,6 +303,11 @@ pub struct Engine {
     gesture: Option<Gesture>,
     targets: Option<Arc<Targets>>,
     free: RefCell<Option<Arc<Targets>>>,
+    key_source: Option<(KeyOrder, usize)>,
+    key_revision: u64,
+    names_query: RefCell<GridQuery>,
+    key_plan: RefCell<Option<(PlanKey, Arc<KeyPlan>)>>,
+    free_keys: RefCell<Option<((u64, u64), Arc<KeyList>)>>,
     turned: Option<Turned>,
     resources: Resources,
     keys: u64,
@@ -310,6 +333,11 @@ impl Engine {
             gesture: None,
             targets: None,
             free: RefCell::new(None),
+            key_source: None,
+            key_revision: 0,
+            names_query: RefCell::new(GridQuery::default()),
+            key_plan: RefCell::new(None),
+            free_keys: RefCell::new(None),
             turned: None,
             resources: Resources::default(),
             keys: 0,
@@ -346,9 +374,14 @@ impl Engine {
         self.keys
     }
 
-    fn mark(&mut self, changes: Changes) {
+    fn mark(&mut self, mut changes: Changes) {
         if changes.is_empty() || self.access.mode() == EngineMode::Closed {
             return;
+        }
+        if self.key_source.is_some()
+            && changes.touches(&[Slice::Doc, Slice::Selection, Slice::Grid, Slice::Rows])
+        {
+            changes.insert(Slice::Keys);
         }
         self.pending.merge(changes);
         self.projections.invalidate(changes);
@@ -632,6 +665,85 @@ impl Engine {
         let targets = Arc::new(self.build_targets(Some(&selection)));
         self.targets = Some(Arc::clone(&targets));
         targets
+    }
+
+    fn preview_keys(&mut self, source: Option<(KeyOrder, usize)>) -> Result<(), EditError> {
+        if source.is_some() {
+            self.access.check(Need::Edit)?;
+        }
+        if source.is_none() && self.key_source.is_none() {
+            return Ok(());
+        }
+        self.key_source = source;
+        self.key_revision += 1;
+        *self.key_plan.borrow_mut() = None;
+        self.mark(Changes::NONE.with(Slice::Keys));
+        Ok(())
+    }
+
+    fn free_keys(&self) -> Arc<KeyList> {
+        let key = (self.document.generation(), self.document.names().revision());
+        if let Some((at, list)) = self.free_keys.borrow().as_ref()
+            && *at == key
+        {
+            return Arc::clone(list);
+        }
+        let list = Arc::new(free_keys_in(
+            self.document.grid(),
+            self.document.names(),
+            None,
+            0,
+        ));
+        *self.free_keys.borrow_mut() = Some((key, Arc::clone(&list)));
+        list
+    }
+
+    fn plan(&self) -> Option<Arc<KeyPlan>> {
+        let (order, start) = self.key_source?;
+        if self.access.mode() == EngineMode::Closed {
+            return None;
+        }
+        let query = self.names_query.borrow().clone();
+        let selection = self.session.selection();
+        let key = PlanKey {
+            generation: self.document.generation(),
+            revision: self.document.revision(),
+            selection: selection.revision(),
+            keys: self.key_revision,
+            bind: self.document.names().revision(),
+            view: (order == KeyOrder::View).then(|| query.clone()),
+        };
+        if let Some((at, plan)) = self.key_plan.borrow().as_ref()
+            && *at == key
+        {
+            return Some(Arc::clone(plan));
+        }
+        let ids = selection.ids();
+        let plan = Arc::new(if ids.is_empty() {
+            KeyPlan::default()
+        } else {
+            let grid = self.document.grid();
+            let names = self.document.names();
+            let order = match order {
+                KeyOrder::View => grid_order(grid, names, &query),
+                KeyOrder::Grid => None,
+            };
+            let list = free_keys_in(grid, names, order.as_deref(), start - 1);
+            plan_keys(&self.document, ids, &list)
+        });
+        *self.key_plan.borrow_mut() = Some((key, Arc::clone(&plan)));
+        Some(plan)
+    }
+
+    fn apply_keys(&mut self) -> Result<Outcome, EditError> {
+        let plan = self.plan();
+        self.preview_keys(None)?;
+        match plan {
+            Some(plan) if !plan.pairs.is_empty() => Ok(self
+                .run(assign_names(plan.pairs.clone(), ASSIGN_LABEL))?
+                .into()),
+            _ => Ok(Outcome::Unchanged),
+        }
     }
 
     fn free_targets(&self) -> Arc<Targets> {
@@ -978,20 +1090,57 @@ impl Contract for Engine {
         )
     }
 
-    fn suggest_name(&self, _id: &ElementId, _draft: Option<&str>) -> Option<String> {
-        None
+    fn suggest_name(&self, id: &ElementId, draft: Option<&str>) -> Option<String> {
+        if self.access.mode() == EngineMode::Closed {
+            return None;
+        }
+        let element = self.document.get(id)?;
+        let name = draft.map_or_else(|| name_of(element).to_owned(), clean_name);
+        let own = HashSet::from([id.clone()]);
+        let taken = self.document.names().besides(&own);
+        let issues = NameIssues::of(&name);
+        if !issues.has_error() && (name.is_empty() || !taken.has(&name)) {
+            return None;
+        }
+        let base = if issues.has_error() {
+            sanitize_name(&name, &kind_of(element.shape.kind()).default_name())
+        } else {
+            name
+        };
+        Some(next_free_name(&base, &taken))
     }
 
-    fn key_options(&self, _id: &ElementId, _draft: &str) -> Vec<String> {
-        Vec::new()
+    fn key_options(&self, id: &ElementId, draft: &str) -> Vec<String> {
+        if self.access.mode() == EngineMode::Closed
+            || !self.document.get(id).is_some_and(|e| bindable(e))
+        {
+            return Vec::new();
+        }
+        let names = self.document.names();
+        rank_keys(&self.free_keys(), draft, |key| names.has(key), KEY_OPTIONS)
     }
 
     fn key_plan(&self) -> KeyPlanInfo {
-        KeyPlanInfo::default()
+        let plan = self.plan();
+        let query = self.names_query.borrow();
+        let pairs = plan.as_ref().map_or(&[][..], |plan| plan.pairs.as_slice());
+        KeyPlanInfo {
+            active: plan.is_some(),
+            shapes: plan.as_ref().map_or(0, |plan| plan.shapes),
+            assigned: pairs.len(),
+            left: plan.as_ref().map_or(0, |plan| plan.left),
+            skipped: plan.as_ref().map_or(0, |plan| plan.skipped),
+            keys: plan.as_ref().map_or(0, |plan| plan.keys),
+            first: pairs.first().map(|pair| pair.name.clone()),
+            last: pairs.last().map(|pair| pair.name.clone()),
+            view_filter: query.filter,
+            view_sorted: query.sort.is_some(),
+            view_search: query.search.clone(),
+        }
     }
 
     fn key_pairs(&self) -> Vec<KeyPair> {
-        Vec::new()
+        self.plan().map_or_else(Vec::new, |plan| plan.pairs.clone())
     }
 
     fn grid(&self) -> GridInfo {
@@ -1004,7 +1153,10 @@ impl Contract for Engine {
         }
     }
 
-    fn grid_rows(&self, _query: &GridQuery, _page: usize) -> GridPage {
+    fn grid_rows(&self, query: &GridQuery, _page: usize) -> GridPage {
+        if self.access.mode() != EngineMode::Closed {
+            self.names_query.borrow_mut().clone_from(query);
+        }
         GridPage {
             generation: self.document.generation(),
             revision: self.document.revision(),
@@ -1217,6 +1369,15 @@ impl Contract for Engine {
                 self.access.check(Need::Read)?;
                 Ok(Outcome::Unchanged)
             }
+            Action::PreviewKeys { order, start } => {
+                self.preview_keys(Some((order, start.max(1))))?;
+                Ok(Outcome::Unchanged)
+            }
+            Action::ClearKeys => {
+                self.preview_keys(None)?;
+                Ok(Outcome::Unchanged)
+            }
+            Action::ApplyKeys => self.apply_keys(),
             _ => {
                 self.access.check(Need::Edit)?;
                 Ok(Outcome::Unchanged)

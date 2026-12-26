@@ -6,6 +6,8 @@ pub mod edits;
 pub mod engine;
 mod gesture;
 pub mod history;
+pub mod keys;
+pub mod names;
 mod order;
 pub mod prepare;
 pub mod projections;
