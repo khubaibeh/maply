@@ -290,3 +290,15 @@ fn tool_keys_match_the_web() {
     );
     assert!(!Tool::Select.creating() && !Tool::Hand.creating() && Tool::Image.creating());
 }
+
+#[test]
+fn made_shapes_become_add_actions() {
+    let b = board(1.0);
+    let made = Drag::press(Tool::Rect, Point::new(1.0, 2.0), none(), &b).release(&b, named);
+    let Some(mappd_model::engine::Action::Add { shapes, label }) = made.action() else {
+        panic!("no add");
+    };
+    assert_eq!((shapes.len(), label.as_str()), (1, "Add"));
+    let text = Drag::press(Tool::Text, Point::new(1.0, 2.0), none(), &b).release(&b, named);
+    assert!(text.action().is_none());
+}

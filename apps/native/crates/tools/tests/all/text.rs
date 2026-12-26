@@ -159,3 +159,26 @@ fn existing_text_opens_fully_selected() {
     let end = Writing::new(existing(), false);
     assert_eq!(end.field.range(), (3, 3));
 }
+
+#[test]
+fn text_results_become_engine_actions() {
+    let mut edit = Writing::new(existing(), false);
+    edit.set_text("newer");
+    let Some(mappd_model::engine::Action::EditText {
+        id,
+        text,
+        top,
+        size,
+        label,
+    }) = edit.commit(CANVAS, &mut Mono, named).action()
+    else {
+        panic!("no edit");
+    };
+    assert_eq!(id, ElementId("t1".to_owned()));
+    assert_eq!(
+        (text.as_str(), top, size, label.as_str()),
+        ("newer", 20.0, Size::new(52.0, 25.0), "Edit text")
+    );
+    let fresh = Writing::new(TextTarget::fresh(Point::new(1.0, 30.0), None), false);
+    assert!(fresh.commit(CANVAS, &mut Mono, named).action().is_none());
+}

@@ -12,6 +12,7 @@ mappd-theme.workspace = true
 mappd-geom.workspace = true
 mappd-model.workspace = true
 mappd-names.workspace = true
+mappd-raster.workspace = true
 
 [dev-dependencies]
 mappd-fake-engine.workspace = true
