@@ -51,15 +51,32 @@ pub enum CoverFrom {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Composition {
     Alone,
-    Live { matrix: Option<Affine> },
-    Moved { dx: f64, dy: f64 },
-    LiftLive { matrix: Option<Affine> },
-    LiftLayer { offset: Affine },
-    Layer { offset: Affine },
+    Live {
+        matrix: Option<Affine>,
+    },
+    Moved {
+        dx: f64,
+        dy: f64,
+    },
+    LiftLive {
+        matrix: Option<Affine>,
+    },
+    LiftLayer {
+        offset: Affine,
+    },
+    Layer {
+        offset: Affine,
+    },
     LiftEdited,
     LiftTiles,
-    Cover { from: CoverFrom, keep: bool, matrix: Option<Affine> },
-    TilesLive { matrix: Affine },
+    Cover {
+        from: CoverFrom,
+        keep: bool,
+        matrix: Option<Affine>,
+    },
+    TilesLive {
+        matrix: Affine,
+    },
     Tiles,
 }
 
@@ -124,9 +141,7 @@ fn choose_cover(input: &ComposeInput) -> Option<Composition> {
         });
     }
     if input.transform.is_none()
-        && input
-            .hold
-            .is_some_and(|h| h.live && h.plan == Plan::Lift)
+        && input.hold.is_some_and(|h| h.live && h.plan == Plan::Lift)
         && input.cover == Some(input.lift_variant)
     {
         return Some(Composition::Cover {
@@ -166,7 +181,9 @@ pub fn choose_composition(input: &ComposeInput) -> Composition {
             && !t.copy
             && input.live
         {
-            return Composition::Live { matrix: Some(t.matrix) };
+            return Composition::Live {
+                matrix: Some(t.matrix),
+            };
         }
     }
     let lifting = input.plan == Plan::Lift && input.lift_variant != Variant::BASE;

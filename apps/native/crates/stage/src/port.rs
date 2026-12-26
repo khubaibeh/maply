@@ -2,7 +2,9 @@ use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use mappd_raster::{Apply, AssetId, Image, ItemId, Job, Output, Region, Renderer, TileSpec, Variant};
+use mappd_raster::{
+    Apply, AssetId, Image, ItemId, Job, Output, Region, Renderer, TileSpec, Variant,
+};
 
 pub trait Backend {
     fn reset(&mut self, generation: u64, revision: u64);
@@ -113,7 +115,11 @@ impl Port {
     }
 
     pub fn in_flight(&self) -> usize {
-        if self.broken { 0 } else { self.backend.in_flight() }
+        if self.broken {
+            0
+        } else {
+            self.backend.in_flight()
+        }
     }
 
     pub fn reset(&mut self, generation: u64, revision: u64) {

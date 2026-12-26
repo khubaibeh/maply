@@ -1,7 +1,8 @@
 use kurbo::Affine;
 use mappd_raster::Variant;
 use mappd_stage::compose::{
-    ComposeInput, Composition, CoverFrom, Hold, Plan, TransformPreview, choose_composition, layer_offset,
+    ComposeInput, Composition, CoverFrom, Hold, Plan, TransformPreview, choose_composition,
+    layer_offset,
 };
 
 const LIFT: Variant = Variant(7);
@@ -63,10 +64,16 @@ fn whole_document_moves_shift_the_tiles() {
     let mut i = input();
     i.plan = Plan::All;
     i.transform = Some(moving(5.0, 6.0));
-    assert_eq!(choose_composition(&i), Composition::Moved { dx: 5.0, dy: 6.0 });
+    assert_eq!(
+        choose_composition(&i),
+        Composition::Moved { dx: 5.0, dy: 6.0 }
+    );
     i.transform = None;
     i.hold = Some(hold(Plan::All, false));
-    assert_eq!(choose_composition(&i), Composition::Moved { dx: 3.0, dy: 4.0 });
+    assert_eq!(
+        choose_composition(&i),
+        Composition::Moved { dx: 3.0, dy: 4.0 }
+    );
     i.hold = Some(hold(Plan::All, true));
     i.live = true;
     assert_eq!(choose_composition(&i), Composition::Live { matrix: None });

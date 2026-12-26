@@ -7,19 +7,20 @@ use kurbo::{Affine, Rect};
 use mappd_model::doc::{Canvas, Element, ElementId, Paint};
 use mappd_model::engine::{Changes, Engine, Slice};
 use mappd_raster::{
-    AssetFeed, AssetId, Assets, Backdrop, Bounds, CellBox, Coverage, Filter, Fonts, IN_FLIGHT, Image, Item,
-    ItemId, Job, LayerExtent, Layers, OVERVIEW_PX, Offset, Output, PER_JOB, PaintOp, PaintPlan, Placement,
-    Region, Scale, Scene, Settled, Shape, TileCache, TileKey, Typesetter, Variant, VisibleRange, layer_covers,
-    layer_window, missing_tiles, plan_paint, render_region,
+    AssetFeed, AssetId, Assets, Backdrop, Bounds, CellBox, Coverage, Filter, Fonts, IN_FLIGHT,
+    Image, Item, ItemId, Job, LayerExtent, Layers, OVERVIEW_PX, Offset, Output, PER_JOB, PaintOp,
+    PaintPlan, Placement, Region, Scale, Scene, Settled, Shape, TileCache, TileKey, Typesetter,
+    Variant, VisibleRange, layer_covers, layer_window, missing_tiles, plan_paint, render_region,
 };
 use rune::Pixels;
 
 use crate::camera::{
-    Direction, FIT_MAX_ZOOM, FIT_PAD, FIT_SELECTION_MAX_ZOOM, FIT_SELECTION_PAD, View, clamp_view, fit_rect,
-    next_zoom, same_view, union_rect, zoom_at,
+    Direction, FIT_MAX_ZOOM, FIT_PAD, FIT_SELECTION_MAX_ZOOM, FIT_SELECTION_PAD, View, clamp_view,
+    fit_rect, next_zoom, same_view, union_rect, zoom_at,
 };
 use crate::compose::{
-    ComposeInput, Composition, CoverFrom, Hold, Plan, TransformPreview, choose_composition, layer_offset,
+    ComposeInput, Composition, CoverFrom, Hold, Plan, TransformPreview, choose_composition,
+    layer_offset,
 };
 use crate::images::{AssetSource, IMAGE_KEEP, Loader, images_fit, notice};
 use crate::look::{Look, Patterns};
@@ -253,8 +254,18 @@ fn subtract(cell: CellBox, holes: &[CellBox]) -> Vec<CellBox> {
             };
             push(CellBox { y1: y0, ..p });
             push(CellBox { y0: y1, ..p });
-            push(CellBox { x1: x0, y0, y1, ..p });
-            push(CellBox { x0: x1, y0, y1, ..p });
+            push(CellBox {
+                x1: x0,
+                y0,
+                y1,
+                ..p
+            });
+            push(CellBox {
+                x0: x1,
+                y0,
+                y1,
+                ..p
+            });
         }
         pieces = next;
     }
@@ -387,7 +398,23 @@ impl Stage {
         }
     }
 
-    pub fn layout(&mut self, engine: &mut dyn Engine, width: f64, height: f64, dpr: f64, window: (f64, f64)) {
+    pub fn layout(
+        &mut self,
+        engine: &mut dyn Engine,
+        width: f64,
+        height: f64,
+        dpr: f64,
+        window: (f64, f64),
+    ) {
+        let next = Viewport {
+            width: width.max(1.0),
+            height: height.max(1.0),
+            dpr: dpr.clamp(DPR_MIN, DPR_MAX),
+        };
+        if self.sized && next == self.viewport {
+            self.window.get_or_insert(window);
+            return;
+        }
         let cause = if self.window.is_some_and(|w| w != window) {
             Resize::Window
         } else {
@@ -397,16 +424,32 @@ impl Stage {
         self.resize(engine, width, height, dpr, cause);
     }
 
-    pub fn resize(&mut self, engine: &mut dyn Engine, width: f64, height: f64, dpr: f64, cause: Resize) {
+    pub fn resize(
+        &mut self,
+        engine: &mut dyn Engine,
+        width: f64,
+        height: f64,
+        dpr: f64,
+        cause: Resize,
+    ) {
         let old = self.viewport;
         let sized = self.sized;
         self.set_viewport(width, height, dpr);
         let next = self.viewport;
-        if !sized || cause != Resize::Window || (old.width == next.width && old.height == next.height) {
+        if !sized
+            || cause != Resize::Window
+            || (old.width == next.width && old.height == next.height)
+        {
             return;
         }
         let view = self.view(engine);
-        let fitted = fit_rect(self.world_box(engine), old.width, old.height, FIT_PAD, FIT_MAX_ZOOM);
+        let fitted = fit_rect(
+            self.world_box(engine),
+            old.width,
+            old.height,
+            FIT_PAD,
+            FIT_MAX_ZOOM,
+        );
         if same_view(view, fitted) {
             self.fit(engine);
         } else {
@@ -487,7 +530,9 @@ impl Stage {
             self.hold = self.hold.filter(|h| !h.live);
             return;
         }
-        let ready = self.live_set(engine).is_some_and(|live| self.live_ready(&live));
+        let ready = self
+            .live_set(engine)
+            .is_some_and(|live| self.live_ready(&live));
         self.hold = if ready {
             Some(Hold {
                 dx: 0.0,
@@ -544,7 +589,9 @@ impl Stage {
     }
 
     fn frame_now(&self, engine: &dyn Engine) -> Canvas {
-        self.canvas_preview.clone().unwrap_or_else(|| engine.doc().canvas)
+        self.canvas_preview
+            .clone()
+            .unwrap_or_else(|| engine.doc().canvas)
     }
 
     pub fn world_box(&self, engine: &dyn Engine) -> Rect {
@@ -585,7 +632,13 @@ impl Stage {
 
     pub fn fit(&mut self, engine: &mut dyn Engine) {
         let world = self.world_box(engine);
-        let view = fit_rect(world, self.viewport.width, self.viewport.height, FIT_PAD, FIT_MAX_ZOOM);
+        let view = fit_rect(
+            world,
+            self.viewport.width,
+            self.viewport.height,
+            FIT_PAD,
+            FIT_MAX_ZOOM,
+        );
         engine.move_camera(view.camera());
     }
 
@@ -657,7 +710,8 @@ impl Stage {
         }
         changed |= self.receive(engine);
         changed |= self.take_assets();
-        self.tiles.process(self.lift.ids.as_deref(), self.lift.variant);
+        self.tiles
+            .process(self.lift.ids.as_deref(), self.lift.variant);
         let started = Instant::now();
         changed |= self
             .mirror
@@ -746,7 +800,11 @@ impl Stage {
         if previous != Variant::BASE && previous != self.lift.variant {
             self.tiles.drop_variant(previous);
         }
-        if self.layer.as_ref().is_some_and(|l| l.variant != self.lift.variant) {
+        if self
+            .layer
+            .as_ref()
+            .is_some_and(|l| l.variant != self.lift.variant)
+        {
             self.layer = None;
         }
     }
@@ -770,12 +828,17 @@ impl Stage {
                     bitmap,
                 }) => {
                     let key = TileKey { variant, spec };
-                    if self.requested.get(&key).is_some_and(|&r| r <= stamp.revision) {
+                    if self
+                        .requested
+                        .get(&key)
+                        .is_some_and(|&r| r <= stamp.revision)
+                    {
                         self.requested.remove(&key);
                     }
                     if self.accepts(variant) {
                         let pixels = pixels_of(bitmap.width(), bitmap.height(), bitmap.into_rgba());
-                        self.tiles.put(key, stamp.generation, stamp.revision, pixels);
+                        self.tiles
+                            .put(key, stamp.generation, stamp.revision, pixels);
                     }
                 }
                 Received::Output(Output::Layer {
@@ -895,7 +958,8 @@ impl Stage {
     }
 
     fn tile_variants(&self) -> Vec<Variant> {
-        let lift: Vec<Variant> = (self.lift.plan == Plan::Lift && self.lift.variant != Variant::BASE)
+        let lift: Vec<Variant> = (self.lift.plan == Plan::Lift
+            && self.lift.variant != Variant::BASE)
             .then_some(self.lift.variant)
             .into_iter()
             .collect();
@@ -983,7 +1047,10 @@ impl Stage {
             return;
         };
         let revision = self.mirror.revision();
-        let offset = Self::offset_of(layer_offset(self.gesture.as_ref().map(|g| g.transform), self.hold));
+        let offset = Self::offset_of(layer_offset(
+            self.gesture.as_ref().map(|g| g.transform),
+            self.hold,
+        ));
         if let Some(layer) = &self.layer
             && layer.variant == self.lift.variant
             && layer.shot.revision == revision
@@ -1054,7 +1121,9 @@ impl Stage {
     fn live_ready(&self, elements: &[Element]) -> bool {
         elements.iter().filter_map(image_asset).all(|id| {
             let id = AssetId::new(id);
-            self.assets.get(&id).is_some() || self.failed_assets.contains(&id) || self.loader.is_none()
+            self.assets.get(&id).is_some()
+                || self.failed_assets.contains(&id)
+                || self.loader.is_none()
         })
     }
 
@@ -1150,7 +1219,15 @@ impl Stage {
         })
     }
 
-    fn plan_for(&self, engine: &dyn Engine, range: &VisibleRange, variant: Variant, revision: u64, ox: i64, oy: i64) -> PaintPlan<'_, Pixels> {
+    fn plan_for(
+        &self,
+        engine: &dyn Engine,
+        range: &VisibleRange,
+        variant: Variant,
+        revision: u64,
+        ox: i64,
+        oy: i64,
+    ) -> PaintPlan<'_, Pixels> {
         plan_paint(
             &self.tiles,
             self.backdrop(),
@@ -1161,7 +1238,14 @@ impl Stage {
         )
     }
 
-    fn pictures_of(&self, engine: &dyn Engine, plan: &PaintPlan<'_, Pixels>, ox: i64, oy: i64, out: &mut Vec<Picture>) {
+    fn pictures_of(
+        &self,
+        engine: &dyn Engine,
+        plan: &PaintPlan<'_, Pixels>,
+        ox: i64,
+        oy: i64,
+        out: &mut Vec<Picture>,
+    ) {
         let place = self.placement(engine, ox, oy);
         for op in &plan.ops {
             match op {
@@ -1206,15 +1290,31 @@ impl Stage {
         }
     }
 
-    fn draw_set(&mut self, engine: &dyn Engine, range: &VisibleRange, variant: Variant, ox: i64, oy: i64, out: &mut Vec<Picture>) -> (u64, bool) {
+    fn draw_set(
+        &mut self,
+        engine: &dyn Engine,
+        range: &VisibleRange,
+        variant: Variant,
+        ox: i64,
+        oy: i64,
+        out: &mut Vec<Picture>,
+    ) -> (u64, bool) {
         let revision = self.mirror.revision();
-        let now = gaps(&self.plan_for(engine, range, variant, revision, ox, oy).coverage);
+        let now = gaps(
+            &self
+                .plan_for(engine, range, variant, revision, ox, oy)
+                .coverage,
+        );
         let front = self.fronts.get(&variant).copied();
         let mut chosen = revision;
         if now > 0
             && let Some(front) = front
             && front != revision
-            && gaps(&self.plan_for(engine, range, variant, front, ox, oy).coverage) == 0
+            && gaps(
+                &self
+                    .plan_for(engine, range, variant, front, ox, oy)
+                    .coverage,
+            ) == 0
         {
             chosen = front;
         }
@@ -1231,7 +1331,11 @@ impl Stage {
     }
 
     fn set_ready(&self, engine: &dyn Engine, range: &VisibleRange, variant: Variant) -> bool {
-        gaps(&self.plan_for(engine, range, variant, self.mirror.revision(), 0, 0).coverage) == 0
+        gaps(
+            &self
+                .plan_for(engine, range, variant, self.mirror.revision(), 0, 0)
+                .coverage,
+        ) == 0
     }
 
     fn tiles_exact(&self, range: &VisibleRange, variant: Variant) -> bool {
@@ -1265,7 +1369,13 @@ impl Stage {
         });
     }
 
-    fn cover_items(&self, engine: &dyn Engine, from: &[Element], frame: Rect, paper: Paint) -> Option<Vec<Item>> {
+    fn cover_items(
+        &self,
+        engine: &dyn Engine,
+        from: &[Element],
+        frame: Rect,
+        paper: Paint,
+    ) -> Option<Vec<Item>> {
         let view = self.view(engine);
         let k = view.zoom * self.viewport.dpr;
         let pad = 3.0 / k;
@@ -1299,7 +1409,10 @@ impl Stage {
         }
         let mut under: Vec<Element> = found.into_values().collect();
         under.sort_by(|a, b| a.order_key.cmp(&b.order_key).then_with(|| a.id.cmp(&b.id)));
-        if !images_fit(from.iter().chain(under.iter()).filter_map(image_asset), IMAGE_KEEP) {
+        if !images_fit(
+            from.iter().chain(under.iter()).filter_map(image_asset),
+            IMAGE_KEEP,
+        ) {
             return None;
         }
         let fill = color(paper).or_else(|| color(Paint::rgb(self.look.background.rgb)));
@@ -1370,9 +1483,12 @@ impl Stage {
         let chosen = choose_composition(&ComposeInput {
             plan: self.lift.plan,
             lift_variant,
-            lift_has_edited: edited
-                .as_ref()
-                .is_some_and(|id| self.lift.ids.as_ref().is_some_and(|ids| ids.contains(&ItemId::new(&id.0)))),
+            lift_has_edited: edited.as_ref().is_some_and(|id| {
+                self.lift
+                    .ids
+                    .as_ref()
+                    .is_some_and(|ids| ids.contains(&ItemId::new(&id.0)))
+            }),
             transform,
             hold,
             live: live.is_some(),
@@ -1408,7 +1524,14 @@ impl Stage {
                 Shown::Live
             }
             Composition::Moved { dx, dy } => {
-                self.draw_set(engine, &range, Variant::BASE, js_round(dx * k) as i64, js_round(dy * k) as i64, &mut pictures);
+                self.draw_set(
+                    engine,
+                    &range,
+                    Variant::BASE,
+                    js_round(dx * k) as i64,
+                    js_round(dy * k) as i64,
+                    &mut pictures,
+                );
                 Shown::Moved
             }
             Composition::LiftLive { matrix } => {
@@ -1436,12 +1559,19 @@ impl Stage {
                 if (keep || drawn != revision)
                     && let Some(source) = &source
                 {
-                    items.extend(self.cover_items(engine, source, frame, canvas.color).unwrap_or_default());
+                    items.extend(
+                        self.cover_items(engine, source, frame, canvas.color)
+                            .unwrap_or_default(),
+                    );
                 }
                 let mut shown = live_items(self, matrix, None);
                 let base = items.len();
                 for (i, item) in shown.iter_mut().enumerate() {
-                    item.order = mappd_raster::OrderKey::new(&format!("~{:08}{}", base + i, item.order.as_str()));
+                    item.order = mappd_raster::OrderKey::new(&format!(
+                        "~{:08}{}",
+                        base + i,
+                        item.order.as_str()
+                    ));
                 }
                 items.extend(shown);
                 pictures.extend(self.draw_items(engine, items));
@@ -1454,7 +1584,9 @@ impl Stage {
                 Shown::Live
             }
             Composition::TilesLive { matrix } => {
-                exact = self.draw_set(engine, &range, Variant::BASE, 0, 0, &mut pictures).1;
+                exact = self
+                    .draw_set(engine, &range, Variant::BASE, 0, 0, &mut pictures)
+                    .1;
                 let items = live_items(self, Some(matrix), None);
                 pictures.extend(self.draw_items(engine, items));
                 Shown::Live
@@ -1465,12 +1597,18 @@ impl Stage {
                 Shown::Layer
             }
             Composition::LiftTiles | Composition::Tiles => {
-                exact = self.draw_set(engine, &range, Variant::BASE, 0, 0, &mut pictures).1;
+                exact = self
+                    .draw_set(engine, &range, Variant::BASE, 0, 0, &mut pictures)
+                    .1;
                 Shown::Tiles
             }
         };
         if let Some(hold) = hold {
-            let next = if hold.plan == Plan::All && !hold.live { NEXT } else { Variant::BASE };
+            let next = if hold.plan == Plan::All && !hold.live {
+                NEXT
+            } else {
+                Variant::BASE
+            };
             let stale = revision != hold.revision;
             let ready = !stale && self.tiles.is_settled() && self.tiles_exact(&range, next);
             if ready || stale || !matches!(shown, Shown::Live | Shown::Layer | Shown::Moved) {

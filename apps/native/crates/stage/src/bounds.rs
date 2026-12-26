@@ -27,7 +27,9 @@ fn leaves_edge(edges: Rect, before: Rect, after: Option<Rect>) -> bool {
 impl ContentBounds {
     pub fn scan(rects: impl IntoIterator<Item = Rect>) -> ContentBounds {
         ContentBounds {
-            edges: rects.into_iter().fold(None, |edges, r| Some(grow(edges, r))),
+            edges: rects
+                .into_iter()
+                .fold(None, |edges, r| Some(grow(edges, r))),
         }
     }
 

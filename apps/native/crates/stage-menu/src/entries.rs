@@ -194,8 +194,7 @@ impl Entry {
 
     pub fn mark(&self) -> Mark {
         match self.checked {
-            Some(true) => Mark::Check,
-            Some(false) => Mark::Blank,
+            Some(checked) => Mark::Radio(checked),
             None => self
                 .item
                 .menu_action(&self.label)

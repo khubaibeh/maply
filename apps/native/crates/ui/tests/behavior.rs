@@ -10,10 +10,10 @@ use mappd_ui::field::{
     FieldEvent, FieldKind, FieldState, Handled, Props, eval_number, format_number, step_option,
 };
 use mappd_ui::keys::Platform;
-use mappd_ui::menu::{Dismiss, Menu, MenuItem, MenuSelect, Place};
+use mappd_ui::menu::{Dismiss, Mark, Menu, MenuItem, MenuSelect, Place};
 use mappd_ui::search::{SearchSize, search_box};
 use mappd_ui::segment::{Kind, Segment, Segmented};
-use mappd_ui::tip::{TipSide, key_chips, tip_key, tip_parts};
+use mappd_ui::tip::{Tip, TipSide, key_chips, tip_key, tip_parts};
 use mappd_ui::ui::Ui;
 use rune::runtime::ElementInfo;
 use rune::{
@@ -433,6 +433,50 @@ fn menu_escape_closes_and_returns_focus() {
     assert_eq!(focused(&rt).as_deref(), Some("trigger"));
 }
 
+#[derive(Default)]
+struct RadioApp {
+    ui: Ui,
+}
+
+fn radio_view(s: &RadioApp, cx: &mut Cx<RadioApp>) -> El {
+    let t = theme();
+    s.ui.view(t, cx, |_| {
+        col().w_full().h_full().child(
+            Menu::new(
+                "modes",
+                "Modes",
+                Place::Point {
+                    at: [40.0, 40.0],
+                    above: 40.0,
+                },
+                |_: &mut RadioApp, _| {},
+            )
+            .dismiss(Dismiss::PassThrough { keep: None })
+            .item(MenuItem::new("on", "On").mark(Mark::Radio(true)))
+            .item(MenuItem::new("off", "Off").mark(Mark::Radio(false)))
+            .item(MenuItem::new("plain", "Plain"))
+            .build(t),
+        )
+    })
+}
+
+#[test]
+fn radio_marks_read_as_radios() {
+    let mut rt = Runtime::new(
+        RadioApp::default(),
+        radio_view,
+        (400.0, 300.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    settle(&mut rt);
+    assert_eq!(info(&rt, "on").expect("on").role, "menuitemradio");
+    assert_eq!(info(&rt, "off").expect("off").role, "menuitemradio");
+    assert_eq!(info(&rt, "plain").expect("plain").role, "menuitem");
+    assert!(info(&rt, "on-tick").is_some());
+    assert!(info(&rt, "off-tick").is_none());
+}
+
 #[test]
 fn menu_sits_under_its_trigger() {
     let mut rt = menu_runtime(false);
@@ -659,6 +703,81 @@ fn tooltip_waits_then_warms() {
     wait(&mut rt, 0.15);
     assert!(tip_shown(&rt, "b"), "warm tip shows at once");
     assert!(tip_hidden(&rt, "a"));
+}
+
+#[derive(Default)]
+struct RowsApp {
+    ui: Ui,
+    bumps: u32,
+}
+
+fn rows_view(s: &RowsApp, cx: &mut Cx<RowsApp>) -> El {
+    let t = theme();
+    s.ui.view(t, cx, |_| {
+        col()
+            .w_full()
+            .h_full()
+            .child(
+                Button::text("bump", "Bump")
+                    .on_press(|s: &mut RowsApp, _| s.bumps += 1)
+                    .build(t),
+            )
+            .child(text(format!("bumps {}", s.bumps)).key("bumps"))
+            .child(
+                col()
+                    .w(300.0)
+                    .h(200.0)
+                    .scroll(rune::ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(
+                        col()
+                            .key("rows")
+                            .growth(rune::GrowthSpec::default())
+                            .virtual_rows(
+                                5,
+                                30.0,
+                                |_: &RowsApp, i| format!("row-{i}").into(),
+                                move |_: &RowsApp, i| {
+                                    row()
+                                        .key(format!("row-{i}"))
+                                        .h(30.0)
+                                        .w(300.0)
+                                        .child(text(format!("Row {i}")))
+                                        .tip_on(&format!("Row tip {i}"), TipSide::Down)
+                                },
+                            )
+                            .virtual_rows_version(1),
+                    ),
+            )
+    })
+}
+
+#[test]
+fn row_tips_stay_across_commits_that_skip_the_rows() {
+    let mut rt = Runtime::new(
+        RowsApp::default(),
+        rows_view,
+        (600.0, 400.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    settle(&mut rt);
+    hover(&mut rt, "row-2");
+    wait(&mut rt, 0.6);
+    assert!(tip_shown(&rt, "row-2"), "row tip did not show");
+    rt.key(press(Key::Tab));
+    rt.frame(STEP);
+    assert_eq!(focused(&rt).as_deref(), Some("bump"));
+    rt.key(press(Key::Enter));
+    wait(&mut rt, 0.3);
+    assert_eq!(rt.state.bumps, 1);
+    assert!(
+        info(&rt, "bumps")
+            .and_then(|e| e.text)
+            .is_some_and(|t| t == "bumps 1")
+    );
+    assert!(tip_shown(&rt, "row-2"), "row tip closed on a commit");
 }
 
 #[test]

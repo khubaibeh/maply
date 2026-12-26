@@ -5,9 +5,10 @@ use kurbo::{Point, Rect};
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Camera, Document, Element, ElementId};
 use mappd_model::engine::{
-    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId, GestureInfo, GestureIntent,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo, PointPart, PointSelect, PointsInfo,
-    Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
+    Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId,
+    GestureInfo, GestureIntent, GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep,
+    KeyPlanInfo, PointPart, PointSelect, PointsInfo, Prepared, Resources, ResourcesInfo, RowFilter,
+    RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 
 pub fn install(engine: &mut dyn Engine, document: Document) -> u64 {
@@ -38,7 +39,8 @@ impl Edited {
     pub fn edit(&mut self, document: Document) {
         self.document = Some(document);
         self.bump += 1;
-        self.pending.merge(Changes::of(&[Slice::Doc, Slice::Rows, Slice::Summary]));
+        self.pending
+            .merge(Changes::of(&[Slice::Doc, Slice::Rows, Slice::Summary]));
     }
 
     pub fn load(&mut self, document: Document) -> u64 {

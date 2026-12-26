@@ -177,10 +177,10 @@ fn point_menu_hides_disabled_extras_and_keeps_the_rest() {
     );
     let smooth = menu.entry(Item::Point(PointEdit::Smooth)).expect("smooth");
     assert_eq!(smooth.checked, Some(true));
-    assert_eq!(smooth.mark(), Mark::Check);
+    assert_eq!(smooth.mark(), Mark::Radio(true));
     let corner = menu.entry(Item::Point(PointEdit::Corner)).expect("corner");
     assert_eq!(corner.checked, Some(false));
-    assert_eq!(corner.mark(), Mark::Blank);
+    assert_eq!(corner.mark(), Mark::Radio(false));
     let delete = menu.entry(Item::Point(PointEdit::Delete)).expect("delete");
     assert_eq!(delete.reason.as_deref(), Some("No Delete"));
     assert!(delete.danger());
