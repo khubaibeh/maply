@@ -6,7 +6,7 @@ use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::{Camera, Document, Element, ElementId};
 use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, GestureId, GestureInfo, GestureIntent,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo, PointPart, PointSelect, PointsInfo,
+    GestureSample, GridInfo, GridPage, GridQuery, Handle, Keep, KeyPlanInfo, PointPart, PointSelect, PointSnap, PointsInfo,
     Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 
@@ -219,6 +219,10 @@ impl Engine for Edited {
 
     fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId> {
         self.inner.pick_at(at, tolerance)
+    }
+
+    fn snap_point(&self, at: Point, zoom: f64) -> PointSnap {
+        self.inner.snap_point(at, zoom)
     }
 
     fn pick_handle(&self, at: Point) -> Option<Handle> {

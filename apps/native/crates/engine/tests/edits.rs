@@ -3,14 +3,15 @@ mod common;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use common::{Pick, base, id, loaded_engine, make_elements, order_key};
+use common::{Pick, base, id, loaded_engine, make_elements, order_key, text_shape};
 use kurbo::{Point, Rect, Size, Vec2};
 use mappd_engine::edits::translated;
 use mappd_engine::engine::Engine;
 use mappd_engine::shape::shape_rect;
 use mappd_model::doc::{CircleShape, Element, ElementId, Frame, Paint, RectShape, Shape};
 use mappd_model::engine::{
-    Action, AlignTo, Coalesce, EditError, Engine as _, Outcome, Patch, Reorder, SelectIntent, Side,
+    Action, AlignTo, Coalesce, EditError, Engine as _, InvalidReason, Outcome, Patch, PointSnap,
+    Reorder, SelectIntent, Side,
 };
 
 const SIZE: usize = 2048 + 500;
@@ -594,5 +595,159 @@ fn adds_shapes_above_the_top_and_selects_them() {
             engine.selected().ids()[0].0.clone(),
             engine.selected().ids()[1].0.clone()
         ]
+    );
+}
+
+fn text(name: &str, rotation: Option<f64>) -> Element {
+    let mut shape = text_shape(name, "label", Point::new(100.0, 100.0));
+    if let Shape::Text(s) = &mut shape {
+        s.rotation = rotation;
+    }
+    Element {
+        id: id(name),
+        order_key: format!("a{name}"),
+        shape,
+    }
+}
+
+fn edit_text(name: &str, text: &str, top: f64, size: Size) -> Action {
+    Action::EditText {
+        id: id(name),
+        text: text.to_owned(),
+        top,
+        size,
+        label: "Edit text".to_owned(),
+    }
+}
+
+fn text_of(engine: &Engine, name: &str) -> (String, Point, Size) {
+    match &engine.document().get(&id(name)).expect("text").shape {
+        Shape::Text(s) => (s.text.clone(), s.origin, s.size),
+        _ => panic!("not text"),
+    }
+}
+
+#[test]
+fn editing_text_sets_the_text_box_and_top_in_one_undo_step() {
+    let mut engine = loaded_engine(vec![text("t", None)]);
+    assert_eq!(
+        engine.dispatch(edit_text("t", "hello", 90.0, Size::new(120.0, 10.0))),
+        Ok(Outcome::Applied {
+            label: "Edit text".to_owned()
+        })
+    );
+    assert_eq!(
+        text_of(&engine, "t"),
+        (
+            "hello".to_owned(),
+            Point::new(100.0, 90.0),
+            Size::new(120.0, 14.0)
+        )
+    );
+    assert_eq!(
+        engine.dispatch(Action::Undo),
+        Ok(Outcome::Applied {
+            label: "Edit text".to_owned()
+        })
+    );
+    assert_eq!(
+        text_of(&engine, "t"),
+        (
+            "label".to_owned(),
+            Point::new(100.0, 100.0),
+            Size::new(80.0, 20.0)
+        )
+    );
+}
+
+#[test]
+fn turned_text_keeps_its_turned_top_left_corner() {
+    let mut engine = loaded_engine(vec![text("t", Some(90.0))]);
+    engine
+        .dispatch(edit_text("t", "hi", 0.0, Size::new(40.0, 30.0)))
+        .expect("edit");
+    assert_eq!(
+        text_of(&engine, "t"),
+        (
+            "hi".to_owned(),
+            Point::new(115.0, 75.0),
+            Size::new(40.0, 30.0)
+        )
+    );
+}
+
+#[test]
+fn empty_text_deletes_the_shape_and_clears_the_selection() {
+    let mut engine = loaded_engine(vec![text("t", None), rect("r", 0.0, 0.0, 10.0, 10.0, None)]);
+    engine
+        .select(SelectIntent::Set(vec![id("t"), id("r")]))
+        .expect("select");
+    assert_eq!(
+        engine.dispatch(edit_text("t", "", 100.0, Size::new(10.0, 10.0))),
+        Ok(Outcome::Applied {
+            label: "Delete".to_owned()
+        })
+    );
+    assert!(engine.document().get(&id("t")).is_none());
+    assert!(engine.document().get(&id("r")).is_some());
+    assert!(engine.selected().ids().is_empty());
+}
+
+#[test]
+fn editing_missing_text_is_invalid() {
+    let mut engine = loaded_engine(vec![text("t", None)]);
+    assert_eq!(
+        engine.dispatch(edit_text("gone", "x", 0.0, Size::new(10.0, 10.0))),
+        Err(EditError::Invalid(InvalidReason::Missing(id("gone"))))
+    );
+}
+
+#[test]
+fn a_point_snaps_to_every_shape_even_the_selected_one() {
+    let mut engine = loaded_engine(vec![rect("r", 100.0, 100.0, 50.0, 50.0, None)]);
+    let want = PointSnap {
+        at: Point::new(100.0, 300.0),
+        x: Some(100.0),
+        y: None,
+    };
+    assert_eq!(engine.snap_point(Point::new(102.0, 300.0), 1.0), want);
+    engine
+        .select(SelectIntent::Set(vec![id("r")]))
+        .expect("select");
+    assert_eq!(engine.snap_point(Point::new(102.0, 300.0), 1.0), want);
+    assert_eq!(engine.snap_point(Point::new(110.0, 300.0), 1.0).x, None);
+    assert_eq!(
+        engine.snap_point(Point::new(110.0, 300.0), 0.5).x,
+        Some(100.0)
+    );
+}
+
+#[test]
+fn a_point_stays_put_when_snap_is_off() {
+    let mut engine = loaded_engine(vec![rect("r", 100.0, 100.0, 50.0, 50.0, None)]);
+    engine.dispatch(Action::Snap(false)).expect("snap");
+    assert_eq!(
+        engine.snap_point(Point::new(102.0, 300.0), 1.0),
+        PointSnap {
+            at: Point::new(102.0, 300.0),
+            x: None,
+            y: None,
+        }
+    );
+}
+
+#[test]
+fn a_point_snap_sees_a_new_shape() {
+    let mut engine = loaded_engine(vec![rect("r", 100.0, 100.0, 50.0, 50.0, None)]);
+    assert_eq!(engine.snap_point(Point::new(402.0, 300.0), 1.0).x, None);
+    engine
+        .dispatch(Action::Add {
+            shapes: vec![rect("s", 400.0, 400.0, 10.0, 10.0, None).shape],
+            label: "Add".to_owned(),
+        })
+        .expect("add");
+    assert_eq!(
+        engine.snap_point(Point::new(402.0, 300.0), 1.0).x,
+        Some(400.0)
     );
 }

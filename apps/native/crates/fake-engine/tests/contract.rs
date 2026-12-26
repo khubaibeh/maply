@@ -1,12 +1,14 @@
 use std::time::Duration;
 
-use kurbo::{Point, Vec2};
+use kurbo::{Point, Size, Vec2};
 use mappd_fake_engine::{Call, FakeEngine, sample_document};
-use mappd_model::doc::{Document, ElementId, ShapeKind};
+use mappd_model::doc::{
+    Base, Document, Element, ElementId, NotBindable, Shape, ShapeKind, TextShape,
+};
 use mappd_model::engine::{
     Action, Changes, EditError, Engine, EngineMode, Flag, GestureIntent, GestureKind,
-    GestureSample, GridQuery, InvalidReason, Keep, Outcome, Prepared, ROWS_PAGE, Resources,
-    RowFilter, SelectIntent, Slice, Stamp,
+    GestureSample, GridQuery, InvalidReason, Keep, Outcome, PointSnap, Prepared, ROWS_PAGE,
+    Resources, RowFilter, SelectIntent, Slice, Stamp,
 };
 
 fn engine() -> Box<dyn Engine> {
@@ -362,4 +364,96 @@ fn snap_is_an_access_read() {
 fn the_snapshot_is_the_document() {
     let (document, _) = sample_document();
     assert_eq!(FakeEngine::sample().snapshot(), document);
+}
+
+fn with_text() -> FakeEngine {
+    let (mut document, camera) = sample_document();
+    document.elements.push(Element {
+        id: ElementId("note".to_owned()),
+        order_key: "zz".to_owned(),
+        shape: Shape::Text(TextShape {
+            base: Base {
+                name: "note".to_owned(),
+                locked: false,
+                visible: true,
+            },
+            origin: Point::new(10.0, 20.0),
+            size: Size::new(80.0, 20.0),
+            text: "label".to_owned(),
+            font_size: 14.0,
+            fill: "#000000".parse().expect("paint"),
+            bindable: NotBindable,
+            rotation: None,
+        }),
+    });
+    FakeEngine::new(document, camera)
+}
+
+fn edit_text(text: &str) -> Action {
+    Action::EditText {
+        id: ElementId("note".to_owned()),
+        text: text.to_owned(),
+        top: 15.0,
+        size: Size::new(50.0, 10.0),
+        label: "Edit text".to_owned(),
+    }
+}
+
+#[test]
+fn editing_text_sets_the_text_box_and_top() {
+    let mut fake = with_text();
+    assert_eq!(
+        fake.dispatch(edit_text("hello")),
+        Ok(Outcome::Applied {
+            label: "Edit text".to_owned()
+        })
+    );
+    let note = fake.snapshot().elements.pop().expect("note");
+    let Shape::Text(shape) = note.shape else {
+        panic!("not text");
+    };
+    assert_eq!(shape.text, "hello");
+    assert_eq!(shape.origin, Point::new(10.0, 15.0));
+    assert_eq!(shape.size, Size::new(50.0, 14.0));
+}
+
+#[test]
+fn empty_text_deletes_the_shape() {
+    let mut fake = with_text();
+    fake.dispatch(Action::Select(SelectIntent::Set(vec![ElementId(
+        "note".to_owned(),
+    )])))
+    .expect("select");
+    assert_eq!(
+        fake.dispatch(edit_text("")),
+        Ok(Outcome::Applied {
+            label: "Delete".to_owned()
+        })
+    );
+    assert!(fake.snapshot().elements.iter().all(|e| e.id.0 != "note"));
+    assert_eq!(fake.selection().size, 0);
+}
+
+#[test]
+fn editing_missing_text_is_invalid() {
+    let mut fake = FakeEngine::sample();
+    assert_eq!(
+        fake.dispatch(edit_text("x")),
+        Err(EditError::Invalid(InvalidReason::Missing(ElementId(
+            "note".to_owned()
+        ))))
+    );
+}
+
+#[test]
+fn the_fake_point_snap_leaves_the_point() {
+    let at = Point::new(3.0, 4.0);
+    assert_eq!(
+        FakeEngine::sample().snap_point(at, 1.0),
+        PointSnap {
+            at,
+            x: None,
+            y: None,
+        }
+    );
 }

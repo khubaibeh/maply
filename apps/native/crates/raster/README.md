@@ -20,7 +20,7 @@ buffers. Rune takes that format through `Pixels::from_rgba`.
 | `Layers` | What to draw: an `Index`, the `Assets` and a `Filter`. |
 | `Filter`, `Split` | `All`, `Nothing`, `Only(ids)`, `Except(ids)`, `Above(split)`, `Below(split)`. These are the web `filterFor` cases. |
 | `Bitmap` | `width`, `height`, `rgba`, `into_rgba`. Straight alpha. |
-| `Fonts`, `Typesetter` | `Fonts::load_system()` reads the system fonts once. Each thread that draws text owns one `Typesetter`. |
+| `Fonts`, `Typesetter` | `Fonts::load_system()` reads the system fonts once. Each thread that draws text owns one `Typesetter`. `measure_box(text, size, wrap)` is the web `measureText`: with a wrap the width stays and the height is `ceil(lines * size * 1.25)`. Without one the width is `max(1, ceil(widest) + 2)`. |
 | `Image`, `Assets` | Decoded images. `Image::from_rgba` takes straight RGBA8. The crate does not decode PNG or JPEG. |
 | `AssetFeed` | Port of `assetFeed.ts` as a pure state machine: `sync`, `settle`, `forget`. |
 | `Scale`, `TileSpec`, `VisibleRange`, `Camera` | Scale buckets, tile address, visible tile range. |

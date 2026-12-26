@@ -61,9 +61,11 @@ Real:
 
 - `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`, `gesture`
 - `pick_at`, `pick_handle`, `pick_turn` and `query_rect` through the spatial index
+- `snap_point` against every shown shape and the canvas lines. It caches the targets per revision and returns the point as is when snap is off.
 - `prepare`, `install`, `hover`, `move_camera`, `take_changes`, `versions`
 - `start_gesture`, `move_gesture`, `commit_gesture` and `cancel_gesture` for move, resize, rotate, marquee and style gestures, with snap guides
-- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject` and `Snap`
+- `dispatch` for `Undo`, `Redo`, `Select` (all intents but `Key`), `Patch` (style, flags, text and font size), `Toggle`, `Remove`, `MoveBy`, `Place`, `Resize`, `Rotate`, `Align`, `Reorder`, `Restack`, `Duplicate`, `Add`, `Canvas`, `RenameProject`, `EditText` and `Snap`
+- `EditText` sets the text, width and height (at least the font size) in one undo step. Unturned text moves to the given top. Turned text keeps its turned top-left corner. Empty text deletes the shape as `Delete` and clears the selection.
 
 Still fake: everything in the table above.
 
@@ -87,6 +89,8 @@ Still fake: everything in the table above.
 | `engine.ts` `run`, `undo`, `redo` | `Engine::run`, `Engine::undo`, `Engine::redo` |
 | `actions.ts` `applyAction` | `Contract::dispatch` |
 | `edits.ts` `setFields`, `removeElements`, `setProjectName` | `commands::{set_fields, remove_selection, set_project_name}` |
+| `stageInput.ts` text commit, `textEditor.ts` `pinnedSpot` | `commands::edit_text` |
+| `indexes.snapTargets(emptySelection)` with `snapPoint` | `Contract::snap_point` |
 | element objects | `Arc<mappd_model::doc::Element>` |
 | reference equality on elements | `Arc::ptr_eq` |
 | "busy during planning" error | The borrow checker blocks it. |

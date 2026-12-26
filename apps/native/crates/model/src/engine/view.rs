@@ -404,3 +404,10 @@ pub struct ResourcesInfo {
     pub revision: u64,
     pub resources: Resources,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointSnap {
+    pub at: Point,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}

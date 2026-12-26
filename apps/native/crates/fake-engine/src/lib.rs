@@ -8,9 +8,9 @@ use mappd_model::engine::{
     Action, BindingInfo, Changes, DocInfo, EditError, EditResult, Engine, EngineMode, Flag,
     GRID_PAGE, GestureId, GestureInfo, GestureIntent, GestureKind, GestureSample, GridFilter,
     GridInfo, GridPage, GridQuery, GridRowInfo, Handle, InvalidReason, Keep, KeyPlanInfo,
-    KindCounts, Outcome, PointPart, PointSelect, PointsInfo, Prepared, ROWS_PAGE, Resources,
-    ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent, SelectedRow,
-    SelectionInfo, Slice, Stamp, Versions,
+    KindCounts, Outcome, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, ROWS_PAGE,
+    Resources, ResourcesInfo, RowBind, RowFilter, RowInfo, RowStatus, RowsPage, SelectIntent,
+    SelectedRow, SelectionInfo, Slice, Stamp, Versions,
 };
 use mappd_transfer::project::parse_project;
 use mappd_transfer::shape::KeepModes;
@@ -213,6 +213,37 @@ impl FakeEngine {
         Outcome::Applied {
             label: format!("Toggle {flag:?}"),
         }
+    }
+
+    fn edit_text(
+        &mut self,
+        id: ElementId,
+        text: String,
+        top: f64,
+        size: Size,
+        label: String,
+    ) -> EditResult {
+        let Some(at) = self.document.elements.iter().position(|e| e.id == id) else {
+            return Err(EditError::Invalid(InvalidReason::Missing(id)));
+        };
+        if text.is_empty() {
+            self.document.elements.remove(at);
+            self.selection.clear();
+            self.primary = None;
+            self.changed_doc();
+            self.pending.insert(Slice::Selection);
+            return Ok(Outcome::Applied {
+                label: "Delete".to_owned(),
+            });
+        }
+        let Shape::Text(shape) = &mut self.document.elements[at].shape else {
+            return Ok(Outcome::Unchanged);
+        };
+        shape.text = text;
+        shape.size = Size::new(size.width, size.height.max(shape.font_size));
+        shape.origin.y = top;
+        self.changed_doc();
+        Ok(Outcome::Applied { label })
     }
 
     fn changed_doc(&mut self) {
@@ -555,6 +586,16 @@ impl Engine for FakeEngine {
                 self.edit_check()?;
                 Ok(self.toggle(flag))
             }
+            Action::EditText {
+                id,
+                text,
+                top,
+                size,
+                label,
+            } => {
+                self.edit_check()?;
+                self.edit_text(id, text, top, size, label)
+            }
             Action::RenameProject(name) => {
                 self.edit_check()?;
                 self.document.name = name;
@@ -624,6 +665,14 @@ impl Engine for FakeEngine {
 
     fn hover_point(&mut self, part: Option<PointPart>) {
         self.calls.push(Call::HoverPoint(part));
+    }
+
+    fn snap_point(&self, at: Point, _zoom: f64) -> PointSnap {
+        PointSnap {
+            at,
+            x: None,
+            y: None,
+        }
     }
 
     fn pick_at(&self, at: Point, tolerance: f64) -> Option<ElementId> {
