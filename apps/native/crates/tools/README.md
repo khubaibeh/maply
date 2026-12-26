@@ -1,7 +1,7 @@
 # mappd-tools
 
-Create tools and the text editor on the stage (A-06). Port of the web `stage/tools/tools.ts`,
-`textEditor.ts` and `imagePlace.ts`.
+Create tools, the text editor and the pen on the stage (A-06, A-07). Port of the web
+`stage/tools/tools.ts`, `textEditor.ts`, `imagePlace.ts`, `pen.ts` and `penBar.ts`.
 
 ## Parts
 
@@ -33,10 +33,32 @@ Create tools and the text editor on the stage (A-06). Port of the web `stage/too
   - `edit_text` opens a text shape (not a locked one) with all text selected; turned text pins
     its turned top-left corner.
   - `commit_text` dispatches the result.
+- `pen`: `PenDraft` is one pen draft, as the web `pen.ts`.
+  - A click adds a corner knot; a drag of 3 screen px pulls a curve handle. Alt moves one handle
+    alone, Shift keeps 45° steps.
+  - A press on the first knot (8 px) closes the path; a press on the last knot pulls its handle.
+  - Knots snap like the create tools and give red guides.
+  - Undo, redo and Backspace step through the draft, not the document.
+- `pen_tool`: `PenTool` runs drafts against the engine.
+  - Enter, Finish or a double click add the path ("Draw path"). Esc drops a press, then the
+    draft. A closed path gets the content fill.
+  - With one open path selected, its ends show rings. A press on a ring continues that path;
+    the result goes through `Action::ReplacePath` ("Continue path" or "Close path").
+  - If the path changed since the draft started, a notice says so and nothing is added.
+  - Leaving the tool finishes a draft that can finish.
+- `pen_view`: draws the draft path, rubber band, handles, anchors, rings and guides as one
+  vector layer.
+- `pen_bar`: the bar with Independent, Close, New path and Finish, and the hints. `spoken` gives
+  the hint to announce; `Tools::pen_spoken` returns it when it changes.
+- `tools`: the Path tool routes presses, double clicks, hover and keys to the pen.
+  `set_tool` finishes a draft on leaving and arms the rings on entering. `Key::Modifier`
+  events update Shift and Alt during a draft.
 - `view`: `draft_view` draws the draft box and guides; `text_box` draws the text field with the
   label "Text on the canvas". Esc, Mod+Enter and focus loss commit.
 
 ## Gaps
 
 - The text box does not turn with turned text, and does not hide the shape text under it.
-- The pen tool is A-07.
+- The pen cursors (close, continue, last) are A-11; the Path tool shows the crosshair.
+- The app must switch on modifier key events and route the stage `tool_hover` and `tool_key`
+  hooks to `Tools::stage_hover` and `Tools::key`.
