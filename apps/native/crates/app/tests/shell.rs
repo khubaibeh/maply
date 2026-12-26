@@ -1284,7 +1284,7 @@ fn download_project_writes_a_mappd_file() {
     download_to(s, &path);
     assert!(path.exists());
     let toast = s.state().toast.clone().expect("a toast");
-    assert_eq!(toast.tone, ToastTone::Ok);
+    assert_eq!(toast.tone, ToastTone::Info);
     assert!(toast.text.starts_with("Saved"), "{}", toast.text);
 }
 

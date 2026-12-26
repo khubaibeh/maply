@@ -43,7 +43,7 @@ pub fn download(app: &mut App, tx: &mut Tx) {
             Ok(None) => {}
             Err(_) => {
                 let now = s.now;
-                s.notice(now, SAVE_FAILED, ToastTone::Bad, None);
+                s.notice(now, SAVE_FAILED, ToastTone::Info, None);
             }
         },
     );
@@ -63,10 +63,8 @@ pub fn save_to(app: &mut App, path: &Path, name: &str) {
             |bytes| std::fs::write(path, bytes),
         )
     };
-    match saved {
-        Ok(text) => app.notice(now, text, ToastTone::Ok, None),
-        Err(text) => app.notice(now, text, ToastTone::Bad, None),
-    }
+    let (Ok(text) | Err(text)) = saved;
+    app.notice(now, text, ToastTone::Info, None);
 }
 
 pub fn pick_open(app: &mut App, tx: &mut Tx) {
