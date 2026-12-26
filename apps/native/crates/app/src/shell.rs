@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use mappd_model::doc::ElementId;
-use mappd_model::engine::{Action, Engine, LockState, SaveState, SelectIntent};
+use mappd_model::engine::{Action, LockState, SaveState, SelectIntent};
 use mappd_stage_menu::view::Open;
 use mappd_theme::{Theme, border, shell, typography, window, z};
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
