@@ -328,5 +328,6 @@ Confidence: **H** means a direct feature with a source ref. **M** means it works
 | G7 | Scroll bar styling hooks are thin. | Hide the system bar where needed and draw our own thin bar from `on_scroll_offset` and `ScrollPos`. | No. |
 | G8 | Gradients mix in OKLab, not sRGB. | Add a mid stop computed in sRGB where a gradient looks off. | No. |
 | G9 | Pre-release API with no releases. | Pin one rev for the whole port. Bump on purpose, with `scripts/check_rune_pins.py`. | No. |
+| G10 | rune commits no view after a key or wheel handler that returns false, so a tooltip that such an event hides stays drawn. | `mappd-ui` puts the tip layer in a `RetainedRegion` and calls `Tx::invalidate_region` when a passed-through key or wheel hides a tip. | No. |
 
 Gaps that could block a 1-1 match: **G1** (until a benchmark proves a plan) and **G4** (exact text pixels). All others have direct workarounds.

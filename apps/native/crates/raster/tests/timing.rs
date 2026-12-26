@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use mappd_raster::{
+    Chunk,
     Apply, Camera, FRAME_BYTES, Filter, Fonts, Job, Layers, Output, Renderer, Scene, TileSpec, Typesetter, Variant,
     VisibleRange, render_tile,
 };
@@ -91,6 +92,7 @@ fn starry_night_renders_headless_within_budget() {
     renderer.apply(Apply {
         generation: 1,
         revision: 1,
+        chunk: Chunk::Last,
         put: items,
         remove: vec![],
         translate: None,

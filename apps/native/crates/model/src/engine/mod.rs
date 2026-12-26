@@ -34,6 +34,7 @@ pub trait Engine {
     fn doc(&self) -> DocInfo;
     fn selection(&self) -> SelectionInfo;
     fn points(&self) -> PointsInfo;
+    fn gesture(&self) -> GestureInfo;
     fn camera(&self) -> Camera;
     fn rows(&self, filter: &RowFilter, page: usize) -> RowsPage;
     fn selected_row(&self, filter: &RowFilter) -> SelectedRow;

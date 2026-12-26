@@ -111,6 +111,57 @@ pub struct SelectionInfo {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GestureKind {
+    Move,
+    Marquee,
+    Resize,
+    Rotate,
+    Style,
+    PointMarquee,
+    Anchors,
+    PointHandle,
+    Bend,
+    PointBox,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GuideAxis {
+    X,
+    Y,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuideLine {
+    pub axis: GuideAxis,
+    pub at: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TurnedBox {
+    pub bounds: Rect,
+    pub angle: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GestureInfo {
+    pub generation: u64,
+    pub revision: u64,
+    pub kind: Option<GestureKind>,
+    pub bounds: Option<Rect>,
+    pub guides: Vec<GuideLine>,
+    pub frame: Option<TurnedBox>,
+    pub angle: Option<f64>,
+}
+
+impl GestureInfo {
+    pub fn active(&self) -> bool {
+        self.kind.is_some()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NodeMode {
     Corner,
     Smooth,

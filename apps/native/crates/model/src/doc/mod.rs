@@ -9,7 +9,10 @@ pub use shape::{
     TextShape, normalize_angle,
 };
 
+use std::cmp::Ordering;
+
 use kurbo::{Point, Size};
+use mappd_index::order::JsOrder;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +94,12 @@ pub enum ImageType {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ElementId(pub String);
+
+impl JsOrder for ElementId {
+    fn js_cmp(&self, other: &Self) -> Ordering {
+        self.0.js_cmp(&other.0)
+    }
+}
 
 impl std::fmt::Display for ElementId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

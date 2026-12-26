@@ -168,11 +168,12 @@ node apps/native/fixtures/generate.ts
 - `binding()` returns `BindingInfo`.
 - `element(id)`, `paint_order(visit)` and `hovered()` give the stage its scene.
 - `pick_at`, `pick_handle`, `pick_turn` and `query_rect` give it hit tests.
+- `gesture()` returns `GestureInfo`: the gesture kind, the live box, the snap guides, the turned frame and the angle. `active()` tells if a gesture runs.
 - `resources()` returns `ResourcesInfo`, which holds `Resources { fonts_ready, pending_images }`. The default is `fonts_ready: true` and `pending_images: 0`.
 - `stamp()` returns the current `Stamp { generation, revision }`. Use it for the camera, hover and access reads, which return plain values.
 - `document_assets()` lists the asset hashes in the document. `live_assets()` adds the hashes that history still pins.
 
-**Versions.** Each slice carries `generation` and `revision`, as the web `Versioned` does: `DocInfo`, `SelectionInfo`, `PointsInfo`, `RowsPage`, `GridInfo`, `GridPage` and `ResourcesInfo`. `generation` changes on each install. `revision` changes on each document edit.
+**Versions.** Each slice carries `generation` and `revision`, as the web `Versioned` does: `DocInfo`, `SelectionInfo`, `PointsInfo`, `GestureInfo`, `RowsPage`, `GridInfo`, `GridPage` and `ResourcesInfo`. `generation` changes on each install. `revision` changes on each document edit.
 
 **Actions.** The UI sends commands:
 
@@ -200,6 +201,39 @@ node apps/native/fixtures/generate.ts
 - Moved: `FakeEngine::set_mode` is now the trait method.
 - Changed type: `Base.name` is now `String`, not `Option<String>`.
 - Removed readers: `Shape::from_value`, `Deserialize for Shape`, `ShapeError`, `PathError`, `Manifest::parse`, `parse_lines`, `ProjectError`, `Clip::parse`, `Clip::from_html`, `ClipError` and `is_hash`. Read through `mappd_transfer` instead.
+
+**Trait changes in `pkg-engine-wire`.**
+
+- Added read: `gesture() -> GestureInfo`. The fake returns `GestureInfo::default()`.
+- Added types: `GestureInfo` (with `generation` and `revision`), `GestureKind`, `GuideLine`, `GuideAxis`, `TurnedBox`.
+- Added `GestureIntent::kind()`, shared by the real engine and the fake.
+- Added `impl mappd_index::order::JsOrder for ElementId` in `mappd-model`, so `pick` breaks ties by UTF-16 order, as JS does. `mappd-model` now depends on `mappd-index`.
+
+**The real engine.** `crates/engine` ports `engine/session.ts`, `steps.ts`, `edits.ts`, `actions.ts`, `indexes/*` and the geometry parts of `domain`. It uses `mappd-index` for the spatial index, `mappd-steps` for gesture steps, `mappd-geom` for shape math and `mappd-names` for copy names.
+
+- `edits.rs`: move, nudge, place, resize, rotate, align, order, duplicate, add and canvas edits. Each plan ends with the canvas confine step.
+- `gesture.rs`: move, resize, rotate, marquee and style gestures, with snap targets, guides and the gesture slice.
+- `engine.rs`: the trait, the gesture gate (`Busy` while a gesture runs), hit tests and the prepare and install life cycle.
+
+**Timings.** `tests/starry.rs` loads the 200k-element demo and guards each step. The table gives two debug runs of the native engine and three Node runs of the web engine. Move and rotate run on the 54 443 elements of the marquee, since the full selection fills the canvas and cannot move.
+
+| Step | Native debug (ms) | Web (ms) |
+| --- | --- | --- |
+| select all | 57–167 | 53–62 |
+| selection | 39–51 | 27–29 |
+| search | 165–189 | 44–56 |
+| narrowed search | 41–45 | 12–15 |
+| lock all | 2811–2922 | 423–727 |
+| summary after edit | 42–51 | 77–110 |
+| undo | 405–520 | 86–343 |
+| pick | 0.09–0.15 | 0.3–4.8 |
+| marquee | 173–190 | 189–480 |
+| move | 1544–1864 | 17–59 |
+| undo move | 268–369 | 22–49 |
+| rotate | 1448–1628 | 819–1234 |
+| undo rotate | 429–502 | 474–708 |
+
+Debug builds run many times slower than release builds, so the guards allow 40 times the web upper bound in debug and 2 times in release.
 
 **Changes.** `take_changes()` returns the `Changes` since the last call. `versions()` returns a counter per `Slice`.
 
@@ -347,6 +381,46 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | `tip-in`, `fade-in`, `pop-in`, `float-in`, `float-up` | `motion::{TIP_IN, FADE_IN, POP_IN, FLOAT_IN, FLOAT_UP}` |
 | `updating-in`, `spin`, `pulse`, `slide` | `motion::{UPDATING_IN, SPIN, PULSE, SLIDE}` |
 
+### Controls
+
+`controls` is `mappd_theme::controls`. Web names come from `ui/styles.ts`, `components/Tips.ts`, `components/brand.ts` and the Tailwind classes there.
+
+| Web | Rust |
+| --- | --- |
+| `btn` `h-7`, small `h-6`, small icon `size-[22px]` | `controls::btn::{H, H_SM, ICON_SM}` |
+| `btn` `px-2.5`, small `px-2`, `gap-1.5`, small `gap-[5px]`, `border` | `controls::btn::{PX, PX_SM, GAP, GAP_SM, BORDER}` |
+| `solidFull` light, dark | `controls::btn::{SOLID_LIGHT, SOLID_DARK}` (`Raised` with rest and hover `Face`, text, shadow) |
+| `outlineFull` light, dark | `controls::btn::{OUTLINE_LIGHT, OUTLINE_DARK}` |
+| `dangerFull` light, dark | `controls::btn::{DANGER_LIGHT, DANGER_DARK}` |
+| tip `gap` 6, window `margin` 8 | `controls::tip::{GAP, MARGIN}` |
+| tip `min-h-[26px]`, `max-w-[260px]`, `px-2`, `py-1`, `gap-2`, keys `gap-[3px]`, `leading-[1.4]` | `controls::tip::{MIN_H, MAX_W, PX, PY, GAP_INNER, KEYS_GAP, LEADING}` |
+| tip arrow `size-2`, `rounded-[1px]`, `-3px`, clamp 10 | `controls::tip::{ARROW, ARROW_RADIUS, ARROW_OUT, ARROW_EDGE}` |
+| tip delay 450ms, warm 300ms | `controls::tip::{DELAY_SECS, WARM_SECS}` |
+| tip `shadow-[0_4px_12px_-2px_rgba(0,0,0,.25)]` | `controls::tip::SHADOW` |
+| tip kbd `rgba(255,255,255,.05)`, edge `.26` to `.03` | `controls::tip::{KEY_FACE, KEY_TOP, KEY_BOT}` |
+| `kbd` `h-[18px]`, `min-w-[18px]`, `px-[5px]`, `rounded-[4px]`, `gap-[3px]` | `controls::kbd::{SIZE, PX, RADIUS, GAP}` |
+| `segmented` `p-[3px]`, `rounded-[9px]`, `h-6`, arrows `h-[26px]` | `controls::seg::{TRAY_PAD, TRAY_RADIUS, H, ARROW_H}` |
+| `chip` `h-6`, `min-w-[26px]` | `controls::chip::{H, MIN_W}` |
+| `switch` `w-[30px]`, `h-[18px]`, knob 14, inset 2, travel 12 | `controls::switch::{W, H, KNOB, INSET, TRAVEL}` |
+| switch knob `0_1px_2px_rgba(0,0,0,.25)` | `controls::switch::KNOB_SHADOW` |
+| `field` `h-[26px]`, ring 3, scrub 2px, tag `w-[42px]`, `min-w-[10px]` | `controls::field::{H, RING, SCRUB_PX, TAG_WIDE, TAG_MIN}` |
+| area `min-h-[48px]`, key list `min-w-[160px]`, `max-h-[320px]`, gap 2, dashed 3 | `controls::field::{AREA_MIN_H, LIST_MIN_W, LIST_MAX_H, LIST_GAP, DASH}` |
+| `search` `h-[26px]`, tall `h-[30px]` | `controls::search::{H, H_TALL}` |
+| `projectInput` `h-6`, `min-w-[48px]`, `max-w-[320px]` | `controls::search::{PROJECT_H, PROJECT_MIN_W, PROJECT_MAX_W}` |
+| `menuPopup` `min-w-[230px]`, select `max-h-[320px]` `max-w-[320px]`, item `h-7`, check `size-3.5`, window margin 8 | `controls::menu::{MIN_W, SELECT_MAX_H, SELECT_MAX_W, ITEM_H, CHECK, MARGIN}` |
+| top strip menu `sideOffset` 6, select `sideOffset` 4, pop scale .96 | `controls::menu::{SIDE_OFFSET, SELECT_OFFSET, POP_SCALE}` |
+| menu header `p-[6px_8px_4px]` | `controls::menu::{HEADER_PT, HEADER_PB}` |
+| `dialog` `w-[720px]`, `rounded-[14px]`, `px-6`, `py-12`, pop scale .97 | `controls::dialog::{W, RADIUS, PX, PY, POP_SCALE}` |
+| `spinner`, `pulse`, `progress` | `controls::status::{SPINNER, PULSE, PULSE_SM, BAR_W, BAR_H}` |
+| `notice` `h-[30px]`, `btnNotice` `h-[22px]`, `badge` `h-[18px]` | `controls::status::{NOTICE_H, NOTICE_BTN_H, BADGE_H}` |
+| `listEmpty` icon 36, `rounded-[9px]`, text `max-w-[240px]`, `suggest` `h-[22px]` | `controls::status::{EMPTY_ICON, EMPTY_ICON_RADIUS, EMPTY_TEXT_W, SUGGEST_H}` |
+| brand `w-[22px]`, `viewBox 0 0 512 512` | `controls::brand::{SIZE, VIEW}` |
+| brand `tints` | `controls::brand::TINTS` |
+| brand flap `#ececec`, sticker `#fff`, read `fill-opacity` .28, shadow `fill-opacity` .3 | `controls::brand::{FLAP, STICKER, READ_OPACITY, SHADOW_OPACITY}` |
+| `.brand-turn` `rotate(-8deg)` to `translateY(-23px) rotate(-2deg) scale(1.08)` | `controls::brand::{TILT_DEG, LIFT_Y, LIFT_TILT_DEG, LIFT_SCALE}` |
+| `.brand-shadow` `translate(14 26)` to `translate(24px,58px)`, `opacity-80` | `controls::brand::{SHADOW_AT, SHADOW_LIFT_AT, SHADOW_LIFT_OPACITY}` |
+| peel `clip-path` at 64% | `controls::brand::PEEL_AT` |
+
 ### Assets
 
 | Web | Rust |
@@ -357,6 +431,11 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 | `demos/starry-night.bin` | `STARRY_NIGHT_DEMO`, parsed by `mappd_model::wire::demo::Demo` |
 
 ## Known gaps
+
+- Compact moves are not ported. The web shifts 2048 or more members through drifting anchors in the index core, with no change per element. The native engine writes one change per element, so large moves and their undo run far slower.
+- `Prepared::step` in the real engine does all its work in the first call and ignores the budget.
+- Point mode (ENG-10) and name and grid edits (ENG-12) are not in the real engine. Point intents return `Invalid(Edit("not-editing"))`.
+- The web stage "settle before busy" step (`attachStage`) is not ported.
 
 - The right drawer has no open or close motion yet. The panel shows or hides at once.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.

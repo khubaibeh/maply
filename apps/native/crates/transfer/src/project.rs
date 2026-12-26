@@ -350,7 +350,7 @@ fn line_count(text: &str) -> usize {
     }
 }
 
-pub(crate) fn with_ids(shapes: Vec<Shape>) -> Vec<Element> {
+pub fn with_ids(shapes: Vec<Shape>) -> Vec<Element> {
     let count = shapes.len();
     shapes
         .into_iter()
