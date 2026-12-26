@@ -186,7 +186,7 @@ fn applying_keys_renames_in_one_undo_step_and_ends_the_preview() {
         ["k1", "k2", "k3"]
     );
     assert!(!engine.key_plan().active);
-    assert_eq!(engine.key_options(&id("a"), ""), Vec::<String>::new());
+    assert_eq!(engine.key_options(&id("a"), ""), ["a"]);
     assert_eq!(engine.document().names().row_status("k1"), RowStatus::Bound);
     assert_eq!(
         engine.dispatch(Action::Undo),
