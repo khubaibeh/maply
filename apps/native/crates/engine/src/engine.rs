@@ -1199,6 +1199,10 @@ impl Contract for Engine {
         }
     }
 
+    fn edited_since(&self, revision: u64) -> Option<mappd_model::engine::Edited> {
+        self.document.edited_since(revision)
+    }
+
     fn document_assets(&self) -> Vec<String> {
         let assets: BTreeSet<&str> = self
             .document
