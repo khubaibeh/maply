@@ -920,6 +920,7 @@ dependencies = [
  "mappd-geom",
  "mappd-model",
  "mappd-names",
+ "mappd-path",
  "mappd-raster",
  "mappd-stage",
  "mappd-theme",
