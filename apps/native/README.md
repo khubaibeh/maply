@@ -444,6 +444,9 @@ Every web token maps to a Rust name in `mappd_theme`. `colors` is `Theme::get(sc
 - The right drawer slides in and out, but it also slides after a keyboard toggle. The web turns the slide off under keyboard input.
 - Menu items, buttons and lock actions with no owner yet render disabled: new project, all projects, demos, open file, import SVG, download, export SVG, delete, help, take over, cancel, save as new and reload. The panel's Assign keys and Export names events do nothing yet.
 - The app opens an untitled document through the workspace install. Stored projects wait on A-19.
+- The canvas hosts the `mappd-stage` view. The zoom, fit and open view requests move its camera, and cameras save in the app prefs until the store lands. Selection overlays (A-04), tools (A-06) and the text editor (STG-09) do not show yet.
+- A right click picks at 4 / zoom and selects the hit, or clears the selection on a miss outside the selection box. The engine contract has no selection ids, so a hit inside the box of a multi-selection keeps that selection. In point mode the click does not mark the part under the pointer yet, because the contract has no point pick.
+- Paste and Continue path store `App::paste` and `App::pen` requests for the clipboard (STG-15) and the pen tool (A-06). Nothing reads them yet. The app has no tool state, so the selection bar treats the select tool as on.
 - Grid coercion is strict. The web app turns odd grid cells into text; `NameGrid` rejects them.
 - Path normalizing, path repair and the meta fault check belong to `crates/geom`.
 - The color picker pad and hue bar blend in sRGB, not OKLab (rune gap G8). The pad uses nine sampled white-to-hue stops under a clear-to-black overlay. The hue bar uses 13 stops, one per 30 degrees.

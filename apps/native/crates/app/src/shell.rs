@@ -1,6 +1,9 @@
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::ElementId;
-use mappd_model::engine::{Action, Engine, EngineMode, LockState, SaveState, SelectIntent};
+use mappd_model::engine::{
+    Action, Engine, EngineMode, LockState, PointsInfo, SaveState, SelectIntent,
+};
+use mappd_stage_menu::view::Open;
 use mappd_theme::{Theme, border, shell, typography, window, z};
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
 
@@ -24,6 +27,11 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= mappd_elements::poll(app, tx);
     changed |= app.tick(now);
+    let polled = app.poll_stage(changes, now);
+    changed |= polled.changed;
+    if let Some(wake) = polled.wake {
+        tx.wake_after(wake);
+    }
     let title = app.window_title();
     if title != app.title {
         tx.set_title(title.clone());
@@ -52,10 +60,11 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let c = &t.colors;
     cx.foreground(c.text);
     cx.focus_ring(border::FOCUS_OUTLINE, border::FOCUS_OFFSET, c.ff_line);
-    app.ui.view(t, cx, |_| page(app, t))
+    let window = cx.window_size();
+    app.ui.view(t, cx, |_| page(app, t, window))
 }
 
-fn page(app: &App, t: &'static Theme) -> El {
+fn page(app: &App, t: &'static Theme, window: (f32, f32)) -> El {
     let right = if app.panel_column {
         shell::RIGHT + shell::GUTTER
     } else {
@@ -80,7 +89,7 @@ fn page(app: &App, t: &'static Theme) -> El {
         ])
         .child(top_strip::view(app, t).grid_place(0, 3, 0, 1))
         .child(slots::left(app, t).grid_place(0, 1, 1, 1))
-        .child(stage::view(app, t).grid_place(1, 1, 1, 1))
+        .child(stage::view(app, t, window).grid_place(1, 1, 1, 1))
         .child(bottom_strip::view(app, t).grid_place(0, 3, 2, 1));
     grid = grid.child(
         row()
@@ -96,6 +105,9 @@ fn page(app: &App, t: &'static Theme) -> El {
         Some(TopMenu::Scheme) => grid.child(whole(top_strip::scheme_menu(app, t))),
         None => grid,
     };
+    if let Some(open) = app.stage_menu {
+        grid = grid.child(whole(stage::menu(app, t, open)));
+    }
     if app.booting {
         grid = grid.child(whole(covers::boot(t)).paint_order(z::Z90));
     }
@@ -216,6 +228,27 @@ fn mixed(app: &mut App) {
     select(app, &["e0", "e4", "e6"]);
 }
 
+fn stage_menu(app: &mut App) {
+    select(app, &["e4"]);
+    app.open_stage_menu([160.0, 120.0]);
+}
+
+fn points(app: &mut App) {
+    app.engine = fake(|e| {
+        e.set_points(PointsInfo {
+            active: true,
+            anchors: 2,
+            ..PointsInfo::default()
+        })
+    });
+    app.settle();
+}
+
+fn more_menu(app: &mut App) {
+    select(app, &["e4"]);
+    app.stage_menu = Some(Open::More);
+}
+
 fn picker(app: &mut App) {
     select(app, &["e4"]);
     inspector::toggle_picker(app, ColorTarget::Fill);
@@ -258,6 +291,9 @@ pub const SCENES: &[Scene] = scenes![
     "-text" => text,
     "-mixed" => mixed,
     "-picker" => picker,
+    "-stage-menu" => stage_menu,
+    "-more-menu" => more_menu,
+    "-points" => points,
 ];
 
 pub const FONTS: &[&[u8]] = &[typography::FONT_FILE];
