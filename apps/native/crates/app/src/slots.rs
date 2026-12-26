@@ -1,6 +1,7 @@
 use mappd_theme::{Theme, shell};
 use rune::{El, Shadow, col, el};
 
+use crate::inspector;
 use crate::state::App;
 
 pub const LEFT: &str = "left-slot";
@@ -33,7 +34,7 @@ pub fn names(_app: &App, t: &Theme) -> El {
         .fill(t.colors.bg)
 }
 
-pub fn right(_app: &App, t: &Theme) -> El {
+pub fn right(app: &App, t: &Theme) -> El {
     col()
         .key(RIGHT)
         .role("region")
@@ -50,4 +51,5 @@ pub fn right(_app: &App, t: &Theme) -> El {
             color: t.colors.chrome,
             inset: false,
         })
+        .child(inspector::view(app, t))
 }
