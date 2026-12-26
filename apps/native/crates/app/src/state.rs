@@ -22,6 +22,7 @@ use mappd_store::error::{Problem, StorageError};
 use mappd_store::ids::ProjectId;
 use mappd_store::project::Gesture;
 use mappd_theme::{Scheme, Theme, motion};
+use mappd_transfer::project::ParsedProject;
 use mappd_ui::ui::Ui;
 use mappd_workspace::install::{INSTALL_SLICE, Install, Step};
 use mappd_workspace::session::{OpenEvent, Session};
@@ -30,6 +31,7 @@ use rune::prefs::Prefs;
 use rune::{ColorScheme, TextEdit, Tx};
 
 use crate::assign::{self, Assign};
+use crate::files;
 use crate::inspector::Inspector;
 use crate::text::{self, StorageProblem};
 
@@ -198,9 +200,7 @@ pub enum Request {
 impl Request {
     pub fn ready(&self) -> bool {
         match self {
-            Request::OpenFile
-            | Request::ImportSvg
-            | Request::DownloadProject
+            Request::ImportSvg
             | Request::ExportSvg
             | Request::Help
             | Request::TakeOver
@@ -208,7 +208,9 @@ impl Request {
             | Request::SaveCopy
             | Request::Reload
             | Request::ExportNames(_) => false,
-            Request::NewProject
+            Request::OpenFile
+            | Request::DownloadProject
+            | Request::NewProject
             | Request::NewDemo
             | Request::NewStarryNight
             | Request::AllProjects
@@ -251,6 +253,7 @@ pub struct App {
     view_done: u64,
     session: Option<Session>,
     open_notice: Option<String>,
+    adopting: Option<u64>,
     boot_due: Option<f64>,
     panel_due: Option<f64>,
     install: Option<Install>,
@@ -293,6 +296,7 @@ impl App {
             view_done: 0,
             session: None,
             open_notice: None,
+            adopting: None,
             boot_due: None,
             panel_due: None,
             install: Some(untitled()),
@@ -310,6 +314,39 @@ impl App {
 
     pub fn has_session(&self) -> bool {
         self.session.is_some()
+    }
+
+    pub fn session(&self) -> Option<&Session> {
+        self.session.as_ref()
+    }
+
+    pub fn can_open_file(&self) -> bool {
+        self.phase != Phase::Opening
+            && self.importing.is_none()
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.is_busy())
+    }
+
+    pub fn adopt(&mut self, token: u64, parsed: ParsedProject) {
+        let Some(session) = self.session.as_mut() else {
+            self.importing = None;
+            return;
+        };
+        session.adopt(self.engine.as_ref(), Instant::now(), parsed);
+        self.adopting = Some(token);
+    }
+
+    pub fn failed_import(&mut self, token: u64, now: f64, text: impl Into<String>) {
+        if self
+            .importing
+            .as_ref()
+            .is_some_and(|import| import.token == token)
+        {
+            self.importing = None;
+            self.notice(now, text, ToastTone::Bad, None);
+        }
     }
 
     pub fn store_busy(&self) -> bool {
@@ -372,6 +409,8 @@ impl App {
     pub fn request(&mut self, request: Request, tx: &mut Tx) {
         self.close_menu();
         match request {
+            Request::OpenFile => files::pick_open(self, tx),
+            Request::DownloadProject => files::download(self, tx),
             Request::NewProject => self.new_project(Fresh::Blank),
             Request::NewDemo => self.new_project(Fresh::Demo),
             Request::NewStarryNight => self.new_project(Fresh::StarryNight),
@@ -382,9 +421,10 @@ impl App {
         }
     }
 
-    pub fn dialog_event(&mut self, now: f64, event: DialogEvent) {
+    pub fn dialog_event(&mut self, now: f64, event: DialogEvent, tx: &mut Tx) {
         match event {
-            DialogEvent::RequestedClose | DialogEvent::RequestedOpenFile => {}
+            DialogEvent::RequestedClose => {}
+            DialogEvent::RequestedOpenFile => files::pick_open(self, tx),
             DialogEvent::RequestedOpen(project) => self.open_project(project),
             DialogEvent::RequestedNew => self.new_project(Fresh::Blank),
             DialogEvent::DeletedOpenProject(name) => self.reopen_after_delete(now, name),
@@ -405,6 +445,15 @@ impl App {
             _ => None,
         };
         let changed = event.is_some();
+        if event.is_some()
+            && let Some(token) = self.adopting.take()
+            && self
+                .importing
+                .as_ref()
+                .is_some_and(|import| import.token == token)
+        {
+            self.importing = None;
+        }
         match event {
             Some(OpenEvent::Opened(opened)) => {
                 self.project.id = Some(opened.project.to_string());

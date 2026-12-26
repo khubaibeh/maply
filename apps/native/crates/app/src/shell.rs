@@ -34,7 +34,7 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
     }
     for event in app.dialog.take_events() {
-        app.dialog_event(now, event);
+        app.dialog_event(now, event, tx);
         changed = true;
     }
     if let Some(key) = app.focus.take() {

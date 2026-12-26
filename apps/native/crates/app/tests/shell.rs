@@ -530,14 +530,7 @@ fn project_menu_lists_the_web_items() {
         assert!(s.shows(label), "{label}");
     }
     assert_eq!(s.info("pm-delete").map(|e| e.disabled), Some(true));
-    for key in [
-        "pm-new",
-        "pm-all",
-        "pm-demo",
-        "pm-starry",
-        "pm-open",
-        "pm-download",
-    ] {
+    for key in ["pm-new", "pm-all", "pm-demo", "pm-starry", "pm-open"] {
         assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
     }
     assert_eq!(s.info("pm-rename").map(|e| e.disabled), Some(false));
@@ -1183,7 +1176,11 @@ fn new_and_open_switch_the_stored_project() {
     assert_ne!(first, second);
     assert_eq!(listed(s, 2).len(), 2);
     let back = first.clone();
-    s.act(|app, now| app.dialog_event(now, DialogEvent::RequestedOpen(back)));
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        let now = app.now;
+        app.dialog_event(now, DialogEvent::RequestedOpen(back), tx);
+    });
+    s.poll();
     settle_store(s);
     assert_eq!(open_id(s), Some(first));
 }
@@ -1251,4 +1248,75 @@ fn the_real_engine_sample_disables_unbuilt_actions() {
     for key in ["copy", "paste"] {
         assert_eq!(s.info(key).map(|e| e.disabled), Some(true), "{key}");
     }
+}
+
+fn download_to(s: &mut Shell, path: &std::path::Path) {
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::DownloadProject, tx));
+    let name =
+        s.rt.file_dialog()
+            .and_then(|(_, options)| options.file_name.clone())
+            .expect("a save dialog");
+    assert!(name.ends_with(".mappd"), "{name}");
+    s.rt.resolve_file_dialog(Some(path.to_path_buf()))
+        .expect("the dialog resolves");
+    s.poll();
+}
+
+fn open_from(s: &mut Shell, path: &std::path::Path) {
+    s.rt.update(|app: &mut App, tx: &mut Tx| app.request(Request::OpenFile, tx));
+    assert!(s.rt.file_dialog().is_some());
+    s.rt.resolve_file_dialog(Some(path.to_path_buf()))
+        .expect("the dialog resolves");
+    s.poll();
+}
+
+#[test]
+fn download_project_writes_a_mappd_file() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let out = tempfile::tempdir().expect("temp dir");
+    let path = out.path().join("map.mappd");
+    download_to(s, &path);
+    assert!(path.exists());
+    let toast = s.state().toast.clone().expect("a toast");
+    assert_eq!(toast.tone, ToastTone::Ok);
+    assert!(toast.text.starts_with("Saved"), "{}", toast.text);
+}
+
+#[test]
+fn open_file_adopts_a_saved_project() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let out = tempfile::tempdir().expect("temp dir");
+    let path = out.path().join("map.mappd");
+    download_to(s, &path);
+    let first = open_id(s).expect("first project");
+    open_from(s, &path);
+    settle_store(s);
+    assert!(s.state().importing.is_none());
+    assert_ne!(open_id(s), Some(first));
+    assert_eq!(listed(s, 2).len(), 2);
+}
+
+#[test]
+fn open_file_reports_a_broken_file() {
+    let mut stored = stored();
+    let s = &mut stored.s;
+    let out = tempfile::tempdir().expect("temp dir");
+    let path = out.path().join("junk.mappd");
+    std::fs::write(&path, b"not a zip").expect("writes");
+    open_from(s, &path);
+    assert!(s.state().importing.is_none());
+    let toast = s.state().toast.clone().expect("a toast");
+    assert_eq!(toast.tone, ToastTone::Bad);
+    assert_eq!(listed(s, 1).len(), 1);
+}
+
+#[test]
+fn file_items_need_a_store() {
+    let mut s = Shell::ready(false);
+    s.click("project-trigger");
+    s.step(0.3);
+    assert_eq!(s.info("pm-open").map(|e| e.disabled), Some(true));
+    assert_eq!(s.info("pm-download").map(|e| e.disabled), Some(false));
 }

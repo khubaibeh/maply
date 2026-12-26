@@ -198,7 +198,7 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     .item(ask(
         item("pm-open", "Open file", Icon::Upload).hint(".mappd, .svg"),
         Request::OpenFile,
-        opening,
+        opening || !stored,
     ))
     .item(ask(
         item("pm-import", "Import SVG", Icon::Image),
@@ -208,7 +208,7 @@ pub fn project_menu(app: &App, t: &Theme) -> El {
     .item(ask(
         item("pm-download", "Download project", Icon::Download),
         Request::DownloadProject,
-        !has_doc,
+        !has_doc || app.store_busy(),
     ))
     .item(ask(
         item("pm-export", "Export SVG", Icon::Download),
