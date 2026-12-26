@@ -7,7 +7,7 @@ use kurbo::Rect;
 use mappd_index::slots::Slot;
 use mappd_model::doc::{Element, ElementId, Paint, Shape, ShapeKind};
 use mappd_model::engine::{
-    Changes, DocInfo, Field, FieldValue, ROWS_PAGE, RowBind, RowFilter, RowInfo, RowsPage, Scalar,
+    Changes, DocInfo, Field, FieldValue, ROWS_PAGE, RowFilter, RowInfo, RowsPage, Scalar,
     SelectedRow, SelectionInfo, Slice,
 };
 
@@ -228,6 +228,7 @@ impl<'a> RowList<'a> {
 struct CachedOrder {
     revision: (u64, u64),
     kinds: Vec<ShapeKind>,
+    flags: Flags,
     search: String,
     list: Rc<SlotList>,
 }
@@ -237,6 +238,30 @@ pub(crate) struct Projections {
     doc: RefCell<Option<DocInfo>>,
     selection: RefCell<Option<SelectionInfo>>,
     orders: RefCell<Vec<CachedOrder>>,
+    errors: RefCell<Option<((u64, u64, u64), usize)>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Flags {
+    issues: bool,
+    unbound: bool,
+    names: u64,
+}
+
+impl Flags {
+    fn of(document: &Document, filter: &RowFilter) -> Flags {
+        let on = filter.issues_only || filter.unbound_only;
+        Flags {
+            issues: filter.issues_only,
+            unbound: filter.unbound_only,
+            names: if on { document.names().version() } else { 0 },
+        }
+    }
+
+    fn keeps(self, document: &Document, element: &Element) -> bool {
+        let names = document.names();
+        (!self.issues || names.flagged(element)) && (!self.unbound || names.unbound(element))
+    }
 }
 
 fn kinds_of(field: Field) -> u16 {
@@ -402,10 +427,10 @@ fn single<'a>(document: &'a Document, selection: &Selection) -> Option<&'a Eleme
 
 impl Projections {
     pub(crate) fn invalidate(&mut self, changes: Changes) {
-        if changes.contains(Slice::Doc) {
+        if changes.touches(&[Slice::Doc, Slice::Grid]) {
             *self.doc.get_mut() = None;
         }
-        if changes.touches(&[Slice::Selection, Slice::Summary]) {
+        if changes.touches(&[Slice::Selection, Slice::Summary, Slice::Grid]) {
             *self.selection.get_mut() = None;
         }
     }
@@ -441,7 +466,15 @@ impl Projections {
                     fields: summarize(document, slots, measured.bits),
                     asset: single.and_then(|e| asset_of(&e.shape)),
                     bindable: measured.bindable,
-                    rowless: 0,
+                    rowless: if slots.len() > 1 {
+                        slots
+                            .iter()
+                            .filter_map(|slot| document.at(*slot))
+                            .filter(|e| document.names().rowless(e))
+                            .count()
+                    } else {
+                        0
+                    },
                 }
             })
             .clone();
@@ -455,16 +488,22 @@ impl Projections {
         rows_revision: u64,
         filter: &RowFilter,
     ) -> RowList<'a> {
-        if filter.search.is_empty() && filter.kinds.is_empty() {
+        if filter.search.is_empty()
+            && filter.kinds.is_empty()
+            && !filter.issues_only
+            && !filter.unbound_only
+        {
             return RowList {
                 document,
                 list: None,
             };
         }
         let revision = (document.generation(), rows_revision);
+        let flags = Flags::of(document, filter);
         let search = filter.search.to_lowercase();
         let mut orders = self.orders.borrow_mut();
-        let fits = |c: &CachedOrder| c.revision == revision && c.kinds == filter.kinds;
+        let fits =
+            |c: &CachedOrder| c.revision == revision && c.kinds == filter.kinds && c.flags == flags;
         if let Some(hit) = orders.iter().find(|c| fits(c) && c.search == search) {
             return RowList {
                 document,
@@ -489,6 +528,7 @@ impl Projections {
                 .filter(|slot| {
                     kinds == 0 || document.fact(*slot).is_some_and(|f| f.bits & kinds != 0)
                 })
+                .filter(|slot| document.at(*slot).is_some_and(|e| flags.keeps(document, e)))
                 .collect(),
         };
         let list = if search.is_empty() {
@@ -515,6 +555,7 @@ impl Projections {
         let mut kept = vec![CachedOrder {
             revision,
             kinds: filter.kinds.clone(),
+            flags,
             search,
             list: Rc::clone(&list),
         }];
@@ -554,11 +595,16 @@ impl Projections {
                     id: e.id.clone(),
                     name: base.name.clone(),
                     kind: e.shape.kind(),
-                    issues: Vec::new(),
+                    issues: document
+                        .names()
+                        .issues_of(e)
+                        .iter()
+                        .map(|issue| issue.key().to_owned())
+                        .collect(),
                     visible: base.visible,
                     locked: base.locked,
                     selected: selection.holds(slot),
-                    bind: RowBind::None,
+                    bind: document.names().row_bind(e),
                 }
             })
             .collect();
@@ -585,8 +631,30 @@ impl Projections {
         SelectedRow {
             revision: selection.revision(),
             index,
-            errors: 0,
+            errors: self.errors(document, selection),
             size: selection.len(),
         }
+    }
+
+    fn errors(&self, document: &Document, selection: &Selection) -> usize {
+        let key = (
+            document.generation(),
+            document.revision(),
+            selection.revision(),
+        );
+        if let Some((at, count)) = *self.errors.borrow()
+            && at == key
+        {
+            return count;
+        }
+        let names = document.names();
+        let count = selection
+            .slots()
+            .iter()
+            .filter_map(|slot| document.at(*slot))
+            .filter(|e| names.flagged(e))
+            .count();
+        *self.errors.borrow_mut() = Some((key, count));
+        count
     }
 }

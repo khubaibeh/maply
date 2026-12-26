@@ -10,12 +10,13 @@ use mappd_geom::rotation::centre_of;
 use mappd_geom::shape::Shape as Geom;
 use mappd_model::doc::{self, Camera, Canvas, Element, ElementId, Shape, ShapeKind};
 use mappd_model::engine::{
-    Action, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult, Engine as Contract,
-    EngineMode, Field, FieldValue, Flag, GestureId, GestureInfo, GestureIntent, GestureKind,
-    GestureSample, GridInfo, GridPage, GridQuery, Handle, InvalidReason, Keep, KeyOrder, KeyPair,
-    KeyPlanInfo, Outcome, PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo,
-    Prepared, Resources, ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow,
-    SelectionInfo, Slice, Stamp, Versions,
+    Action, BindStatus, BindingInfo, Changes, Coalesce, DocInfo, EditError, EditResult,
+    ElementTotals, Engine as Contract, EngineMode, Field, FieldValue, Flag, GRID_PAGE, GestureId,
+    GestureInfo, GestureIntent, GestureKind, GestureSample, GridInfo, GridPage, GridQuery,
+    GridRowInfo, Handle, InvalidReason, Keep, KeyOrder, KeyPair, KeyPlanInfo, Outcome,
+    PAYLOAD_BYTES, Patch, PointPart, PointSelect, PointSnap, PointsInfo, Prepared, Resources,
+    ResourcesInfo, RowFilter, RowsPage, Scalar, SelectIntent, SelectedRow, SelectionInfo, Slice,
+    Stamp, Versions,
 };
 use mappd_names::names::{
     ElementKind, NameIssues, TakenNames, clean_name, next_free_name, sanitize_name,
@@ -42,7 +43,7 @@ use crate::history::{History, Record, measure};
 use crate::keys::{
     ASSIGN_LABEL, KEY_OPTIONS, KeyList, KeyPlan, free_keys_in, grid_order, plan_keys, rank_keys,
 };
-use crate::names::{bindable, name_of};
+use crate::names::{RowKeys, bindable, name_of};
 use crate::prepare::{Prepare, Ready};
 use crate::projections::{Projections, RowList, measure as measure_slots};
 use crate::session::{Selection, Session, SessionKeep};
@@ -103,6 +104,18 @@ struct PlanKey {
     keys: u64,
     bind: u64,
     view: Option<GridQuery>,
+}
+
+const SUGGESTIONS: usize = 3;
+
+type GridOrder = ((u64, u64, GridQuery), Arc<Vec<usize>>);
+
+fn key_suggestion(key: &str, issues: &[String], taken: &RowKeys) -> Option<String> {
+    if key.is_empty() || issues.is_empty() {
+        return None;
+    }
+    let name = next_free_name(&sanitize_name(key, "row"), taken);
+    (name != key).then_some(name)
 }
 
 fn kind_of(kind: ShapeKind) -> ElementKind {
@@ -310,6 +323,7 @@ pub struct Engine {
     key_source: Option<(KeyOrder, usize)>,
     key_revision: u64,
     names_query: RefCell<GridQuery>,
+    grid_cache: RefCell<Option<GridOrder>>,
     key_plan: RefCell<Option<(PlanKey, Arc<KeyPlan>)>>,
     free_keys: RefCell<Option<FreeKeys>>,
     turned: Option<Turned>,
@@ -340,6 +354,7 @@ impl Engine {
             key_source: None,
             key_revision: 0,
             names_query: RefCell::new(GridQuery::default()),
+            grid_cache: RefCell::new(None),
             key_plan: RefCell::new(None),
             free_keys: RefCell::new(None),
             turned: None,
@@ -496,7 +511,7 @@ impl Engine {
             mask.insert(Slice::Grid);
         }
         if change_set.grid.is_some() {
-            mask.merge(Changes::of(&[Slice::Grid, Slice::Doc]));
+            mask.merge(Changes::of(&[Slice::Grid, Slice::Doc, Slice::Rows]));
         }
         if change_set.name.is_some() || change_set.canvas.is_some() {
             mask.insert(Slice::Doc);
@@ -683,6 +698,55 @@ impl Engine {
         *self.key_plan.borrow_mut() = None;
         self.mark(Changes::NONE.with(Slice::Keys));
         Ok(())
+    }
+
+    fn grid_view(&self, query: &GridQuery) -> Option<Arc<Vec<usize>>> {
+        let key = (
+            self.document.generation(),
+            self.document.revision(),
+            query.clone(),
+        );
+        if let Some((at, order)) = self.grid_cache.borrow().as_ref()
+            && *at == key
+        {
+            return Some(Arc::clone(order));
+        }
+        let order = Arc::new(grid_order(
+            self.document.grid(),
+            self.document.names(),
+            query,
+        )?);
+        *self.grid_cache.borrow_mut() = Some((key, Arc::clone(&order)));
+        Some(order)
+    }
+
+    fn name_suggestions(&self, element: &Element) -> Vec<String> {
+        let own = HashSet::from([element.id.clone()]);
+        let taken = self.document.names().besides(&own);
+        let base = clean_name(name_of(element));
+        let words: Vec<&str> = base.split_whitespace().collect();
+        let seeds = if words.len() > 1 {
+            vec![words.join("_"), words.join("-"), words.concat()]
+        } else {
+            vec![base.clone()]
+        };
+        let fallback = kind_of(element.shape.kind()).default_name();
+        let mut out: Vec<String> = Vec::new();
+        for seed in seeds {
+            let clean = sanitize_name(&seed, &fallback);
+            let free = if taken.has(&clean) {
+                next_free_name(&clean, &taken)
+            } else {
+                clean
+            };
+            if !out.contains(&free) && !NameIssues::of(&free).has_error() {
+                out.push(free);
+            }
+            if out.len() == SUGGESTIONS {
+                break;
+            }
+        }
+        out
     }
 
     fn free_keys(&self) -> Arc<KeyList> {
@@ -1038,8 +1102,8 @@ impl Contract for Engine {
             name: self.document.name().to_owned(),
             total: self.document.len(),
             kinds: self.stats.kinds(),
-            issue_count: 0,
-            unbound: 0,
+            issue_count: self.document.names().flagged_count(),
+            unbound: self.document.names().unbound_count(),
             canvas: self.document.canvas().clone(),
             min_size: self.stats.min_size(),
             undo: self.history.undo_label().map(str::to_owned),
@@ -1148,28 +1212,83 @@ impl Contract for Engine {
     }
 
     fn grid(&self) -> GridInfo {
+        let names = self.document.names();
+        let bindable = names.bindable_count();
+        let unbound = names.unbound_count();
         GridInfo {
             generation: self.document.generation(),
             revision: self.document.revision(),
             headers: self.document.grid().headers.clone(),
             row_count: self.document.grid().rows.len(),
-            ..GridInfo::default()
+            rows: names.totals(),
+            elements: ElementTotals {
+                bound: bindable - unbound,
+                unbound,
+                off: self.document.len() - bindable,
+            },
+            problem: None,
         }
     }
 
-    fn grid_rows(&self, query: &GridQuery, _page: usize) -> GridPage {
+    fn grid_rows(&self, query: &GridQuery, page: usize) -> GridPage {
         if self.access.mode() != EngineMode::Closed {
             self.names_query.borrow_mut().clone_from(query);
         }
+        let grid = self.document.grid();
+        let names = self.document.names();
+        let order = self.grid_view(query);
+        let total = order.as_ref().map_or(grid.rows.len(), |order| order.len());
+        let start = page.saturating_mul(GRID_PAGE).min(total);
+        let taken = names.row_keys();
+        let rows = (start..total.min(start + GRID_PAGE))
+            .map(|i| {
+                let index = order.as_ref().map_or(i, |order| order[i]);
+                let cells = &grid.rows[index];
+                let key = cells.first().map_or("", String::as_str);
+                let issues = names.row_issues(key);
+                GridRowInfo {
+                    index,
+                    cells: cells.clone(),
+                    status: names.row_status(key),
+                    holders: if key.is_empty() { 0 } else { names.bound(key) },
+                    suggestion: key_suggestion(key, &issues, &taken),
+                    issues,
+                }
+            })
+            .collect();
         GridPage {
             generation: self.document.generation(),
             revision: self.document.revision(),
-            ..GridPage::default()
+            total,
+            start,
+            rows,
         }
     }
 
     fn binding(&self) -> Option<BindingInfo> {
-        None
+        let selection = self.session.selection();
+        if selection.len() != 1 {
+            return None;
+        }
+        let id = selection.primary()?;
+        let element = self.document.get(id)?;
+        let names = self.document.names();
+        let issues = names.issues_of(element);
+        let status = names.bind_status(element);
+        Some(BindingInfo {
+            id: id.clone(),
+            status,
+            row: (status == BindStatus::Bound)
+                .then(|| names.first_row(name_of(element)))
+                .flatten(),
+            name: name_of(element).to_owned(),
+            issues: issues.iter().map(|issue| issue.key().to_owned()).collect(),
+            suggestions: if issues.has_error() {
+                self.name_suggestions(element)
+            } else {
+                Vec::new()
+            },
+        })
     }
 
     fn element(&self, id: &ElementId) -> Option<Element> {

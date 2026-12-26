@@ -11,7 +11,7 @@ The engine has one owner per fact:
 | `document` | The element store: elements by id, the paint order, arrival order, name, canvas and grid. It also owns the generation and revision counters. |
 | `change` | The edit unit: `ChangeSet`, `ElementChange`, `GridChange` and `Swap`. A change set applies forward or backward. |
 | `history` | Undo and redo stacks, coalescing, the byte cost model, eviction and image pins. |
-| `names` | The name index the document keeps: holders per name, bindable holders per key, grid rows per key and a bind revision. Row status and row errors read from it. |
+| `names` | The name index the document keeps: holders per name, bindable holders per key, grid rows and first row per key, row totals, bindable, unbound and flagged counts, a bind revision and a version. It keeps the counts current with each add, remove and grid change. Row status, row issues, element issues, bind status and the rowless test read from it. |
 | `keys` | Key assignment: free keys, key ranking, the key plan and the grid row order. |
 | `session` | Selection, anchor and hover. It rebuilds the selection after each change set. |
 | `access` | The mode table. It decides which kind of call each mode allows. |
@@ -50,18 +50,20 @@ The engine uses a pull model, not callbacks. Each call marks `Changes`, one flag
 | --- | --- |
 | Selection | `SelectIntent::Key` leaves the selection as it is. |
 | Moves | Each move writes one change per element. The web compact move for 2048 or more members is not ported. |
-| Names and grid | `Patch.name`, rename, fix names, cell writes, rows and columns return `Unchanged`. `grid_rows` and `binding` return empty values. `grid_rows` only keeps the query for the view key order. `RowInfo.bind` is `RowBind::None`, and the issue counts are zero. `GridChange` and `apply_grid` already apply and undo grid edits. |
+| Names and grid | `Patch.name`, rename, fix names, cell writes, rows and columns return `Unchanged`. `GridInfo.problem` is always `None`. `GridChange` and `apply_grid` already apply and undo grid edits. |
 | Point editing | `points` returns the default. `select_points` and `hover_point` do nothing. The point actions return `Unchanged`. |
 | Clipboard | `Copy`, `Cut` and `Paste` return `Unchanged`. |
 | Load | `Prepared::step` does all its work in the first call and ignores the budget. |
-
-The row filter ignores `issues_only` and `unbound_only` until names land.
 
 ## Contract status
 
 Real:
 
-- `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid` (headers and row count), `element`, `paint_order`, `hovered`, `gesture`
+- `mode`, `snap`, `doc`, `snapshot`, `selection`, `camera`, `rows`, `selected_row`, `grid`, `grid_rows`, `binding`, `element`, `paint_order`, `hovered`, `gesture`
+- `doc` counts elements with a name error or a shared name (`issue_count`) and bindable elements without a row (`unbound`). `grid` gives the row totals (missing, bound, conflict, rows with errors) and the element totals (bound, unbound, off).
+- `grid_rows` pages the view order 64 rows at a time (`GRID_PAGE`). Each row has its status, its issues (`blank-key`, `duplicate-key`, `key-error`, `key-note`), its bound holders and a free key suggestion. The order is cached per revision and query.
+- `binding` reads the one selected element: bind status, first row when bound, name issues and up to 3 free name suggestions when the name has an error. Text and images get `Off`, since the contract has no `none` status.
+- `rows` fills each row's name issues and bind status, and filters by `issues_only` and `unbound_only`. `selected_row.errors` counts selected elements with a name error or a shared name. `selection.rowless` counts selected bindable elements with a clean name and no row, for two or more selected.
 - `pick_at`, `pick_handle`, `pick_turn` and `query_rect` through the spatial index
 - `suggest_name`, `key_options` (8 at most), `key_plan` and `key_pairs`
 - `snap_point` against every shown shape and the canvas lines. It caches the targets per revision and returns the point as is when snap is off.
@@ -80,6 +82,9 @@ Still fake: everything in the table above.
 | Web (`apps/web/src/engine`) | Rust |
 | --- | --- |
 | `access.ts` mode table | `access::Access::check` |
+| `gridView.ts` `rows`, `binding`, `gridTotals`, `keySuggestion` | `Engine::grid_rows`, `Engine::binding`, `Engine::grid`, `key_suggestion` |
+| `indexCore.ts` `keyIssues`, `bindStatus`, `withIssues`, `unbound`, `rowTotals` | `names::Names` |
+| `views.ts` `nameSuggestions`, `countBindable`, `countSelectionErrors` | `Engine::name_suggestions`, `selection.rowless`, `selected_row.errors` |
 | `topics.ts` bit mask | `mappd_model::engine::{Changes, Slice}` |
 | `publisher.ts` mark and flush | `Engine::mark`, `take_changes`, `take_scene` |
 | `document.ts` `byId` and `order` | `document::Document` |
