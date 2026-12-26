@@ -1,6 +1,9 @@
 use mappd_fake_engine::FakeEngine;
 use mappd_model::doc::ElementId;
-use mappd_model::engine::{Action, Engine, EngineMode, LockState, SaveState, SelectIntent};
+use mappd_model::engine::{
+    Action, Engine, EngineMode, LockState, PointsInfo, SaveState, SelectIntent,
+};
+use mappd_stage_menu::view::Open;
 use mappd_theme::{Theme, border, shell, typography, window, z};
 use rune::{AppSpec, Cx, El, GridTrack, Tx, el, row};
 
@@ -96,6 +99,9 @@ fn page(app: &App, t: &'static Theme) -> El {
         Some(TopMenu::Scheme) => grid.child(whole(top_strip::scheme_menu(app, t))),
         None => grid,
     };
+    if let Some(open) = app.stage_menu {
+        grid = grid.child(whole(stage::menu(app, t, open)));
+    }
     if app.booting {
         grid = grid.child(whole(covers::boot(t)).paint_order(z::Z90));
     }
@@ -216,6 +222,27 @@ fn mixed(app: &mut App) {
     select(app, &["e0", "e4", "e6"]);
 }
 
+fn stage_menu(app: &mut App) {
+    select(app, &["e4"]);
+    app.open_stage_menu([160.0, 120.0]);
+}
+
+fn points(app: &mut App) {
+    app.engine = fake(|e| {
+        e.set_points(PointsInfo {
+            active: true,
+            anchors: 2,
+            ..PointsInfo::default()
+        })
+    });
+    app.settle();
+}
+
+fn more_menu(app: &mut App) {
+    select(app, &["e4"]);
+    app.stage_menu = Some(Open::More);
+}
+
 fn picker(app: &mut App) {
     select(app, &["e4"]);
     inspector::toggle_picker(app, ColorTarget::Fill);
@@ -258,6 +285,9 @@ pub const SCENES: &[Scene] = scenes![
     "-text" => text,
     "-mixed" => mixed,
     "-picker" => picker,
+    "-stage-menu" => stage_menu,
+    "-more-menu" => more_menu,
+    "-points" => points,
 ];
 
 pub const FONTS: &[&[u8]] = &[typography::FONT_FILE];

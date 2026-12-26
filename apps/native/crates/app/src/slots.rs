@@ -1,5 +1,5 @@
 use mappd_theme::{Theme, motion, shell};
-use rune::{Curve, Edge, El, Shadow, Transition, col, el};
+use rune::{Curve, Edge, El, PointerEvent, Shadow, Transition, Tx, col, el};
 
 use crate::inspector;
 use crate::state::App;
@@ -23,6 +23,10 @@ pub fn canvas(_app: &App, _t: &Theme) -> El {
     el().key(CANVAS)
         .role("application")
         .label("Drawing canvas")
+        .focusable(true)
+        .on_secondary_press_local(|s: &mut App, p: PointerEvent, _: &mut Tx| {
+            s.open_stage_menu([p.x, p.y])
+        })
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }
 

@@ -7,7 +7,14 @@ use mappd_app::text::{
 use mappd_app::top_strip::{BRAND, lock_text};
 use mappd_fake_engine::{Call, FakeEngine};
 use mappd_model::doc::Document;
-use mappd_model::engine::{Engine, EngineMode, LockState, SaveState};
+use mappd_model::doc::ElementId;
+use mappd_model::engine::{
+    Action, Engine, EngineMode, LockState, PointsInfo, SaveState, SelectIntent,
+};
+use mappd_stage_menu::entries::{Pick, rotate_by};
+use mappd_stage_menu::view::{
+    BAR_BOTTOM, MENU_KEY, MORE_KEY, Open, POINT_BAR_KEY, SELECTION_BAR_KEY,
+};
 use mappd_theme::{Scheme, Theme};
 use rune::prefs::Prefs;
 use rune::runtime::ElementInfo;
@@ -640,4 +647,150 @@ fn panel_events_reach_the_shell() {
     app.panel_event(PanelEvent::AssignKeys);
     assert_eq!(app.menu, None);
     assert!(!Request::AssignKeys.ready());
+}
+
+fn select_rect(s: &mut Shell) {
+    s.act(|app, _| {
+        let ids = vec![ElementId("e4".to_owned())];
+        let _ = app.engine.dispatch(Action::Select(SelectIntent::Set(ids)));
+    });
+    s.step(0.3);
+}
+
+fn right_click(s: &mut Shell, x: f32, y: f32) {
+    s.rt.pointer_move(x, y);
+    s.rt.secondary_down(x, y);
+    s.rt.secondary_up(x, y);
+    s.rt.frame(0.0);
+    s.poll();
+}
+
+#[test]
+fn right_click_opens_the_stage_menu_at_the_canvas_point() {
+    let mut s = Shell::ready(false);
+    select_rect(&mut s);
+    let [cx, cy, _, _] = s.rect("canvas-slot");
+    right_click(&mut s, cx + 100.0, cy + 60.0);
+    assert_eq!(s.state().stage_menu, Some(Open::At([100.0, 60.0])));
+    s.step(0.3);
+    let [x, y, _, _] = s.rect(MENU_KEY);
+    assert!((x - (cx + 100.0)).abs() < 0.5, "x {x}");
+    assert!((y - (cy + 60.0)).abs() < 0.5, "y {y}");
+    assert!(s.has("cut"));
+}
+
+#[test]
+fn stage_menu_waits_for_a_ready_canvas() {
+    let mut app = app();
+    app.open_stage_menu([10.0, 10.0]);
+    assert_eq!(app.stage_menu, None);
+    app.settle();
+    app.set_screen(Screen::Names);
+    app.open_stage_menu([10.0, 10.0]);
+    assert_eq!(app.stage_menu, None);
+    app.set_screen(Screen::Canvas);
+    app.open_stage_menu([10.0, 10.0]);
+    assert_eq!(app.stage_menu, Some(Open::At([10.0, 10.0])));
+    app.set_screen(Screen::Names);
+    assert_eq!(app.stage_menu, None);
+}
+
+#[test]
+fn stage_menu_picks_reach_the_engine_and_close() {
+    let engine = FakeEngine::sample();
+    let journal = engine.journal();
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    select_rect(&mut s);
+    s.act(|app, _| app.open_stage_menu([100.0, 60.0]));
+    s.step(0.3);
+    s.click("duplicate");
+    assert_eq!(s.state().stage_menu, None);
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(Action::Duplicate))
+    );
+}
+
+#[test]
+fn app_picks_become_requests() {
+    let mut s = Shell::ready(false);
+    s.rt.update(|app: &mut App, tx: &mut Tx| {
+        app.stage_pick(Pick::Paste { at: [40.0, 30.0] }, tx);
+        assert_eq!(app.paste.map(|p| p.at), Some([40.0, 30.0]));
+        app.stage_pick(Pick::Fit, tx);
+        assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Fit));
+        app.stage_pick(Pick::ZoomSelection, tx);
+        assert_eq!(app.view.map(|v| v.kind), Some(ViewKind::Selection));
+        app.stage_pick(Pick::Pen, tx);
+        assert!(app.pen.is_some());
+    });
+}
+
+#[test]
+fn selection_bar_sits_at_the_stage_bottom_centre() {
+    let mut s = Shell::ready(false);
+    assert!(!s.has(SELECTION_BAR_KEY));
+    select_rect(&mut s);
+    assert!(s.has(SELECTION_BAR_KEY));
+    let [sx, sy, sw, sh] = s.inner("stage");
+    let [x, y, w, h] = s.target(SELECTION_BAR_KEY);
+    assert!(((x + w / 2.0) - (sx + sw / 2.0)).abs() < 0.5, "x {x} w {w}");
+    assert!(
+        ((y + h) - (sy + sh - BAR_BOTTOM)).abs() < 0.5,
+        "y {y} h {h}"
+    );
+}
+
+#[test]
+fn selection_bar_runs_actions_and_toggles_the_menu() {
+    let engine = FakeEngine::sample();
+    let journal = engine.journal();
+    let mut app = App::new(Box::new(engine), Prefs::memory());
+    app.settle();
+    let mut s = Shell::new(app, false);
+    select_rect(&mut s);
+    s.click("selection-rotate");
+    assert!(
+        journal
+            .calls()
+            .iter()
+            .any(|c| *c == Call::Dispatch(rotate_by(90.0)))
+    );
+    s.click(MORE_KEY);
+    assert_eq!(s.state().stage_menu, Some(Open::More));
+    s.step(0.3);
+    assert!(s.has(MENU_KEY));
+    s.click(MORE_KEY);
+    assert_eq!(s.state().stage_menu, None);
+}
+
+#[test]
+fn toast_hides_the_selection_bar() {
+    let mut s = Shell::ready(false);
+    select_rect(&mut s);
+    s.act(|app, now| app.notice(now, "Saved.", ToastTone::Ok, None));
+    assert!(!s.has(SELECTION_BAR_KEY));
+}
+
+#[test]
+fn point_bar_replaces_the_selection_bar_while_editing_points() {
+    let mut s = Shell::ready(false);
+    select_rect(&mut s);
+    s.act(|app, _| {
+        let mut engine = FakeEngine::sample();
+        engine.set_points(PointsInfo {
+            active: true,
+            anchors: 3,
+            ..PointsInfo::default()
+        });
+        app.engine = Box::new(engine);
+    });
+    s.step(0.3);
+    assert!(s.has(POINT_BAR_KEY));
+    assert!(!s.has(SELECTION_BAR_KEY));
+    assert!(s.shows("3 points"));
 }

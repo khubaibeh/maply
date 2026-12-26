@@ -21,6 +21,7 @@ mappd-ui.workspace = true
 mappd-elements.workspace = true
 mappd-workspace.workspace = true
 mappd-names.workspace = true
+mappd-stage-menu.workspace = true
 
 [dev-dependencies]
 kurbo.workspace = true

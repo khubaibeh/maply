@@ -1,13 +1,19 @@
+use mappd_stage_menu::entries;
+use mappd_stage_menu::view::{
+    BAR_BOTTOM, Open, StageMenu, point_bar, selection_bar, shows_point_bar, shows_selection_bar,
+};
 use mappd_theme::layout::CssLayout;
 use mappd_theme::{Theme, border, shell, z};
 use mappd_ui::bits::updating_pill;
-use rune::{El, el, row};
+use mappd_ui::keys::Platform;
+use rune::{El, Tx, el, row};
 
 use crate::state::{App, Phase, Screen};
 use crate::{covers, slots, toast};
 
 pub const UPDATING_TOP: f32 = 12.0;
 pub const UPDATING_TEXT: &str = "Other tab is updating";
+pub const BAR_LAYER: &str = "stage-bar-layer";
 
 pub fn over(layer: El) -> El {
     layer.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -40,6 +46,16 @@ pub fn view(app: &App, t: &Theme) -> El {
                 .child(updating_pill(t, "updating", UPDATING_TEXT)),
         );
     }
+    if let Some(bar) = bar(app, t) {
+        wrap = wrap.child(
+            row()
+                .key(BAR_LAYER)
+                .pin(Some(0.0), None, Some(0.0), Some(BAR_BOTTOM))
+                .justify_center()
+                .paint_order(z::Z10)
+                .child(bar),
+        );
+    }
     if app.phase == Phase::Opening && !app.booting {
         wrap = wrap.child(over(covers::opening(t)).paint_order(z::Z5));
     }
@@ -56,4 +72,41 @@ pub fn view(app: &App, t: &Theme) -> El {
         wrap = wrap.child(toast::layer(t, note, app.toast_can_undo()).paint_order(z::Z20));
     }
     wrap
+}
+
+fn bar(app: &App, t: &Theme) -> Option<El> {
+    let shown = app.shown();
+    let points = app.stage_points();
+    if shows_point_bar(&shown, points.as_ref()) {
+        return points
+            .as_ref()
+            .map(|points| point_bar(t, points, |s: &mut App, what, _: &mut Tx| s.stage_bar(what)));
+    }
+    let selection = app.engine.selection();
+    shows_selection_bar(&shown, Some(&selection), points.as_ref()).then(|| {
+        selection_bar(
+            t,
+            &selection,
+            app.stage_menu.is_some(),
+            |s: &mut App, what, _: &mut Tx| s.stage_bar(what),
+        )
+    })
+}
+
+pub fn menu(app: &App, t: &Theme, open: Open) -> El {
+    let selection = app.engine.selection();
+    let points = app.stage_points();
+    let layout = entries::layout(Some(&selection), points.as_ref(), Platform::current());
+    StageMenu {
+        layout: &layout,
+        read_only: app.read_only(),
+        open,
+        stage: slots::CANVAS,
+        back: slots::CANVAS,
+    }
+    .build(
+        t,
+        |s: &mut App, pick, tx: &mut Tx| s.stage_pick(pick, tx),
+        |s: &mut App, _: &mut Tx| s.close_stage_menu(),
+    )
 }
