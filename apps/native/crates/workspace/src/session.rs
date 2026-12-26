@@ -6,17 +6,18 @@ use mappd_model::doc::Document;
 use mappd_model::engine::{Engine, Stamp};
 use mappd_store::catalog::ProjectSummary;
 use mappd_store::error::{Problem, SaveProblem, StorageError, SwitchError};
-use mappd_store::ids::ProjectId;
+use mappd_store::ids::{BlobHash, ProjectId};
 use mappd_store::project::{Closing, Flush, Gesture, Project, Saved, Written};
 use mappd_store::records::View;
 use mappd_store::store::{Opened, Store};
 use mappd_store::worker::{Pending, Worker};
+use mappd_transfer::project::ParsedProject;
 use mappd_transfer::shape::KeepModes;
 
 use crate::codec::Loaded;
 use crate::install::camera_view;
 use crate::mirror::Mirror;
-use crate::workspace::{Fresh, Picks, pick};
+use crate::workspace::{Fresh, Picks, adopt, pick};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenedProject {
@@ -48,9 +49,9 @@ pub enum FlushStart {
     Closed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 enum Request {
     Pick(Option<Fresh>, Option<ProjectId>),
+    Adopt(Box<ParsedProject>),
 }
 
 type Picked = Result<Opened<Loaded>, SwitchError>;
@@ -182,6 +183,27 @@ impl Session {
         self.request(engine, now, Request::Pick(None, None));
     }
 
+    pub fn adopt(&mut self, engine: &dyn Engine, now: Instant, parsed: ParsedProject) {
+        self.request(engine, now, Request::Adopt(Box::new(parsed)));
+    }
+
+    pub fn blob(&self, hash: &str) -> Option<Vec<u8>> {
+        let hash = BlobHash::parse(hash)?;
+        let Storage::Ready(worker) = &self.storage else {
+            return None;
+        };
+        worker
+            .run(move |store| store.get_blob(&hash))
+            .wait()
+            .ok()
+            .flatten()
+            .map(|blob| blob.bytes)
+    }
+
+    pub fn has_blob(&self, hash: &str) -> bool {
+        self.blob(hash).is_some()
+    }
+
     fn request(&mut self, engine: &dyn Engine, now: Instant, request: Request) {
         if self.job.is_some() {
             return;
@@ -207,7 +229,7 @@ impl Session {
         if self.job.is_some() || !self.ready() {
             return;
         }
-        let Some(Request::Pick(fresh, project)) = self.waiting.take() else {
+        let Some(request) = self.waiting.take() else {
             return;
         };
         let current = self.closing(engine, now);
@@ -222,7 +244,12 @@ impl Session {
                 now_ms,
                 starry,
             };
-            pick(store, current, fresh, project.as_ref(), &picks)
+            match request {
+                Request::Pick(fresh, project) => {
+                    pick(store, current, fresh, project.as_ref(), &picks)
+                }
+                Request::Adopt(parsed) => adopt(store, || current, *parsed, picks.repairer),
+            }
         }));
     }
 

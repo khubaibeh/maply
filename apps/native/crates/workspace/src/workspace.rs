@@ -146,7 +146,9 @@ pub fn adopt(
     parsed: ParsedProject,
     repairer: &dyn ModeRepair,
 ) -> Result<Opened<Loaded>, SwitchError> {
-    store_images(store, &parsed.images)?;
+    if let Err(error) = store_images(store, &parsed.images) {
+        return Err(lost(store, current(), error));
+    }
     let view = parsed.camera.map(camera_view);
     let contents = encode(&parsed.document, view.unwrap_or(HOME));
     let mut opened = store.create(current(), contents, |contents: &_| {
