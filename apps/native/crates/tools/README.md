@@ -23,11 +23,20 @@ Create tools and the text editor on the stage (A-06). Port of the web `stage/too
   - `commit` gives a `TextDone`: "Add text" for new text, "Edit text" for an existing shape.
     Empty new text adds nothing; empty text on a shape sends an empty edit, which removes it.
   - `Measure` sizes text; the app passes the raster text measure.
+- `engine`: `snap_with` snaps through `Engine::snap_point`; `Made::action` and
+  `TextDone::action` give the engine `Action` ("Add", "Add text", `EditText`); the raster
+  `Typesetter` is the `Measure`.
+- `tools`: `Tools` holds the tool, the drag and the open text edit for the stage host.
+  - `down`, `moved`, `up` and `cancel` drive one drag; read-only blocks create tools.
+  - `up` dispatches new shapes and keeps the tool, as the web does; the image tool hands its
+    box back as `Out::PlaceImage`.
+  - `edit_text` opens a text shape (not a locked one) with all text selected; turned text pins
+    its turned top-left corner.
+  - `commit_text` dispatches the result.
 - `view`: `draft_view` draws the draft box and guides; `text_box` draws the text field with the
   label "Text on the canvas". Esc, Mod+Enter and focus loss commit.
 
 ## Gaps
 
-- Snap and "Edit text" wait on the engine (`Engine::snap_point`, `Action::EditText`).
 - The text box does not turn with turned text, and does not hide the shape text under it.
 - The pen tool is A-07.
